@@ -1,3 +1,10 @@
+/* Reserve symmetric scrollbar gutters so toggling vertical overflow (e.g.
+ * expanding Change password) or switching sections does not shift the centered
+ * column horizontally under custom non-overlay scrollbars. */
+[data-settings-page] {
+  scrollbar-gutter: stable both-edges;
+}
+
 /* Inset hairlines between consecutive rows inside a settings group. */
 [data-settings-group] {
   --settings-divider-inset: 16px;
