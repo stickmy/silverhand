@@ -101,6 +101,27 @@ export function DeletedActorMarker(): JSX.Element {
   );
 }
 
+/** Normalize an agent's configured model for header display. Unset or blank
+ *  values return `null` so the caller omits the badge entirely. */
+export function resolveAgentModelLabel(model: string | null | undefined): string | null {
+  const trimmed = model?.trim();
+  return trimmed ? trimmed : null;
+}
+
+/** Plain muted model label shown beside an active agent's display name in
+ *  message headers. Truncates ahead of the author name on narrow panes while
+ *  preserving the full model id in `title`. */
+export function AgentModelBadge({ model }: { model: string }): JSX.Element {
+  return (
+    <span
+      title={model}
+      className="max-w-44 min-w-0 shrink-[10] truncate text-(length:--text-meta) text-text-muted"
+    >
+      {model}
+    </span>
+  );
+}
+
 /**
  * A text author name that CARRIES its deleted state (#task:1792). Every surface
  * with a visible text author name renders it through this ONE primitive, so a

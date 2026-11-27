@@ -131,7 +131,7 @@ export function MessageAuthorLabel({
          *  not repaint the author name by kind. */
         data-message-author
         data-author-kind={live.kind}
-        className="rounded font-bold text-text-primary focus-outline"
+        className="min-w-0 truncate rounded font-bold text-text-primary focus-outline"
       >
         {presentation.label}
       </button>
@@ -147,7 +147,7 @@ export function MessageAuthorLabel({
     <span
       data-message-author
       data-author-kind={presentation.kind}
-      className="inline-flex items-baseline gap-1.5"
+      className="inline-flex min-w-0 items-baseline gap-1.5"
     >
       <AuthorName presentation={presentation} className="font-bold text-text-primary" />
     </span>

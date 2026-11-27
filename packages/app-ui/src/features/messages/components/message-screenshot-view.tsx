@@ -10,7 +10,12 @@ import { DocumentIcon, HashIcon } from "@/icons";
 import { AVATAR_PX } from "@/components/avatar-scale";
 import { getAttachmentBlobUrl } from "@/features/attachments/attachment-blob-cache";
 import { presentCounterpart } from "@/features/direct-pairs/counterpart-presentation";
-import { AuthorAvatarView, AuthorName } from "./author-avatar-view";
+import {
+  AgentModelBadge,
+  AuthorAvatarView,
+  AuthorName,
+  resolveAgentModelLabel,
+} from "./author-avatar-view";
 import { authorStateLabel, presentAuthor } from "../model/author-presentation";
 import { continuesAuthorGroup } from "../model/author-grouping";
 import { Markdown } from "./markdown";
@@ -117,6 +122,10 @@ export function MessageScreenshotView({
   mermaidSvgByCode?: ReadonlyMap<string, string>;
 }): JSX.Element {
   const safeTitle = header ? sanitizeScreenshotText(header.title) : null;
+  const agentsById = new Map<string, AgentDto>();
+  for (const agent of agentsByName.values()) {
+    agentsById.set(agent.id, agent);
+  }
   return (
     <div
       data-screenshot-root
@@ -149,6 +158,7 @@ export function MessageScreenshotView({
             key={m.id}
             message={m}
             continuesPrevious={continuesPrevious}
+            agentsById={agentsById}
             agentsByName={agentsByName}
             humansByName={humansByName}
             channelsByName={channelsByName}
@@ -211,6 +221,7 @@ function ScreenshotHeaderTitle({
 function ScreenshotRow({
   message,
   continuesPrevious,
+  agentsById,
   agentsByName,
   humansByName,
   channelsByName,
@@ -226,6 +237,7 @@ function ScreenshotRow({
 }: {
   message: MessageDto;
   continuesPrevious: boolean;
+  agentsById: ReadonlyMap<string, AgentDto>;
   agentsByName: ReadonlyMap<string, AgentDto>;
   humansByName?: ReadonlyMap<string, UserDto>;
   channelsByName?: ReadonlyMap<string, ChannelReference | null>;
@@ -250,6 +262,15 @@ function ScreenshotRow({
   const safePresentation = presentation
     ? { ...presentation, label: sanitizeScreenshotText(presentation.label) }
     : null;
+  const liveAgent =
+    presentation?.status === "active" &&
+    presentation.kind === "agent" &&
+    presentation.navigableId !== null
+      ? agentsById.get(presentation.navigableId)
+      : undefined;
+  const safeAgentModel = resolveAgentModelLabel(
+    liveAgent?.model ? sanitizeScreenshotText(liveAgent.model) : null,
+  );
   const avatarLabel = safePresentation ? authorStateLabel(safePresentation) : "system";
   // Feed the viewer's own already-resolved avatar blob when they authored the
   // row (active user matching the viewer's id); every other active author pulls
@@ -305,6 +326,9 @@ function ScreenshotRow({
           ) : (
             <span className="font-bold text-text-primary">{t("messages.system")}</span>
           )
+        }
+        authorModel={
+          continuesPrevious || !safeAgentModel ? null : <AgentModelBadge model={safeAgentModel} />
         }
         timestamp={
           continuesPrevious ? null : (

@@ -14,6 +14,7 @@ import { useNavActions } from "@/router";
 import { isCurrentUserId, type UserNameResolver } from "@/features/session/current-user";
 import { Markdown } from "./markdown";
 import { MessageAuthorAvatar, MessageAuthorLabel } from "./message-author";
+import { AgentModelBadge, resolveAgentModelLabel } from "./author-avatar-view";
 import { MessageHoverToolbar } from "./message-hover-toolbar";
 import { messageThreadSummary } from "./message-thread-summary";
 import { presentAuthor, classifyRowAuthor } from "../model/author-presentation";
@@ -429,6 +430,8 @@ function ActorMessageItem({
   const authorNode = (
     <MessageAuthorLabel presentation={presentation} liveAgent={liveAgent} liveHuman={liveHuman} />
   );
+  const agentModel = resolveAgentModelLabel(liveAgent?.model);
+  const authorModelNode = agentModel ? <AgentModelBadge model={agentModel} /> : null;
   const timestampNode = (
     <time
       dateTime={new Date(message.created_at).toISOString()}
@@ -644,6 +647,7 @@ function ActorMessageItem({
            time sits in the hover rail beside it. Both null ⇒ MessageRowContent
            drops the whole header element (#task:1737). */
         author={continuesPrevious || alignRight ? null : authorNode}
+        authorModel={continuesPrevious || alignRight ? null : authorModelNode}
         timestamp={continuesPrevious || alignRight ? null : timestampNode}
         taskTag={taskTag}
         body={bodyNode}

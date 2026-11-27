@@ -49,6 +49,9 @@ export interface MessageRowContentProps {
    *  `null` on a grouped continuation row (#task:1737) — the author is stated
    *  once by the group head. */
   author: ReactNode;
+  /** Quiet model chip beside an active agent's display name (`null` for
+   *  humans, unset models, deleted/unresolved authors, or continuation rows). */
+  authorModel: ReactNode;
   /** Timestamp node (a `<time>`/`<span>` with its intrinsic type styles only;
    *  the positional margin is owned by this layout). `null` on a grouped
    *  continuation row, whose time lives in the row's hover rail instead. */
@@ -94,6 +97,7 @@ export function MessageRowContent({
   alignRight,
   columnClassName,
   author,
+  authorModel,
   timestamp,
   taskTag,
   body,
@@ -111,15 +115,20 @@ export function MessageRowContent({
         className={columnClassName}
       >
         {/* Header renders only when it has something to say. A grouped
-          continuation row (#task:1737) passes BOTH slots as null — its author
+          continuation row (#task:1737) passes header slots as null — its author
           is already stated by the group head and its timestamp moved to the
           row's hover rail — so the whole element (and its `mb-1`) drops out
           rather than leaving an empty band above the body. Same
           render-only-when-present shape as the bottom adornment row below. */}
-        {author || timestamp ? (
-          <header className="mb-1 text-xs">
-            {author}
-            <span className="ml-2">{timestamp}</span>
+        {author || authorModel || timestamp ? (
+          <header className="mb-1 flex min-w-0 items-center gap-2 text-xs">
+            {author || authorModel ? (
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                {author}
+                {authorModel}
+              </span>
+            ) : null}
+            {timestamp ? <span className="shrink-0 whitespace-nowrap">{timestamp}</span> : null}
           </header>
         ) : null}
 
