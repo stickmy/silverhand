@@ -450,9 +450,7 @@ export function applyAttentionFrame(
     return;
   }
   if (frame.kind === "notification" || frame.kind === "unread_updated") {
-    // `directed_unread_count` on the tier batch moves with both, so the modes batch
-    // always needs the re-read.
-    void qc.invalidateQueries({ queryKey: ["attention", "modes"] });
+    invalidateDirectedCounts(qc, frame);
     // The two `unread_updated` variants are discriminated by `conversation_id`
     // presence (the canonical `isMessageUnreadUpdatedPayload` discriminator). The
     // ENRICHED message variant (has `conversation_id`) rides its own absolute
@@ -473,6 +471,31 @@ export function applyAttentionFrame(
     if (!isEnrichedMessageVariant) {
       void qc.invalidateQueries({ queryKey: attentionBadgesKey() });
     }
+  }
+}
+
+/** Re-read the tier batches whose `directed_unread_count` this frame can move.
+ *  The count rises only with a `notification`; a message-variant `unread_updated`
+ *  (fired for every new message) can only lower it by a read, so it re-reads one
+ *  batch and only when that conversation's cached count is non-zero. */
+function invalidateDirectedCounts(qc: QueryClient, frame: ServerFrame & { type: "event" }): void {
+  const payload = frame.payload as
+    | { conversation_id?: unknown; workspace_id?: unknown }
+    | undefined;
+  if (
+    frame.kind !== "unread_updated" ||
+    typeof payload?.conversation_id !== "string" ||
+    typeof payload.workspace_id !== "string"
+  ) {
+    void qc.invalidateQueries({ queryKey: ["attention", "modes"] });
+    return;
+  }
+  const key = attentionModesKey(payload.workspace_id);
+  const row = qc
+    .getQueryData<WorkspaceAttentionModesDto>(key)
+    ?.channels.find((channel) => channel.conversation_id === payload.conversation_id);
+  if (row && row.directed_unread_count > 0) {
+    void qc.invalidateQueries({ queryKey: key });
   }
 }
 

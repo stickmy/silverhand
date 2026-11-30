@@ -180,7 +180,8 @@ describe("attention snapshot_required gap path (#task:1870)", () => {
     const enrichedSeen = trackInvalidations(enrichedQc);
     applyAttentionFrame(enrichedQc, enriched, true);
     expect(enrichedSeen).not.toContain(JSON.stringify(attentionBadgesKey()));
-    expect(enrichedSeen).toContain(JSON.stringify(["attention", "modes"]));
+    // No cached directed count for that channel, so nothing for a read to lower.
+    expect(enrichedSeen).not.toContain(JSON.stringify(["attention", "modes"]));
   });
 
   it("direct_pairs_changed re-reads the roll-up only on the viewer scope (#task:3014)", () => {
