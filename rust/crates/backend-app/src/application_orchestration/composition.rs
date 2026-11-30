@@ -270,15 +270,15 @@ pub(super) async fn compose_after_audit(
     // The one post-commit fan-out, built by the hub over itself: the publication authority
     // and the hub the unread axis routes through are both `hub`, and this statement has no
     // hub argument that could name a second transport.
+    // One wake queue for both, so a recipient's wakes never run concurrently.
+    let detached_wakes = daemon_runtime.effects().detached();
     let aftermath = hub.messaging_aftermath(
-        daemon_runtime.effects().detached(),
+        detached_wakes.clone(),
         messaging_store.clone(),
         unread_read_model,
     );
-    let lane_delivery = ConversationMessageDeliveryAdapter::new(
-        lane_committed_message_ensure,
-        daemon_runtime.effects().detached(),
-    );
+    let lane_delivery =
+        ConversationMessageDeliveryAdapter::new(lane_committed_message_ensure, detached_wakes);
     let lane_effects = LaneEffects::new(
         hub.clone(),
         lane_unread,

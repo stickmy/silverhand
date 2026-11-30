@@ -62,9 +62,8 @@ enum WakeJob {
 
 type LaneKey = (ConversationId, AgentId);
 
-/// Per-recipient serial queues for detached wakes. Jobs for one recipient run in
-/// order; a deliver still waiting absorbs the next one because a deliver claims the
-/// whole pending inbox.
+/// Per-recipient serial queues for detached wakes. Every wake runs, in order: a
+/// deliver claims a bounded batch, so merging two could strand the overflow.
 #[derive(Clone, Default)]
 struct WakeLanes(Arc<Mutex<HashMap<LaneKey, VecDeque<WakeJob>>>>);
 
@@ -74,13 +73,7 @@ impl WakeLanes {
         let mut lanes = self.0.lock().expect("wake lanes");
         match lanes.get_mut(key) {
             Some(queue) => {
-                // The front job is running and may have claimed the inbox already.
-                let absorbed = job == WakeJob::Deliver
-                    && queue.len() > 1
-                    && queue.back() == Some(&WakeJob::Deliver);
-                if !absorbed {
-                    queue.push_back(job);
-                }
+                queue.push_back(job);
                 false
             }
             None => {
@@ -444,13 +437,11 @@ mod lane_tests {
     }
 
     #[test]
-    fn lane_runs_in_order_and_absorbs_only_a_waiting_deliver() {
+    fn lane_runs_every_job_in_order() {
         let lanes = WakeLanes::default();
         let key = key();
         assert!(lanes.push(&key, WakeJob::Deliver));
         assert_eq!(lanes.next(&key, false), Some(WakeJob::Deliver));
-        // The running deliver is not reused: it may have claimed before this message.
-        assert!(!lanes.push(&key, WakeJob::Deliver));
         assert!(!lanes.push(&key, WakeJob::Deliver));
         assert!(!lanes.push(&key, WakeJob::StartIfIdle));
         assert_eq!(lanes.next(&key, true), Some(WakeJob::Deliver));

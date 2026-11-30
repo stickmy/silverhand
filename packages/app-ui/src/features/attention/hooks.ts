@@ -477,7 +477,7 @@ export function applyAttentionFrame(
 /** Re-read the tier batches whose `directed_unread_count` this frame can move.
  *  The count rises only with a `notification`; a message-variant `unread_updated`
  *  (fired for every new message) can only lower it by a read, so it re-reads one
- *  batch and only when that conversation's cached count is non-zero. */
+ *  batch, only when that count is non-zero or a read of the batch is in flight. */
 function invalidateDirectedCounts(qc: QueryClient, frame: ServerFrame & { type: "event" }): void {
   const payload = frame.payload as
     | { conversation_id?: unknown; workspace_id?: unknown }
@@ -494,7 +494,9 @@ function invalidateDirectedCounts(qc: QueryClient, frame: ServerFrame & { type: 
   const row = qc
     .getQueryData<WorkspaceAttentionModesDto>(key)
     ?.channels.find((channel) => channel.conversation_id === payload.conversation_id);
-  if (row && row.directed_unread_count > 0) {
+  // An in-flight read may predate this read cursor; re-read so it cannot win.
+  const fetching = qc.getQueryState(key)?.fetchStatus === "fetching";
+  if (fetching || (row && row.directed_unread_count > 0)) {
     void qc.invalidateQueries({ queryKey: key });
   }
 }

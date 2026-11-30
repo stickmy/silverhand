@@ -67,6 +67,16 @@ describe("attention modes refresh", () => {
     expect(seen).toContain(JSON.stringify(attentionModesKey(WS)));
   });
 
+  it("re-reads when a batch read is in flight even if the cached count is zero", () => {
+    const { qc, seen } = setup(0);
+    void qc.fetchQuery({
+      queryKey: attentionModesKey(WS),
+      queryFn: () => new Promise<WorkspaceAttentionModesDto>(() => {}),
+    });
+    applyAttentionFrame(qc, unread("c1"), true);
+    expect(seen).toContain(JSON.stringify(attentionModesKey(WS)));
+  });
+
   it("re-reads every batch on a notification and on a badge unread update", () => {
     for (const frame of [event("notification", {}), event("unread_updated", { marked: 1 })]) {
       const { qc, seen } = setup(0);
