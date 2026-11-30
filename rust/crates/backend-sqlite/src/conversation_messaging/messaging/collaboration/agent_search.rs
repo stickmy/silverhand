@@ -36,7 +36,7 @@ pub struct SqliteAgentSearch {
 impl<E> MessagingStore<E> {
     pub fn agent_search(&self) -> SqliteAgentSearch {
         SqliteAgentSearch {
-            pool: self.pool().clone(),
+            pool: self.pool().for_search(),
         }
     }
 }

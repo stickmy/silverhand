@@ -19,6 +19,9 @@ pub(crate) const STORE_POOL_CONNECTIONS: u32 = 4;
 /// Reader pool size for the process-wide database handle.
 const SHARED_READER_CONNECTIONS: u32 = 8;
 
+/// Connections reserved for message search, which scans message bodies.
+const SHARED_SEARCH_CONNECTIONS: u32 = 2;
+
 /// A store's database handle: a reader pool and a writer pool.
 ///
 /// `BEGIN IMMEDIATE`/`EXCLUSIVE` transactions take the writer. In the shared handle the
@@ -29,6 +32,7 @@ const SHARED_READER_CONNECTIONS: u32 = 8;
 pub struct SqliteDatabase {
     reader: SqlitePool,
     writer: SqlitePool,
+    search: SqlitePool,
 }
 
 impl SqliteDatabase {
@@ -38,6 +42,16 @@ impl SqliteDatabase {
 
     pub fn writer(&self) -> &SqlitePool {
         &self.writer
+    }
+
+    /// The handle message search reads through: its own reader pool, so a burst of
+    /// body scans queues among itself instead of starving the shared readers.
+    pub fn for_search(&self) -> Self {
+        Self {
+            reader: self.search.clone(),
+            writer: self.writer.clone(),
+            search: self.search.clone(),
+        }
     }
 
     /// The pool a transaction opened with `statement` (`None` = plain `BEGIN`) runs on.
@@ -62,6 +76,7 @@ impl SqliteDatabase {
     pub async fn close(&self) {
         self.writer.close().await;
         self.reader.close().await;
+        self.search.close().await;
     }
 
     pub fn options(&self) -> &sqlx::pool::PoolOptions<Sqlite> {
@@ -131,6 +146,7 @@ impl From<SqlitePool> for SqliteDatabase {
     fn from(pool: SqlitePool) -> Self {
         Self {
             reader: pool.clone(),
+            search: pool.clone(),
             writer: pool,
         }
     }
@@ -174,9 +190,17 @@ pub async fn open_shared(path: &Path) -> Result<SqliteDatabase, sqlx::Error> {
         .await?;
     let reader = SqlitePoolOptions::new()
         .max_connections(SHARED_READER_CONNECTIONS)
+        .connect_with(options.clone())
+        .await?;
+    let search = SqlitePoolOptions::new()
+        .max_connections(SHARED_SEARCH_CONNECTIONS)
         .connect_with(options)
         .await?;
-    Ok(SqliteDatabase { reader, writer })
+    Ok(SqliteDatabase {
+        reader,
+        writer,
+        search,
+    })
 }
 
 #[cfg(test)]

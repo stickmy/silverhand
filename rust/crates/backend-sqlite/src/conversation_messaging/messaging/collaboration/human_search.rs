@@ -130,7 +130,7 @@ pub struct SqliteHumanSearchRead {
 
 impl<E> MessagingStore<E> {
     pub fn human_search(&self) -> SqliteHumanSearchRead {
-        SqliteHumanSearchRead::from_pool(self.pool.clone())
+        SqliteHumanSearchRead::from_pool(self.pool.for_search())
     }
 }
 

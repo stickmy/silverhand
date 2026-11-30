@@ -198,10 +198,22 @@ pub struct FoldSpan {
     pub folded_utf16: u32,
 }
 
-/// Convenience: the full case fold ONLY (no NFC), discarding the span map — for
-/// callers that only need the folded haystack/needle for a contains check.
+/// The fold of [`fold_case_only_with_spans`] without the span map, for contains
+/// checks over many message bodies; ASCII skips the table lookup.
 pub fn fold_case_only(raw: &str) -> String {
-    fold_case_only_with_spans(raw).0
+    let mut folded = String::with_capacity(raw.len());
+    for character in raw.chars() {
+        if character.is_ascii() {
+            folded.push(character.to_ascii_lowercase());
+        } else if let Ok(index) =
+            pinned_unicode::CASE_FOLD.binary_search_by_key(&character, |(key, _)| *key)
+        {
+            folded.push_str(pinned_unicode::CASE_FOLD[index].1);
+        } else {
+            folded.push(character);
+        }
+    }
+    folded
 }
 
 /// Whether a persisted/display name is already in NFC.
@@ -316,9 +328,21 @@ pub fn truncate_utf16_scalar_safe(compact: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        CanonicalName, NameCanonicalizationIssue, canonicalize_name, name_character_is_forbidden,
-        name_is_nfc,
+        CanonicalName, NameCanonicalizationIssue, canonicalize_name, fold_case_only,
+        fold_case_only_with_spans, name_character_is_forbidden, name_is_nfc,
     };
+
+    #[test]
+    fn fold_case_only_matches_the_span_fold() {
+        for raw in [
+            "",
+            "Hello WORLD 123",
+            "Straße İstanbul ΣΑΣ",
+            "中文 MiXed ﬁ 🙂",
+        ] {
+            assert_eq!(fold_case_only(raw), fold_case_only_with_spans(raw).0);
+        }
+    }
 
     #[test]
     fn canonicalizes_with_exact_ecmascript_trim_and_pinned_fold() {
