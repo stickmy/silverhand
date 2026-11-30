@@ -42,11 +42,84 @@ pub trait SealedConversationRuntimeDelivery: Clone + Send + Sync + 'static {
     ) -> impl std::future::Future<Output = Result<(), EffectFailure>> + Send;
 }
 
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+
 use crate::application_orchestration::daemon_delivery::DaemonDeliveryRuntime;
 
 #[derive(Clone)]
 pub struct DaemonDeliveryEffects<C, D, H> {
     runtime: DaemonDeliveryRuntime<C, D, H>,
+    lanes: Option<WakeLanes>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WakeJob {
+    Deliver,
+    Start,
+    StartIfIdle,
+}
+
+type LaneKey = (ConversationId, AgentId);
+
+/// Per-recipient serial queues for detached wakes. Jobs for one recipient run in
+/// order; a deliver still waiting absorbs the next one because a deliver claims the
+/// whole pending inbox.
+#[derive(Clone, Default)]
+struct WakeLanes(Arc<Mutex<HashMap<LaneKey, VecDeque<WakeJob>>>>);
+
+impl WakeLanes {
+    /// Queue `job`; returns true when the caller must start the lane's worker.
+    fn push(&self, key: &LaneKey, job: WakeJob) -> bool {
+        let mut lanes = self.0.lock().expect("wake lanes");
+        match lanes.get_mut(key) {
+            Some(queue) => {
+                // The front job is running and may have claimed the inbox already.
+                let absorbed = job == WakeJob::Deliver
+                    && queue.len() > 1
+                    && queue.back() == Some(&WakeJob::Deliver);
+                if !absorbed {
+                    queue.push_back(job);
+                }
+                false
+            }
+            None => {
+                lanes.insert(key.clone(), VecDeque::from([job]));
+                true
+            }
+        }
+    }
+
+    /// The lane's next job, leaving it in the queue while it runs so later pushes
+    /// queue behind it; `None` retires the lane.
+    fn next(&self, key: &LaneKey, finished: bool) -> Option<WakeJob> {
+        let mut lanes = self.0.lock().expect("wake lanes");
+        let queue = lanes.get_mut(key)?;
+        if finished {
+            queue.pop_front();
+        }
+        match queue.front() {
+            Some(job) => Some(*job),
+            None => {
+                lanes.remove(key);
+                None
+            }
+        }
+    }
+}
+
+/// Retires a lane even if its worker panics, so later wakes are not stranded.
+struct LaneGuard {
+    lanes: WakeLanes,
+    key: LaneKey,
+}
+
+impl Drop for LaneGuard {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.lanes.0.lock().expect("wake lanes").remove(&self.key);
+        }
+    }
 }
 
 impl<C, D, H> DaemonDeliveryRuntime<C, D, H>
@@ -62,8 +135,81 @@ where
 
 impl<C, D, H> DaemonDeliveryEffects<C, D, H> {
     pub(crate) fn new(runtime: DaemonDeliveryRuntime<C, D, H>) -> Self {
-        Self { runtime }
+        Self {
+            runtime,
+            lanes: None,
+        }
     }
+
+    /// Wakes return once queued instead of after the daemon answers, so a request
+    /// never waits on runtime delivery. Failures are logged by the lane worker.
+    pub fn detached(mut self) -> Self {
+        self.lanes = Some(WakeLanes::default());
+        self
+    }
+}
+
+impl<C, D, H> DaemonDeliveryEffects<C, D, H>
+where
+    C: silverhand_backend_core::host_runtime::runtime_credential::RuntimeCustodyPort,
+    D: RuntimeDispatchReadPort + RuntimeInboxCustodyPort + DaemonEventDurablePort,
+    H: HostCredentialLookup,
+{
+    async fn run(
+        &self,
+        conversation: &ConversationId,
+        agent: &AgentId,
+        job: WakeJob,
+    ) -> Result<(), EffectFailure> {
+        let Some(lanes) = &self.lanes else {
+            return run_job(&self.runtime, conversation, agent, job).await;
+        };
+        let key = (conversation.clone(), agent.clone());
+        if !lanes.push(&key, job) {
+            return Ok(());
+        }
+        let runtime = self.runtime.clone();
+        let guard = LaneGuard {
+            lanes: lanes.clone(),
+            key,
+        };
+        tokio::spawn(async move {
+            let (conversation, agent) = &guard.key;
+            let mut next = guard.lanes.next(&guard.key, false);
+            while let Some(job) = next {
+                if let Err(error) = run_job(&runtime, conversation, agent, job).await {
+                    tracing::warn!(
+                        error = crate::foundation::safe_log_field::safe_display(&error),
+                        conversation_id = conversation.as_str(),
+                        agent_id = agent.as_str(),
+                        job = ?job,
+                        "detached runtime wake failed"
+                    );
+                }
+                next = guard.lanes.next(&guard.key, true);
+            }
+        });
+        Ok(())
+    }
+}
+
+async fn run_job<C, D, H>(
+    runtime: &DaemonDeliveryRuntime<C, D, H>,
+    conversation: &ConversationId,
+    agent: &AgentId,
+    job: WakeJob,
+) -> Result<(), EffectFailure>
+where
+    C: silverhand_backend_core::host_runtime::runtime_credential::RuntimeCustodyPort,
+    D: RuntimeDispatchReadPort + RuntimeInboxCustodyPort + DaemonEventDurablePort,
+    H: HostCredentialLookup,
+{
+    match job {
+        WakeJob::Deliver => runtime.deliver(conversation, agent).await,
+        WakeJob::Start => runtime.start(conversation, agent).await,
+        WakeJob::StartIfIdle => runtime.start_if_idle(conversation, agent).await,
+    }
+    .map_err(EffectFailure::from_source)
 }
 
 impl<C, D, H> RuntimeStart for DaemonDeliveryEffects<C, D, H>
@@ -77,10 +223,7 @@ where
         conversation: &ConversationId,
         agent: &AgentId,
     ) -> Result<(), EffectFailure> {
-        self.runtime
-            .start(conversation, agent)
-            .await
-            .map_err(EffectFailure::from_source)
+        self.run(conversation, agent, WakeJob::Start).await
     }
 }
 
@@ -95,10 +238,8 @@ where
         agent: &AgentId,
         copy: &CommittedMentionCopy,
     ) -> Result<(), EffectFailure> {
-        self.runtime
-            .deliver(&copy.conversation_id, agent)
+        self.run(&copy.conversation_id, agent, WakeJob::Deliver)
             .await
-            .map_err(EffectFailure::from_source)
     }
 }
 
@@ -113,10 +254,7 @@ where
         conversation: &ConversationId,
         agent: &AgentId,
     ) -> Result<(), EffectFailure> {
-        self.runtime
-            .deliver(conversation, agent)
-            .await
-            .map_err(EffectFailure::from_source)
+        self.run(conversation, agent, WakeJob::Deliver).await
     }
 }
 
@@ -227,10 +365,8 @@ where
         recipient: &AgentId,
         message: &CreatedMessage,
     ) -> Result<(), EffectFailure> {
-        self.runtime
-            .deliver(&message.conversation_id, recipient)
+        self.run(&message.conversation_id, recipient, WakeJob::Deliver)
             .await
-            .map_err(EffectFailure::from_source)
     }
 }
 
@@ -245,10 +381,8 @@ where
         recipient: &AgentId,
         message: &CreatedMessage,
     ) -> Result<(), EffectFailure> {
-        self.runtime
-            .deliver(&message.conversation_id, recipient)
+        self.run(&message.conversation_id, recipient, WakeJob::Deliver)
             .await
-            .map_err(EffectFailure::from_source)
     }
 }
 
@@ -265,10 +399,8 @@ where
         agent: &AgentId,
         message: &BoundWorkspaceRenameMessage,
     ) -> Result<(), Self::Error> {
-        self.runtime
-            .deliver(message.draft().conversation(), agent)
+        self.run(message.draft().conversation(), agent, WakeJob::Deliver)
             .await
-            .map_err(EffectFailure::from_source)
     }
 }
 
@@ -283,10 +415,8 @@ where
         recipient: &AgentId,
         conversation: &ConversationId,
     ) -> Result<(), EffectFailure> {
-        self.runtime
-            .start_if_idle(conversation, recipient)
+        self.run(conversation, recipient, WakeJob::StartIfIdle)
             .await
-            .map_err(EffectFailure::from_source)
     }
 }
 
@@ -299,6 +429,34 @@ async fn wake_if_admitted(
     match outcome {
         InboxEnsureOutcome::Ready => wake.await,
         InboxEnsureOutcome::SkippedArchived => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+
+    fn key() -> LaneKey {
+        (
+            ConversationId::parse("c1").unwrap(),
+            AgentId::parse("a1").unwrap(),
+        )
+    }
+
+    #[test]
+    fn lane_runs_in_order_and_absorbs_only_a_waiting_deliver() {
+        let lanes = WakeLanes::default();
+        let key = key();
+        assert!(lanes.push(&key, WakeJob::Deliver));
+        assert_eq!(lanes.next(&key, false), Some(WakeJob::Deliver));
+        // The running deliver is not reused: it may have claimed before this message.
+        assert!(!lanes.push(&key, WakeJob::Deliver));
+        assert!(!lanes.push(&key, WakeJob::Deliver));
+        assert!(!lanes.push(&key, WakeJob::StartIfIdle));
+        assert_eq!(lanes.next(&key, true), Some(WakeJob::Deliver));
+        assert_eq!(lanes.next(&key, true), Some(WakeJob::StartIfIdle));
+        assert_eq!(lanes.next(&key, true), None);
+        assert!(lanes.push(&key, WakeJob::Start));
     }
 }
 

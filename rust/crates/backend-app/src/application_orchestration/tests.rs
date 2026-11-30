@@ -3752,7 +3752,6 @@ async fn dead_schedule_target_notifies_the_owner_home_and_keeps_original_failure
     }
     assert_eq!(notice_count, 2);
     assert_eq!(inbox_count, 2);
-    delivery_daemon.wait_for_deliveries(2).await;
     let notice_ids: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM messages WHERE conversation_id='homedmdeadtarget' \
          AND content LIKE 'Schedule % could not fire:%' ORDER BY seq",
@@ -3761,19 +3760,7 @@ async fn dead_schedule_target_notifies_the_owner_home_and_keeps_original_failure
     .await
     .unwrap();
     assert_eq!(notice_ids.len(), 2);
-    for message_id in notice_ids {
-        assert!(
-            delivery_daemon
-                .seen
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|command| command["params"]["text"]
-                    .as_str()
-                    .is_some_and(|text| text.contains(&message_id))),
-            "dead-target notice {message_id} must be claimed by a real runtime_deliver"
-        );
-    }
+    delivery_daemon.wait_for_messages(&notice_ids).await;
     pool.close().await;
     delivery_daemon.close().await;
     shutdown_tx.send(()).unwrap();
@@ -4051,7 +4038,6 @@ async fn membership_notice_and_channel_rename_create_real_runtime_inbox_custody(
     )
     .await;
     assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
-    delivery_daemon.wait_for_deliveries(2).await;
 
     let pool = SqlitePoolOptions::new()
         .connect(fixture.path.to_str().unwrap())
@@ -4074,19 +4060,8 @@ async fn membership_notice_and_channel_rename_create_real_runtime_inbox_custody(
         "membership and rename must each custody their own committed system message: {rows:?}"
     );
     assert_ne!(rows[0].1, rows[1].1);
-    for (_, message) in &rows {
-        assert!(
-            delivery_daemon
-                .seen
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|command| command["params"]["text"]
-                    .as_str()
-                    .is_some_and(|text| text.contains(message))),
-            "the real daemon dispatch must claim the exact membership/rename custody {message}"
-        );
-    }
+    let messages: Vec<String> = rows.iter().map(|(_, message)| message.clone()).collect();
+    delivery_daemon.wait_for_messages(&messages).await;
     let (latest_message_seq, main_head): (i64, i64) = sqlx::query_as(
         "SELECT c.latest_message_seq,h.latest_seq FROM conversations c \
          JOIN conversation_stream_heads h ON h.conversation_id=c.id \
@@ -10617,6 +10592,30 @@ impl AttachedDeliveryDaemon {
         })
         .await
         .unwrap_or_else(|_| panic!("expected {expected} real runtime_deliver commands"));
+    }
+
+    /// Waits until a `runtime_deliver` has carried each message. One deliver may
+    /// carry several, because wakes for one recipient are queued.
+    async fn wait_for_messages(&self, messages: &[String]) {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let seen = self.seen.lock().unwrap().clone();
+                let delivered = messages.iter().all(|message| {
+                    seen.iter().any(|command| {
+                        command["kind"] == "runtime_deliver"
+                            && command["params"]["text"]
+                                .as_str()
+                                .is_some_and(|text| text.contains(message.as_str()))
+                    })
+                });
+                if delivered {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("expected runtime_deliver to carry {messages:?}"));
     }
 
     async fn close(self) {

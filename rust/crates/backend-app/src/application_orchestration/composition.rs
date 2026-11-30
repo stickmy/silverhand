@@ -271,13 +271,13 @@ pub(super) async fn compose_after_audit(
     // and the hub the unread axis routes through are both `hub`, and this statement has no
     // hub argument that could name a second transport.
     let aftermath = hub.messaging_aftermath(
-        daemon_runtime.effects(),
+        daemon_runtime.effects().detached(),
         messaging_store.clone(),
         unread_read_model,
     );
     let lane_delivery = ConversationMessageDeliveryAdapter::new(
         lane_committed_message_ensure,
-        daemon_runtime.effects(),
+        daemon_runtime.effects().detached(),
     );
     let lane_effects = LaneEffects::new(
         hub.clone(),
