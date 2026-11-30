@@ -73,6 +73,8 @@ where
         .await
     {
         Ok(Some(user_id)) => {
+            // Fills the request diagnostic's `user_id`; a no-op outside that span.
+            tracing::Span::current().record("user_id", user_id.as_str());
             request.extensions_mut().insert(user_id);
             next.run(request).await
         }

@@ -14,7 +14,15 @@ impl Visit for Fields {
     fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
         if matches!(
             field.name(),
-            "request_id" | "method" | "route" | "completion" | "command" | "query_name" | "outcome"
+            "request_id"
+                | "method"
+                | "route"
+                | "user_agent"
+                | "user_id"
+                | "completion"
+                | "command"
+                | "query_name"
+                | "outcome"
         ) {
             self.0.insert(field.name().into(), value.into());
         }

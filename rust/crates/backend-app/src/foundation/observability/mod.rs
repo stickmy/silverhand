@@ -209,6 +209,21 @@ impl Drop for HttpObservation {
     }
 }
 
+/// The caller's User-Agent for diagnostics: bounded, printable ASCII only.
+fn user_agent(headers: &axum::http::HeaderMap) -> String {
+    headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| {
+            value
+                .chars()
+                .filter(|c| c.is_ascii_graphic() || *c == ' ')
+                .take(120)
+                .collect()
+        })
+        .unwrap_or_else(|| "none".into())
+}
+
 pub(crate) async fn observe_http(request: Request, next: Next) -> Response {
     let started = Instant::now();
     let method = match request.method().as_str() {
@@ -237,8 +252,10 @@ pub(crate) async fn observe_http(request: Request, next: Next) -> Response {
         std::process::id(),
         NEXT_REQUEST.fetch_add(1, Ordering::Relaxed)
     );
+    let user_agent = user_agent(request.headers());
     let span = tracing::info_span!(target: "silverhand::diagnostics", "http_request",
         request_id = request_id.as_str(), method, route = route.as_str(),
+        user_agent = user_agent.as_str(), user_id = tracing::field::Empty,
         status = tracing::field::Empty, handler_ms = tracing::field::Empty,
         body_ms = tracing::field::Empty, elapsed_ms = tracing::field::Empty,
         completion = tracing::field::Empty);
