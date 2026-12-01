@@ -1,4 +1,5 @@
 import Capacitor
+import SilverhandNative
 import UIKit
 
 @MainActor
@@ -35,6 +36,9 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
   /// One per pane showing a conversation, by draft key.
   private(set) var composers: [String: ComposerView] = [:]
   var onComposerEvent: (([String: Any]) -> Void)?
+  /// Native UIKit message stream per conversation pane, paired with `composers[key]`.
+  private(set) var messageStreams: [String: MessageStreamView] = [:]
+  var onMessageStreamEvent: (([String: Any]) -> Void)?
   private var composerTopLimit: CGFloat = 0
   let banner = BannerView()
   let toast = ToastView()
@@ -68,6 +72,24 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
   private var appliedBars: AppliedBars?
   /// The bars as an edge swipe found them, fading with the finger.
   private var swiping: [UIView] = []
+  private var currentBackProgress: CGFloat?
+  private var cancelSwipeAnimator: UIViewPropertyAnimator?
+  /// Active compact PageStack push/back transition coordinating native streams and composers.
+  private struct ActivePageTransition {
+    let id: Int
+    let kind: String
+    let from: CGFloat
+    let duration: TimeInterval
+    let startTime: CFTimeInterval
+    let outgoingStreamKeys: Set<String>
+    let outgoingComposerKeys: Set<String>
+    var animatedIncomingStreamKeys: Set<String> = []
+    var animatedIncomingComposerKeys: Set<String> = []
+    var overlay: UIView?
+    var animator: UIViewPropertyAnimator?
+  }
+  private var transitionSeq = 0
+  private var activeTransition: ActivePageTransition?
   /// The navigation bar's extent below the safe area, as last shown; the
   /// system bar's at first.
   private lazy var navigationBarHeight = UINavigationBar().sizeThatFits(view.bounds.size).height
@@ -246,8 +268,16 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
   /// the swipe with the bars back as they were.
   func setBackProgress(_ progress: CGFloat?) {
     guard let stack = selectedViewController as? UINavigationController else { return }
-    for composer in composers.values { composer.setBackProgress(progress) }
-    selectionBar.setBackProgress(progress)
+    currentBackProgress = progress
+    if progress != nil {
+      cancelSwipeAnimator?.stopAnimation(true)
+      cancelSwipeAnimator = nil
+    }
+    if progress != nil || activeTransition == nil {
+      for composer in composers.values { composer.setBackProgress(progress) }
+      for stream in messageStreams.values { stream.setBackProgress(progress) }
+      selectionBar.setBackProgress(progress)
+    }
     guard let progress else {
       endSwipe()
       return
@@ -258,6 +288,238 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
       pageBar.accessory.setSwipeHidden(true)
     }
     for image in swiping { image.alpha = 1 - min(1, max(0, progress)) }
+  }
+
+  private func handleStreamEdgeBack(_ pan: UIPanGestureRecognizer, stream: MessageStreamView) {
+    let width = max(1, stream.bounds.width)
+    let share = min(1, max(0, pan.translation(in: stream).x / width))
+
+    switch pan.state {
+    case .began:
+      cancelSwipeAnimator?.stopAnimation(true)
+      cancelSwipeAnimator = nil
+      editingComposer?.endEditing()
+      setBackProgress(share)
+      pageBar.onEvent?(["kind": "swipeProgress", "progress": Double(share)])
+
+    case .changed:
+      setBackProgress(share)
+      pageBar.onEvent?(["kind": "swipeProgress", "progress": Double(share)])
+
+    case .ended, .cancelled, .failed:
+      let velocityX = pan.velocity(in: stream).x
+      let commit = pan.state == .ended && (share > 0.5 || (velocityX > 300 && share > 0.05))
+      if commit {
+        setBackProgress(share)
+        pageBar.onEvent?(["kind": "swipeEnd", "commit": true, "progress": Double(share)])
+        return
+      }
+
+      let duration = UIAccessibility.isReduceMotionEnabled ? 0 : 0.38 * max(0.3, Double(share))
+      pageBar.onEvent?(["kind": "swipeEnd", "commit": false, "progress": Double(share)])
+      guard duration > 0, share > 0 else {
+        setBackProgress(nil)
+        return
+      }
+
+      for candidate in messageStreams.values {
+        candidate.animateCancelBack(fromShare: share, duration: duration)
+      }
+      for composer in composers.values {
+        composer.animateCancelBack(duration: duration)
+      }
+      let animator = UIViewPropertyAnimator(
+        duration: duration,
+        controlPoint1: CGPoint(x: 0.32, y: 0.72),
+        controlPoint2: CGPoint(x: 0, y: 1)
+      )
+      animator.addAnimations { [weak self] in
+        guard let self else { return }
+        self.selectionBar.transform = .identity
+        for image in self.swiping { image.alpha = 1 }
+      }
+      animator.addCompletion { [weak self] position in
+        guard let self else { return }
+        self.cancelSwipeAnimator = nil
+        if position == .end {
+          self.setBackProgress(nil)
+        }
+      }
+      cancelSwipeAnimator = animator
+      animator.startAnimation()
+
+    default:
+      break
+    }
+  }
+
+  /// Synchronizes native compact `MessageStreamView` and `ComposerView` overlays
+  /// with the web `PageStack` 380ms cubic-bezier `(0.32, 0.72, 0, 1)` slide.
+  func beginPageTransition(kind: String, from: CGFloat, duration: TimeInterval) {
+    cancelPageTransition()
+    cancelSwipeAnimator?.stopAnimation(true)
+    cancelSwipeAnimator = nil
+    currentBackProgress = nil
+    guard !UIAccessibility.isReduceMotionEnabled,
+          duration > 0,
+          kind == "push" || kind == "back",
+          let host = page(selectedIndex)
+    else { return }
+
+    let hostBounds = host.view.bounds
+    let width = hostBounds.width
+    let height = hostBounds.height
+    guard width > 0, height > 0 else { return }
+
+    let outgoingStreams = messageStreams.filter { _, stream in
+      stream.store.frame == nil && stream.store.visible && !stream.isHidden && stream.window != nil
+    }
+    let outgoingComposers = composers.filter { _, composer in
+      composer.state?.frame == nil && !composer.isHidden && composer.window != nil
+    }
+
+    transitionSeq += 1
+    let id = transitionSeq
+    var transition = ActivePageTransition(
+      id: id,
+      kind: kind,
+      from: min(1, max(0, from)),
+      duration: duration,
+      startTime: CACurrentMediaTime(),
+      outgoingStreamKeys: Set(outgoingStreams.keys),
+      outgoingComposerKeys: Set(outgoingComposers.keys)
+    )
+
+    if !outgoingStreams.isEmpty || !outgoingComposers.isEmpty {
+      let clampedFrom = transition.from
+      if kind == "push" {
+        let clipContainer = UIView(frame: hostBounds)
+        clipContainer.clipsToBounds = true
+        clipContainer.isUserInteractionEnabled = false
+
+        let innerWrap = UIView(frame: hostBounds)
+        innerWrap.isUserInteractionEnabled = false
+        clipContainer.addSubview(innerWrap)
+
+        for stream in outgoingStreams.values {
+          let savedTransform = stream.transform
+          stream.transform = .identity
+          if let snap = stream.snapshotView(afterScreenUpdates: false) {
+            snap.frame = stream.convert(stream.bounds, to: host.view)
+            innerWrap.addSubview(snap)
+          }
+          stream.transform = savedTransform
+          stream.isHidden = true
+        }
+        for composer in outgoingComposers.values {
+          let savedTransform = composer.transform
+          composer.transform = .identity
+          if let snap = composer.snapshotView(afterScreenUpdates: false) {
+            snap.frame = composer.convert(composer.bounds, to: host.view)
+            innerWrap.addSubview(snap)
+          }
+          composer.transform = savedTransform
+          composer.isHidden = true
+        }
+
+        host.view.insertSubview(clipContainer, aboveSubview: content.view)
+        if pageBar.accessory.superview === host.view {
+          host.view.bringSubviewToFront(pageBar.accessory)
+        }
+
+        let animator = UIViewPropertyAnimator(
+          duration: duration,
+          controlPoint1: CGPoint(x: 0.32, y: 0.72),
+          controlPoint2: CGPoint(x: 0, y: 1)
+        )
+        animator.addAnimations {
+          clipContainer.frame = CGRect(x: 0, y: 0, width: 0, height: height)
+          innerWrap.transform = CGAffineTransform(translationX: -width * 0.3, y: 0)
+        }
+        animator.addCompletion { [weak self] _ in
+          clipContainer.removeFromSuperview()
+          if self?.activeTransition?.id == id {
+            self?.activeTransition = nil
+          }
+        }
+        transition.overlay = clipContainer
+        transition.animator = animator
+        activeTransition = transition
+        animator.startAnimation()
+        return
+      } else {
+        let outgoingWrap = UIView(frame: hostBounds)
+        outgoingWrap.isUserInteractionEnabled = false
+
+        for stream in outgoingStreams.values {
+          stream.transform = .identity
+          if let snap = stream.snapshotView(afterScreenUpdates: false) {
+            snap.frame = stream.convert(stream.bounds, to: host.view)
+            outgoingWrap.addSubview(snap)
+          }
+          stream.clearTransitionVisuals()
+          stream.isHidden = true
+        }
+        for composer in outgoingComposers.values {
+          composer.transform = .identity
+          if let snap = composer.snapshotView(afterScreenUpdates: false) {
+            snap.frame = composer.convert(composer.bounds, to: host.view)
+            outgoingWrap.addSubview(snap)
+          }
+          composer.clearTransitionVisuals()
+          composer.isHidden = true
+        }
+
+        outgoingWrap.transform = CGAffineTransform(translationX: width * clampedFrom, y: 0)
+        host.view.insertSubview(outgoingWrap, aboveSubview: content.view)
+        if pageBar.accessory.superview === host.view {
+          host.view.bringSubviewToFront(pageBar.accessory)
+        }
+
+        let animator = UIViewPropertyAnimator(
+          duration: duration,
+          controlPoint1: CGPoint(x: 0.32, y: 0.72),
+          controlPoint2: CGPoint(x: 0, y: 1)
+        )
+        animator.addAnimations {
+          outgoingWrap.transform = CGAffineTransform(translationX: width, y: 0)
+        }
+        animator.addCompletion { [weak self] _ in
+          outgoingWrap.removeFromSuperview()
+          if self?.activeTransition?.id == id {
+            self?.activeTransition = nil
+          }
+        }
+        transition.overlay = outgoingWrap
+        transition.animator = animator
+        activeTransition = transition
+        animator.startAnimation()
+        return
+      }
+    }
+
+    // No outgoing native stream/composer (e.g. Chats -> Channel push or Search -> Channel back):
+    // hold the transition window briefly so incoming native overlays animate in lockstep.
+    activeTransition = transition
+    DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.05) { [weak self] in
+      if self?.activeTransition?.id == id {
+        self?.activeTransition = nil
+      }
+    }
+  }
+
+  private func cancelPageTransition() {
+    guard let current = activeTransition else { return }
+    activeTransition = nil
+    current.animator?.stopAnimation(true)
+    current.overlay?.removeFromSuperview()
+    for stream in messageStreams.values {
+      stream.clearTransitionVisuals()
+      stream.refreshVisibility()
+    }
+    for composer in composers.values {
+      composer.clearTransitionVisuals()
+    }
   }
 
   private func endSwipe() {
@@ -320,6 +582,9 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     toast.setTop(barsBottom)
     composerTopLimit = bottom + (pageBar.accessory.window == nil ? 0 : pageBar.accessory.height)
     for composer in composers.values { composer.topLimit = composerTopLimit }
+    for stream in messageStreams.values where !stream.isHidden {
+      stream.setTopClearance(barsBottom)
+    }
   }
 
   /// Draws `bars` into the page's navigation item. A page's bar keeps what
@@ -357,6 +622,8 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     if accessory.superview !== page.view {
       page.view.addSubview(accessory)
       accessory.rebuildGlass()
+    } else {
+      page.view.bringSubviewToFront(accessory)
     }
     let top = verticalBarEdge != nil ? verticalBarTop : stack.navigationBar.frame.maxY
     // Inside the page's side safe area, which holds a vertical bar on either
@@ -384,6 +651,12 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     content.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     host.view.insertSubview(content.view, at: 0)
     content.didMove(toParent: host)
+    for stream in messageStreams.values {
+      stream.install(in: host.view, aboveView: content.view)
+    }
+    if pageBar.accessory.superview === host.view {
+      host.view.bringSubviewToFront(pageBar.accessory)
+    }
   }
 
   /// The theme sets the whole shell's appearance, not the system's: the glass
@@ -434,6 +707,7 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
       banner.dismiss()
     }
     for composer in composers.values { composer.setBlocked(blocked) }
+    for stream in messageStreams.values { stream.setBlocked(blocked) }
     selectionBar.isHidden = blocked
     if let index = names.firstIndex(of: call.getString("tab") ?? ""), let host = page(index) {
       selectedIndex = index
@@ -476,7 +750,8 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
         guard let self, let host, host === self.page(self.selectedIndex),
           let root = self.content.webView?.scrollView
         else { return }
-        let scroller = self.mainScroller(in: root)
+        let activeStream = self.messageStreams.values.first { $0.store.frame == nil && !$0.isHidden }
+        let scroller: UIScrollView? = activeStream?.collectionView ?? self.mainScroller(in: root)
         host.setContentScrollView(self.visible ? scroller : nil, for: .bottom)
         // A declared header's bar dissolves the page's content as it scrolls
         // beneath it; the view tabs under the bar stay their own capsules,
@@ -520,6 +795,7 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     // composer is a page's own and leaves with it; only a lost session takes
     // it with the bars.
     removeComposer(key: nil)
+    removeMessageStream(key: nil)
     removeSelectionBar(key: nil)
     banner.dismiss()
     toast.dismiss()
@@ -673,20 +949,149 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
         composers[key] = nil
       }
     }
+    let wasHidden = composers[state.key]?.isHidden ?? true
     let composer = composers[state.key] ?? makeComposer()
     composers[state.key] = composer
     composer.install(in: view, area: pageArea)
     composer.setBlocked(blocked)
     composer.setSteppedAside(selectionBar.state != nil)
     composer.apply(state)
+    if state.frame == nil,
+       wasHidden,
+       !composer.isHidden,
+       var transition = activeTransition,
+       !transition.outgoingComposerKeys.contains(state.key),
+       !transition.animatedIncomingComposerKeys.contains(state.key)
+    {
+      let elapsed = max(0, CACurrentMediaTime() - transition.startTime)
+      if elapsed < min(0.25, transition.duration) {
+        transition.animatedIncomingComposerKeys.insert(state.key)
+        activeTransition = transition
+        let remaining = max(0.05, transition.duration - elapsed)
+        let frac = CGFloat(elapsed / max(0.001, transition.duration))
+        if transition.kind == "push" {
+          composer.animateSlideIn(fromShare: max(0, 1 - frac), duration: remaining)
+        } else {
+          let startShare = min(1, transition.from + frac * (1 - transition.from))
+          composer.animateRevealAsUnderlay(fromShare: startShare, duration: remaining)
+        }
+      }
+    }
   }
 
   private func makeComposer() -> ComposerView {
     let composer = ComposerView()
-    composer.onEvent = { [weak self] event in self?.onComposerEvent?(event) }
+    composer.onEvent = { [weak self] event in
+      if event["kind"] as? String == "metrics",
+         let key = event["key"] as? String,
+         let reserve = event["reserve"] as? CGFloat
+      {
+        self?.messageStreams[key]?.updateBottomClearance(reserve, animated: false)
+      }
+      self?.onComposerEvent?(event)
+    }
     composer.presenter = self
     composer.topLimit = composerTopLimit
     return composer
+  }
+
+  /// Applies an incremental sync patch for a native message stream pane.
+  /// Compact streams stay alive in `messageStreams` while hidden beneath pushed
+  /// pages (e.g. Channel under Thread) so returning preserves exact scroll state;
+  /// only `removeMessageStream(key:)` destroys them on React unmount.
+  func syncMessageStream(_ patch: MessageStreamSync) {
+    let wasVisible = messageStreams[patch.key]?.store.visible ?? false
+    let stream = messageStreams[patch.key] ?? makeMessageStream()
+    messageStreams[patch.key] = stream
+    // Install in the active page host right above `content.view`, keeping the
+    // navigation bar, page accessory (channel tabs), composer, selection bar,
+    // and tab bar visible and interactive above the stream.
+    if let host = page(selectedIndex) {
+      stream.install(in: host.view, aboveView: content.view)
+      if patch.visible {
+        for other in messageStreams.values where other !== stream && other.superview === host.view {
+          host.view.insertSubview(stream, aboveSubview: other)
+        }
+      }
+      if let overlay = activeTransition?.overlay, overlay.superview === host.view {
+        if activeTransition?.kind == "back" {
+          host.view.bringSubviewToFront(overlay)
+        } else if activeTransition?.kind == "push" && patch.visible {
+          host.view.insertSubview(stream, aboveSubview: overlay)
+        }
+      }
+      if pageBar.accessory.superview === host.view {
+        host.view.bringSubviewToFront(pageBar.accessory)
+      }
+      if stream.bounds.width <= 0 {
+        host.view.layoutIfNeeded()
+      }
+    }
+    if patch.visible {
+      stream.setTopClearance(barsBottom)
+    }
+    stream.setBlocked(blocked)
+    stream.apply(patch)
+    if patch.frame == nil, !patch.visible, patch.underlay == true, let progress = currentBackProgress {
+      stream.setBackProgress(progress)
+    }
+    if patch.frame == nil,
+       patch.visible,
+       !wasVisible,
+       var transition = activeTransition,
+       !transition.outgoingStreamKeys.contains(patch.key),
+       !transition.animatedIncomingStreamKeys.contains(patch.key)
+    {
+      let elapsed = max(0, CACurrentMediaTime() - transition.startTime)
+      if elapsed < min(0.25, transition.duration) {
+        transition.animatedIncomingStreamKeys.insert(patch.key)
+        activeTransition = transition
+        let remaining = max(0.05, transition.duration - elapsed)
+        let frac = CGFloat(elapsed / max(0.001, transition.duration))
+        if transition.kind == "push" {
+          stream.animateSlideIn(fromShare: max(0, 1 - frac), duration: remaining)
+        } else {
+          let startShare = min(1, transition.from + frac * (1 - transition.from))
+          stream.animateRevealAsUnderlay(fromShare: startShare, duration: remaining)
+        }
+      }
+    }
+    if patch.visible {
+      composers[patch.key]?.publishMetrics()
+      if patch.frame == nil {
+        observeContentScroll()
+      }
+    }
+  }
+
+  private func makeMessageStream() -> MessageStreamView {
+    let stream = MessageStreamView()
+    stream.onEvent = { [weak self] event in self?.onMessageStreamEvent?(event) }
+    stream.onTapBackground = { [weak self] pointInWindow in
+      guard let self else { return }
+      let pt = self.view.convert(pointInWindow, from: nil)
+      if self.editingComposer?.endsEditing(at: pt) == true {
+        self.editingComposer?.endEditing()
+      }
+    }
+    stream.canBeginEdgeBack = { [weak self] in
+      guard let self else { return false }
+      return !self.blocked && self.activeTransition == nil && self.pageBar.state?.back != nil
+    }
+    stream.onEdgeBack = { [weak self, weak stream] pan in
+      guard let self, let stream else { return }
+      self.handleStreamEdgeBack(pan, stream: stream)
+    }
+    stream.presenter = self
+    return stream
+  }
+
+  /// Removes the native message stream for `key`; without a key, every one.
+  func removeMessageStream(key: String?) {
+    for (candidate, stream) in messageStreams where key == nil || candidate == key {
+      stream.remove()
+      messageStreams[candidate] = nil
+    }
   }
 
   /// Removes the composer for draft `key`; without a key, every one.

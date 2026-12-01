@@ -49,6 +49,8 @@ import {
   shouldRemountForWindowReplacement,
 } from "@/features/conversation-shell/model/message-list-window";
 import { MessageScroller, type MessageScrollerHandle } from "./message-scroller";
+import { NativeMessageStream } from "./native-message-stream";
+import { getOptionalPlatform } from "@/platform";
 import { t, useLocale } from "@/lib/i18n";
 import dayjs from "dayjs";
 import { dayLabel } from "@/features/channels/day-label";
@@ -737,6 +739,8 @@ export function MessageList({
     [renderItem, itemKey, dayLabels],
   );
 
+  const nativeStream = getOptionalPlatform()?.messageStream;
+
   return (
     <ComposerTarget.Provider value={streamKey}>
       <div className="relative min-h-0 min-w-0 flex-1 flex flex-col">
@@ -757,7 +761,56 @@ export function MessageList({
           header={exportHeader}
         />
         <div ref={viewportRef} className="relative min-h-0 min-w-0 flex-1">
-          {isLoading ? (
+          {nativeStream ? (
+            <NativeMessageStream
+              stream={nativeStream}
+              streamKey={streamKey}
+              channelId={channelId}
+              workspaceId={workspaceId}
+              viewportRef={viewportRef}
+              controlRef={scrollerRef}
+              surfaceActive={surfaceActive}
+              isLoading={isLoading}
+              leadingMessage={leadingMessage}
+              items={items}
+              dayLabels={dayLabels}
+              authorContinuations={authorContinuations}
+              agentsById={agentsById}
+              agentsByName={agentsByName}
+              humansByName={humansByName}
+              channelsByName={channelsByName}
+              conversationRefsById={conversationRefsById}
+              replyCountsByRoot={replyCountsByRoot}
+              replySummariesByRoot={replySummariesByRoot}
+              threadUnreadByRoot={threadUnreadByRoot}
+              replyPreviewsByRoot={replyPreviewsByRoot}
+              viewer={viewer}
+              userResolver={userResolver}
+              actions={actions}
+              hasMoreBefore={hasMoreBefore}
+              isFetchingEarlier={isFetchingEarlier}
+              hasMoreAfter={hasMoreAfter}
+              isFetchingLater={isFetchingLater}
+              isAtTail={isAtTail}
+              hasNewerLiveGap={hasNewerLiveGap}
+              canReact={canReact}
+              canParticipate={canParticipate}
+              canMutateLinkedTask={canMutateLinkedTask}
+              flashedMessageId={flashedMessageId}
+              initialAnchor={initialAnchor}
+              onLoadEarlier={handleStartReached}
+              onLoadLater={handleEndReached}
+              onAtBottomChange={handleAtBottomChange}
+              onTopItemChange={handleTopItemChange}
+              onResetToLatest={onResetToLatest}
+              onOpenThread={onOpenThread}
+              onOpenChannelRef={rowOpenChannelRef}
+              onOpenConversationRef={rowOpenConversationRef}
+              onLocateMessage={rowLocateMessage}
+              onOpenAttachment={rowOpenAttachment}
+              emptyTitle={t("conversationShell.noMessagesYet")}
+            />
+          ) : isLoading ? (
             // Initial window fetch: the message skeleton (shared with the full-view
             // skeleton), so entering a channel reads the same as every other
             // conversation-loading surface. `absolute inset-0` fills this box.
@@ -816,7 +869,7 @@ export function MessageList({
             />
           )}
 
-          {isFetchingEarlier ? (
+          {!nativeStream && isFetchingEarlier ? (
             // Loading must not change the measured list header height: doing so
             // moves every message while the reader is waiting at the top.
             <div className="pointer-events-none absolute inset-x-0 top-[calc(var(--pane-chrome-height,0px)+12px)] flex justify-center motion-safe:animate-in motion-safe:fade-in-0">
@@ -827,7 +880,7 @@ export function MessageList({
             </div>
           ) : null}
 
-          {surfaceActive && (showScrollBottom || shouldResetToLatest) ? (
+          {!nativeStream && surfaceActive && (showScrollBottom || shouldResetToLatest) ? (
             <button
               type="button"
               data-scroll-bottom

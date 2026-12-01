@@ -9,6 +9,7 @@ import {
 } from "react";
 import { hasCollapsibleSidebar } from "./sidebar-slot";
 import type { AppSection } from "./nav-rail";
+import { useStreamCover } from "@/lib/stream-cover-scope";
 
 const CLOSE_DELAY_MS = 200;
 // How long a pointer may rest on another rail item, while it was heading for
@@ -64,6 +65,7 @@ export interface SidebarPeek {
  *  over once it rests or turns away. */
 export function useSidebarPeek(enabled: boolean): SidebarPeek {
   const [section, setSection] = useState<AppSection | null>(null);
+  useStreamCover(section !== null);
   const [mountedSection, setMountedSection] = useState<AppSection | null>(null);
   const timer = useRef<number | null>(null);
   const switchTimer = useRef<number | null>(null);

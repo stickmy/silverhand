@@ -16,6 +16,7 @@ import {
   UserIcon,
 } from "@/icons";
 import { iconMarkup } from "@/components/layout/native-page-bar";
+import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import { useCompactLayout } from "@/navigation/layout";
 import { usePageLive } from "@/navigation/page-stack";
 import { getPlatform } from "@/platform";
@@ -60,15 +61,7 @@ function usePaneFrame(
           : { left, width, bottom },
       );
     };
-    measure();
-    // A pane moves without resizing only when the window does.
-    const observer = new ResizeObserver(measure);
-    observer.observe(pane);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
+    return observePaneGeometry(pane, measure);
   }, [host, enabled, compact]);
 
   return compact ? null : frame;

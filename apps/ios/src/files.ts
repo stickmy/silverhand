@@ -21,6 +21,7 @@ export function createIOSFiles(bridge: NativeBridge): ClientPlatform["files"] {
           : { base64: encodeBytes(image.pngBytes) }),
         ...labels,
       }),
+    previewHtmlAttachment: (input) => bridge.previewHtml(input),
     openExternal: (url) => bridge.openExternal({ url }),
     saveAttachment: async ({ filename, bytes }) => {
       try {

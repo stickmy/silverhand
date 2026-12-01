@@ -32,8 +32,22 @@ enum NativeCopy {
   static var random: String { pick("Random", "随机") }
   static var reset: String { pick("Reset", "重置") }
   static var cancel: String { pick("Cancel", "取消") }
+  static var close: String { pick("Close", "关闭") }
+  static var share: String { pick("Share", "分享") }
+  static var collapse: String { pick("Collapse", "收起") }
   static var use: String { pick("Use", "使用") }
   static var none: String { pick("None", "无") }
+
+  static func taskStatus(_ status: String) -> String {
+    switch status {
+    case "todo": return pick("todo", "待办")
+    case "in_progress": return pick("in progress", "进行中")
+    case "in_review": return pick("in review", "待复核")
+    case "done": return pick("done", "已完成")
+    case "closed": return pick("closed", "已关闭")
+    default: return status
+    }
+  }
 
   static func avatarCategory(_ id: String) -> String {
     switch id {

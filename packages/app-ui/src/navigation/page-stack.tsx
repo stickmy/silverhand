@@ -3,6 +3,7 @@ import {
   memo,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -30,6 +31,7 @@ import {
 import { useLocale } from "@/lib/i18n";
 
 const PageLive = createContext(true);
+const PageUnder = createContext(false);
 
 /** Whether this subtree is the page on screen. A kept page stays mounted, so
  * its effects keep running: `PageStack` cuts off only its navigation, leave
@@ -38,6 +40,12 @@ const PageLive = createContext(true);
  * false. */
 export function usePageLive(): boolean {
   return useContext(PageLive);
+}
+
+/** True only while this kept page is directly beneath a top page being dragged
+ * off by an interactive edge swipe on compact layouts. */
+export function usePageUnder(): boolean {
+  return useContext(PageUnder);
 }
 
 type Kept = { location: Location; element: ReactNode };
@@ -79,6 +87,7 @@ export function PageStack({ children }: { children: ReactNode }) {
   const [transition, setTransition] = useState<Transition | null>(null);
   const [dragging, setDragging] = useState(false);
   const progress = useRef(0);
+  const cancelMoves = useRef<Animation[]>([]);
   const barSwipe = usePageBarSwipe();
 
   // The instance on screen keeps its React key when the width class changes.
@@ -141,6 +150,7 @@ export function PageStack({ children }: { children: ReactNode }) {
     const from = enter ? 1 : transition.from;
     const to = enter ? 0 : 1;
     const duration = DURATION * Math.max(0.3, Math.abs(to - from));
+    barSwipe?.transition(transition.kind, enter ? 0 : transition.from, duration);
     // The last frame holds until the commit that ends the transition, which
     // hides the page that left in the same paint.
     const options = { duration, easing: EASING, fill: "forwards" as const };
@@ -155,7 +165,7 @@ export function PageStack({ children }: { children: ReactNode }) {
     return () => {
       for (const move of moves) move.cancel();
     };
-  }, [transition]);
+  }, [transition, barSwipe]);
 
   // Back by edge swipe: the page follows the finger over the page beneath,
   // and Back runs once the finger lets go far or fast enough.
@@ -242,6 +252,88 @@ export function PageStack({ children }: { children: ReactNode }) {
     [compact, page, backPage, transition, driver, barSwipe],
   );
 
+  // Native overlays (such as MessageStreamView) cover WKWebView and intercept
+  // left-edge touches; they drive PageStack through the same progress/commit
+  // contract so web and native pages beneath track the finger in lockstep.
+  useEffect(() => {
+    if (!compact || !barSwipe) {
+      return;
+    }
+
+    const cancelPending = () => {
+      for (const anim of cancelMoves.current) {
+        anim.cancel();
+      }
+      cancelMoves.current = [];
+    };
+
+    barSwipe.setSwipeHandler({
+      onProgress: (share) => {
+        const top = frames.current.get(page);
+        const under = backPage ? frames.current.get(backPage) : undefined;
+        if (transition || modalScope.blocked || !top || !under) {
+          return;
+        }
+        cancelPending();
+        const clamped = Math.min(1, Math.max(0, share));
+        progress.current = clamped;
+        top.style.transform = slide(clamped);
+        under.style.transform = beneath(clamped);
+        setDragging(true);
+      },
+      onEnd: (commit, share) => {
+        const top = frames.current.get(page);
+        const under = backPage ? frames.current.get(backPage) : undefined;
+        const clamped = Math.min(1, Math.max(0, share));
+        cancelPending();
+        progress.current = clamped;
+        if (top) {
+          top.style.transform = "";
+        }
+        if (under) {
+          under.style.transform = "";
+        }
+
+        if (commit && driver.back()) {
+          setDragging(false);
+          barSwipe.swipeEnd(page);
+          return;
+        }
+
+        progress.current = 0;
+        if (commit) {
+          // A leave guard declined Back after native thought it committed.
+          barSwipe.swipeEnd(null);
+        }
+        if (top && under && !reducedMotion() && clamped > 0) {
+          const options = { duration: DURATION * Math.max(0.3, clamped), easing: EASING };
+          const moves = [
+            top.animate([{ transform: slide(clamped) }, { transform: slide(0) }], options),
+            under.animate([{ transform: beneath(clamped) }, { transform: beneath(0) }], options),
+          ];
+          cancelMoves.current = moves;
+          void moves[0]!.finished.then(
+            () => {
+              if (cancelMoves.current === moves) {
+                cancelMoves.current = [];
+                setDragging(false);
+              }
+            },
+            () => {},
+          );
+          return;
+        }
+
+        setDragging(false);
+      },
+    });
+
+    return () => {
+      cancelPending();
+      barSwipe.setSwipeHandler(null);
+    };
+  }, [compact, page, backPage, transition, driver, barSwipe]);
+
   // One keyed list in both widths, so the page on screen keeps its instance
   // when the width class changes. Map order is creation order, so a kept page
   // never moves in the DOM; a moved node would lose its scroll position.
@@ -262,6 +354,7 @@ export function PageStack({ children }: { children: ReactNode }) {
             location={live ? location : entry.location}
             navigationType={live ? navigationType : ("POP" as NavigationType)}
             live={live}
+            under={compact && dragging && id === shownPair?.under}
             shown={live || id === shownPair?.top || id === shownPair?.under}
             raised={id === shownPair?.top}
             stacked={compact}
@@ -295,6 +388,7 @@ const PageFrame = memo(function PageFrame({
   location,
   navigationType,
   live,
+  under,
   shown,
   raised,
   stacked,
@@ -305,6 +399,7 @@ const PageFrame = memo(function PageFrame({
   location: Location;
   navigationType: NavigationType;
   live: boolean;
+  under: boolean;
   shown: boolean;
   raised: boolean;
   stacked: boolean;
@@ -352,7 +447,9 @@ const PageFrame = memo(function PageFrame({
       <NavigationContext.Provider value={driver}>
         <NavigationReaderContext.Provider value={reader}>
           <PageLive.Provider value={live}>
-            <LocationContext.Provider value={value}>{children}</LocationContext.Provider>
+            <PageUnder.Provider value={under}>
+              <LocationContext.Provider value={value}>{children}</LocationContext.Provider>
+            </PageUnder.Provider>
           </PageLive.Provider>
         </NavigationReaderContext.Provider>
       </NavigationContext.Provider>

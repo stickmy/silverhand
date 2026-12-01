@@ -344,13 +344,141 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
   }
 
+  private var transitionAnimator: UIViewPropertyAnimator?
+  private var revealMask: CALayer?
+
+  func clearTransitionVisuals() {
+    transitionAnimator?.stopAnimation(true)
+    transitionAnimator = nil
+    layer.removeAllAnimations()
+    revealMask?.removeAllAnimations()
+    layer.mask = nil
+    revealMask = nil
+    transform = .identity
+    picker.transform = .identity
+    activity.transform = .identity
+  }
+
+  func animateSlideIn(fromShare: CGFloat, duration: TimeInterval) {
+    guard state?.frame == nil, let width = superview?.bounds.width, width > 0 else { return }
+    clearTransitionVisuals()
+    let clamped = min(1, max(0, fromShare))
+    let start = CGAffineTransform(translationX: width * clamped, y: 0)
+    transform = start
+    picker.transform = start
+    activity.transform = start
+    let animator = UIViewPropertyAnimator(
+      duration: duration,
+      controlPoint1: CGPoint(x: 0.32, y: 0.72),
+      controlPoint2: CGPoint(x: 0, y: 1)
+    )
+    animator.addAnimations { [weak self] in
+      self?.transform = .identity
+      self?.picker.transform = .identity
+      self?.activity.transform = .identity
+    }
+    animator.addCompletion { [weak self] _ in
+      self?.transform = .identity
+      self?.picker.transform = .identity
+      self?.activity.transform = .identity
+      self?.transitionAnimator = nil
+    }
+    transitionAnimator = animator
+    animator.startAnimation()
+  }
+
+  func animateRevealAsUnderlay(fromShare: CGFloat, duration: TimeInterval) {
+    guard state?.frame == nil, let parent = superview else { return }
+    parent.layoutIfNeeded()
+    let screenWidth = parent.bounds.width
+    guard screenWidth > 0, bounds.width > 0, bounds.height > 0 else { return }
+    clearTransitionVisuals()
+
+    let p0 = min(1, max(0, fromShare))
+    let startTx = -screenWidth * 0.3 * (1 - p0)
+    let startVisibleRightInSelf = max(0, min(bounds.width, screenWidth * p0 - (frame.minX + startTx)))
+
+    let startTransform = CGAffineTransform(translationX: startTx, y: 0)
+    transform = startTransform
+    picker.transform = startTransform
+    activity.transform = startTransform
+
+    let mask = CALayer()
+    mask.backgroundColor = UIColor.black.cgColor
+    mask.anchorPoint = .zero
+    mask.position = .zero
+    mask.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height)
+    layer.mask = mask
+    revealMask = mask
+
+    let timing = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
+    let clipAnim = CABasicAnimation(keyPath: "bounds.size.width")
+    clipAnim.fromValue = startVisibleRightInSelf
+    clipAnim.toValue = bounds.width
+    clipAnim.duration = duration
+    clipAnim.timingFunction = timing
+    mask.add(clipAnim, forKey: "revealClip")
+
+    let animator = UIViewPropertyAnimator(
+      duration: duration,
+      controlPoint1: CGPoint(x: 0.32, y: 0.72),
+      controlPoint2: CGPoint(x: 0, y: 1)
+    )
+    animator.addAnimations { [weak self] in
+      self?.transform = .identity
+      self?.picker.transform = .identity
+      self?.activity.transform = .identity
+    }
+    animator.addCompletion { [weak self] _ in
+      guard let self else { return }
+      self.transform = .identity
+      self.picker.transform = .identity
+      self.activity.transform = .identity
+      if self.layer.mask === mask {
+        self.layer.mask = nil
+      }
+      if self.revealMask === mask {
+        self.revealMask = nil
+      }
+      self.transitionAnimator = nil
+    }
+    transitionAnimator = animator
+    animator.startAnimation()
+  }
+
   /// An edge swipe carries the page, and the composer with it, `progress`
   /// of the way off; nil puts it back.
   func setBackProgress(_ progress: CGFloat?) {
+    guard progress != nil else {
+      clearTransitionVisuals()
+      return
+    }
     let share = min(1, max(0, progress ?? 0))
     transform = CGAffineTransform(translationX: (superview?.bounds.width ?? 0) * share, y: 0)
     picker.transform = transform
     activity.transform = transform
+  }
+
+  func animateCancelBack(duration: TimeInterval) {
+    transitionAnimator?.stopAnimation(true)
+    let animator = UIViewPropertyAnimator(
+      duration: duration,
+      controlPoint1: CGPoint(x: 0.32, y: 0.72),
+      controlPoint2: CGPoint(x: 0, y: 1)
+    )
+    animator.addAnimations { [weak self] in
+      self?.transform = .identity
+      self?.picker.transform = .identity
+      self?.activity.transform = .identity
+    }
+    animator.addCompletion { [weak self] _ in
+      self?.transform = .identity
+      self?.picker.transform = .identity
+      self?.activity.transform = .identity
+      self?.transitionAnimator = nil
+    }
+    transitionAnimator = animator
+    animator.startAnimation()
   }
 
   /// A web modal covers the page; native chrome cannot sit under its

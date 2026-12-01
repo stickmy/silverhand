@@ -34,6 +34,7 @@ import { AuthorAvatarView } from "@/features/messages/components/author-avatar-v
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
 import { useAuthorAvatarObjectUrls } from "@/features/messages/hooks/author-avatar-hooks";
 import { cn } from "@/lib/cn";
+import { useStreamCover } from "@/lib/stream-cover-scope";
 import { useAgents } from "@/features/agents/hooks/hooks";
 import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
 import { useDirectPairs } from "@/features/direct-pairs/hooks";
@@ -79,6 +80,7 @@ const filterTabs = (): Array<{ value: FilterKind; label: string }> => [
  */
 export function TitlebarSearch({ nav }: { nav: TitlebarSearchNav }): JSX.Element {
   const [open, setOpen] = useState(false);
+  useStreamCover(open);
   const search = useTitlebarSearchModel(nav, () => setOpen(false));
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -187,6 +189,8 @@ export function NativeTitlebarSearch({
       void listening.then((remove) => remove());
     };
   }, [titlebar, setQuery]);
+
+  useStreamCover(open);
 
   return (
     <Popover.Root

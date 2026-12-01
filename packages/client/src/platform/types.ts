@@ -122,6 +122,15 @@ export interface FileCapability {
     shareLabel: string;
     closeLabel: string;
   }): Promise<{ shared: boolean }>;
+  /** Shows an HTML attachment in an isolated native WebView sheet (nonPersistent
+   *  data store + CSP). Resolves when the sheet closes. */
+  previewHtmlAttachment?(input: {
+    attachmentId: string;
+    html: string;
+    title: string;
+    closeLabel: string;
+    shareLabel: string;
+  }): Promise<void>;
   savePngExport?(input: {
     pngBytes: Uint8Array;
     suggestedName: string;
@@ -376,6 +385,7 @@ export interface ClientPlatform {
   titlebar?: TitlebarCapability;
   pageBar?: PageBarCapability;
   composer?: ComposerCapability;
+  messageStream?: MessageStreamCapability;
   selectionBar?: SelectionBarCapability;
   banner?: BannerCapability;
   toast?: ToastCapability;
@@ -510,7 +520,9 @@ export type PageBarEvent =
   | { kind: "tab"; id: string }
   | { kind: "closeTab"; id: string }
   | { kind: "moveTab"; id: string; to: number }
-  | { kind: "addTab"; id: string };
+  | { kind: "addTab"; id: string }
+  | { kind: "swipeProgress"; progress: number }
+  | { kind: "swipeEnd"; commit: boolean; progress: number };
 /** A native navigation bar for the compact page header. The page owns state and behaviour. */
 export interface PageBarCapability {
   /** Shows the bar with this state; null removes it. */
@@ -518,6 +530,8 @@ export interface PageBarCapability {
   /** How far an edge swipe has carried the page off screen, from 0 to 1; the
    * bar fades with it. Null ends the swipe, after any bar synced before it. */
   backProgress(progress: number | null): Promise<void>;
+  /** Synchronizes native overlay streams and composers with a compact PageStack push/back slide. */
+  transition?(input: { kind: "push" | "back"; from: number; durationMs: number }): Promise<void>;
   subscribe(handler: (event: PageBarEvent) => void): Promise<() => void>;
 }
 /** An item of the composer's add menu. With `pick`, native runs that system
@@ -699,4 +713,298 @@ export interface NavigationCapability {
   avatar(base64?: string): Promise<void>;
   reset(session: string): Promise<void>;
   subscribe(handler: (intent: NativeNavigationIntent) => void): Promise<() => void>;
+}
+
+/** Native message stream contract (compact + wide multi-pane). Web owns all data,
+ *  convergence, pagination, permissions, and i18n; native parses raw Markdown via
+ *  swift-markdown on a background queue and drives UICollectionView scrolling and
+ *  same-frame keyboard clearance. */
+export interface StreamFrame {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface MessageStreamPalette {
+  dark: boolean;
+  background: string;
+  elevated: string;
+  border: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  ownBubble: string;
+  ownText: string;
+  otherSurface: string;
+  accent: string;
+  danger: string;
+  highlightFlash: string;
+}
+
+export interface StreamScrollCommand {
+  kind: "bottom" | "row";
+  animated?: boolean;
+  id?: string;
+  align?: "start" | "center";
+  flash?: boolean;
+}
+
+export interface StreamEdges {
+  hasMoreBefore: boolean;
+  loadingBefore: boolean;
+  hasMoreAfter: boolean;
+  loadingAfter: boolean;
+  isAtTail: boolean;
+  hasNewerLiveGap: boolean;
+  jumpToLatestLabel: string;
+}
+
+export interface StreamSelectionState {
+  active: boolean;
+  selectedIds: string[];
+}
+
+export interface StreamEmptyState {
+  title: string;
+  description?: string;
+}
+
+export interface StreamAuthor {
+  kind: "human" | "agent" | "system";
+  id: string;
+  handle: string;
+  displayName: string;
+  avatarPath?: string;
+  fallbackGlyph?: string;
+}
+
+export interface StreamMentionRef {
+  kind: "human" | "agent";
+  id: string;
+  label: string;
+}
+
+export interface StreamChannelRef {
+  id: string;
+  title: string;
+}
+
+export interface StreamTaskRef {
+  id: string;
+  number: number;
+  title: string;
+  status: string;
+  statusColor: string;
+}
+
+export interface StreamLocatorRef {
+  kind: "workspace" | "channel" | "direct_pair";
+  label: string;
+  clickable: boolean;
+}
+
+export interface StreamMessageRefs {
+  mentions?: Record<string, StreamMentionRef>;
+  channels?: Record<string, StreamChannelRef>;
+  conversations?: Record<string, StreamChannelRef>;
+  tasks?: Record<string, StreamTaskRef>;
+  locators?: Record<string, StreamLocatorRef>;
+}
+
+export interface StreamAttachmentItem {
+  id: string;
+  kind: "image" | "html" | "file";
+  filename: string;
+  sizeLabel: string;
+  mimeType?: string;
+  width?: number;
+  height?: number;
+  downloadPath: string;
+}
+
+export interface StreamReactionItem {
+  emoji: string;
+  count: number;
+  reacted: boolean;
+}
+
+export interface StreamLinkedTask {
+  id: string;
+  number: number;
+  title: string;
+  status: string;
+  statusColor: string;
+  assigneeName?: string;
+  canMutate: boolean;
+}
+
+export interface StreamOptionItem {
+  id: string;
+  label: string;
+  selected: boolean;
+  count?: number;
+}
+
+export interface StreamMessageOptions {
+  multi: boolean;
+  disabled: boolean;
+  items: StreamOptionItem[];
+  otherLabel?: string;
+  otherPlaceholder?: string;
+  answeredOther?: string;
+  answererLabel?: string;
+  submitLabel?: string;
+  withdrawLabel?: string;
+  canWithdraw: boolean;
+}
+
+export interface StreamThreadReplyPreviewLine {
+  messageId: string;
+  authorName: string;
+  authorAvatarPath?: string;
+  excerpt?: string;
+  attachmentLabel?: string;
+}
+
+export interface StreamThreadSummary {
+  rootMessageId: string;
+  firstUnreadMessageId?: string;
+  countLabel: string;
+  unreadLabel?: string;
+  lastReplyLabel?: string;
+  unread: boolean;
+  participantAvatarPaths: string[];
+  previews?: StreamThreadReplyPreviewLine[];
+}
+
+export interface StreamReplyPreview {
+  authorName: string;
+  excerpt: string;
+  targetMessageId: string;
+}
+
+export interface StreamMessageData {
+  messageId: string;
+  clientId?: string;
+  state: "committed" | "pending" | "failed";
+  failedLabel?: string;
+  retryLabel?: string;
+  isOwn: boolean;
+  grouped: boolean;
+  author: StreamAuthor;
+  timeLabel: string;
+  editedLabel?: string;
+  content: string;
+  taskReferences: "resolve" | "raw";
+  refs: StreamMessageRefs;
+  attachments?: StreamAttachmentItem[];
+  reactions?: StreamReactionItem[];
+  linkedTask?: StreamLinkedTask;
+  options?: StreamMessageOptions;
+  threadSummary?: StreamThreadSummary;
+  replyPreview?: StreamReplyPreview;
+}
+
+export interface StreamSystemAction {
+  kind: "task" | "message" | "channel" | "conversation" | "author";
+  id: string;
+  authorKind?: "human" | "agent";
+}
+
+export interface StreamSystemSegment {
+  text: string;
+  tone?: "muted" | "primary" | "badge";
+  badgeColor?: string;
+  action?: StreamSystemAction;
+}
+
+export interface StreamTaskEventLine {
+  cubeKind: string;
+  cubeColor: string;
+  taskNumberLabel: string;
+  taskTitle?: string;
+  metaText?: string;
+  degradedMetaText?: string;
+  taskId?: string;
+}
+
+export interface StreamSystemRowData {
+  layout: "inline" | "info";
+  segments: StreamSystemSegment[];
+  timeLabel?: string;
+  taskEvent?: StreamTaskEventLine;
+}
+
+export interface StreamActivityClusterData {
+  rows: StreamSystemRowData[];
+}
+
+export interface StreamRowSnapshot {
+  kind: "day_divider" | "unread_divider" | "message" | "system_row" | "activity_cluster";
+  id: string;
+  rowHash?: string;
+  label?: string;
+  message?: StreamMessageData;
+  systemRow?: StreamSystemRowData;
+  cluster?: StreamActivityClusterData;
+}
+
+export interface MessageStreamSync {
+  key: string;
+  revision: number;
+  frame: StreamFrame | null;
+  visible: boolean;
+  underlay?: boolean;
+  restAt: "bottom" | "top";
+  palette: MessageStreamPalette;
+  order?: string[];
+  upserts?: StreamRowSnapshot[];
+  removes?: string[];
+  scroll?: StreamScrollCommand;
+  edges: StreamEdges;
+  selection?: StreamSelectionState;
+  loading?: boolean;
+  empty?: StreamEmptyState;
+}
+
+export type MessageStreamEvent =
+  | { kind: "reachTop"; key: string }
+  | { kind: "reachBottom"; key: string }
+  | { kind: "atBottomChange"; key: string; atBottom: boolean }
+  | { kind: "topRowChange"; key: string; rowId: string }
+  | { kind: "jumpToLatest"; key: string }
+  | { kind: "longPress"; key: string; messageId: string; x: number; y: number }
+  | { kind: "tapAuthorName"; key: string; handle: string }
+  | { kind: "tapAuthorAvatar"; key: string; authorKind: "human" | "agent"; id: string }
+  | {
+      kind: "tapRef";
+      key: string;
+      refKind: "mention" | "channel" | "conv" | "task" | "locator" | "url";
+      id: string;
+    }
+  | { kind: "tapAttachment"; key: string; messageId: string; attachmentId: string }
+  | { kind: "tapReaction"; key: string; messageId: string; emoji: string }
+  | { kind: "tapLinkedTask"; key: string; taskId: string }
+  | { kind: "tapLinkedTaskStatus"; key: string; taskId: string; status: string }
+  | { kind: "tapOption"; key: string; messageId: string; optionId: string }
+  | {
+      kind: "submitOptions";
+      key: string;
+      messageId: string;
+      optionIds: string[];
+      other?: string | null;
+    }
+  | { kind: "withdrawAnswer"; key: string; messageId: string }
+  | { kind: "tapThreadSummary"; key: string; rootMessageId: string; jumpToMessageId?: string }
+  | { kind: "tapLocateMessage"; key: string; messageId: string }
+  | { kind: "toggleSelect"; key: string; messageId: string }
+  | { kind: "retryPending"; key: string; clientId: string }
+  | { kind: "copyCode"; key: string; text: string };
+
+export interface MessageStreamCapability {
+  sync(patch: MessageStreamSync): Promise<void>;
+  remove(key: string): Promise<void>;
+  presentTextSelection?(input: { text: string; title: string; closeLabel: string }): Promise<void>;
+  subscribe(handler: (event: MessageStreamEvent) => void): Promise<() => void>;
 }

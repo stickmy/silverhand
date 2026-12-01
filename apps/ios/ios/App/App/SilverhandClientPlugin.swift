@@ -13,7 +13,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "upload",
     "openSocket", "sendSocket", "closeSocket", "openExternal", "appVersion",
     "navigationSync", "navigationReset",
-    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "pageBarBackProgress", "composerSync", "composerRemove", "composerSetText", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "contextMenuAvailable", "contextMenuShow",
+    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "pageBarBackProgress", "pageBarTransition", "composerSync", "composerRemove", "composerSetText", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "contextMenuAvailable", "contextMenuShow",
   ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
   @MainActor private var session: ClientSession?
@@ -285,8 +285,13 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     let client = try ClientSession(defaultServerURL: getConfig().getString("defaultServerURL"))
     client.onSocket = { [weak self] event in self?.notifyListeners("socket", data: event) }
     client.onInvalidated = { [weak self] in
+      SilverhandMediaCache.shared.clearMemory()
       self?.navigationHost?.invalidate()
       self?.notifyListeners("sessionInvalidated", data: [:])
+    }
+    SilverhandMediaCache.shared.download = { [weak self] path in
+      guard let self else { throw URLError(.cancelled) }
+      return try await self.client().download(path: path)
     }
     session = client
     return client
@@ -315,6 +320,89 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
   @MainActor private func bindNavigationEvents(to host: SilverhandNavigationController) {
     host.onIntent = { [weak self] intent in self?.notifyListeners("navigation", data: intent) }
     host.onComposerEvent = { [weak self] event in self?.notifyListeners("composer", data: event) }
+    host.onMessageStreamEvent = { [weak self] event in self?.notifyListeners("messageStream", data: event) }
+  }
+
+  @objc public func messageStreamSync(_ call: CAPPluginCall) {
+    guard let patchObj = call.getObject("patch"),
+          let data = try? JSONSerialization.data(withJSONObject: patchObj),
+          let patch = try? JSONDecoder().decode(MessageStreamSync.self, from: data)
+    else {
+      call.reject("Invalid message stream patch")
+      return
+    }
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        if let host = self.navigationHost {
+          self.bindNavigationEvents(to: host)
+          if SilverhandMediaCache.shared.download == nil {
+            SilverhandMediaCache.shared.download = { [weak self] path in
+              guard let self else { throw URLError(.cancelled) }
+              return try await self.client().download(path: path)
+            }
+          }
+          host.syncMessageStream(patch)
+        }
+        call.resolve()
+      }
+    }
+  }
+
+  @objc public func messageStreamRemove(_ call: CAPPluginCall) {
+    let key = call.getString("key")
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.removeMessageStream(key: key)
+        call.resolve()
+      }
+    }
+  }
+
+  @objc public func messageStreamSelectText(_ call: CAPPluginCall) {
+    let text = call.getString("text") ?? ""
+    let title = call.getString("title") ?? ""
+    let closeLabel = call.getString("closeLabel") ?? "Close"
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        guard let host = self.navigationHost ?? self.bridge?.viewController,
+              host.view.window != nil,
+              host.presentedViewController == nil
+        else {
+          call.reject("Unable to present text selection")
+          return
+        }
+        TextSelectionSheetController.present(text: text, title: title, closeLabel: closeLabel, from: host) {
+          call.resolve()
+        }
+      }
+    }
+  }
+
+  @objc public func previewHtml(_ call: CAPPluginCall) {
+    let html = call.getString("html") ?? ""
+    let title = call.getString("title") ?? ""
+    let closeLabel = call.getString("closeLabel") ?? "Close"
+    let shareLabel = call.getString("shareLabel") ?? "Share"
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        guard let host = self.navigationHost ?? self.bridge?.viewController,
+              host.view.window != nil,
+              host.presentedViewController == nil
+        else {
+          call.reject("Unable to present HTML preview")
+          return
+        }
+        HtmlAttachmentPreviewController.present(
+          html: html,
+          title: title,
+          closeLabel: closeLabel,
+          shareLabel: shareLabel,
+          from: host
+        ) {
+          call.resolve()
+        }
+      }
+    }
   }
 
   @objc public func setLocale(_ call: CAPPluginCall) {
@@ -480,9 +568,11 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
           left: CGFloat($0["left"] as? Double ?? 0), width: CGFloat($0["width"] as? Double ?? 0),
           bottom: CGFloat($0["bottom"] as? Double ?? 0))
       })
-    Task { @MainActor [self] in
-      navigationHost?.showComposer(next)
-      call.resolve()
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.showComposer(next)
+        call.resolve()
+      }
     }
   }
   @objc public func selectionBarSync(_ call: CAPPluginCall) {
@@ -561,9 +651,11 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
   }
   @objc public func composerRemove(_ call: CAPPluginCall) {
     let key = call.getString("key")
-    Task { @MainActor in
-      navigationHost?.removeComposer(key: key)
-      call.resolve()
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.removeComposer(key: key)
+        call.resolve()
+      }
     }
   }
   @objc public func composerSetText(_ call: CAPPluginCall) {
@@ -578,9 +670,26 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
   }
   @objc public func pageBarBackProgress(_ call: CAPPluginCall) {
     let progress = call.getDouble("progress").map { CGFloat($0) }
-    Task { @MainActor in
-      navigationHost?.setBackProgress(progress)
-      call.resolve()
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.setBackProgress(progress)
+        call.resolve()
+      }
+    }
+  }
+  @objc public func pageBarTransition(_ call: CAPPluginCall) {
+    let kind = call.getString("kind") ?? ""
+    let from = CGFloat(call.getDouble("from") ?? 0)
+    let durationMs = call.getDouble("durationMs") ?? 380
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.beginPageTransition(
+          kind: kind,
+          from: from,
+          duration: max(0, durationMs) / 1000.0
+        )
+        call.resolve()
+      }
     }
   }
   @objc public func titlebarEndSearch(_ call: CAPPluginCall) {

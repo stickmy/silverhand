@@ -1,0 +1,93 @@
+{
+  "textCases": [
+    {
+      "name": "basic mention, channel, task, conv, bare task",
+      "taskReferences": "resolve",
+      "input": "Hi @Norman check #ui-polish #task:42 #conv:lY_h5dxpzoCmDkpn and #128",
+      "expected": [
+        { "kind": "text", "value": "Hi " },
+        { "kind": "mention", "id": "Norman", "text": "@Norman" },
+        { "kind": "text", "value": " check " },
+        { "kind": "channel", "id": "ui-polish", "text": "#ui-polish" },
+        { "kind": "text", "value": " " },
+        { "kind": "task", "id": "42", "text": "#task:42" },
+        { "kind": "text", "value": " " },
+        { "kind": "conv", "id": "lY_h5dxpzoCmDkpn", "text": "#conv:lY_h5dxpzoCmDkpn" },
+        { "kind": "text", "value": " and " },
+        { "kind": "bare_task", "id": "128", "text": "#128" }
+      ]
+    },
+    {
+      "name": "slash-separated live refs allowed, bare path rejected",
+      "taskReferences": "resolve",
+      "input": "See #task:317/#task:318 and /@bob and a/@alice and page#anchor and me@example.com",
+      "expected": [
+        { "kind": "text", "value": "See " },
+        { "kind": "task", "id": "317", "text": "#task:317" },
+        { "kind": "text", "value": "/" },
+        { "kind": "task", "id": "318", "text": "#task:318" },
+        { "kind": "text", "value": " and /@bob and a/@alice and page#anchor and me@example.com" }
+      ]
+    },
+    {
+      "name": "bare #1..#10 stay plain text while #11+ and #task:1..#task:10 resolve",
+      "taskReferences": "resolve",
+      "input": "Steps #1 #2 #10 stay text, #11 and #task:1 and #task:10 resolve",
+      "expected": [
+        { "kind": "text", "value": "Steps #1 #2 #10 stay text, " },
+        { "kind": "bare_task", "id": "11", "text": "#11" },
+        { "kind": "text", "value": " and " },
+        { "kind": "task", "id": "1", "text": "#task:1" },
+        { "kind": "text", "value": " and " },
+        { "kind": "task", "id": "10", "text": "#task:10" },
+        { "kind": "text", "value": " resolve" }
+      ]
+    },
+    {
+      "name": "malformed typed sigils fail closed without falling back to channel",
+      "taskReferences": "resolve",
+      "input": "#task:0 #task:01 #task:12abc #conv:short #conv:tooLongId1234567890",
+      "expected": [
+        { "kind": "text", "value": "#task:0 #task:01 #task:12abc #conv:short #conv:tooLongId1234567890" }
+      ]
+    },
+    {
+      "name": "taskReferences raw keeps task refs literal while keeping mentions and channels",
+      "taskReferences": "raw",
+      "input": "@shiki #task:42 #128 #general",
+      "expected": [
+        { "kind": "mention", "id": "shiki", "text": "@shiki" },
+        { "kind": "text", "value": " #task:42 #128 " },
+        { "kind": "channel", "id": "general", "text": "#general" }
+      ]
+    },
+    {
+      "name": "Chinese punctuation boundaries allow refs",
+      "taskReferences": "resolve",
+      "input": "请@Norman看下（#task:3171），同步#general。",
+      "expected": [
+        { "kind": "text", "value": "请" },
+        { "kind": "mention", "id": "Norman", "text": "@Norman" },
+        { "kind": "text", "value": "看下（" },
+        { "kind": "task", "id": "3171", "text": "#task:3171" },
+        { "kind": "text", "value": "），同步" },
+        { "kind": "channel", "id": "general", "text": "#general" },
+        { "kind": "text", "value": "。" }
+      ]
+    }
+  ],
+  "markdownCases": [
+    {
+      "name": "code spans, fenced code, and explicit links are skipped; bare silverhand autolinks accepted",
+      "taskReferences": "resolve",
+      "input": "Ping <silverhand://agent/Norman> and [spoof](silverhand://agent/Norman) and `<silverhand://agent/Norman>` and `@bob` and [#foo](https://example.com) and <silverhand://workspace/silverhand/ui%20polish>",
+      "expectedAutolinks": [
+        "silverhand://agent/Norman",
+        "silverhand://workspace/silverhand/ui%20polish"
+      ],
+      "expectedInertDestinations": [
+        "silverhand://agent/Norman"
+      ]
+    }
+  ]
+}

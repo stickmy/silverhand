@@ -59,6 +59,7 @@ export function createIOSPageBar(bridge: NativeBridge): NonNullable<ClientPlatfo
       }
     },
     backProgress: (progress) => bridge.pageBarBackProgress({ progress }),
+    transition: (input) => bridge.pageBarTransition(input),
     subscribe: async (handler) => {
       const listener = await bridge.addListener("pageBar", handler);
       return () => {

@@ -201,12 +201,12 @@ export function MessageContextMenu({
   );
 }
 
-type MenuAction = { id: string; label: string; Icon: IconComponent; run: () => void };
+export type MenuAction = { id: string; label: string; Icon: IconComponent; run: () => void };
 
 /** The message's actions in two groups: what the viewer does with the message
  * itself (reply, save, follow), then taking its content out (select, copy,
  * share). One list for the web menu and the native one. */
-function menuSections({
+export function menuSections({
   replyInThread,
   selectText,
   saved,

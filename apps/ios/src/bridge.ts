@@ -7,6 +7,8 @@ import type {
   ToastNotice,
   ComposerEvent,
   ComposerState,
+  MessageStreamEvent,
+  MessageStreamSync,
   ContextMenu,
   ContextMenuChoice,
   TitlebarEvent,
@@ -54,10 +56,33 @@ export interface NativeBridge {
    * PNG. A null state removes it. */
   pageBar(input: { state: PageBarState | null }): Promise<void>;
   pageBarBackProgress(input: { progress: number | null }): Promise<void>;
+  pageBarTransition(input: {
+    kind: "push" | "back";
+    from: number;
+    durationMs: number;
+  }): Promise<void>;
   /** The compact composer; menu and picker icons are base64 PNG. */
   composerSync(input: { state: ComposerState }): Promise<void>;
   /** Removes the composer if it shows draft `key`; without a key, whatever it shows. */
   composerRemove(input: { key?: string }): Promise<void>;
+  /** Incremental sync for one native message stream pane. */
+  messageStreamSync(input: { patch: MessageStreamSync }): Promise<void>;
+  /** Removes the native message stream for pane `key`. */
+  messageStreamRemove(input: { key?: string }): Promise<void>;
+  /** Shows a read-only selectable native text sheet for partial text selection. */
+  messageStreamSelectText(input: {
+    text: string;
+    title: string;
+    closeLabel: string;
+  }): Promise<void>;
+  /** Shows an HTML attachment in an isolated native WKWebView sheet. */
+  previewHtml(input: {
+    attachmentId: string;
+    html: string;
+    title: string;
+    closeLabel: string;
+    shareLabel: string;
+  }): Promise<void>;
   /** The compact message-selection bar, in the composer's place. */
   selectionBarSync(input: { state: SelectionBarState }): Promise<void>;
   /** Removes the selection bar if it shows pane `key`. */
@@ -147,6 +172,10 @@ export interface NativeBridge {
   addListener(
     event: "composer",
     handler: (event: ComposerEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: "messageStream",
+    handler: (event: MessageStreamEvent) => void,
   ): Promise<PluginListenerHandle>;
   addListener(
     event: "selectionBar",

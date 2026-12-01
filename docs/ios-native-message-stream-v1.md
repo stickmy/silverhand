@@ -423,7 +423,7 @@ export interface MessageStreamCapability {
 
 ---
 
-## 8. 实施前待确认项
+## 8. 实施前已确认项
 
-1. **iPad 接妙控键盘/触控板时的 hover 快捷操作条**：原生消息行是否只需支持右键/长按弹出 `SilverhandContextMenu`（最简洁），还是需要额外用 `UIHoverGestureRecognizer` 在原生 cell 上画桌面同款 hover 快捷条？
-2. **Phase 1 开发期切换方式**：直接替换 iOS 默认消息流逐步补全，还是在 Phase 1–2 完成全部富卡片前先挂一个设置/编译开关（待 Phase 2 全功能齐备再设为默认）？
+1. **iPad 接妙控键盘/触控板交互**：不做原生 hover 快捷操作条，iPad 上统一通过右键 / 长按触发 `SilverhandContextMenu`（`UIContextMenuInteraction` 原生零延迟支持）。
+2. **发布切换策略**：不引入过渡期编译/设置开关；在独立 worktree 中完成 Phase 0–3 全部功能与自查后统一交真机验收。

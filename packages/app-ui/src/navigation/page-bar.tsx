@@ -22,9 +22,16 @@ export type PageBarDeclaration = Omit<PageBarState, "back">;
 /** A declaration, or `"none"` for no bar. */
 export type PageBarClaim = PageBarDeclaration | "none";
 export type PageBarHandlers = {
-  [K in Exclude<PageBarEvent["kind"], "back">]?: (
+  [K in Exclude<PageBarEvent["kind"], "back" | "swipeProgress" | "swipeEnd">]?: (
     event: Extract<PageBarEvent, { kind: K }>,
   ) => void;
+};
+
+/** Drives the web PageStack when a native overlay (e.g. MessageStreamView) owns
+ * the left-edge back gesture on compact layouts. */
+export type NativeSwipeHandler = {
+  onProgress: (progress: number) => void;
+  onEnd: (commit: boolean, progress: number) => void;
 };
 
 type Claim = { bar: PageBarDeclaration | null; handlers: () => PageBarHandlers };
@@ -40,6 +47,7 @@ export class PageBarHub {
   private sent = "null";
   private synced: Promise<void> = Promise.resolve();
   private swipeLeft: string | null = null;
+  private swipeHandler: NativeSwipeHandler | null = null;
   private navigation = { canBack: false, page: null as string | null, back: () => {} };
 
   constructor(
@@ -64,9 +72,18 @@ export class PageBarHub {
     this.navigation = navigation;
   }
 
+  setSwipeHandler(handler: NativeSwipeHandler | null): void {
+    this.swipeHandler = handler;
+  }
+
   /** An edge swipe carries the page `share` of the way off; the bar fades with it. */
   swipeProgress(share: number): void {
     void this.bar.backProgress(share).catch(() => {});
+  }
+
+  /** Synchronizes native overlays with a compact PageStack push or back slide. */
+  transition(kind: "push" | "back", from: number, durationMs: number): void {
+    void this.bar.transition?.({ kind, from, durationMs }).catch(() => {});
   }
 
   /** The finger let go. After Back from `left`, the fade ends once the next
@@ -112,6 +129,14 @@ export class PageBarHub {
   dispatch(event: PageBarEvent): void {
     if (event.kind === "back") {
       this.navigation.back();
+      return;
+    }
+    if (event.kind === "swipeProgress") {
+      this.swipeHandler?.onProgress(event.progress);
+      return;
+    }
+    if (event.kind === "swipeEnd") {
+      this.swipeHandler?.onEnd(event.commit, event.progress);
       return;
     }
     const handler = this.standing()?.handlers()[event.kind] as
