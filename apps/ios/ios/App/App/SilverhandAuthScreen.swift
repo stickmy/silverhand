@@ -383,6 +383,15 @@ struct WelcomeView: View {
   @State private var technical = false
   @Environment(\.horizontalSizeClass) private var sizeClass
 
+  // Matches `--bg-message-bubble`: near-black on light surfaces (`#09090b`) and
+  // an elevated neutral gray on dark (`#55575c`).
+  private static let ownBubbleFill = UIColor { traits in
+    if traits.userInterfaceStyle == .dark {
+      return UIColor(red: 0x55 / 255, green: 0x57 / 255, blue: 0x5c / 255, alpha: 1)
+    }
+    return UIColor(red: 0x09 / 255, green: 0x09 / 255, blue: 0x0b / 255, alpha: 1)
+  }
+
   var body: some View {
     if let state = model.state {
       Group {
@@ -499,7 +508,7 @@ struct WelcomeView: View {
         .foregroundColor(.white)
         .padding(.vertical, 9)
         .padding(.horizontal, 13)
-        .background(Bubble(own: true).fill(Color(UIColor.systemBlue)))
+        .background(Bubble(own: true).fill(Color(Self.ownBubbleFill)))
         .frame(maxWidth: .infinity, alignment: .trailing)
         .arriving(shown > state.messages.count)
 
@@ -543,7 +552,6 @@ struct WelcomeView: View {
         .padding(.bottom, 32)
         .accessibilityAddTraits(.isHeader)
 
-      // Ink rather than the accent: blue belongs to the viewer's own bubble above.
       VStack(spacing: 10) {
         action(state.logInLabel, primary: true, enabled: state.enabled) {
           model.send(["kind": "open", "sheet": "login"])

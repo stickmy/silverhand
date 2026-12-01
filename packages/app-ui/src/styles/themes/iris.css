@@ -143,6 +143,7 @@
   --chip-radius: 6px;
   --message-framed-border: rgba(var(--shadow-base), 0.14);
   --message-framed-bg: color-mix(in oklab, var(--accent) 6%, transparent);
+  --bg-message-bubble: #09090b;
   --message-bubble-radius: var(--card-radius);
   --pill-radius: 9999px;
   --thread-preview-bg: var(--chip-bg);

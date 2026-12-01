@@ -151,8 +151,6 @@
      the pane edge: 26px with a mouse, 16px (the iOS margin) on touch, which
      has no hover. */
   --message-list-gutter: 16px;
-  /* The own bubble is the same blue in every theme (shiki: iMessage). */
-  --bg-message-bubble: #007aff;
   --text-faint: color-mix(in oklab, var(--text-muted) 75%, transparent);
 }
 

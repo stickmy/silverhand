@@ -158,6 +158,7 @@
   --chip-bg: rgba(13, 12, 11, 0.06);
   --chip-bg-hover: rgba(13, 12, 11, 0.12);
   --chip-radius: 0;
+  --bg-message-bubble: #09090b;
   --message-bubble-radius: 0;
   --pill-radius: 0;
   --thread-preview-bg: oklab(0 0 0 / 0.03);

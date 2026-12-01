@@ -164,6 +164,7 @@
   --chip-bg: rgba(22, 25, 29, 0.06);
   --chip-bg-hover: rgba(22, 25, 29, 0.1);
   --chip-radius: 8px;
+  --bg-message-bubble: #09090b;
   --message-bubble-radius: var(--card-radius);
   --pill-radius: 9999px;
   --message-framed-border: rgba(var(--shadow-base), 0.16);

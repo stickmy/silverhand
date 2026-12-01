@@ -493,11 +493,6 @@
   color: var(--text-muted);
 }
 
-/* The in-review hue is the own bubble's fill, so that cube turns white there. */
-[data-own-bubble] [data-task-ref][data-task-ref-tone="in_review"] [data-task-ref-cube] {
-  background-color: #fff;
-}
-
 @keyframes msg-jump-flash {
   0%,
   100% {
@@ -522,9 +517,10 @@
   background-color: var(--search-hit-bg-active, #ffde5c);
 }
 
-/* The own bubble is a saturated fill, so everything written inside it is
-   re-inked white: the theme's ink, accent and reference colours would vanish
-   into the blue or fight it. Code blocks keep their own island ground. */
+/* The own bubble is a dark monochrome fill in every theme, so foreground
+   tokens inside it are re-inked white (including neutral task-ref cubes so
+   dark-ink themes like Poster stay legible). Code blocks keep their own
+   island ground. */
 [data-own-bubble] {
   --text-primary: #fff;
   --text-secondary: rgb(255 255 255 / 0.85);
@@ -538,6 +534,8 @@
   --border: rgb(255 255 255 / 0.5);
   --border-subtle: rgb(255 255 255 / 0.3);
   --bg-elevated: rgb(255 255 255 / 0.12);
+  --task-status-todo-solid: rgb(255 255 255 / 0.7);
+  --task-status-closed-solid: rgb(255 255 255 / 0.7);
   color: #fff;
 }
 [data-own-bubble] .markdown-body a,

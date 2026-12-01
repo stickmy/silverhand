@@ -142,6 +142,7 @@
   --chip-bg-hover: rgba(255, 255, 255, 0.12);
   --chip-radius: 4px;
   --workspace-icon-fg: var(--bg-base);
+  --bg-message-bubble: #55575c;
   --message-bubble-radius: var(--card-radius);
   --message-framed-border: rgba(255, 255, 255, 0.26);
   --message-framed-bg: color-mix(in oklab, var(--accent) 10%, transparent);
