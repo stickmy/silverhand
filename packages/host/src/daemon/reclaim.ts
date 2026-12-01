@@ -105,6 +105,7 @@ export type ReclaimResult =
 
 export class ReclaimFailLoudlyError extends Error {
   readonly code = 'reclaim_fail_loudly';
+
   constructor(readonly result: Extract<ReclaimResult, { action: 'fail_loudly' }>) {
     super(`kill-and-reclaim refused (check=${result.check}, pid=${result.pid}): ${result.detail}`);
   }

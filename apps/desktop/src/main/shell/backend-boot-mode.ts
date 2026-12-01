@@ -115,6 +115,7 @@ export function decideBackendBootMode(input: DecideBackendBootModeInput): Backen
 export class ProfileUnusableError extends Error {
   readonly profileUrl: string;
   readonly classifyMessage: string;
+
   constructor(decision: Extract<BackendBootMode, { mode: "profile_invalid" }>) {
     super(
       `A server connection profile is present but the boot-time URL ` +
@@ -138,6 +139,7 @@ export class ProfileUnusableError extends Error {
 
 export class RemoteOnlyServerProfileRequiredError extends Error {
   readonly reason: string;
+
   constructor(reason: string) {
     super(
       `This Silverhand Desktop package was built as remote-only, but no ` +

@@ -12,6 +12,7 @@ export class EmbeddedBackendOwner {
   get signal(): AbortSignal {
     return this.abort.signal;
   }
+
   get isStopping(): boolean {
     return this.stopped;
   }

@@ -20,12 +20,15 @@
     "package:dir": "./scripts/package.sh --dir",
     "smoke:embedded-backend": "./packages/cli/node_modules/.bin/tsx scripts/smoke-embedded-rust-backend.mts",
     "clean": "pnpm -r exec rm -rf dist node_modules/.cache",
+    "lint": "eslint --cache --cache-strategy content --cache-location .cache/eslint packages/*/src apps/*/src",
+    "lint:fix": "eslint --fix packages/*/src apps/*/src",
     "lint:frontend": "eslint --cache --cache-strategy content --cache-location .cache/eslint-frontend packages/app-ui/src apps/desktop/src/renderer apps/ios/src",
     "perf:client": "node scripts/client-performance/run.mjs",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check"
   },
   "devDependencies": {
+    "@stylistic/eslint-plugin": "6.0.1",
     "@types/node": "^22.7.5",
     "@typescript-eslint/parser": "8.73.0",
     "esbuild": "^0.28.0",

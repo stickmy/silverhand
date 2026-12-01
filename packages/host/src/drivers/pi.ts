@@ -54,6 +54,7 @@ export class PiDriver implements Driver {
   private extensionPath = '';
 
   readonly minimumVersion = '1.0.0';
+
   buildArgs(ctx: DriverSpawnContext): string[] {
     this.sessionId = ctx.cliSessionId ?? randomUUID();
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(this.sessionId)) {
@@ -78,13 +79,16 @@ export class PiDriver implements Driver {
       ...(ctx.reasoningEffort ? ['--thinking', ctx.reasoningEffort] : []),
     ];
   }
+
   applyEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     return { ...env, NO_COLOR: '1' };
   }
+
   bindIO(io: DriverIO): void {
     this.io = io;
     this.send('get_state', {}, 'init');
   }
+
   private frame(type: string, fields: Frame = {}, purpose = type): string {
     // Bound diagnostic correlation; eviction never triggers retries or settlement.
     if (this.pending.size >= 256) this.pending.delete(this.pending.keys().next().value!);
@@ -92,6 +96,7 @@ export class PiDriver implements Driver {
     this.pending.set(id, purpose);
     return JSON.stringify({ id, type, ...fields });
   }
+
   private send(type: string, fields: Frame = {}, purpose = type): void {
     void this.io!.writeLine(this.frame(type, fields, purpose)).catch(() => {
       this.ready = false;
@@ -103,9 +108,11 @@ export class PiDriver implements Driver {
       });
     });
   }
+
   readyToEncode(): boolean {
     return this.ready && !this.compacting && !this.stopping;
   }
+
   encodeStdinMessage(
     content: string,
     _session: string | null,
@@ -115,10 +122,12 @@ export class PiDriver implements Driver {
     const message = `/${DELIVER_COMMAND} ${JSON.stringify({ uuid: opts.payloadUuid, content })}`;
     return this.frame('prompt', { message, streamingBehavior: 'steer' });
   }
+
   encodeInterruptControl(): string {
     this.stopping = true;
     return this.frame('clear_queue') + '\n' + this.frame('abort');
   }
+
   classifyInitProgress(line: string): 'protocol_ready' | 'session_ready' | null {
     try {
       const f = JSON.parse(line);
@@ -127,6 +136,7 @@ export class PiDriver implements Driver {
       return null;
     }
   }
+
   parseLine(line: string): ParsedEvent[] {
     const events = this.errors.splice(0);
     let f: Frame;
@@ -331,6 +341,7 @@ export class PiDriver implements Driver {
     }
     return events;
   }
+
   private toolCall(events: ParsedEvent[], id: unknown, name: unknown, input: unknown): void {
     if (typeof id !== 'string' || !id || typeof name !== 'string' || !name || this.calls.has(id))
       return;

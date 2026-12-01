@@ -13,6 +13,7 @@
  */
 export class WorkspaceIdSegmentError extends Error {
   readonly code = 'invalid_path' as const;
+
   constructor(message: string) {
     super(message);
     this.name = 'WorkspaceIdSegmentError';

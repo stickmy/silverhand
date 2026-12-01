@@ -26,15 +26,18 @@ const KEPT_PER_TAB = 8;
 /** Library histories own the entries; the Router and address bar project the active entry. */
 export class NavigationStore {
   readonly session = crypto.randomUUID();
+
   get active() {
     return !this.disposed;
   }
+
   private histories: Record<MainTab, MemoryHistory>;
   private tab: MainTab;
   private listeners = new Set<() => void>();
   private revision = 0;
   private disposed = false;
   private snapshot!: ReturnType<NavigationStore["read"]>;
+
   constructor(url: string) {
     this.tab = mainTab(url) ?? "chat";
     this.histories = Object.fromEntries(
@@ -55,9 +58,11 @@ export class NavigationStore {
     for (const history of Object.values(this.histories)) history.listen(() => this.publish());
     this.snapshot = this.read();
   }
+
   private get history() {
     return this.histories[this.tab];
   }
+
   private read() {
     const location = this.history.location;
     const fallback = parentUrl(urlOf(location));
@@ -74,12 +79,14 @@ export class NavigationStore {
       canBack: this.history.index > 0 || fallback !== null,
     };
   }
+
   private publish() {
     if (this.disposed) return;
     this.revision++;
     this.snapshot = this.read();
     this.listeners.forEach((listener) => listener());
   }
+
   getSnapshot = () => this.snapshot;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);

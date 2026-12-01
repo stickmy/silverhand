@@ -7,6 +7,7 @@ export class ModalScope {
   get blocked() {
     return this.owners.size > 0;
   }
+
   get version() {
     return this.revision;
   }

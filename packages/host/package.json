@@ -18,6 +18,8 @@
   "scripts": {
     "fmt": "oxfmt .",
     "fmt:check": "oxfmt --check .",
+    "lint": "eslint src",
+    "lint:fix": "eslint --fix src",
     "typecheck": "tsc --noEmit",
     "build": "tsc && esbuild src/daemon/entry.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/daemon.js --minify=${SILVERHAND_MINIFY:-false} --banner:js='import{createRequire}from\"node:module\";const require=createRequire(import.meta.url);'",
     "test": "vitest run",

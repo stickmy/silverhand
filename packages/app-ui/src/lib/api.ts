@@ -33,6 +33,7 @@ export class ApiError extends Error {
   readonly status: number;
   readonly statusText: string;
   readonly body: string;
+
   constructor(
     status: number,
     statusText: string,

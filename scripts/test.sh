@@ -12,12 +12,21 @@ case "${1:-}" in
   --scope) scope="${2:?--scope requires a package}"; shift 2 ;;
   --scope=*) scope="${1#--scope=}"; shift ;;
 esac
-if [[ "$scope" == all || "$scope" == app-ui ]]; then
+if [[ "$scope" == all ]]; then
+  pnpm lint
+elif [[ "$scope" == app-ui ]]; then
   pnpm lint:frontend
 fi
 if [[ "$scope" != all ]]; then
   for known in "${PACKAGES[@]}"; do
     if [[ "$known" == "$scope" ]]; then
+      if [[ "$scope" != app-ui ]]; then
+        if [[ -d "packages/$scope/src" ]]; then
+          pnpm exec eslint --cache --cache-strategy content --cache-location ".cache/eslint-$scope" "packages/$scope/src"
+        elif [[ -d "apps/$scope/src" ]]; then
+          pnpm exec eslint --cache --cache-strategy content --cache-location ".cache/eslint-$scope" "apps/$scope/src"
+        fi
+      fi
       pnpm --filter "@silverhand/$scope" fmt:check
       exec pnpm --filter "@silverhand/$scope" test "$@"
     fi

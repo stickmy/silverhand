@@ -120,21 +120,27 @@ export class GrokDriver implements Driver {
   applyEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     return { ...env, NO_COLOR: '1' };
   }
+
   bindIO(io: DriverIO): void {
     this.acp.bindIO(io);
   }
+
   readyToEncode(): boolean {
     return this.acp.readyToEncode();
   }
+
   encodeStdinMessage(content: string): string | null {
     return this.acp.encodeStdinMessage(content);
   }
+
   encodeInterruptControl(): string | null {
     return this.acp.encodeInterruptControl();
   }
+
   parseLine(line: string) {
     return this.acp.parseLine(line);
   }
+
   classifyInitProgress(line: string) {
     return this.acp.classifyInitProgress(line);
   }
