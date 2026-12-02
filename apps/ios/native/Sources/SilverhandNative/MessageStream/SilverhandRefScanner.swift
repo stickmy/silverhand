@@ -162,7 +162,9 @@ public enum SilverhandRefScanner {
   /// - Preceded by `/`: allowed only when immediately preceded by another live ref
   /// - Otherwise: allowed iff preceding UTF-16 unit is not ASCII `\w` (`[A-Za-z0-9_]`)
   private static func canStartRef(ns: NSString, index: Int, lastRefEnd: Int) -> Bool {
-    if index == 0 { return true }
+    if index == 0 {
+      return true
+    }
     let prev = ns.character(at: index - 1)
     if prev == 0x2F { // '/'
       return lastRefEnd == index - 1

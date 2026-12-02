@@ -23,14 +23,15 @@ final class MessageStreamViewportTests: XCTestCase {
       jumpToLatestLabel: "Latest")
   }
 
-  private func messageRows(count: Int) throws -> [StreamRowSnapshot] {
+  private func messageRows(count: Int, prose: String = "") throws -> [StreamRowSnapshot] {
     try (0..<count).map { index in
       let id = String(index)
       let message: [String: Any] = [
         "messageId": id, "state": "committed", "isOwn": false, "grouped": false,
         "author": ["kind": "human", "id": "u", "handle": "u", "displayName": "User"],
         "timeLabel": "12:00", "taskReferences": "resolve", "refs": [:],
-        "content": "Message " + id + "\n\n| A | B |\n|---|---|\n| 中文 | 🌱 |\n\n```swift\nlet id = "
+        "content": "Message " + id + prose
+          + "\n\n| A | B |\n|---|---|\n| 中文 | 🌱 |\n\n```swift\nlet id = "
           + id + "\n```",
       ]
       let data = try JSONSerialization.data(withJSONObject: message)
@@ -141,7 +142,9 @@ final class MessageStreamViewportTests: XCTestCase {
         content: markdown, refs: .init(), resolveTasks: false)
       let layout = BodyLayout.make(blocks: blocks, width: 300, env: environment, options: .init())
       var callbacks = MessageCellCallbacks()
-      callbacks.onCopyCode = { source in copies.append(value + ":" + source) }
+      callbacks.onCopyCode = { source in
+        copies.append(value + ":" + source)
+      }
       body.apply(layout, theme: theme, hairline: 1 / 3, callbacks: callbacks)
     }
 
@@ -158,7 +161,9 @@ final class MessageStreamViewportTests: XCTestCase {
 
   func testWebBridgeRequestsSnapshotWhenContentBaseIsStale() async throws {
     func webView(in view: UIView) -> WKWebView? {
-      if let web = view as? WKWebView { return web }
+      if let web = view as? WKWebView {
+        return web
+      }
       return view.subviews.lazy.compactMap { webView(in: $0) }.first
     }
 
@@ -193,6 +198,109 @@ final class MessageStreamViewportTests: XCTestCase {
       script, arguments: ["key": UUID().uuidString], in: nil, contentWorld: .page)
     let values = try XCTUnwrap(response as? [NSNumber])
     XCTAssertEqual(values, [1, true, 2])
+  }
+
+  func testTallBodiesDrawThroughTilesAndShortOnesDoNot() throws {
+    let theme = StreamTheme(palette: palette)
+    let environment = StreamLayoutEnvironment(theme: theme, fonts: .coreText, scale: 3)
+    let body = BodyView(frame: .zero)
+
+    func show(_ markdown: String) throws -> StreamCanvasView {
+      let blocks = MessageMarkdownEngine.parse(
+        content: markdown, refs: .init(), resolveTasks: false)
+      let layout = BodyLayout.make(blocks: blocks, width: 300, env: environment, options: .init())
+      body.frame = CGRect(origin: .zero, size: BodyView.extent(of: layout))
+      body.apply(layout, theme: theme, hairline: 1 / 3, callbacks: MessageCellCallbacks())
+      let canvas = try XCTUnwrap(body.subviews.compactMap { $0 as? StreamCanvasView }.first)
+      canvas.layoutIfNeeded()
+      return canvas
+    }
+
+    let tall = (0..<1500).map { "Paragraph line " + String($0) }.joined(separator: "\n\n")
+    let tallCanvas = try show(tall)
+    XCTAssertGreaterThan(tallCanvas.bounds.height, 20_000)
+    XCTAssertTrue(tallCanvas.isTiled)
+
+    // A reused cell showing a short message goes back to one plain bitmap.
+    let shortCanvas = try show("Short message")
+    XCTAssertTrue(shortCanvas === tallCanvas)
+    XCTAssertFalse(shortCanvas.isTiled)
+  }
+
+  func testCanvasTilingThresholds() {
+    XCTAssertFalse(StreamCanvasView.needsTiling(CGSize(width: 360, height: 1200), scale: 3))
+    XCTAssertTrue(StreamCanvasView.needsTiling(CGSize(width: 360, height: 1400), scale: 3))
+    // A single unwrapped code line can be short but far too wide for one texture.
+    XCTAssertTrue(StreamCanvasView.needsTiling(CGSize(width: 1600, height: 20), scale: 3))
+  }
+
+  func testWidthChangeRelaysOutAndKeepsTheBottom() async throws {
+    let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 720))
+    let stream = MessageStreamView(key: "width")
+    stream.install(in: host, aboveView: nil)
+    stream.applyLayout(.init(key: "width", frame: nil, visible: true))
+    host.layoutIfNeeded()
+
+    // Prose that wraps differently at the two widths.
+    let prose = " " + String(repeating: "wrapping words change height with width ", count: 6)
+    let rows = try messageRows(count: 240, prose: prose)
+    XCTAssertTrue(
+      stream.applyContent(
+        .init(
+          key: "width", base: 0, revision: 1,
+          chrome: .init(restAt: .bottom, palette: palette, edges: tailEdges),
+          order: rows.map(\.id), upserts: rows)))
+    try await waitUntilDisplayed(stream, count: rows.count)
+    let list = stream.collectionView
+    let narrowHeight = list.contentSize.height
+
+    host.frame.size.width = 700
+    host.layoutIfNeeded()
+    // Wider rows are shorter; the content shrinks once every batch has landed.
+    var settledHeight: CGFloat?
+    for _ in 0..<300 {
+      try await Task.sleep(nanoseconds: 20_000_000)
+      list.layoutIfNeeded()
+      let height = list.contentSize.height
+      if height < narrowHeight - 1, height == settledHeight {
+        break
+      }
+      settledHeight = height < narrowHeight - 1 ? height : nil
+    }
+    XCTAssertNotNil(settledHeight)
+    let distance =
+      list.contentSize.height + list.adjustedContentInset.bottom
+      - list.bounds.height - list.contentOffset.y
+    XCTAssertEqual(distance, 0, accuracy: 1)
+    for cell in list.visibleCells {
+      XCTAssertEqual(cell.bounds.width, 700, accuracy: 0.5)
+    }
+  }
+
+  func testHidingTheNavigationBarViewKeepsPageLayout() throws {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    let page = UIViewController()
+    let navigation = UINavigationController(rootViewController: page)
+    window.rootViewController = navigation
+    window.isHidden = false
+    defer {
+      window.isHidden = true
+    }
+    window.layoutIfNeeded()
+    let top = page.view.safeAreaInsets.top
+
+    // The edge-swipe path hides the bar view itself while an image of it fades.
+    navigation.navigationBar.isHidden = true
+    window.layoutIfNeeded()
+    XCTAssertFalse(navigation.isNavigationBarHidden)
+    XCTAssertEqual(page.view.safeAreaInsets.top, top, accuracy: 0.5)
+
+    navigation.navigationBar.isHidden = navigation.isNavigationBarHidden
+    window.layoutIfNeeded()
+    XCTAssertFalse(navigation.navigationBar.isHidden)
+    XCTAssertEqual(page.view.safeAreaInsets.top, top, accuracy: 0.5)
   }
 
   private func waitUntilDisplayed(_ stream: MessageStreamView, count: Int) async throws {

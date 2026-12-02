@@ -132,10 +132,16 @@ final class MessageStreamTests: XCTestCase {
     )
     let blocks = MessageMarkdownEngine.parse(content: md, refs: refs, resolveTasks: true)
     XCTAssertEqual(blocks.count, 7)
-    if case let .heading(level, _) = blocks[0] { XCTAssertEqual(level, 2) } else { XCTFail("Expected heading") }
+    if case let .heading(level, _) = blocks[0] {
+      XCTAssertEqual(level, 2)
+    } else {
+      XCTFail("Expected heading")
+    }
     if case let .paragraph(runs) = blocks[1] {
       XCTAssertTrue(runs.contains(where: {
-        if case let .chip(.task, id, _, _, true) = $0 { return id == "t42" }
+        if case let .chip(.task, id, _, _, true) = $0 {
+          return id == "t42"
+        }
         return false
       }))
       // Unresolved bare #999 demotes to plain text
@@ -143,7 +149,12 @@ final class MessageStreamTests: XCTestCase {
     } else {
       XCTFail("Expected paragraph")
     }
-    if case .blockquote = blocks[2] {} else { XCTFail("Expected blockquote") }
+    switch blocks[2] {
+    case .blockquote:
+      break
+    default:
+      XCTFail("Expected blockquote")
+    }
     if case let .list(ordered, _, items) = blocks[3] {
       XCTAssertFalse(ordered)
       XCTAssertEqual(items.count, 2)
@@ -174,7 +185,12 @@ final class MessageStreamTests: XCTestCase {
     let huge = String(repeating: "a", count: MessageMarkdownEngine.renderBudgetBytes + 100)
     let hugeBlocks = MessageMarkdownEngine.parse(content: huge)
     XCTAssertEqual(hugeBlocks.count, 1)
-    if case .oversizedPlainText = hugeBlocks[0] {} else { XCTFail("Expected oversizedPlainText") }
+    switch hugeBlocks[0] {
+    case .oversizedPlainText:
+      break
+    default:
+      XCTFail("Expected oversizedPlainText")
+    }
   }
 
   func testBeautifulMermaidChineseAndDarkAndInvalidFallback() throws {

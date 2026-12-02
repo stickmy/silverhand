@@ -141,8 +141,13 @@ public struct MessageStreamStore: Equatable, Sendable {
 
   /// Live rows modified since the last commit, in display order.
   public var pendingChangedRows: [StreamRowSnapshot] {
-    if pendingChangedRowIds.isEmpty { return [] }
-    return order.compactMap { id in pendingChangedRowIds.contains(id) ? rowsById[id] : nil }
+    if pendingChangedRowIds.isEmpty {
+      return []
+    }
+    return order.compactMap { id in
+      guard pendingChangedRowIds.contains(id) else { return nil }
+      return rowsById[id]
+    }
   }
 
   /// Drains accumulated changes once the collection view applies the snapshot,

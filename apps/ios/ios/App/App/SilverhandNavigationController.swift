@@ -249,6 +249,7 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     // A web modal's backdrop cannot cover native chrome, so the bars leave
     // while one is open.
     stack.setNavigationBarHidden(next.bars == .none || blocked, animated: false)
+    stack.navigationBar.isHidden = stack.isNavigationBarHidden
     place(next.bars, in: host, stack: stack)
     guard fade else { return }
     pageBar.accessory.setSwipeHidden(false)
@@ -285,7 +286,11 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     if swiping.isEmpty {
       swiping = images(of: stack)
       guard !swiping.isEmpty else { return }
-      stack.navigationBar.layer.opacity = 0
+      // Hide, never fade: glass bar buttons whose layer opacity returns
+      // from 0 can come back without their backdrop (the same failure the
+      // page tabs had). Hiding the bar view leaves the controller's own
+      // hidden state, and so every page's layout, untouched.
+      stack.navigationBar.isHidden = true
       pageBar.accessory.setSwipeHidden(true)
     }
     for image in swiping { image.alpha = 1 - min(1, max(0, progress)) }
@@ -529,7 +534,7 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     }
     for image in swiping { image.removeFromSuperview() }
     swiping = []
-    stack.navigationBar.layer.opacity = 1
+    stack.navigationBar.isHidden = stack.isNavigationBarHidden
     pageBar.accessory.setSwipeHidden(false)
   }
 

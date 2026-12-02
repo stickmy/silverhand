@@ -77,7 +77,9 @@ public final class RowLayoutEngine: @unchecked Sendable {
       if parseOrder.count > parseLimit {
         // FIFO eviction in chunks keeps the bookkeeping O(1) amortized.
         let drop = parseOrder.count - parseLimit + parseLimit / 4
-        for evicted in parseOrder.prefix(drop) { parsed.removeValue(forKey: evicted) }
+        for evicted in parseOrder.prefix(drop) {
+          parsed.removeValue(forKey: evicted)
+        }
         parseOrder.removeFirst(drop)
       }
     }
@@ -127,7 +129,9 @@ public final class RowLayoutEngine: @unchecked Sendable {
   /// Lays out many rows concurrently. Safe to call from any thread.
   public func layoutBatch(_ requests: [Request], context: Context) -> [RowLayout] {
     guard !requests.isEmpty else { return [] }
-    if requests.count == 1 { return [layout(requests[0], context: context)] }
+    if requests.count == 1 {
+      return [layout(requests[0], context: context)]
+    }
     let results = UnsafeMutableBufferPointer<RowLayout?>.allocate(capacity: requests.count)
     results.initialize(repeating: nil)
     defer {

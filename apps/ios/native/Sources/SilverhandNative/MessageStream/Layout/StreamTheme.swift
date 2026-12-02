@@ -141,10 +141,14 @@ public enum StreamFontWeight: Hashable, Sendable {
   /// CoreText weight trait (matches `UIFont.Weight` raw values).
   public var trait: CGFloat {
     switch self {
-    case .regular: return 0
-    case .medium: return 0.23
-    case .semibold: return 0.3
-    case .bold: return 0.4
+    case .regular:
+      return 0
+    case .medium:
+      return 0.23
+    case .semibold:
+      return 0.3
+    case .bold:
+      return 0.4
     }
   }
 }

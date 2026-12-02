@@ -57,7 +57,8 @@ describe("native stream acknowledgments", () => {
         scroll: { kind: "bottom" },
       });
       respond({ resync: true });
-      await vi.advanceTimersByTimeAsync(250);
+      // Baseline loss is answered at once, without the failure backoff.
+      await vi.advanceTimersByTimeAsync(0);
       expect(patches[2]).toMatchObject({
         base: 0,
         chrome,
@@ -68,6 +69,40 @@ describe("native stream acknowledgments", () => {
       await Promise.resolve();
       engine.update({ chrome, rows: [row("a"), row("c")] });
       expect(patches).toHaveLength(3);
+    } finally {
+      engine.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("backs off when native rejects a full snapshot", async () => {
+    const patches: MessageStreamSync[] = [];
+    const acks: MessageStreamAck[] = [{ resync: true }, { resync: true }, { revision: 1 }];
+    const bridge: MessageStreamCapability = {
+      layout: vi.fn(),
+      remove: vi.fn(),
+      subscribe: vi.fn(),
+      sync: async (patch) => {
+        patches.push(patch);
+        return acks.shift() ?? { revision: patch.revision };
+      },
+    };
+    vi.useFakeTimers();
+    const engine = createStreamSync("channel", bridge);
+    try {
+      engine.update({ chrome, rows: [row("a")] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(patches).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(249);
+      expect(patches).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(patches).toHaveLength(2);
+      // The second rejection doubles the delay.
+      await vi.advanceTimersByTimeAsync(499);
+      expect(patches).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(patches).toHaveLength(3);
+      expect(patches.every((patch) => patch.base === 0)).toBe(true);
     } finally {
       engine.dispose();
       vi.useRealTimers();

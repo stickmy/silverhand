@@ -150,7 +150,9 @@ final class MessageRowCell: UICollectionViewCell {
         StreamCanvasView.TapRegion(
           rect: CGRect(x: 0, y: 0, width: m.nameFrame.width, height: frame.height).insetBy(
             dx: -4, dy: -6),
-          action: { [weak self] in self?.authorTapped() }
+          action: { [weak self] in
+            self?.authorTapped()
+          }
         )
       ]
     } else {
@@ -316,7 +318,14 @@ private func systemLineItems(
   case .taskEvent(let event, let frame):
     var taps: [StreamCanvasView.TapRegion] = []
     if let taskId = event.event.taskId {
-      taps.append(.init(rect: frame, action: { onAction("task", taskId) }))
+      taps.append(
+        .init(
+          rect: frame,
+          action: {
+            onAction("task", taskId)
+          }
+        )
+      )
     }
     return (taskEventItems(event, origin: frame.origin, theme: theme), taps)
   }
@@ -388,7 +397,9 @@ final class SystemRowCell: UICollectionViewCell {
       chevron.contentMode = .center
       chevron.frame = c.chevronFrame
       var items: [StreamCanvasView.Item] = [.text(c.badge, c.badgeFrame.origin)]
-      if let preview = c.preview { items.append(.text(preview, c.previewFrame.origin)) }
+      if let preview = c.preview {
+        items.append(.text(preview, c.previewFrame.origin))
+      }
       canvas.items = items
       canvas.taps = [.init(rect: c.toggleFrame, action: onToggleExpand)]
       if let body = c.body {

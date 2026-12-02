@@ -52,7 +52,9 @@ final class BodyView: UIView {
 
   static func extent(of body: BodyLayout) -> CGSize {
     var width = body.size.width
-    for element in body.elements { width = max(width, element.frame.maxX) }
+    for element in body.elements {
+      width = max(width, element.frame.maxX)
+    }
     return CGSize(width: ceil(width), height: body.size.height)
   }
 
@@ -323,8 +325,12 @@ final class TableBlockView: UIView {
           CGRect(x: 0, y: 0, width: layout.contentSize.width, height: layout.headerHeight),
           theme.elevated, 0))
     }
-    for sep in layout.separators { items.append(.fill(sep, theme.border, 0)) }
-    for cell in layout.cells { items.append(.text(cell.text, cell.frame.origin)) }
+    for sep in layout.separators {
+      items.append(.fill(sep, theme.border, 0))
+    }
+    for cell in layout.cells {
+      items.append(.text(cell.text, cell.frame.origin))
+    }
     canvas.items = items
     canvas.onTapRef = onTapRef
     canvas.frame = CGRect(origin: .zero, size: layout.contentSize)
@@ -526,7 +532,9 @@ final class OptionsCardView: UIView, UITextFieldDelegate {
       let canvas = StreamCanvasView(frame: view.bounds)
       canvas.isUserInteractionEnabled = false
       var items: [StreamCanvasView.Item] = [.text(row.title, row.titleFrame.origin)]
-      if let who = row.answerer { items.append(.text(who, row.answererFrame.origin)) }
+      if let who = row.answerer {
+        items.append(.text(who, row.answererFrame.origin))
+      }
       canvas.items = items
       view.addSubview(canvas)
       if !options.disabled {
@@ -691,8 +699,12 @@ final class LinkedTaskCardView: UIView, UIGestureRecognizerDelegate {
       .text(layout.number, layout.numberFrame.origin),
       .text(layout.title, layout.titleFrame.origin),
     ]
-    if let sep = layout.separatorFrame { items.append(.fill(sep, theme.border, 0)) }
-    if let assignee = layout.assignee { items.append(.text(assignee, layout.assigneeFrame.origin)) }
+    if let sep = layout.separatorFrame {
+      items.append(.fill(sep, theme.border, 0))
+    }
+    if let assignee = layout.assignee {
+      items.append(.text(assignee, layout.assigneeFrame.origin))
+    }
     canvas.items = items
     addSubview(canvas)
 

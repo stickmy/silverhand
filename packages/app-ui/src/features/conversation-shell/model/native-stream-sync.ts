@@ -75,8 +75,21 @@ export function createStreamSync(key: string, stream: MessageStreamCapability) {
             removes: diff.removes.length ? diff.removes : undefined,
             scroll: command,
           });
+          if ("resync" in ack && base !== 0) {
+            // Native lost the acknowledged baseline (e.g. the stream view was
+            // recreated). That is not a failure: re-send a full snapshot now.
+            resetBaseline();
+            latest ??= current;
+            scroll ??= command;
+            if (layout) {
+              void sendLayout(layout);
+            }
+            continue;
+          }
           if (!("revision" in ack) || ack.revision !== revision) {
-            throw new Error("Native stream requested a snapshot");
+            // A rejected snapshot means native cannot take the stream at all
+            // right now (no host yet): back off instead of spinning.
+            throw new Error("Native stream rejected a snapshot");
           }
         } catch {
           if (!disposed) {

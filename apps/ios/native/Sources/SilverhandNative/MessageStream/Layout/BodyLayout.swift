@@ -147,7 +147,9 @@ public struct BodyLayout: @unchecked Sendable {
       var cursor = y
       var used: CGFloat = 0
       for (idx, block) in blocks.enumerated() {
-        if idx > 0 { cursor += spacing }
+        if idx > 0 {
+          cursor += spacing
+        }
         let (h, w) = layout(block, x: x, y: cursor, width: width)
         cursor += h
         used = max(used, w)
@@ -220,7 +222,9 @@ public struct BodyLayout: @unchecked Sendable {
         let markerFont = env.fonts.font(14, .medium)
         let markerColor = isOwn ? env.theme.ownText.withAlpha(0.8) : env.theme.textMuted
         for (idx, item) in items.enumerated() {
-          if idx > 0 { cursor += 4 }
+          if idx > 0 {
+            cursor += 4
+          }
           let markerText: String
           if let checked = item.checkbox {
             markerText = checked ? "\u{2611}" : "\u{2610}"
@@ -349,7 +353,9 @@ public struct BodyLayout: @unchecked Sendable {
                 height: layout.size.height)
             ))
         }
-        if isHeader { headerHeight = rowHeight }
+        if isHeader {
+          headerHeight = rowHeight
+        }
         cursor += rowHeight
       }
       return TableLayout(

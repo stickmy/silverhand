@@ -20,8 +20,12 @@ public enum InlineTextBuilder {
       StreamTextKey.font: font,
       StreamTextKey.color: color.cgColor,
     ]
-    if let kern { attrs[StreamTextKey.kern] = kern }
-    if let ref { attrs[StreamTextKey.ref] = ref }
+    if let kern {
+      attrs[StreamTextKey.kern] = kern
+    }
+    if let ref {
+      attrs[StreamTextKey.ref] = ref
+    }
     return NSAttributedString(string: text, attributes: attrs)
   }
 
@@ -36,10 +40,14 @@ public enum InlineTextBuilder {
     let result = NSMutableAttributedString()
     let baseSize: CGFloat = {
       switch headingLevel {
-      case 1: return 19
-      case 2: return 17
-      case 3: return 15.5
-      default: return 15
+      case 1:
+        return 19
+      case 2:
+        return 17
+      case 3:
+        return 15.5
+      default:
+        return 15
       }
     }()
     let baseWeight: StreamFontWeight = headingLevel != nil ? .semibold : .regular
@@ -196,7 +204,9 @@ public enum InlineTextBuilder {
     let theme = env.theme
     for (idx, seg) in row.segments.enumerated() {
       let font = env.fonts.font(12.5, seg.tone == "badge" ? .semibold : .regular)
-      if idx > 0 { out.append(plain(" ", font: font, color: theme.textMuted)) }
+      if idx > 0 {
+        out.append(plain(" ", font: font, color: theme.textMuted))
+      }
       var color = seg.tone == "primary" ? theme.textPrimary : theme.textMuted
       if seg.tone == "badge" {
         color =
@@ -228,7 +238,9 @@ public enum InlineTextBuilder {
         StreamTextKey.font: font,
         StreamTextKey.color: baseColor.cgColor,
       ])
-    if code.utf8.count > 16_384 { return out }
+    if code.utf8.count > 16_384 {
+      return out
+    }
     let full = NSRange(location: 0, length: (code as NSString).length)
     for m in keywordRegex.matches(in: code, range: full) {
       out.addAttribute(StreamTextKey.color, value: kwColor.cgColor, range: m.range)

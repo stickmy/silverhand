@@ -78,11 +78,18 @@ public final class StreamInlineBox: NSObject, @unchecked Sendable {
   public func attributed(extra: [NSAttributedString.Key: Any]) -> NSAttributedString {
     var callbacks = CTRunDelegateCallbacks(
       version: kCTRunDelegateVersion1,
-      dealloc: { ref in Unmanaged<StreamInlineBox>.fromOpaque(ref).release() },
-      getAscent: { ref in Unmanaged<StreamInlineBox>.fromOpaque(ref).takeUnretainedValue().ascent },
-      getDescent: { ref in Unmanaged<StreamInlineBox>.fromOpaque(ref).takeUnretainedValue().descent
+      dealloc: { ref in
+        Unmanaged<StreamInlineBox>.fromOpaque(ref).release()
       },
-      getWidth: { ref in Unmanaged<StreamInlineBox>.fromOpaque(ref).takeUnretainedValue().side }
+      getAscent: { ref in
+        Unmanaged<StreamInlineBox>.fromOpaque(ref).takeUnretainedValue().ascent
+      },
+      getDescent: { ref in
+        Unmanaged<StreamInlineBox>.fromOpaque(ref).takeUnretainedValue().descent
+      },
+      getWidth: { ref in
+        Unmanaged<StreamInlineBox>.fromOpaque(ref).takeUnretainedValue().side
+      }
     )
     let delegate = CTRunDelegateCreate(&callbacks, Unmanaged.passRetained(self).toOpaque())
     var attrs = extra
@@ -165,7 +172,9 @@ public final class TextLayout: @unchecked Sendable {
       let total = CGFloat(CTLineGetTypographicBounds(ctLine, &ascent, &descent, &leading))
       let trailing = CGFloat(CTLineGetTrailingWhitespaceWidth(ctLine))
       let visible = max(0, total - trailing)
-      if !built.isEmpty { y += lineSpacing }
+      if !built.isEmpty {
+        y += lineSpacing
+      }
       built.append(
         Line(
           line: ctLine, origin: CGPoint(x: 0, y: y + ascent), ascent: ascent, descent: descent,
@@ -183,7 +192,9 @@ public final class TextLayout: @unchecked Sendable {
         break
       }
       var count = CTTypesetterSuggestLineBreak(typesetter, start, Double(width))
-      if count <= 0 { count = 1 }
+      if count <= 0 {
+        count = 1
+      }
       let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count))
       append(line)
       start += count
@@ -217,10 +228,20 @@ public final class TextLayout: @unchecked Sendable {
 
   // MARK: Drawing
 
-  /// Draws into a UIKit-style (y-down) context at `origin`.
-  public func draw(in ctx: CGContext, at origin: CGPoint) {
+  /// Glyph overhang (italics, accents, pills) tolerated outside a line's box.
+  private static let clipSlack: CGFloat = 6
+
+  /// Draws into a UIKit-style (y-down) context at `origin`. Lines and
+  /// decorations outside `clip` (context coordinates) are skipped, so drawing
+  /// one tile of a very long paragraph or code block costs only what falls in
+  /// that tile.
+  public func draw(in ctx: CGContext, at origin: CGPoint, clip: CGRect = .infinite) {
     guard !lines.isEmpty else { return }
+    let localClip = clip.offsetBy(dx: -origin.x, dy: -origin.y)
     for fill in backgrounds {
+      guard fill.rect.intersects(localClip) else {
+        continue
+      }
       let rect = fill.rect.offsetBy(dx: origin.x, dy: origin.y)
       ctx.addPath(
         CGPath(
@@ -232,17 +253,28 @@ public final class TextLayout: @unchecked Sendable {
 
     ctx.saveGState()
     ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-    for line in lines {
+    let firstLine = firstLineIndex(atOrBelow: localClip.minY)
+    for index in firstLine..<lines.count {
+      let line = lines[index]
+      if line.origin.y - line.ascent - Self.clipSlack > localClip.maxY {
+        break
+      }
       ctx.textPosition = CGPoint(x: origin.x + line.origin.x, y: origin.y + line.origin.y)
       CTLineDraw(line.line, ctx)
     }
     ctx.restoreGState()
 
     for fill in decorations {
+      guard fill.rect.intersects(localClip) else {
+        continue
+      }
       ctx.setFillColor(fill.color.cgColor)
       ctx.fill(fill.rect.offsetBy(dx: origin.x, dy: origin.y))
     }
     for item in boxes {
+      guard item.rect.insetBy(dx: -2, dy: -2).intersects(localClip) else {
+        continue
+      }
       let rect = item.rect.offsetBy(dx: origin.x, dy: origin.y)
       if item.box.hollow {
         let inset = rect.insetBy(dx: 0.75, dy: 0.75)
@@ -258,11 +290,29 @@ public final class TextLayout: @unchecked Sendable {
     }
   }
 
+  /// First line whose bottom (with overhang slack) reaches `minY`.
+  private func firstLineIndex(atOrBelow minY: CGFloat) -> Int {
+    guard minY.isFinite else { return 0 }
+    var lo = 0
+    var hi = lines.count
+    while lo < hi {
+      let mid = (lo + hi) / 2
+      if lines[mid].origin.y + lines[mid].descent + Self.clipSlack < minY {
+        lo = mid + 1
+      } else {
+        hi = mid
+      }
+    }
+    return lo
+  }
+
   // MARK: Hit testing
 
   /// Returns the tappable payload under `point` (layout-local, y-down).
   public func refTarget(at point: CGPoint, slop: CGFloat = 4) -> StreamRefTarget? {
-    if let exact = refTarget(at: point, tolerance: 0) { return exact }
+    if let exact = refTarget(at: point, tolerance: 0) {
+      return exact
+    }
     return refTarget(at: point, tolerance: slop)
   }
 
@@ -335,8 +385,12 @@ public final class TextLayout: @unchecked Sendable {
         pillGroup = nil
         var start = group.start
         var end = group.end
-        while end > start, isTrimmable(string.character(at: end - 1)) { end -= 1 }
-        while start < end, isTrimmable(string.character(at: start)) { start += 1 }
+        while end > start, isTrimmable(string.character(at: end - 1)) {
+          end -= 1
+        }
+        while start < end, isTrimmable(string.character(at: start)) {
+          start += 1
+        }
         guard end > start else { return }
         let x0 = CGFloat(CTLineGetOffsetForStringIndex(line.line, start, nil))
         let x1 = CGFloat(CTLineGetOffsetForStringIndex(line.line, end, nil))

@@ -55,7 +55,9 @@ public enum MessageMarkdownEngine {
     refs: StreamMessageRefs = StreamMessageRefs(),
     resolveTasks: Bool = true
   ) -> [ParsedMessageBlock] {
-    if content.isEmpty { return [] }
+    if content.isEmpty {
+      return []
+    }
     if content.utf8.count > renderBudgetBytes {
       let truncated = String(content.prefix(16_384))
       return [.oversizedPlainText(truncated)]
@@ -307,7 +309,9 @@ public enum MessageMarkdownEngine {
       } else if let c = node as? InlineCode {
         result += c.code
       } else {
-        for child in node.children { visit(child) }
+        for child in node.children {
+          visit(child)
+        }
       }
     }
     visit(markup)

@@ -223,8 +223,12 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
           system: system,
           theme: theme,
           hairline: self.hairline,
-          onToggleExpand: { [weak self] in self?.toggleSystemExpanded(rowId) },
-          onAction: { [weak self] kind, id in self?.emitSystemAction(kind: kind, id: id) },
+          onToggleExpand: { [weak self] in
+            self?.toggleSystemExpanded(rowId)
+          },
+          onAction: { [weak self] kind, id in
+            self?.emitSystemAction(kind: kind, id: id)
+          },
           callbacks: self.callbacks(for: rowId)
         )
         return cell
@@ -293,21 +297,27 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     }
     c.onSubmitOptions = { [weak self] ids, other in
       var payload: [String: Any] = ["kind": "submitOptions", "messageId": rowId, "optionIds": ids]
-      if let other { payload["other"] = other }
+      if let other {
+        payload["other"] = other
+      }
       self?.emit(payload)
       self?.updateViewState(rowId) { $0.optionsOtherOpen = false }
     }
     c.onWithdrawAnswer = { [weak self] in
       self?.emit(["kind": "withdrawAnswer", "messageId": rowId])
     }
-    c.onOptionsDraftChange = { [weak self] draft in self?.optionsDrafts[rowId] = draft }
+    c.onOptionsDraftChange = { [weak self] draft in
+      self?.optionsDrafts[rowId] = draft
+    }
     c.onToggleOptionsOther = { [weak self] open in
       self?.updateViewState(rowId) { $0.optionsOtherOpen = open }
       self?.pendingOptionsFocus = open ? rowId : nil
     }
     c.onTapThreadSummary = { [weak self] rootId, jumpToId in
       var payload: [String: Any] = ["kind": "tapThreadSummary", "rootMessageId": rootId]
-      if let jumpToId { payload["jumpToMessageId"] = jumpToId }
+      if let jumpToId {
+        payload["jumpToMessageId"] = jumpToId
+      }
       self?.emit(payload)
     }
     c.onCopyCode = { [weak self] text in
@@ -324,7 +334,11 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     }
     c.onToggleMermaidSource = { [weak self] index, showing in
       self?.updateViewState(rowId) { state in
-        if showing { state.mermaidSource.insert(index) } else { state.mermaidSource.remove(index) }
+        if showing {
+          state.mermaidSource.insert(index)
+        } else {
+          state.mermaidSource.remove(index)
+        }
       }
     }
     c.onToggleImageStackExpanded = { [weak self] expanded in
@@ -335,11 +349,16 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
 
   private func emitSystemAction(kind: String, id: String) {
     switch kind {
-    case "task": emit(["kind": "tapLinkedTask", "taskId": id])
-    case "message": emit(["kind": "tapLocateMessage", "messageId": id])
-    case "channel": emit(["kind": "tapRef", "refKind": "channel", "id": id])
-    case "conversation": emit(["kind": "tapRef", "refKind": "conv", "id": id])
-    default: break
+    case "task":
+      emit(["kind": "tapLinkedTask", "taskId": id])
+    case "message":
+      emit(["kind": "tapLocateMessage", "messageId": id])
+    case "channel":
+      emit(["kind": "tapRef", "refKind": "channel", "id": id])
+    case "conversation":
+      emit(["kind": "tapRef", "refKind": "conv", "id": id])
+    default:
+      break
     }
   }
 
@@ -597,7 +616,9 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
         layouts.removeValue(forKey: id)
       }
     }
-    if chromeChanged { applyChrome() }
+    if chromeChanged {
+      applyChrome()
+    }
     scheduleCommit()
     return true
   }
@@ -648,9 +669,18 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
 
   private func startCommit() {
     guard !layingOut, let ctx = currentContext() else { return }
-    let requests = store.order.compactMap { id -> RowLayoutEngine.Request? in
-      guard validLayout(id, key: ctx.key) == nil else { return nil }
-      return request(for: id)
+    let plan = StreamLayoutPlanner.plan(
+      order: store.order,
+      isStale: { id in
+        self.validLayout(id, key: ctx.key) == nil
+      },
+      hasPrevious: { id in
+        self.displayedLayouts[id] != nil
+      },
+      priority: priorityRowIds()
+    )
+    let requests = plan.rows.compactMap { id in
+      request(for: id)
     }
     guard !requests.isEmpty else {
       commit(context: ctx)
@@ -664,7 +694,8 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
       await MainActor.run { [weak self] in
         guard let self else { return }
         self.layingOut = false
-        if self.currentContext()?.key == ctx.key {
+        let current = self.currentContext()?.key == ctx.key
+        if current {
           for (request, layout) in zip(requests, laid) {
             let id = layout.rowId
             guard self.store.rowsById[id]?.version == layout.version,
@@ -673,17 +704,52 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
             self.layouts[id] = (ctx.key, layout)
           }
         }
+        if current && plan.commitEarly {
+          self.commit(context: ctx)
+        }
         self.startCommit()
       }
     }
   }
 
+  /// Rows the reader sees now or right after the pending scroll: one screen
+  /// above and below the viewport, or the tail when the stream rests there.
+  private func priorityRowIds() -> Set<String> {
+    let geometry = listLayout.geometry
+    var ids: Set<String> = []
+    let height = max(collectionView.bounds.height, 1)
+    let command = store.pendingScrollCommand
+    let landing = isInitialMount || store.committedOrder.isEmpty
+    let toTail = shouldStickToBottom || command?.kind == .bottom || landing
+    let range: Range<Int>
+    if toTail {
+      range = geometry.indices(in: geometry.totalHeight - 2 * height, geometry.totalHeight)
+    } else {
+      range = geometry.indices(in: viewportTop - height, viewportTop + 2 * height)
+    }
+    for index in range {
+      ids.insert(geometry.ids[index])
+    }
+    if command?.kind == .row, let id = command?.id {
+      if let targetIndex = geometry.index(of: id) {
+        let targetY = geometry.offsets[targetIndex]
+        for index in geometry.indices(in: targetY - height, targetY + 2 * height) {
+          ids.insert(geometry.ids[index])
+        }
+      }
+      ids.insert(id)
+    }
+    return ids
+  }
+
+  /// Applies every row's current layout. A row still waiting for its new
+  /// layout keeps the one on screen; only rows that never had one block.
   private func commit(context ctx: RowLayoutEngine.Context) {
     let order = store.order
     var nextLayouts: [String: RowLayout] = [:]
     var heights: [CGFloat] = []
     for id in order {
-      guard let layout = validLayout(id, key: ctx.key) else {
+      guard let layout = validLayout(id, key: ctx.key) ?? displayedLayouts[id] else {
         scheduleCommit()
         return
       }

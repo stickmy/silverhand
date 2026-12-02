@@ -32,7 +32,9 @@ public final class MermaidRenderCache: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     if let entry = entries[key] {
-      if case .rendered(let r) = entry { return r }
+      if case .rendered(let r) = entry {
+        return r
+      }
       return nil
     }
 
@@ -51,7 +53,9 @@ public final class MermaidRenderCache: @unchecked Sendable {
       entries.removeValue(forKey: evicted)
     }
     entries[key] = entry
-    if case .rendered(let r) = entry { return r }
+    if case .rendered(let r) = entry {
+      return r
+    }
     return nil
   }
 }

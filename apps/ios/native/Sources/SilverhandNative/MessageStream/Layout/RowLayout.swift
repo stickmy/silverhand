@@ -175,7 +175,9 @@ public struct OptionsCardLayout: @unchecked Sendable {
     let theme = env.theme
 
     func addRow(id: String, label: String, selected: Bool, answerer: String?) {
-      if !rows.isEmpty { cursor += 4 }
+      if !rows.isEmpty {
+        cursor += 4
+      }
       var whoLayout: TextLayout?
       var whoWidth: CGFloat = 0
       if let answerer, !answerer.isEmpty {
@@ -378,7 +380,9 @@ public struct ReactionsLayout: @unchecked Sendable {
           color: item.reacted ? env.theme.textPrimary : env.theme.textMuted
         ))
       let text = TextLayout.singleLine(attr, width: 200)
-      if !chips.isEmpty { x += 6 }
+      if !chips.isEmpty {
+        x += 6
+      }
       let w = text.size.width + 16
       chips.append(Chip(item: item, text: text, frame: CGRect(x: x, y: 0, width: w, height: 24)))
       x += w
@@ -468,7 +472,9 @@ public struct ThreadSummaryLayout: @unchecked Sendable {
       cursor += 8
       let innerW = width - hPad * 2
       for (idx, line) in previews.enumerated() {
-        if idx > 0 { cursor += 6 }
+        if idx > 0 {
+          cursor += 6
+        }
         var lx = hPad
         let initial = TextLayout.singleLine(
           InlineTextBuilder.plain(
@@ -761,7 +767,9 @@ public enum RowLayoutBuilder {
     var y = top
     var placedAny = false
     func gap(_ spacing: CGFloat) {
-      if placedAny { y += spacing }
+      if placedAny {
+        y += spacing
+      }
       placedAny = true
     }
 
@@ -818,7 +826,11 @@ public enum RowLayoutBuilder {
     var extras: [MessageExtra] = []
     let extraMax = msg.isOwn ? contentW - 44 : contentW
     func place(_ size: CGSize) -> CGRect {
-      if extras.isEmpty { gap(4) } else { y += 6 }
+      if extras.isEmpty {
+        gap(4)
+      } else {
+        y += 6
+      }
       let frame = CGRect(
         x: msg.isOwn ? contentX + contentW - size.width : contentX, y: y, width: size.width,
         height: size.height)
@@ -989,8 +1001,10 @@ public enum RowLayoutBuilder {
     let (line, lineH) = systemLine(row, width: cardW - 16, env: env)
     let shifted: SystemLineLayout
     switch line {
-    case .text(let t, let f): shifted = .text(t, f.offsetBy(dx: 8, dy: 4))
-    case .taskEvent(let t, let f): shifted = .taskEvent(t, f.offsetBy(dx: 8, dy: 4))
+    case .text(let t, let f):
+      shifted = .text(t, f.offsetBy(dx: 8, dy: 4))
+    case .taskEvent(let t, let f):
+      shifted = .taskEvent(t, f.offsetBy(dx: 8, dy: 4))
     }
     let cardFrame = CGRect(x: cardX, y: 4, width: cardW, height: lineH + 8)
     let layout = SystemRowLayout(
@@ -1013,11 +1027,15 @@ public enum RowLayoutBuilder {
     var y: CGFloat = 6
     var lines: [SystemLineLayout] = []
     for (idx, row) in cluster.rows.enumerated() {
-      if idx > 0 { y += 4 }
+      if idx > 0 {
+        y += 4
+      }
       let (line, h) = systemLine(row, width: w, env: env)
       switch line {
-      case .text(let t, let f): lines.append(.text(t, f.offsetBy(dx: x, dy: y)))
-      case .taskEvent(let t, let f): lines.append(.taskEvent(t, f.offsetBy(dx: x, dy: y)))
+      case .text(let t, let f):
+        lines.append(.text(t, f.offsetBy(dx: x, dy: y)))
+      case .taskEvent(let t, let f):
+        lines.append(.taskEvent(t, f.offsetBy(dx: x, dy: y)))
       }
       y += h
     }

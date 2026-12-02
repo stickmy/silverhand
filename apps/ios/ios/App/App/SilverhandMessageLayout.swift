@@ -13,16 +13,23 @@ extension StreamFonts {
   static let uiKit = StreamFonts { size, weight, italic, design in
     let w: UIFont.Weight
     switch weight {
-    case .regular: w = .regular
-    case .medium: w = .medium
-    case .semibold: w = .semibold
-    case .bold: w = .bold
+    case .regular:
+      w = .regular
+    case .medium:
+      w = .medium
+    case .semibold:
+      w = .semibold
+    case .bold:
+      w = .bold
     }
     var font: UIFont
     switch design {
-    case .standard: font = .systemFont(ofSize: size, weight: w)
-    case .monospaced: font = .monospacedSystemFont(ofSize: size, weight: w)
-    case .monospacedDigits: font = .monospacedDigitSystemFont(ofSize: size, weight: w)
+    case .standard:
+      font = .systemFont(ofSize: size, weight: w)
+    case .monospaced:
+      font = .monospacedSystemFont(ofSize: size, weight: w)
+    case .monospacedDigits:
+      font = .monospacedDigitSystemFont(ofSize: size, weight: w)
     }
     if italic {
       let traits = font.fontDescriptor.symbolicTraits.union(.traitItalic)
@@ -36,9 +43,14 @@ extension StreamFonts {
 
 // MARK: - Canvas
 
-/// One view that draws many precomputed text runs and shapes in a single
-/// backing store (no per-paragraph views, no Auto Layout), and routes taps to
-/// inline refs or rectangular tap regions.
+/// Draws many precomputed text runs and shapes without per-paragraph views or
+/// Auto Layout, and routes taps to inline refs or rectangular tap regions.
+///
+/// Drawing goes to one of two surfaces, chosen by the canvas size:
+/// - small canvases (almost all) draw synchronously into one backing store;
+/// - canvases whose bitmap would be large (very long messages, wide code or
+///   tables) draw through `CATiledLayer`, so only the tiles on screen hold
+///   memory and no layer exceeds the GPU texture limit.
 final class StreamCanvasView: UIView, UIGestureRecognizerDelegate {
   enum Item {
     case text(TextLayout, CGPoint)
@@ -52,11 +64,17 @@ final class StreamCanvasView: UIView, UIGestureRecognizerDelegate {
   }
 
   var items: [Item] = [] {
-    didSet { setNeedsDisplay() }
+    didSet {
+      content = StreamCanvasContent(items: items)
+      surface?.content = content
+    }
   }
 
   var taps: [TapRegion] = []
   var onTapRef: ((String, String) -> Void)?
+
+  private var content = StreamCanvasContent(items: [])
+  private var surface: StreamCanvasSurface?
 
   private lazy var tap: UITapGestureRecognizer = {
     let g = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
@@ -69,40 +87,52 @@ final class StreamCanvasView: UIView, UIGestureRecognizerDelegate {
     super.init(frame: frame)
     isOpaque = false
     backgroundColor = .clear
-    contentMode = .redraw
     addGestureRecognizer(tap)
   }
 
   required init?(coder: NSCoder) { nil }
 
-  override func draw(_ rect: CGRect) {
-    guard let ctx = UIGraphicsGetCurrentContext() else { return }
-    for item in items {
-      switch item {
-      case .text(let layout, let origin):
-        guard CGRect(origin: origin, size: layout.size).insetBy(dx: -8, dy: -8).intersects(rect)
-        else { continue }
-        layout.draw(in: ctx, at: origin)
-      case .fill(let r, let color, let radius):
-        ctx.setFillColor(color.cgColor)
-        if radius > 0 {
-          ctx.addPath(
-            CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil))
-          ctx.fillPath()
-        } else {
-          ctx.fill(r)
-        }
-      case .stroke(let r, let color, let width, let radius, let dash):
-        ctx.saveGState()
-        ctx.setStrokeColor(color.cgColor)
-        ctx.setLineWidth(width)
-        if let dash { ctx.setLineDash(phase: 0, lengths: dash) }
-        ctx.addPath(
-          CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil))
-        ctx.strokePath()
-        ctx.restoreGState()
-      }
+  /// Whether a canvas of `size` points draws through tiles.
+  static func needsTiling(_ size: CGSize, scale: CGFloat) -> Bool {
+    let pixelWidth = size.width * scale
+    let pixelHeight = size.height * scale
+    if max(pixelWidth, pixelHeight) > maxPixelSide {
+      return true
     }
+    return pixelWidth * pixelHeight * 4 > maxBackingBytes
+  }
+
+  /// One untiled backing store stays under 16 MB.
+  private static let maxBackingBytes: CGFloat = 16 * 1024 * 1024
+  /// Well below the GPU texture limit on every supported device.
+  private static let maxPixelSide: CGFloat = 4096
+
+  /// The surface currently drawing, for tests.
+  var isTiled: Bool { surface is TiledCanvasSurface }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let tiled = Self.needsTiling(bounds.size, scale: canvasScale(of: self))
+    let current = surface
+    let matches: Bool
+    if tiled {
+      matches = current is TiledCanvasSurface
+    } else {
+      matches = current is DirectCanvasSurface
+    }
+    if !matches {
+      current?.removeFromSuperview()
+      let next: StreamCanvasSurface
+      if tiled {
+        next = TiledCanvasSurface()
+      } else {
+        next = DirectCanvasSurface()
+      }
+      next.content = content
+      insertSubview(next, at: 0)
+      surface = next
+    }
+    surface?.frame = bounds
   }
 
   private func refTarget(at point: CGPoint) -> StreamRefTarget? {
@@ -122,7 +152,9 @@ final class StreamCanvasView: UIView, UIGestureRecognizerDelegate {
     -> Bool
   {
     let point = touch.location(in: self)
-    if refTarget(at: point) != nil { return true }
+    if refTarget(at: point) != nil {
+      return true
+    }
     return taps.contains { $0.rect.contains(point) }
   }
 
@@ -133,6 +165,175 @@ final class StreamCanvasView: UIView, UIGestureRecognizerDelegate {
       return
     }
     taps.first { $0.rect.contains(point) }?.action()
+  }
+}
+
+/// Pixel scale for sizing a canvas bitmap, also before the view is in a window.
+private func canvasScale(of view: UIView) -> CGFloat {
+  if let window = view.window {
+    return window.screen.scale
+  }
+  if view.traitCollection.displayScale > 0 {
+    return view.traitCollection.displayScale
+  }
+  return UIScreen.main.scale
+}
+
+/// Immutable drawing list shared by a canvas and its surface. Immutable so the
+/// tiled surface can draw it from CATiledLayer's background threads.
+final class StreamCanvasContent: @unchecked Sendable {
+  let items: [StreamCanvasView.Item]
+
+  init(items: [StreamCanvasView.Item]) {
+    self.items = items
+  }
+
+  func draw(in ctx: CGContext, rect: CGRect) {
+    for item in items {
+      switch item {
+      case .text(let layout, let origin):
+        let frame = CGRect(origin: origin, size: layout.size).insetBy(dx: -8, dy: -8)
+        guard frame.intersects(rect) else {
+          continue
+        }
+        layout.draw(in: ctx, at: origin, clip: rect)
+      case .fill(let r, let color, let radius):
+        guard r.intersects(rect) else {
+          continue
+        }
+        ctx.setFillColor(color.cgColor)
+        if radius > 0 {
+          ctx.addPath(
+            CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil))
+          ctx.fillPath()
+        } else {
+          ctx.fill(r)
+        }
+      case .stroke(let r, let color, let width, let radius, let dash):
+        guard r.insetBy(dx: -width, dy: -width).intersects(rect) else {
+          continue
+        }
+        ctx.saveGState()
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setLineWidth(width)
+        if let dash {
+          ctx.setLineDash(phase: 0, lengths: dash)
+        }
+        ctx.addPath(
+          CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        ctx.strokePath()
+        ctx.restoreGState()
+      }
+    }
+  }
+}
+
+/// A view that renders a `StreamCanvasContent`. Never interactive: the owning
+/// canvas does hit testing.
+class StreamCanvasSurface: UIView {
+  var content = StreamCanvasContent(items: []) {
+    didSet {
+      contentDidChange()
+    }
+  }
+
+  func contentDidChange() {
+    setNeedsDisplay()
+  }
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isOpaque = false
+    backgroundColor = .clear
+    isUserInteractionEnabled = false
+  }
+
+  required init?(coder: NSCoder) { nil }
+}
+
+/// Synchronous drawing into one backing store sized to the canvas.
+final class DirectCanvasSurface: StreamCanvasSurface {
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    contentMode = .redraw
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func draw(_ rect: CGRect) {
+    guard let ctx = UIGraphicsGetCurrentContext() else {
+      return
+    }
+    content.draw(in: ctx, rect: rect)
+  }
+}
+
+/// Tiled drawing for large canvases. Only tiles near the visible region are
+/// drawn and kept; CATiledLayer calls `draw(_:)` on background threads.
+final class TiledCanvasSurface: StreamCanvasSurface {
+  /// Tiles appear at once instead of CATiledLayer's default fade-in.
+  private final class Layer: CATiledLayer {
+    override class func fadeDuration() -> CFTimeInterval {
+      0
+    }
+  }
+
+  override class var layerClass: AnyClass {
+    Layer.self
+  }
+
+  private let lock = NSLock()
+  private var drawing = StreamCanvasContent(items: [])
+
+  override func contentDidChange() {
+    lock.lock()
+    drawing = content
+    lock.unlock()
+    super.contentDidChange()
+  }
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    let tiled = layer as! CATiledLayer
+    tiled.levelsOfDetail = 1
+    tiled.levelsOfDetailBias = 0
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    syncTileGeometry()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    syncTileGeometry()
+  }
+
+  private func syncTileGeometry() {
+    let scale = canvasScale(of: self)
+    if layer.contentsScale != scale {
+      layer.contentsScale = scale
+    }
+    // Full-width strips up to 2048 px wide and 1024 px tall.
+    let width = min(2048, max(256, ceil(bounds.width * scale)))
+    let height = min(1024, max(256, ceil(bounds.height * scale)))
+    let tiled = layer as! CATiledLayer
+    let size = CGSize(width: width, height: height)
+    if tiled.tileSize != size {
+      tiled.tileSize = size
+    }
+  }
+
+  override func draw(_ rect: CGRect) {
+    guard let ctx = UIGraphicsGetCurrentContext() else {
+      return
+    }
+    lock.lock()
+    let current = drawing
+    lock.unlock()
+    current.draw(in: ctx, rect: rect)
   }
 }
 
@@ -253,11 +454,16 @@ enum StreamGlyphs {
 
   static func statusHex(_ status: String) -> String {
     switch status {
-    case "todo": return "#a1a1aa"
-    case "in_progress": return "#2563eb"
-    case "in_review": return "#d97706"
-    case "done": return "#16a34a"
-    default: return "#71717a"
+    case "todo":
+      return "#a1a1aa"
+    case "in_progress":
+      return "#2563eb"
+    case "in_review":
+      return "#d97706"
+    case "done":
+      return "#16a34a"
+    default:
+      return "#71717a"
     }
   }
 }

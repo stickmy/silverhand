@@ -318,9 +318,15 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
   }
 
   @MainActor private func bindNavigationEvents(to host: SilverhandNavigationController) {
-    host.onIntent = { [weak self] intent in self?.notifyListeners("navigation", data: intent) }
-    host.onComposerEvent = { [weak self] event in self?.notifyListeners("composer", data: event) }
-    host.onMessageStreamEvent = { [weak self] event in self?.notifyListeners("messageStream", data: event) }
+    host.onIntent = { [weak self] intent in
+      self?.notifyListeners("navigation", data: intent)
+    }
+    host.onComposerEvent = { [weak self] event in
+      self?.notifyListeners("composer", data: event)
+    }
+    host.onMessageStreamEvent = { [weak self] event in
+      self?.notifyListeners("messageStream", data: event)
+    }
   }
 
   @objc public func messageStreamLayout(_ call: CAPPluginCall) {
@@ -329,8 +335,13 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
       return
     }
     let frame = call.getObject("frame").flatMap { rect -> StreamFrame? in
-      guard let left = rect["left"] as? Double, let top = rect["top"] as? Double,
-            let width = rect["width"] as? Double, let height = rect["height"] as? Double else { return nil }
+      guard let left = rect["left"] as? Double,
+        let top = rect["top"] as? Double,
+        let width = rect["width"] as? Double,
+        let height = rect["height"] as? Double
+      else {
+        return nil
+      }
       return StreamFrame(left: left, top: top, width: width, height: height)
     }
     let state = MessageStreamLayoutState(key: key, frame: frame, visible: visible, underlay: call.getBool("underlay"))

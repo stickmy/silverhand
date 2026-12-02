@@ -50,7 +50,9 @@ public struct StreamListGeometry: Equatable, Sendable {
     guard !ids.isEmpty, maxY > minY else { return 0..<0 }
     let first = firstIndex(atOrBelow: max(0, minY))
     var last = first
-    while last < ids.count && offsets[last] < maxY { last += 1 }
+    while last < ids.count && offsets[last] < maxY {
+      last += 1
+    }
     return first..<max(first, last)
   }
 
@@ -70,7 +72,9 @@ public struct StreamListGeometry: Equatable, Sendable {
       heights[idx] = h
       changed = true
     }
-    if changed { rebuildOffsets() }
+    if changed {
+      rebuildOffsets()
+    }
     return changed
   }
 

@@ -182,22 +182,30 @@ final class MessageLayoutTests: XCTestCase {
     let frames = m.body.elements.map(\.frame)
     XCTAssertTrue(
       m.body.elements.contains {
-        if case .rail = $0 { return true }
+        if case .rail = $0 {
+          return true
+        }
         return false
       })
     XCTAssertTrue(
       m.body.elements.contains {
-        if case .table = $0 { return true }
+        if case .table = $0 {
+          return true
+        }
         return false
       })
     XCTAssertTrue(
       m.body.elements.contains {
-        if case .code = $0 { return true }
+        if case .code = $0 {
+          return true
+        }
         return false
       })
     XCTAssertTrue(
       m.body.elements.contains {
-        if case .rule = $0 { return true }
+        if case .rule = $0 {
+          return true
+        }
         return false
       })
     for frame in frames {
@@ -273,5 +281,54 @@ final class MessageLayoutTests: XCTestCase {
     // Rows removed -> anchor gone.
     geometry.replace(ids: ["a"], heights: [100])
     XCTAssertNil(geometry.viewportTop(restoring: anchor!))
+  }
+
+  func testClippedTextDrawMatchesFullDrawInTileSlice() throws {
+    let refs = StreamMessageRefs(
+      tasks: [
+        "42": StreamTaskRef(
+          id: "t42", number: 42, title: "Fix scroll", status: "todo", statusColor: "#888888")
+      ]
+    )
+    let content = (0..<120)
+      .map { "Line \($0): `inline` ~~strike~~ #task:42 [link](https://example.com)" }
+      .joined(separator: "\n")
+    let blocks = MessageMarkdownEngine.parse(content: content, refs: refs, resolveTasks: true)
+    guard case .paragraph(let runs) = blocks.first else {
+      return XCTFail("expected paragraph")
+    }
+    let attributed = InlineTextBuilder.message(runs: runs, env: env, isOwnBubble: false)
+    let layout = TextLayout(attributed, width: 260, lineSpacing: 4)
+    XCTAssertGreaterThan(layout.lines.count, 120)
+
+    let slice = CGRect(x: 0, y: 640, width: 280, height: 220)
+    func render(clipped: Bool) throws -> [UInt8] {
+      let width = Int(slice.width)
+      let height = Int(slice.height)
+      var pixels = [UInt8](repeating: 0, count: width * height * 4)
+      let space = CGColorSpaceCreateDeviceRGB()
+      let ctx = try XCTUnwrap(
+        CGContext(
+          data: &pixels,
+          width: width,
+          height: height,
+          bitsPerComponent: 8,
+          bytesPerRow: width * 4,
+          space: space,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+      )
+      // Flip to UIKit y-down coordinates translated so `slice.origin` sits at (0, 0).
+      ctx.translateBy(x: -slice.minX, y: slice.maxY)
+      ctx.scaleBy(x: 1, y: -1)
+      ctx.clip(to: slice)
+      layout.draw(in: ctx, at: CGPoint(x: 8, y: 12), clip: clipped ? slice : .infinite)
+      return pixels
+    }
+
+    let full = try render(clipped: false)
+    let clipped = try render(clipped: true)
+    XCTAssertTrue(full.contains { $0 != 0 })
+    XCTAssertEqual(clipped, full)
   }
 }
