@@ -94,7 +94,10 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     collectionView.backgroundColor = .clear
     collectionView.alwaysBounceVertical = true
     collectionView.keyboardDismissMode = .interactive
-    collectionView.contentInsetAdjustmentBehavior = .automatic
+    // The page bars and composer supply the stream's insets. A second UIKit
+    // adjustment can move a stationary channel after an interactive pop.
+    collectionView.contentInsetAdjustmentBehavior = .never
+    collectionView.automaticallyAdjustsScrollIndicatorInsets = false
     collectionView.isPrefetchingEnabled = true
     if #available(iOS 26.0, *) {
       collectionView.topEdgeEffect.style = .soft
@@ -477,13 +480,11 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
       p.width.constant = CGFloat(max(0, frame.width))
       p.height.constant = CGFloat(max(0, frame.height))
       NSLayoutConstraint.activate([p.leading, p.top, p.width, p.height])
-      collectionView.contentInsetAdjustmentBehavior = .never
     } else {
       if let p = paneConstraints {
         NSLayoutConstraint.deactivate([p.leading, p.top, p.width, p.height])
       }
       NSLayoutConstraint.activate(screenConstraints)
-      collectionView.contentInsetAdjustmentBehavior = .automatic
     }
   }
 
@@ -533,11 +534,13 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
 
   private func applyContentInsets(preserveBottom: Bool) {
     let top = effectiveTopClearance
-    let autoTop = layoutFrame == nil ? collectionView.safeAreaInsets.top : 0
-    let autoBottom = layoutFrame == nil ? collectionView.safeAreaInsets.bottom : 0
+    let safeArea = layoutFrame == nil ? collectionView.safeAreaInsets : .zero
     let inset = UIEdgeInsets(
-      top: max(0, top - autoTop) + 8, left: 0, bottom: max(0, bottomClearance - autoBottom),
-      right: 0)
+      top: max(top, safeArea.top) + 8,
+      left: 0,
+      bottom: max(bottomClearance, safeArea.bottom),
+      right: 0
+    )
     let was = isProgrammaticScroll
     isProgrammaticScroll = true
     collectionView.contentInset = inset

@@ -16,18 +16,15 @@ final class MessageStreamViewportTests: XCTestCase {
     )
   }
 
-  func testPrependKeepsTheReaderOnTheSameMessage() async throws {
-    let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 720))
-    let stream = MessageStreamView(key: "test")
-    stream.install(in: host, aboveView: nil)
-    stream.applyLayout(.init(key: "test", frame: nil, visible: true))
-    host.layoutIfNeeded()
-
-    let edges = StreamEdges(
+  private var tailEdges: StreamEdges {
+    StreamEdges(
       hasMoreBefore: true, loadingBefore: false, hasMoreAfter: false,
       loadingAfter: false, isAtTail: true, hasNewerLiveGap: false,
       jumpToLatestLabel: "Latest")
-    let rows = try (0..<201).map { index in
+  }
+
+  private func messageRows(count: Int) throws -> [StreamRowSnapshot] {
+    try (0..<count).map { index in
       let id = String(index)
       let message: [String: Any] = [
         "messageId": id, "state": "committed", "isOwn": false, "grouped": false,
@@ -40,10 +37,78 @@ final class MessageStreamViewportTests: XCTestCase {
       let body = try JSONDecoder().decode(StreamMessageData.self, from: data)
       return StreamRowSnapshot(kind: .message, id: id, v: id, message: body)
     }
+  }
+
+  func testChannelViewportSurvivesNavigationBarRestoration() async throws {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    let page = UIViewController()
+    let navigation = UINavigationController(rootViewController: page)
+    window.rootViewController = navigation
+    window.isHidden = false
+    defer { window.isHidden = true }
+
+    let stream = MessageStreamView(key: "channel")
+    stream.install(in: page.view, aboveView: nil)
+    stream.applyLayout(.init(key: "channel", frame: nil, visible: true))
+    window.layoutIfNeeded()
+    stream.setTopClearance(150)
+    stream.updateBottomClearance(76, animated: false)
+    let rows = try messageRows(count: 40)
+    XCTAssertTrue(
+      stream.applyContent(
+        .init(
+          key: "channel", base: 0, revision: 1,
+          chrome: .init(restAt: .bottom, palette: palette, edges: tailEdges),
+          order: rows.map(\.id), upserts: rows)))
+    try await waitUntilDisplayed(stream, count: rows.count)
+
+    let list = stream.collectionView
+    for position in [StreamScrollKind.bottom, .row] {
+      if position == .row {
+        let center = StreamScrollCommand(kind: .row, animated: false, id: "20", align: .center)
+        XCTAssertTrue(
+          stream.applyContent(.init(key: "channel", base: 1, revision: 2, scroll: center)))
+        for _ in 0..<100
+        where !list.indexPathsForVisibleItems.contains(IndexPath(item: 20, section: 0)) {
+          try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(list.indexPathsForVisibleItems.contains(IndexPath(item: 20, section: 0)))
+      }
+
+      let previousOffset = list.contentOffset.y
+      stream.applyLayout(.init(key: "channel", frame: nil, visible: false, underlay: true))
+      navigation.setNavigationBarHidden(true, animated: false)
+      window.layoutIfNeeded()
+      stream.applyLayout(.init(key: "channel", frame: nil, visible: true))
+      navigation.setNavigationBarHidden(false, animated: false)
+      window.layoutIfNeeded()
+
+      XCTAssertEqual(list.contentOffset.y, previousOffset, accuracy: 1)
+      XCTAssertEqual(list.adjustedContentInset.top, 158, accuracy: 1)
+      XCTAssertEqual(list.adjustedContentInset.bottom, 88, accuracy: 1)
+      if position == .bottom {
+        let distance =
+          list.contentSize.height + list.adjustedContentInset.bottom
+          - list.bounds.height - list.contentOffset.y
+        XCTAssertEqual(distance, 0, accuracy: 1)
+      }
+    }
+  }
+
+  func testPrependKeepsTheReaderOnTheSameMessage() async throws {
+    let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 720))
+    let stream = MessageStreamView(key: "test")
+    stream.install(in: host, aboveView: nil)
+    stream.applyLayout(.init(key: "test", frame: nil, visible: true))
+    host.layoutIfNeeded()
+
+    let rows = try messageRows(count: 201)
     let first = Array(rows.dropFirst())
     let initial = MessageStreamSync(
       key: "test", base: 0, revision: 1,
-      chrome: .init(restAt: .top, palette: palette, edges: edges),
+      chrome: .init(restAt: .top, palette: palette, edges: tailEdges),
       order: first.map(\.id), upserts: first
     )
     XCTAssertTrue(stream.applyContent(initial))
