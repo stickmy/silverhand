@@ -34,12 +34,8 @@ import { useJoinChannel } from "@/features/workspaces/hooks";
 import type { WorkspaceChannelReference } from "@/features/messages/components/conversation-ref";
 import { MemberStrip } from "./channel-view/member-strip";
 import { MessageList } from "./channel-view/message-list";
-import { InlineFindBar } from "./inline-find-bar";
-import { useInlineFindController, useInlineFindHotkey } from "@/features/search/use-inline-find";
-import {
-  directPairSenderSeed,
-  type AdvancedSearchSeed,
-} from "@/features/search/advanced-search-seed";
+import { useSearchHotkey } from "@/features/search/use-search-hotkey";
+import type { SearchScope } from "@/features/search/search-scope";
 import type { MessageJumpTarget } from "@/features/channels/use-message-jump-controller";
 import type { AttachmentSnapshot } from "@silverhand/shared";
 import type { ConversationPaneDescriptor } from "@/features/conversations/pane-descriptor";
@@ -192,18 +188,10 @@ interface ChannelViewProps {
    *  a Tasks-tab card route through here, so a card opens the same side-pane
    *  host a chip does. */
   onOpenTask?: (taskId: string) => void;
-  /** In-conversation header find (#task:1335). When provided, the header shows
-   *  a search-toggle icon that opens the inline find bar below it. The callback
-   *  navigates to a prev/next match in THIS channel via App's shared jump/prime
-   *  path (`handleJumpToMessage`) — so off-window matches are materialised, not
-   *  skipped. Absent → no find affordance (a thread view, which doesn't
-   *  support being jumped into). */
+  /** Jumps to an off-window message inside this channel (e.g. clicking an answer event line). */
   onJumpToMessage?: (params: MessageJumpTarget) => void;
-  /** Opens the advanced `SearchPanel` with this pane's own coordinate translated
-   *  into the axes that panel HAS (shiki #task:1335, #task:2114): a channel
-   *  seeds its workspace, a `direct_pair` seeds its counterpart as the sender.
-   *  See `AdvancedSearchSeed` for why a pair cannot seed a container. */
-  onOpenAdvancedSearch?: (seed: AdvancedSearchSeed) => void;
+  /** Opens unified search pre-scoped to this conversation (floating modal on wide, pushed page on compact). */
+  onOpenSearch?: (scope: SearchScope) => void;
   /** Enables the per-conversation view tab bar (#task:2121) — Chat / Tasks (+
    *  the viewer's custom tabs) under the header, with the Tasks board hosted
    *  inline. Only the PRIMARY pane passes it: a thread / side pane is a child
@@ -303,7 +291,7 @@ function ActiveChannelView({
   onOpenChannelRef,
   onOpenTask,
   onJumpToMessage,
-  onOpenAdvancedSearch,
+  onOpenSearch,
   viewTabsEnabled = false,
   onOpenAttachmentPanel,
 }: ChannelViewProps & { conversation: ConversationPaneDescriptor }): JSX.Element {
@@ -573,60 +561,45 @@ function ActiveChannelView({
     [paneCaps.workspaceScope, onOpenChannelRef],
   );
 
-  // In-conversation header find (#task:1335). Local to this pane. Navigation is
-  // an "ensure the match is visible" op, NOT "reopen a message window" (Cindy):
-  //   • match already in the LOADED window (data, not DOM — a virtualized row
-  //     can be loaded-but-unmounted) → MessageList scrolls to it locally via
-  //     `searchActiveMessageId` (no prime, no list remount → no white flash).
-  //   • match off the loaded window → App's jump/prime path materialises it.
-  // Offered only when the pane supports being jumped into (`onJumpToMessage`
-  // present) — a thread view doesn't, so it shows no find affordance.
-  const findEnabled = !!onJumpToMessage;
-  // In-channel find is a member surface — the allowlist restores it
-  // only on join. Gate the toggle, the ⌘F hotkey, and the overlay together.
-  const findAvailable = findEnabled && gate.allowMemberEffects;
+  // In-channel search is a member surface — gate button + ⌘F together.
+  const findAvailable = !!onOpenSearch && gate.allowMemberEffects;
   const loadedMessageIds = useMemo(
     () => new Set(visibleMessages.map((m) => m.id)),
     [visibleMessages],
   );
-  const inlineFindNavigate = useCallback(
+  const locateOffWindow = useCallback(
     (messageId: string) => {
-      // Ensure-visible: an in-window match needs no prime — the reactive local
-      // scroll in MessageList (keyed on the active match id) positions it
-      // without touching the message window. Only escalate genuine off-window
-      // matches to the heavier jump/prime path.
-      if (loadedMessageIds.has(messageId)) return;
+      if (loadedMessageIds.has(messageId)) {
+        return;
+      }
       onJumpToMessage?.({
         workspaceId: conversation.workspace_id ?? undefined,
         channelId: conversation.id,
         messageId,
-        // Main-stream ensure-visible: prime + locate in THIS already-open
-        // channel without a route change, so an open thread side panel isn't
-        // collapsed (shiki/Cindy #task:1335).
         preserveSidePanel: true,
       });
     },
     [loadedMessageIds, onJumpToMessage, conversation.workspace_id, conversation.id],
   );
-  const find = useInlineFindController({
-    conversationId: conversation.id,
-    stream: "mainline",
-    onNavigate: inlineFindNavigate,
-    // Gate the QUERY SOURCE, not just the toggle: a non-member must never reach
-    // the member-only /api/search, and a downgrade while open force-clears it.
-    enabled: findAvailable,
-  });
-  // ⌘F opens the find. Channel is the primary pane, so it also claims ⌘F when
-  // focus is nowhere specific (see useInlineFindHotkey).
+  const openChannelSearch = useCallback(() => {
+    onOpenSearch?.({
+      conversationId: conversation.id,
+      label: conversation.title,
+      kind: paneMode.kind === "direct_message" ? "direct" : "channel",
+      workspaceId: conversation.workspace_id ?? undefined,
+    });
+  }, [onOpenSearch, conversation.id, conversation.title, conversation.workspace_id, paneMode.kind]);
+  // ⌘F opens conversation-scoped search. Channel is the primary pane, so it
+  // also claims ⌘F when focus is nowhere specific.
   const findRootRef = useRef<HTMLElement>(null);
   // Scopes the text-selection Quote/Copy toolbar to this channel's message
   // list (#task:1544) so a selection routes to the main composer.
   const messageAreaRef = useRef<HTMLDivElement>(null);
-  useInlineFindHotkey({
+  useSearchHotkey({
     rootRef: findRootRef,
     enabled: findAvailable,
     isPrimary: true,
-    onOpen: find.openFind,
+    onOpen: openChannelSearch,
   });
 
   // Compact iOS draws this header natively; the page keeps every state and
@@ -687,7 +660,6 @@ function ActiveChannelView({
             label: t("common.search"),
             accessibilityLabel: t("conversationShell.searchThisChannel"),
             icon: iconMarkup(SearchIcon),
-            selected: find.open,
           }
         : null,
       onToggleThreadsList && gate.allowMemberEffects
@@ -764,7 +736,6 @@ function ActiveChannelView({
     nativeBarAvailable,
     nativeTitle,
     findAvailable,
-    find.open,
     onToggleThreadsList,
     onToggleFilesList,
     onCloseChild,
@@ -793,11 +764,7 @@ function ActiveChannelView({
     },
     action: ({ id }) => {
       if (id === "find") {
-        if (find.open) {
-          find.close();
-        } else {
-          find.openFind();
-        }
+        openChannelSearch();
       } else if (id === "threads") {
         onToggleThreadsList?.();
       } else if (id === "files") {
@@ -957,16 +924,10 @@ function ActiveChannelView({
                       data-sticker
                       data-sticker-size="md"
                       data-sticker-tone="neutral"
-                      onClick={find.open ? find.close : find.openFind}
+                      onClick={openChannelSearch}
                       aria-label={t("conversationShell.searchThisChannel")}
-                      aria-pressed={find.open}
                       title={t("conversationShell.searchThisChannel")}
-                      className={
-                        "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) " +
-                        (find.open
-                          ? "bg-bg-hover text-text-primary"
-                          : "text-text-secondary hover:bg-bg-hover hover:text-text-primary")
-                      }
+                      className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
                     >
                       <SearchIcon className="size-3.5" />
                     </button>
@@ -1085,43 +1046,6 @@ function ActiveChannelView({
             ) : null}
           </FloatingPaneChrome>
 
-          {/* Inline find bar (#task:1335) — a header OVERLAY, not a flex sibling of
-          the message list. Anchored just below the h-12 header (`top-12`, or
-          below the header + tab strip when it shows) and taken out of flow
-          (`absolute`) so opening / closing / typing NEVER changes the scroll
-          container's height → no list reflow / flicker (shiki: 搜索框不应挤压
-          对话流、不应触发重渲染). It only drives the search controller + this
-          overlay; the message window is untouched until the user navigates to a
-          match (ensure-visible below). */}
-          {findAvailable && find.open && chatSurfaceActive ? (
-            <div
-              data-find-overlay
-              className={`absolute inset-x-0 z-(--z-sticky) ${
-                viewTabsShown ? "top-[calc(3rem+var(--conversation-tab-strip-height))]" : "top-12"
-              }`}
-            >
-              <InlineFindBar
-                controller={find}
-                onOpenAdvanced={() =>
-                  onOpenAdvancedSearch?.({
-                    query: find.query,
-                    workspaceId: conversation.workspace_id ?? undefined,
-                    // A pair has no workspace to hand over, so it hands over the
-                    // counterpart instead — otherwise the advanced panel opened
-                    // from a DM carried NO seed at all and kept whatever workspace
-                    // filter the session had, which filtered the DM's own results
-                    // away (#task:2114).
-                    sender:
-                      paneMode.kind === "direct_message"
-                        ? directPairSenderSeed(paneMode.counterpart)
-                        : undefined,
-                  })
-                }
-                placeholder={t("conversationShell.searchThisChannel")}
-              />
-            </div>
-          ) : null}
-
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             {/* Message area + activity dock share a relative box so the dock
             can float out-of-flow at the bottom (above the composer). The
@@ -1131,7 +1055,7 @@ function ActiveChannelView({
               <MessageList
                 channelId={conversation.id}
                 workspaceId={conversation.workspace_id}
-                onLocateOffWindow={inlineFindNavigate}
+                onLocateOffWindow={locateOffWindow}
                 exportHeader={exportHeader}
                 {...messageWindow.listProps}
                 canReact={!closed && !isArchived && gate.allowMutations}
@@ -1166,8 +1090,6 @@ function ActiveChannelView({
                     ? handleOpenChannelRef
                     : undefined
                 }
-                searchQuery={find.highlightQuery}
-                searchActiveMessageId={find.activeMessageId}
                 surfaceActive={chatSurfaceActive}
               />
               <SelectionQuoteToolbar boundaryRef={messageAreaRef} draftKey={conversation.id} />

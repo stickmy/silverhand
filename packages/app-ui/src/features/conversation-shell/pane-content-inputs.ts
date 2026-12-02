@@ -1,7 +1,7 @@
 import type { WorkspaceChannelReference } from "@/features/messages/components/conversation-ref";
 import type { MessageJumpTarget } from "@/features/channels/use-message-jump-controller";
 import type { ConversationPaneDescriptor } from "@/features/conversations/pane-descriptor";
-import type { AdvancedSearchSeed } from "@/features/search/advanced-search-seed";
+import type { SearchScope } from "@/features/search/search-scope";
 import type { RouteState } from "@/router";
 import type { ConversationColumn } from "./conversation-column";
 import type { PaneJumpModel } from "./conversation-shell-models";
@@ -31,7 +31,7 @@ export interface PaneContentState {
 export interface PaneContentCommands {
   departPrimaryPane: (channelId: string) => void;
   requestJump: (target: MessageJumpTarget) => void;
-  handleOpenAdvancedSearch: (seed: AdvancedSearchSeed) => void;
+  handleOpenSearch: (scope: SearchScope) => void;
   openTaskInPane: (taskId: string) => void;
   setTaskPaneEditing: (editing: boolean) => void;
   requestCloseTaskPane: () => void;

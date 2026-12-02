@@ -1,23 +1,33 @@
-import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
   ArrowDownIcon,
   ArrowRightToLineIcon,
   ArrowUpIcon,
   ClockIcon,
+  CloseIcon,
   EnterIcon,
   HashIcon,
   LockIcon,
   MembersIcon,
   MessageResultIcon,
   SearchIcon,
+  ThreadIcon,
 } from "@/icons";
 import type { TitlebarCapability } from "@silverhand/client";
-import type { AgentDto, SearchIdentity, SearchResultDto } from "@silverhand/shared";
+import type { AgentDto, SearchIdentity, SearchResultDto, UserDto } from "@silverhand/shared";
 
 import { AVATAR_PX } from "@/components/avatar-scale";
-import { Button } from "@/components/ui/button";
 import { ChannelIcon } from "@/components/channel-icon";
+import { FILTER_SELECT_TRIGGER_CLASS } from "@/components/ui/filter-select";
 import { useSidebarStyle } from "@/features/conversation-shell/use-sidebar-style";
 import { CollectionItemCard } from "@/components/layout/collection-item-card";
 import { ChannelAvatar } from "@/features/conversations/components/channel-avatar";
@@ -33,15 +43,44 @@ import {
 import { AuthorAvatarView } from "@/features/messages/components/author-avatar-view";
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
 import { useAuthorAvatarObjectUrls } from "@/features/messages/hooks/author-avatar-hooks";
+import { useUsers, useUsersById, makeUserNameResolver } from "@/features/users/hooks";
 import { cn } from "@/lib/cn";
 import { useStreamCover } from "@/lib/stream-cover-scope";
+import { usePageLive, usePageSettled } from "@/navigation/page-stack";
 import { useAgents } from "@/features/agents/hooks/hooks";
 import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
 import { useDirectPairs } from "@/features/direct-pairs/hooks";
 import type { DirectMessageTarget } from "@/features/direct-pairs/target";
+import { useWorkspaces, type WorkspaceListItem } from "@/features/workspaces/hooks";
+import {
+  WorkspaceFilterSelect,
+  workspaceFilterId,
+  type WorkspaceFilterValue,
+} from "@/features/workspaces/workspace-filter-select";
 import { useMessageSearch } from "@/features/search/hooks";
 import { SearchResultItem, type SearchItem } from "@/features/search/search-result-item";
-import { t } from "@/lib/i18n";
+import { SearchResultsSkeleton } from "@/features/search/search-results-skeleton";
+import {
+  SenderFilterSelect,
+  parseSenderFilter,
+  type SenderFilterValue,
+} from "@/features/search/sender-filter-select";
+import {
+  TimeRangeSelect,
+  timeRangeBounds,
+  type TimeRange,
+} from "@/features/search/time-range-select";
+import {
+  SEARCH_FILTER_DEFAULT,
+  subscribeOpenSearch,
+  type SearchFilterState,
+  type SearchScope,
+} from "@/features/search/search-scope";
+import { t, useLocale } from "@/lib/i18n";
+
+const EMPTY_AGENTS: AgentDto[] = [];
+const EMPTY_USERS: UserDto[] = [];
+const EMPTY_WORKSPACES: WorkspaceListItem[] = [];
 
 export interface TitlebarSearchNav {
   onJumpMessage: (params: {
@@ -54,7 +93,6 @@ export interface TitlebarSearchNav {
   onOpenWorkspace: (workspaceId: string) => void;
   onOpenDirectPair: (conversationId: string) => void;
   onOpenDirectDraft: (target: DirectMessageTarget) => void;
-  onOpenAdvanced: (query: string) => void;
 }
 
 type FlatRow =
@@ -73,35 +111,64 @@ const filterTabs = (): Array<{ value: FilterKind; label: string }> => [
   { value: "messages", label: t("search.messages") },
 ];
 
+function isDropdownOutsideTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-dropdown-frame]") !== null;
+}
+
 /**
- * Slack-style global search anchored in the titlebar (#task:2557). Reuses the
- * sidebar's search capability (`useMessageSearch` + server identity results);
- * the advanced Search panel keeps the workspace / sender / time axes.
+ * Unified floating search anchored in the titlebar. Serves global search (⌘K),
+ * conversation/thread-scoped search (channel/thread search button or ⌘F), and
+ * project/sender/time filtering in one surface.
  */
 export function TitlebarSearch({ nav }: { nav: TitlebarSearchNav }): JSX.Element {
+  useLocale();
   const [open, setOpen] = useState(false);
   useStreamCover(open);
-  const search = useTitlebarSearchModel(nav, () => setOpen(false));
+  const search = useTitlebarSearchModel({
+    nav,
+    onDone: () => setOpen(false),
+  });
   const inputRef = useRef<HTMLInputElement>(null);
+  const { resetForOpen, setActiveIndex } = search;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key.toLowerCase() !== "k") return;
+      if (event.key.toLowerCase() !== "k") {
+        return;
+      }
       const meta = event.metaKey || event.ctrlKey;
-      if (!meta || event.altKey || event.shiftKey) return;
+      if (!meta || event.altKey || event.shiftKey) {
+        return;
+      }
       event.preventDefault();
+      resetForOpen({ scope: null });
       setOpen(true);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [resetForOpen]);
+
+  useEffect(() => {
+    return subscribeOpenSearch((request) => {
+      resetForOpen({
+        scope: request.scope ?? null,
+        query: request.query,
+      });
+      setOpen(true);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    });
+  }, [resetForOpen]);
 
   return (
     <Popover.Root
       open={open}
       onOpenChange={(next) => {
+        if (next) {
+          resetForOpen({ scope: null });
+        } else {
+          setActiveIndex(0);
+        }
         setOpen(next);
-        if (!next) search.setActiveIndex(0);
       }}
     >
       <Popover.Trigger asChild>
@@ -129,10 +196,21 @@ export function TitlebarSearch({ nav }: { nav: TitlebarSearchNav }): JSX.Element
             event.preventDefault();
             inputRef.current?.focus();
           }}
+          onPointerDownOutside={(event) => {
+            if (isDropdownOutsideTarget(event.target)) {
+              event.preventDefault();
+            }
+          }}
+          onInteractOutside={(event) => {
+            if (isDropdownOutsideTarget(event.target)) {
+              event.preventDefault();
+            }
+          }}
           className={RESULTS_FRAME}
         >
           <SearchInputRow search={search} inputRef={inputRef} />
-          <TitlebarSearchResults search={search} />
+          <SearchFilterBar search={search} mode="popover" />
+          <TitlebarSearchResults search={search} mode="popover" />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -140,9 +218,10 @@ export function TitlebarSearch({ nav }: { nav: TitlebarSearchNav }): JSX.Element
 }
 
 /**
- * The same search for a native titlebar (iOS wide layout): the system search
- * field there sends its text and keys; the results open below it while the
- * field is in use.
+ * The same unified search for a native titlebar (iPad / open iPhone Duo): the
+ * system search field sends global text and keys; channel/thread search or Duo's
+ * vertical bar search button opens the same floating popover with its own field
+ * and scope chip.
  */
 export function NativeTitlebarSearch({
   nav,
@@ -151,26 +230,35 @@ export function NativeTitlebarSearch({
   nav: TitlebarSearchNav;
   titlebar: TitlebarCapability;
 }): JSX.Element {
+  useLocale();
   const [open, setOpen] = useState(false);
-  // Beside iPhone Duo's vertical bar there is no native field: the bar's
-  // search button opens this one, field included.
   const [ownField, setOwnField] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const close = (clear: boolean): void => {
-    setOpen(false);
-    void titlebar.endSearch({ clear }).catch(() => {});
-  };
-  const search = useTitlebarSearchModel(nav, () => close(true));
+
+  const close = useCallback(
+    (clear: boolean): void => {
+      setOpen(false);
+      void titlebar.endSearch({ clear }).catch(() => {});
+    },
+    [titlebar],
+  );
+
+  const search = useTitlebarSearchModel({
+    nav,
+    onDone: () => close(true),
+  });
   const pressRef = useRef(search.press);
   pressRef.current = search.press;
-  const { setQuery } = search;
+  const { setQuery, resetForOpen } = search;
 
   useEffect(() => {
     const listening = titlebar.subscribe((event) => {
       if (event.kind === "searchOpen") {
+        resetForOpen({ scope: null });
         setOwnField(true);
         setOpen(true);
       } else if (event.kind === "searchFocus") {
+        resetForOpen({ scope: null });
         setOwnField(false);
         setOpen(true);
       } else if (event.kind === "searchQuery") {
@@ -188,7 +276,19 @@ export function NativeTitlebarSearch({
     return () => {
       void listening.then((remove) => remove());
     };
-  }, [titlebar, setQuery]);
+  }, [titlebar, setQuery, resetForOpen]);
+
+  useEffect(() => {
+    return subscribeOpenSearch((request) => {
+      resetForOpen({
+        scope: request.scope ?? null,
+        query: request.query,
+      });
+      setOwnField(true);
+      setOpen(true);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    });
+  }, [resetForOpen]);
 
   useStreamCover(open);
 
@@ -197,7 +297,9 @@ export function NativeTitlebarSearch({
       open={open}
       onOpenChange={(next) => {
         if (!next) {
-          if (ownField) search.setQuery("");
+          if (ownField) {
+            search.setQuery("");
+          }
           close(false);
         }
       }}
@@ -209,19 +311,90 @@ export function NativeTitlebarSearch({
           align="center"
           sideOffset={6}
           data-popover-frame
-          // A native field keeps the keyboard focus.
           onOpenAutoFocus={(event) => {
             event.preventDefault();
-            if (ownField) inputRef.current?.focus();
+            if (ownField) {
+              inputRef.current?.focus();
+            }
           }}
           onCloseAutoFocus={(event) => event.preventDefault()}
+          onPointerDownOutside={(event) => {
+            if (isDropdownOutsideTarget(event.target)) {
+              event.preventDefault();
+            }
+          }}
+          onInteractOutside={(event) => {
+            if (isDropdownOutsideTarget(event.target)) {
+              event.preventDefault();
+            }
+          }}
           className={RESULTS_FRAME}
         >
           {ownField ? <SearchInputRow search={search} inputRef={inputRef} /> : null}
-          <TitlebarSearchResults search={search} />
+          <SearchFilterBar search={search} mode="popover" />
+          <TitlebarSearchResults search={search} mode="popover" />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+/**
+ * Full-page isomorphic form of the floating search modal, used on compact
+ * mobile layouts where search pushes as a native-stack page over the channel.
+ */
+export function UnifiedSearchPageContent({
+  nav,
+  initialScope = null,
+  initialQuery = "",
+}: {
+  nav: TitlebarSearchNav;
+  initialScope?: SearchScope | null;
+  initialQuery?: string;
+}): JSX.Element {
+  useLocale();
+  const live = usePageLive();
+  const settled = usePageSettled();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const autoFocusedRef = useRef(false);
+  const search = useTitlebarSearchModel({
+    nav,
+    initialScope,
+    initialQuery,
+    onDone: () => {},
+  });
+
+  // On iOS WKWebView the native text caret tracks screen coordinates
+  // asynchronously across processes, so focusing during PageStack's slide-in
+  // transform makes the caret lag and jump across the placeholder. Wait until
+  // the push animation settles and paint one un-transformed frame first.
+  useEffect(() => {
+    if (!live) {
+      if (document.activeElement === inputRef.current) {
+        inputRef.current?.blur();
+      }
+      return;
+    }
+
+    if (!settled || autoFocusedRef.current) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      autoFocusedRef.current = true;
+      inputRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [live, settled]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0">
+        <SearchInputRow search={search} inputRef={inputRef} />
+        <SearchFilterBar search={search} mode="page" />
+      </div>
+      <TitlebarSearchResults search={search} mode="page" />
+    </div>
   );
 }
 
@@ -230,7 +403,43 @@ const RESULTS_FRAME =
 
 type SearchKey = "up" | "down" | "tab" | "backtab" | "enter";
 
-/** The web search field at the top of the results. */
+function ScopeFilterPill({
+  scope,
+  onClear,
+  className,
+}: {
+  scope: SearchScope;
+  onClear: () => void;
+  className?: string;
+}): JSX.Element {
+  return (
+    <span className={cn(FILTER_SELECT_TRIGGER_CLASS, "gap-1.5", className)}>
+      <span className="flex min-w-0 items-center gap-1.5">
+        {scope.kind === "thread" ? (
+          <ThreadIcon className="size-3.5 shrink-0 text-text-muted" />
+        ) : scope.kind === "channel" ? (
+          scope.visibility === "private" ? (
+            <LockIcon className="size-3.5 shrink-0 text-text-muted" />
+          ) : (
+            <HashIcon className="size-3.5 shrink-0 text-text-muted" />
+          )
+        ) : null}
+        <span className="min-w-0 truncate">{scope.label}</span>
+      </span>
+      <button
+        type="button"
+        onClick={onClear}
+        aria-label={t("search.removeScope")}
+        title={t("search.removeScope")}
+        className="-mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+      >
+        <CloseIcon className="size-3" />
+      </button>
+    </span>
+  );
+}
+
+/** The search input row at the top of both popover and mobile page forms. */
 function SearchInputRow({
   search,
   inputRef,
@@ -242,9 +451,11 @@ function SearchInputRow({
 
   const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
     // While an IME composition is active, Enter / arrows belong to the
-    // candidate window, not the result list (`keyCode === 229` covers the
-    // browsers that fire keydown before `compositionend`).
-    if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    // candidate window, not the result list (`keyCode === 229` covers browsers
+    // that fire keydown before `compositionend`).
+    if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+      return;
+    }
     const key =
       event.key === "ArrowDown"
         ? "down"
@@ -257,8 +468,16 @@ function SearchInputRow({
             : event.key === "Enter"
               ? "enter"
               : null;
-    if (key && search.press(key)) event.preventDefault();
+    if (key && search.press(key)) {
+      event.preventDefault();
+    }
   };
+
+  const placeholder = search.scope
+    ? search.scope.kind === "thread"
+      ? t("search.searchInThread")
+      : t("search.searchIn", { name: search.scope.label })
+    : t("search.searchMessagesChannelsHumans");
 
   return (
     <div
@@ -277,11 +496,87 @@ function SearchInputRow({
         onCompositionEnd={() => {
           composingRef.current = false;
         }}
-        placeholder={t("search.searchMessagesChannelsHumans")}
+        placeholder={placeholder}
         className="min-w-0 flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
       />
       {search.isFetching ? (
         <span className="shrink-0 text-xs text-text-muted">{t("search.searching")}</span>
+      ) : null}
+      {search.query.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => {
+            search.setQuery("");
+            inputRef.current?.focus();
+          }}
+          aria-label={t("search.clearSearch")}
+          title={t("search.clearSearch")}
+          className="inline-flex size-5 shrink-0 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+        >
+          <CloseIcon className="size-3.5" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Compact project / sender / time filter bar shared across popover and mobile page. */
+function SearchFilterBar({
+  search,
+  mode,
+}: {
+  search: TitlebarSearchModel;
+  mode: "popover" | "page";
+}): JSX.Element {
+  const triggerSize =
+    mode === "popover" ? "h-7 w-auto max-w-44 px-2" : "h-8 shrink-0 w-auto max-w-44";
+  const contentZ = mode === "popover" ? "z-(--z-popover-nested)" : undefined;
+
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-1.5 border-b border-border-subtle px-3 py-2",
+        mode === "popover" ? "flex-wrap" : "scrollbar-hide overflow-x-auto",
+      )}
+    >
+      {search.scope ? (
+        <ScopeFilterPill scope={search.scope} onClear={search.clearScope} className={triggerSize} />
+      ) : (
+        <WorkspaceFilterSelect
+          value={search.filters.workspace}
+          workspaces={search.workspaces}
+          allIcon={<SearchIcon className="size-3.5 shrink-0 text-text-muted" />}
+          onChange={search.setWorkspaceFilter}
+          triggerClassName={triggerSize}
+          contentClassName={contentZ}
+        />
+      )}
+
+      <SenderFilterSelect
+        value={search.filters.sender}
+        agents={search.agents}
+        users={search.users}
+        userResolver={search.userResolver}
+        onChange={search.setSenderFilter}
+        triggerClassName={triggerSize}
+        contentClassName={contentZ}
+      />
+
+      <TimeRangeSelect
+        value={search.filters.time}
+        onChange={search.setTimeRange}
+        triggerClassName={triggerSize}
+        contentClassName={contentZ}
+      />
+
+      {search.hasFilters ? (
+        <button
+          type="button"
+          onClick={search.resetFilters}
+          className="ml-auto shrink-0 rounded-(--control-radius) px-2 py-1 text-xs text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+        >
+          {t("search.clearFilters")}
+        </button>
       ) : null}
     </div>
   );
@@ -289,22 +584,63 @@ function SearchInputRow({
 
 type TitlebarSearchModel = ReturnType<typeof useTitlebarSearchModel>;
 
-/** Query, results and the keyboard cursor shared by both search fields. */
-function useTitlebarSearchModel(nav: TitlebarSearchNav, onDone: () => void) {
-  const [query, setQuery] = useState("");
+/** Query, filters, scope, results, and keyboard cursor shared by popover and mobile page. */
+function useTitlebarSearchModel({
+  nav,
+  initialScope = null,
+  initialQuery = "",
+  onDone,
+}: {
+  nav: TitlebarSearchNav;
+  initialScope?: SearchScope | null;
+  initialQuery?: string;
+  onDone: () => void;
+}) {
+  const [query, setQuery] = useState(initialQuery);
+  const [scope, setScope] = useState<SearchScope | null>(initialScope);
+  const [filters, setFilters] = useState<SearchFilterState>(SEARCH_FILTER_DEFAULT);
   const [filter, setFilter] = useState<FilterKind>("all");
   const [activeIndex, setActiveIndex] = useState(0);
 
   const trimmed = query.trim();
   const deferredQuery = useDeferredValue(query);
 
-  const { data: agents = [] } = useAgents();
-  const { data, isFetching, isError, refetch } = useMessageSearch({
-    q: deferredQuery,
-    limit: 30,
-    include_identities: true,
-  });
-  const identities = isError ? undefined : data?.identities;
+  const workspacesQuery = useWorkspaces();
+  const workspaces = workspacesQuery.data ?? EMPTY_WORKSPACES;
+  const agentsQuery = useAgents();
+  const agents = agentsQuery.data ?? EMPTY_AGENTS;
+  const usersQuery = useUsers();
+  const users = usersQuery.data ?? EMPTY_USERS;
+  const usersById = useUsersById();
+  const userResolver = useMemo(() => makeUserNameResolver(usersById), [usersById]);
+
+  const workspaceIdFilter = scope ? undefined : (workspaceFilterId(filters.workspace) ?? undefined);
+  const senderQuery = useMemo(() => parseSenderFilter(filters.sender), [filters.sender]);
+  const timeQuery = useMemo(() => timeRangeBounds(filters.time), [filters.time]);
+
+  const hasFilters =
+    (!scope && filters.workspace !== "all") || filters.sender !== "all" || filters.time !== "all";
+  const hasIntent = trimmed.length > 0 || hasFilters;
+  const deferredHasIntent = deferredQuery.trim().length > 0 || hasFilters;
+
+  const { data, isLoading, isFetching, isError, refetch } = useMessageSearch(
+    {
+      q: deferredQuery,
+      include_identities: !scope,
+      workspace_id: workspaceIdFilter,
+      conversation_id: scope?.conversationId,
+      thread_root_id: scope?.threadRootId,
+      stream: scope?.threadRootId ? "thread" : undefined,
+      user_id: senderQuery.userId,
+      agent_id: senderQuery.agentId,
+      from: timeQuery.from,
+      to: timeQuery.to,
+      limit: 50,
+    },
+    { enabled: deferredHasIntent },
+  );
+
+  const identities = isError || scope ? undefined : data?.identities;
   const results = useMemo(() => data?.results ?? [], [data]);
 
   const channels = useMemo(
@@ -314,7 +650,7 @@ function useTitlebarSearchModel(nav: TitlebarSearchNav, onDone: () => void) {
       ),
     [results],
   );
-  const workspaces = useMemo(
+  const workspaceHits = useMemo(
     () =>
       results.filter(
         (r): r is Extract<SearchResultDto, { type: "workspace" }> => r.type === "workspace",
@@ -338,8 +674,7 @@ function useTitlebarSearchModel(nav: TitlebarSearchNav, onDone: () => void) {
   const messageAuthors = useMemo(() => messages.map((m) => m.message.author), [messages]);
   const { agentAvatarUrls, humanAvatarUrls } = useAuthorAvatarObjectUrls(messageAuthors);
 
-  // Before a query the field lists where the viewer was last, so a known
-  // conversation is one arrow and Enter away in every sidebar mode.
+  // Before a query or filter on global search, list recent conversations.
   const allRecent = useRecentConversations();
   const recent = useMemo(() => allRecent.slice(0, RECENT_LIMIT), [allRecent]);
   const recentSources = useMemo(
@@ -352,26 +687,63 @@ function useTitlebarSearchModel(nav: TitlebarSearchNav, onDone: () => void) {
   const recentAgentAvatars = useAgentAvatarObjectUrls(recentSources.agents);
   const recentHumanAvatars = useUserAvatarObjectUrls(recentSources.users);
 
-  // One flat ordered list drives both the sections and the arrow-key cursor, so
-  // the highlighted row and the row Enter opens can never disagree.
-  const sections = useMemo(
-    () =>
-      trimmed.length === 0
-        ? recentSection(recent)
-        : buildSections(filter, channels, workspaces, identityRows, messages),
-    [trimmed.length, recent, filter, channels, workspaces, identityRows, messages],
-  );
+  const effectiveTab: FilterKind = scope ? "messages" : filter;
+
+  // One flat ordered list drives both sections and the keyboard cursor, so the
+  // highlighted row and the row Enter opens never disagree.
+  const sections = useMemo(() => {
+    if (!hasIntent) {
+      return scope ? [] : recentSection(recent);
+    }
+    return buildSections(effectiveTab, channels, workspaceHits, identityRows, messages);
+  }, [hasIntent, scope, recent, effectiveTab, channels, workspaceHits, identityRows, messages]);
   const flatRows = useMemo(() => sections.flatMap((section) => section.rows), [sections]);
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [deferredQuery, filter]);
+  }, [deferredQuery, filter, scope, filters]);
 
   useEffect(() => {
-    if (activeIndex >= flatRows.length) setActiveIndex(Math.max(0, flatRows.length - 1));
+    if (activeIndex >= flatRows.length) {
+      setActiveIndex(Math.max(0, flatRows.length - 1));
+    }
   }, [activeIndex, flatRows.length]);
 
   const pairs = useDirectPairs();
+
+  const resetForOpen = useCallback((opts: { scope: SearchScope | null; query?: string }) => {
+    setScope(opts.scope);
+    if (opts.query !== undefined) {
+      setQuery(opts.query);
+    } else {
+      setQuery("");
+    }
+    setFilters(SEARCH_FILTER_DEFAULT);
+    setFilter("all");
+    setActiveIndex(0);
+  }, []);
+
+  const clearScope = useCallback(() => {
+    setScope(null);
+    setFilter("all");
+    setActiveIndex(0);
+  }, []);
+
+  const setWorkspaceFilter = useCallback((workspace: WorkspaceFilterValue) => {
+    setFilters((prev) => ({ ...prev, workspace }));
+  }, []);
+
+  const setSenderFilter = useCallback((sender: SenderFilterValue) => {
+    setFilters((prev) => ({ ...prev, sender }));
+  }, []);
+
+  const setTimeRange = useCallback((time: TimeRange) => {
+    setFilters((prev) => ({ ...prev, time }));
+  }, []);
+
+  const resetFilters = useCallback(() => {
+    setFilters(SEARCH_FILTER_DEFAULT);
+  }, []);
 
   const finish = (): void => {
     setQuery("");
@@ -418,20 +790,17 @@ function useTitlebarSearchModel(nav: TitlebarSearchNav, onDone: () => void) {
         (pair) => pair.counterpart.kind === target.kind && pair.counterpart.id === target.id,
       );
 
-      if (existing) nav.onOpenDirectPair(existing.conversation_id);
-      else nav.onOpenDirectDraft(target);
+      if (existing) {
+        nav.onOpenDirectPair(existing.conversation_id);
+      } else {
+        nav.onOpenDirectDraft(target);
+      }
     }
 
     finish();
   };
 
-  const openAdvanced = (): void => {
-    nav.onOpenAdvanced(trimmed);
-    finish();
-  };
-
-  /** Moves the cursor, switches the filter or opens the active row; returns
-   *  whether the key was used. */
+  /** Moves the cursor, switches the result type or opens the active row. */
   const press = (key: SearchKey): boolean => {
     if (key === "down") {
       setActiveIndex((i) => Math.min(i + 1, Math.max(0, flatRows.length - 1)));
@@ -442,22 +811,27 @@ function useTitlebarSearchModel(nav: TitlebarSearchNav, onDone: () => void) {
       return true;
     }
     if (key === "tab" || key === "backtab") {
-      if (trimmed.length === 0) return false;
-      const current = filterTabs().findIndex((tab) => tab.value === filter);
+      if (!hasIntent || scope) {
+        return false;
+      }
+      const tabs = filterTabs();
+      const current = tabs.findIndex((tab) => tab.value === filter);
       const step = key === "backtab" ? -1 : 1;
-      const nextTab = filterTabs()[(current + step + filterTabs().length) % filterTabs().length];
-      if (nextTab) setFilter(nextTab.value);
+      const nextTab = tabs[(current + step + tabs.length) % tabs.length];
+      if (nextTab) {
+        setFilter(nextTab.value);
+      }
       return true;
     }
     const row = flatRows[activeIndex];
-    if (!row) return false;
+    if (!row) {
+      return false;
+    }
     runRow(row);
     return true;
   };
 
   const agentsById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
-  // Owner-avatar bytes for agent-space hits; without them WorkspaceIcon resolves
-  // the owner but falls back to the runtime glyph.
   const ownerAgentAvatars = useAgentAvatarObjectUrls(agents);
   const identityHumanAvatars = useAgentAvatarObjectUrls(
     identityRows.flatMap((c) => (c.kind === "human" ? [c] : [])),
@@ -471,24 +845,38 @@ function useTitlebarSearchModel(nav: TitlebarSearchNav, onDone: () => void) {
     setQuery,
     trimmed,
     deferredQuery,
+    scope,
+    clearScope,
+    filters,
+    hasFilters,
+    hasIntent,
+    setWorkspaceFilter,
+    setSenderFilter,
+    setTimeRange,
+    resetFilters,
+    resetForOpen,
+    workspaces,
+    agents,
+    users,
+    userResolver,
     filter,
     setFilter,
     activeIndex,
     setActiveIndex,
     counts: {
-      all: channels.length + workspaces.length + identityRows.length + messages.length,
-      channels: channels.length + workspaces.length,
+      all: channels.length + workspaceHits.length + identityRows.length + messages.length,
+      channels: channels.length + workspaceHits.length,
       people: identityRows.length,
       messages: messages.length,
     } satisfies Record<FilterKind, number>,
     identities,
     sections,
     flatRows,
+    isLoading,
     isFetching,
     isError,
     refetch,
     runRow,
-    openAdvanced,
     press,
     avatars: {
       recentAgentAvatars,
@@ -503,27 +891,49 @@ function useTitlebarSearchModel(nav: TitlebarSearchNav, onDone: () => void) {
   };
 }
 
-/** Filter tabs, result sections and the footer below either search field. */
-function TitlebarSearchResults({ search }: { search: TitlebarSearchModel }): JSX.Element {
+/** Result-type tabs, result sections, and popover keyboard footer. */
+function TitlebarSearchResults({
+  search,
+  mode,
+}: {
+  search: TitlebarSearchModel;
+  mode: "popover" | "page";
+}): JSX.Element {
   const listRef = useRef<HTMLDivElement>(null);
-  const { activeIndex, flatRows, identities, sections, trimmed } = search;
+  const { activeIndex, flatRows, identities, sections, hasIntent, scope } = search;
 
   useEffect(() => {
+    if (mode !== "popover") {
+      return;
+    }
     const active = listRef.current?.querySelector<HTMLElement>("[data-active]");
     active?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex]);
+  }, [activeIndex, mode]);
+
+  const showTypeTabs = !scope && hasIntent;
+  const showFilteredPeopleHint =
+    !scope &&
+    hasIntent &&
+    identities?.status === "filtered" &&
+    (search.filter === "all" || search.filter === "people");
 
   return (
     <>
-      {trimmed.length > 0 ? (
-        <div className="flex gap-1.5 px-3 py-2">
+      {showTypeTabs ? (
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 px-3 py-2",
+            mode === "popover" ? "flex-wrap" : "scrollbar-hide overflow-x-auto",
+          )}
+        >
           {filterTabs().map((tab) => (
             <button
               key={tab.value}
               type="button"
               onClick={() => search.setFilter(tab.value)}
               className={cn(
-                "rounded-(--pill-radius) border-(length:--control-border-width) px-2.5 py-0.5 text-xs transition-colors",
+                "inline-flex shrink-0 items-center whitespace-nowrap rounded-(--pill-radius) border-(length:--control-border-width) text-xs font-medium transition-colors",
+                mode === "popover" ? "h-7 px-2.5" : "h-8 px-3",
                 search.filter === tab.value
                   ? "border-(--border-row-selected) bg-(--bg-row-selected) text-text-on-selected"
                   : "border-border text-text-secondary hover:border-(--border-control-hover) hover:bg-bg-hover",
@@ -532,7 +942,7 @@ function TitlebarSearchResults({ search }: { search: TitlebarSearchModel }): JSX
               {tab.label}
               <span
                 className={cn(
-                  "ml-1 text-(length:--text-badge)",
+                  "ml-1.5 text-(length:--text-meta) tabular-nums",
                   search.filter === tab.value ? "text-text-on-selected/70" : "text-text-muted",
                 )}
               >
@@ -544,21 +954,42 @@ function TitlebarSearchResults({ search }: { search: TitlebarSearchModel }): JSX
       ) : null}
 
       {search.isError ? (
-        <div role="alert" className="px-3 py-2 text-sm text-text-muted">
+        <div role="alert" className="shrink-0 px-3 py-2 text-sm text-text-muted">
           {t("search.searchFailed")}{" "}
-          <button type="button" onClick={() => void search.refetch()}>
+          <button type="button" className="underline" onClick={() => void search.refetch()}>
             {t("common.retry")}
           </button>
         </div>
       ) : null}
-      {identities && (identities.humans.truncated || identities.agents.truncated) ? (
-        <p className="px-3 py-2 text-xs text-text-muted">{t("search.showingUpTo20")}</p>
+
+      {showFilteredPeopleHint ? (
+        <p className="shrink-0 px-3 pt-1 text-xs text-text-muted">
+          {t("chat.clearProjectSenderAnd")}
+        </p>
       ) : null}
+
+      {identities && (identities.humans.truncated || identities.agents.truncated) ? (
+        <p className="shrink-0 px-3 py-2 text-xs text-text-muted">{t("search.showingUpTo20")}</p>
+      ) : null}
+
       <div
         ref={listRef}
-        className="search-list scrollbar-hide max-h-[min(60vh,440px)] overflow-y-auto p-2"
+        className={cn(
+          "search-list scrollbar-hide overflow-y-auto",
+          mode === "popover" ? "max-h-[min(56vh,420px)] p-2" : "min-h-0 flex-1 px-3 py-2",
+        )}
       >
-        {trimmed.length === 0 && sections.length === 0 ? (
+        {hasIntent && search.isLoading && flatRows.length === 0 ? (
+          <SearchResultsSkeleton />
+        ) : !hasIntent && scope ? (
+          <SearchEmptyState
+            text={
+              scope.kind === "thread"
+                ? t("search.searchInThread")
+                : t("search.searchIn", { name: scope.label })
+            }
+          />
+        ) : !hasIntent && sections.length === 0 ? (
           <SearchEmptyState text={t("search.searchAcrossYourProject")} />
         ) : sections.length === 0 && !search.isFetching && !search.isError ? (
           <SearchEmptyState text={t("search.noResults")} />
@@ -573,12 +1004,13 @@ function TitlebarSearchResults({ search }: { search: TitlebarSearchModel }): JSX
               <ul className="space-y-1.5">
                 {section.rows.map((row) => {
                   const index = flatRows.indexOf(row);
+                  const active = mode === "popover" && index === activeIndex;
                   return (
                     <li key={row.key}>
                       {row.kind === "recent" ? (
                         <RecentConversationRow
                           conversation={row.conversation}
-                          active={index === activeIndex}
+                          active={active}
                           agentAvatarUrls={search.avatars.recentAgentAvatars}
                           humanAvatarUrls={search.avatars.recentHumanAvatars}
                           onMouseEnter={() => search.setActiveIndex(index)}
@@ -588,7 +1020,7 @@ function TitlebarSearchResults({ search }: { search: TitlebarSearchModel }): JSX
                         <TitlebarSearchRow
                           row={row}
                           query={search.deferredQuery}
-                          active={index === activeIndex}
+                          active={active}
                           {...search.avatars}
                           onMouseEnter={() => search.setActiveIndex(index)}
                           onClick={() => search.runRow(row)}
@@ -603,34 +1035,27 @@ function TitlebarSearchResults({ search }: { search: TitlebarSearchModel }): JSX
         )}
       </div>
 
-      <div
-        data-search-divider="t"
-        className="flex items-center justify-between gap-3 border-t border-border px-3 py-2 text-(length:--text-meta) text-text-muted"
-      >
-        <span className="flex items-center gap-3">
-          <FooterHint keys={[<EnterIcon className="size-3" />]} label={t("search.open")} />
-          <FooterHint
-            keys={[<ArrowUpIcon className="size-3" />, <ArrowDownIcon className="size-3" />]}
-            label={t("search.navigate")}
-          />
-          <FooterHint
-            keys={[<ArrowRightToLineIcon className="size-3" />]}
-            label={t("search.switchType")}
-          />
-          <FooterHint keys={["esc"]} label={t("common.close")} />
-        </span>
-        <Button
-          type="button"
-          variant="soft"
-          size="xs"
-          data-sticker
-          data-sticker-size="md"
-          data-sticker-tone="neutral"
-          onClick={search.openAdvanced}
+      {mode === "popover" ? (
+        <div
+          data-search-divider="t"
+          className="flex items-center justify-between gap-3 border-t border-border px-3 py-2 text-(length:--text-meta) text-text-muted"
         >
-          {t("search.advancedSearch")}
-        </Button>
-      </div>
+          <span className="flex items-center gap-3">
+            <FooterHint keys={[<EnterIcon className="size-3" />]} label={t("search.open")} />
+            <FooterHint
+              keys={[<ArrowUpIcon className="size-3" />, <ArrowDownIcon className="size-3" />]}
+              label={t("search.navigate")}
+            />
+            {!scope ? (
+              <FooterHint
+                keys={[<ArrowRightToLineIcon className="size-3" />]}
+                label={t("search.switchType")}
+              />
+            ) : null}
+            <FooterHint keys={["esc"]} label={t("common.close")} />
+          </span>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -656,8 +1081,6 @@ function recentSection(recent: readonly RecentConversation[]): Section[] {
   ];
 }
 
-/** A conversation the viewer was last in: its face, its name, where it lives and
- *  when it last moved; one line, so the list stays short enough to scan. */
 function RecentConversationRow({
   conversation,
   active,
@@ -673,8 +1096,6 @@ function RecentConversationRow({
   onMouseEnter: () => void;
   onClick: () => void;
 }): JSX.Element {
-  // Each conversation wears the face the sidebar gives it, so a row read here is
-  // recognised there: the tree's `#` and small avatar, or the Recent list's tiles.
   const tree = useSidebarStyle() === "tree";
   const counterpart =
     conversation.kind === "direct" ? presentCounterpart(conversation.counterpart) : null;

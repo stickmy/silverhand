@@ -81,6 +81,31 @@ describe("parseRouteState — chat URL matrix", () => {
     expect(parseRouteState("/chat/archived", "").chatView).toBe("archived");
   });
 
+  it("round-trips scoped mobile search routes", () => {
+    const url = routes.chatSearch({
+      q: "needle",
+      scope: {
+        conversationId: "conv-1",
+        label: "daemon sdk",
+        kind: "channel",
+        visibility: "private",
+        workspaceId: "ws-1",
+      },
+    });
+    const [pathname, qs] = url.split("?");
+    const parsed = parseRouteState(pathname!, `?${qs}`);
+    expect(parsed.chatView).toBe("search");
+    expect(parsed.searchQuery).toBe("needle");
+    expect(parsed.searchScope).toEqual({
+      conversationId: "conv-1",
+      label: "daemon sdk",
+      kind: "channel",
+      visibility: "private",
+      workspaceId: "ws-1",
+      threadRootId: undefined,
+    });
+  });
+
   it("non-chat sections set section + leave chat ids null", () => {
     const r = parseRouteState("/members/agent-1", "");
     expect(r.section).toBe("members");

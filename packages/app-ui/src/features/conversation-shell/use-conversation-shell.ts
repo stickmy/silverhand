@@ -2,14 +2,13 @@ import { hasCollapsibleSidebar } from "@/components/layout/sidebar-slot";
 import { useCompactLayout } from "@/navigation/layout";
 import { conversationContent } from "./conversation-content";
 import { singlePane } from "@/navigation/panes";
-import { senderFilterToParam } from "@/features/search/sender-filter-select";
 import { useAgents } from "@/features/agents/hooks/hooks";
 import { useLayoutKeyboardShortcuts } from "@/features/app-shell/effects";
 import { useChatRouteRecovery } from "@/features/app-shell/use-chat-route-recovery";
 import { findAgentDirectPair } from "@/features/direct-pairs/hooks";
 import { useNotificationToasts } from "@/features/attention/notifications";
 import { useSavedMessages } from "@/features/messages/saved";
-import type { AdvancedSearchSeed } from "@/features/search/advanced-search-seed";
+import { requestOpenSearch, type SearchScope } from "@/features/search/search-scope";
 import { useLayoutSettings } from "@/features/conversation-shell/use-layout-settings";
 import { channelUrlKeeping, routes, useNav, useRouteState } from "@/router";
 import { useCallback, useDeferredValue, useMemo } from "react";
@@ -35,16 +34,15 @@ export function useConversationShell({
 
   const nav = useNav();
 
-  const handleOpenAdvancedSearch = useCallback(
-    (seed: AdvancedSearchSeed) => {
-      nav.toChatSearch({
-        q: seed.query,
-        reset: true,
-        workspace: seed.workspaceId,
-        sender: seed.sender ? senderFilterToParam(seed.sender) : undefined,
-      });
+  const handleOpenSearch = useCallback(
+    (scope: SearchScope) => {
+      if (compact) {
+        nav.toChatSearch({ scope });
+      } else {
+        requestOpenSearch({ scope });
+      }
     },
-    [nav],
+    [compact, nav],
   );
 
   const {
@@ -267,7 +265,7 @@ export function useConversationShell({
       commands: {
         requestJump,
         departPrimaryPane,
-        handleOpenAdvancedSearch,
+        handleOpenSearch,
         openTaskInPane: panes.openTaskInPane,
         setTaskPaneEditing: panes.setTaskPaneEditing,
         requestCloseTaskPane: panes.requestCloseTaskPane,

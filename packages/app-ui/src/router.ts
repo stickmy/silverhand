@@ -20,6 +20,7 @@ import { useCallback, useMemo } from "react";
 import { matchPath, useLocation } from "react-router-dom";
 import type { AppSection } from "@/components/layout/nav-rail";
 import type { LocatorTarget } from "@/features/conversations/locator-target";
+import type { SearchScope } from "@/features/search/search-scope";
 
 /**
  * Single source of truth for our URL scheme. Keep all path templates
@@ -36,35 +37,20 @@ import type { LocatorTarget } from "@/features/conversations/locator-target";
 export const routes = {
   home: () => "/",
   chat: () => "/chat",
-  /**
-   * Advanced search, optionally SEEDED by the inline header find's hand-off
-   * (#task:1335, extended #task:2114).
-   *
-   * The seed travels in the URL rather than being written straight into App's
-   * session filter state, because a hand-off from a `direct_pair` has to say
-   * two things at once — "filter to this counterpart" AND "forget the filters
-   * you were carrying" — and a merge-into-state seed can only say the first
-   * (a stale `workspace:` from an earlier search then filters the DM's own
-   * results away, which is the reported bug).
-   *
-   * So the two things are TWO params: `reset=1` means "start from the filter
-   * defaults", and each filter param names one axis to apply on top. They are
-   * orthogonal on purpose — a hand-off sends `reset=1` even when it can express
-   * NO axis (a pair whose counterpart is deleted seeds no sender, and a pair has
-   * no workspace at all), which is the case an implicit "any filter param means
-   * the URL owns the filter set" rule silently misses: nothing to send, so the
-   * stale filters would survive the hand-off exactly as before.
-   *
-   * The sidebar's own Search entry passes no seed, so it keeps carrying the
-   * session filters across pane switches (#task:1259), as does a bare `?q=`.
-   */
-  chatSearch: (seed?: { q?: string; workspace?: string; sender?: string; reset?: boolean }) => {
+  /** Compact mobile search page (`/chat/search`), optionally scoped to a conversation or thread. */
+  chatSearch: (seed?: { q?: string; scope?: SearchScope | null }) => {
     const params = new URLSearchParams();
     const q = seed?.q?.trim();
     if (q) params.set("q", q);
-    if (seed?.reset) params.set("reset", "1");
-    if (seed?.workspace) params.set("workspace", seed.workspace);
-    if (seed?.sender) params.set("sender", seed.sender);
+    const scope = seed?.scope;
+    if (scope) {
+      params.set("conversation", scope.conversationId);
+      params.set("scopeLabel", scope.label);
+      params.set("scopeKind", scope.kind);
+      if (scope.visibility) params.set("visibility", scope.visibility);
+      if (scope.workspaceId) params.set("workspace", scope.workspaceId);
+      if (scope.threadRootId) params.set("threadRoot", scope.threadRootId);
+    }
     const qs = params.toString();
     return qs ? `/chat/search?${qs}` : "/chat/search";
   },
@@ -171,23 +157,10 @@ export interface RouteState {
   section: AppSection;
   /** Within the chat section: 'channel' or 'saved'. */
   chatView: ChatView;
-  /** Advanced-search prefill (`/chat/search?q=<query>`). Seeds the SearchPanel
-   *  query on mount when the inline header find hands off to advanced search
-   *  (#task:1335). Null when absent. */
+  /** Optional prefill query on `/chat/search?q=<query>`. */
   searchQuery: string | null;
-  /**
-   * Advanced-search FILTER seed (`?reset=1&workspace=<id>&sender=<user|agent>:<id>`,
-   * #task:2114). The two axis params are raw strings: the sender vocabulary
-   * belongs to the filter control, so validation happens where that union is
-   * defined (`senderFilterFromParam`) rather than here — the router's job is only
-   * "present and non-empty".
-   *
-   * `searchFilterReset` is what makes the seed a REPLACEMENT rather than a merge;
-   * false ⇒ App leaves the session filters alone (see `routes.chatSearch`).
-   */
-  searchFilterReset: boolean;
-  searchWorkspace: string | null;
-  searchSender: string | null;
+  /** Optional conversation/thread scope on compact `/chat/search`. */
+  searchScope: SearchScope | null;
   workspaceId: string | null;
   channelId: string | null;
   /**
@@ -291,18 +264,30 @@ export function parseRouteState(pathname: string, search: string): RouteState {
   const searchParams = new URLSearchParams(search);
   const panes = parsePanes(searchParams, channelId);
 
-  // Advanced-search prefill query (`?q=`); empty treated as unset.
   const rawSearchQuery = searchParams.get("q");
   const searchQuery = rawSearchQuery && rawSearchQuery.length > 0 ? rawSearchQuery : null;
-  // Advanced-search filter seed (#task:2114) — same non-empty-or-null rule.
-  // `reset` is a presence flag: only the canonical `1` counts, so a hand-edited
-  // `reset=false` reads as "no reset" instead of as a truthy string.
-  const searchFilterReset = searchParams.get("reset") === "1";
-  const rawSearchWorkspace = searchParams.get("workspace");
-  const searchWorkspace =
-    rawSearchWorkspace && rawSearchWorkspace.length > 0 ? rawSearchWorkspace : null;
-  const rawSearchSender = searchParams.get("sender");
-  const searchSender = rawSearchSender && rawSearchSender.length > 0 ? rawSearchSender : null;
+  const rawScopeConversation = searchParams.get("conversation");
+  const rawScopeLabel = searchParams.get("scopeLabel");
+  const rawScopeKind = searchParams.get("scopeKind");
+  const rawScopeVisibility = searchParams.get("visibility");
+  const rawScopeWorkspace = searchParams.get("workspace");
+  const rawScopeThreadRoot = searchParams.get("threadRoot");
+  const searchScope: SearchScope | null =
+    rawScopeConversation &&
+    rawScopeLabel &&
+    (rawScopeKind === "channel" || rawScopeKind === "direct" || rawScopeKind === "thread")
+      ? {
+          conversationId: rawScopeConversation,
+          label: rawScopeLabel,
+          kind: rawScopeKind,
+          visibility:
+            rawScopeVisibility === "public" || rawScopeVisibility === "private"
+              ? rawScopeVisibility
+              : undefined,
+          workspaceId: rawScopeWorkspace || undefined,
+          threadRootId: rawScopeThreadRoot || undefined,
+        }
+      : null;
 
   let section: AppSection = "chat";
   if (pathname.startsWith("/members")) section = "members";
@@ -324,9 +309,7 @@ export function parseRouteState(pathname: string, search: string): RouteState {
     section,
     chatView,
     searchQuery,
-    searchFilterReset,
-    searchWorkspace,
-    searchSender,
+    searchScope,
     workspaceId: workspaceId ?? null,
     channelId: channelId ?? null,
     directConversationId,

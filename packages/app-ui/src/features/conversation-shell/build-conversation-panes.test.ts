@@ -72,7 +72,7 @@ beforeEach(() => {
       requestJump: vi.fn(() => {
         calls.push("prime");
       }),
-      handleOpenAdvancedSearch: vi.fn(),
+      handleOpenSearch: vi.fn(),
       openTaskInPane: vi.fn(),
       setTaskPaneEditing: vi.fn(),
       requestCloseTaskPane: vi.fn(),

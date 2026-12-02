@@ -13,8 +13,10 @@ import { api } from "@/lib/api";
 export interface SearchFilters {
   q: string;
   include_identities?: boolean;
+  stream?: "all" | "mainline" | "thread";
   workspace_id?: string;
   conversation_id?: string;
+  thread_root_id?: string;
   user_id?: string;
   agent_id?: string;
   from?: number;
@@ -39,9 +41,13 @@ function buildSearchParams(filters: SearchFilters): string {
   if (filters.include_identities) params.set("include_identities", "true");
   const q = filters.q.trim();
   if (q) params.set("q", q);
+  if (filters.stream) params.set("stream", filters.stream);
   if (filters.workspace_id) params.set("workspace_id", filters.workspace_id);
   if (filters.conversation_id) {
     params.set("conversation_id", filters.conversation_id);
+  }
+  if (filters.thread_root_id) {
+    params.set("thread_root_id", filters.thread_root_id);
   }
   if (filters.user_id) params.set("user_id", filters.user_id);
   if (filters.agent_id) params.set("agent_id", filters.agent_id);
@@ -112,8 +118,8 @@ function searchDtoReferencesChannel(data: SearchDto, channelId: string): boolean
   );
 }
 
-export function useMessageSearch(filters: SearchFilters) {
-  const enabled = hasSearchIntent(filters);
+export function useMessageSearch(filters: SearchFilters, options?: { enabled?: boolean }) {
+  const enabled = (options?.enabled ?? true) && hasSearchIntent(filters);
   return useQuery({
     queryKey: [...searchKey, filters] as const,
     enabled,

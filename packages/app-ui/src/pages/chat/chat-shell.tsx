@@ -1,3 +1,4 @@
+import { useEffect, useMemo } from "react";
 import { useCompactLayout } from "@/navigation/layout";
 import { useChatBrowse } from "./use-chat-browse";
 import { useWorkspaceActions } from "./use-workspace-actions";
@@ -5,12 +6,15 @@ import { ChatBrowseSidebar } from "./chat-browse-sidebar";
 import { WorkspaceActionDialogs } from "./workspace-action-dialogs";
 import { SectionLayer } from "@/components/layout/section-layer";
 import { SavedListView } from "@/pages/chat/saved-list-view";
-import { SearchPanel } from "@/pages/chat/search-panel";
+import { MobileSearchPage } from "@/pages/chat/mobile-search-page";
 import { ArchivedChannelsPanel } from "@/pages/chat/archived-channels-panel";
 import { SidebarSlot } from "@/components/layout/sidebar-slot";
 import type { ChatShellModel } from "@/features/conversation-shell/conversation-shell-models";
 import type { ConversationContent } from "@/features/conversation-shell/conversation-content";
 import { ConversationStage } from "@/features/conversation-shell/conversation-stage";
+import { requestOpenSearch } from "@/features/search/search-scope";
+import type { TitlebarSearchNav } from "@/features/search/titlebar-search";
+import { routes } from "@/router";
 
 export function isChatSidebarPage(model: ChatShellModel, content: ConversationContent): boolean {
   return (
@@ -44,15 +48,39 @@ export function ChatShell({
   } = model;
 
   const workspaceActions = useWorkspaceActions(workspaces, selectedWorkspaceId);
+  const { savedFilter, setSavedFilter, archivedFilter, setArchivedFilter } = useChatBrowse();
 
-  const {
-    savedFilter,
-    setSavedFilter,
-    searchFilter,
-    setSearchFilter,
-    archivedFilter,
-    setArchivedFilter,
-  } = useChatBrowse();
+  // Wide layout unifies all search into the floating popover; if a URL lands
+  // on `/chat/search` while wide (e.g. resizing from compact), hand off to the
+  // floating popover and leave the route.
+  useEffect(() => {
+    if (compact || view !== "search") {
+      return;
+    }
+    requestOpenSearch({
+      scope: route.searchScope,
+      query: route.searchQuery ?? undefined,
+    });
+    nav.go(routes.chat(), { replace: true });
+  }, [compact, view, route.searchScope, route.searchQuery, nav]);
+
+  const mobileSearchNav = useMemo<TitlebarSearchNav>(
+    () => ({
+      onJumpMessage: (params) => handleJumpToMessage({ ...params, replace: true }),
+      onOpenConversation: (workspaceId, channelId) => {
+        const navWorkspaceId = resolveNavWorkspaceId(workspaceId, channelId);
+        if (!navWorkspaceId) {
+          return;
+        }
+        nav.go(routes.chatChannel(navWorkspaceId, channelId), { replace: true });
+      },
+      onOpenWorkspace: (id) => nav.go(routes.chatWorkspace(id), { replace: true }),
+      onOpenDirectPair: (conversationId) =>
+        nav.go(routes.chatDirect(conversationId), { replace: true }),
+      onOpenDirectDraft: (target) => nav.go(routes.chatDirectDraft(target), { replace: true }),
+    }),
+    [handleJumpToMessage, resolveNavWorkspaceId, nav],
+  );
 
   return (
     <>
@@ -72,21 +100,11 @@ export function ChatShell({
                   onFilterChange={setSavedFilter}
                   onJump={(params) => handleJumpToMessage(params)}
                 />
-              ) : view === "search" ? (
-                <SearchPanel
-                  workspaces={workspaces}
+              ) : view === "search" && compact ? (
+                <MobileSearchPage
+                  nav={mobileSearchNav}
+                  initialScope={route.searchScope}
                   initialQuery={route.searchQuery ?? undefined}
-                  filter={searchFilter}
-                  onFilterChange={setSearchFilter}
-                  onJumpMessage={(params) => handleJumpToMessage(params)}
-                  onOpenWorkspace={(id) => nav.toWorkspace(id)}
-                  onOpenConversation={(workspaceId, channelId) => {
-                    const navWorkspaceId = resolveNavWorkspaceId(workspaceId, channelId);
-                    if (!navWorkspaceId) {
-                      return;
-                    }
-                    nav.toChannel(navWorkspaceId, channelId);
-                  }}
                 />
               ) : view === "archived" ? (
                 <ArchivedChannelsPanel
@@ -94,12 +112,6 @@ export function ChatShell({
                   filter={archivedFilter}
                   onFilterChange={setArchivedFilter}
                   onOpenChannel={(workspaceId, channelId) => {
-                    // Mirror SearchPanel: resolve through the same nav helper
-                    // so a cross-workspace open lands on the right UI workspace
-                    // item. For the archived aggregate `workspaceId` is already
-                    // the channel's own workspace id (agent_home for a DM), so
-                    // this is a no-op there — but it keeps both cross-workspace
-                    // panels on one resolution path (#task:1145).
                     const navWorkspaceId = resolveNavWorkspaceId(workspaceId, channelId);
                     if (!navWorkspaceId) {
                       return;

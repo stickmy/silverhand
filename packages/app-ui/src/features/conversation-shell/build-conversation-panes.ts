@@ -2,7 +2,6 @@ import { hostsViewTabs } from "./model/view-tabs";
 import { openConversationTab } from "@/features/conversations/use-conversation-tabs";
 import { mountsMemberOnlyPanel } from "@/features/channels/membership";
 import type { AttachmentSnapshot } from "@silverhand/shared";
-import { directPairSenderSeed } from "@/features/search/advanced-search-seed";
 import { paneKey, paneOwner, type Pane } from "@/navigation/panes";
 import type {
   AttachedPaneModel,
@@ -72,7 +71,7 @@ function conversationViewProps(id: string, ctx: PaneContext) {
     onOpenChannelRef: commands.handleOpenChannelByName,
     onOpenTask: commands.openTaskInPane,
     onJumpToMessage: commands.handleJumpToMessage,
-    onOpenAdvancedSearch: commands.handleOpenAdvancedSearch,
+    onOpenSearch: commands.handleOpenSearch,
     viewTabsEnabled: true,
     onOpenAttachmentPanel: (attachmentId: string) => commands.openAttachmentPanel(attachmentId, id),
   };
@@ -223,8 +222,7 @@ function threadDetail(
       jumpPhase: jumpMessageId ? state.jump.primePhaseFor(owner.id, jumpMessageId) : null,
       onJumped: commands.handleJumped,
       onJumpToMessage: commands.handleJumpToMessage,
-      onOpenAdvancedSearch: commands.handleOpenAdvancedSearch,
-      advancedSearchSender: directPairSenderSeed(owner.pair?.counterpart),
+      onOpenSearch: commands.handleOpenSearch,
     },
   };
 }

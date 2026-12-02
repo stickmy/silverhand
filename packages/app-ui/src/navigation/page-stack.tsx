@@ -31,6 +31,7 @@ import {
 import { useLocale } from "@/lib/i18n";
 
 const PageLive = createContext(true);
+const PageSettled = createContext(true);
 const PageUnder = createContext(false);
 
 /** Whether this subtree is the page on screen. A kept page stays mounted, so
@@ -40,6 +41,13 @@ const PageUnder = createContext(false);
  * false. */
 export function usePageLive(): boolean {
   return useContext(PageLive);
+}
+
+/** Whether this page is live on screen and not currently moving in a push,
+ * back, or edge-swipe transform. Useful for actions that read final screen
+ * geometry (such as programmatic input focus on iOS WKWebView). */
+export function usePageSettled(): boolean {
+  return useContext(PageSettled);
 }
 
 /** True only while this kept page is directly beneath a top page being dragged
@@ -346,6 +354,7 @@ export function PageStack({ children }: { children: ReactNode }) {
     >
       {entries.map(([id, entry]) => {
         const live = !compact || id === page;
+        const settled = live && !moving && !dragging;
         return (
           <PageFrame
             key={compact ? (keys.current.alias.get(id) ?? id) : id}
@@ -354,6 +363,7 @@ export function PageStack({ children }: { children: ReactNode }) {
             location={live ? location : entry.location}
             navigationType={live ? navigationType : ("POP" as NavigationType)}
             live={live}
+            settled={settled}
             under={compact && dragging && id === shownPair?.under}
             shown={live || id === shownPair?.top || id === shownPair?.under}
             raised={id === shownPair?.top}
@@ -388,6 +398,7 @@ const PageFrame = memo(function PageFrame({
   location,
   navigationType,
   live,
+  settled,
   under,
   shown,
   raised,
@@ -399,6 +410,7 @@ const PageFrame = memo(function PageFrame({
   location: Location;
   navigationType: NavigationType;
   live: boolean;
+  settled: boolean;
   under: boolean;
   shown: boolean;
   raised: boolean;
@@ -447,9 +459,11 @@ const PageFrame = memo(function PageFrame({
       <NavigationContext.Provider value={driver}>
         <NavigationReaderContext.Provider value={reader}>
           <PageLive.Provider value={live}>
-            <PageUnder.Provider value={under}>
-              <LocationContext.Provider value={value}>{children}</LocationContext.Provider>
-            </PageUnder.Provider>
+            <PageSettled.Provider value={settled}>
+              <PageUnder.Provider value={under}>
+                <LocationContext.Provider value={value}>{children}</LocationContext.Provider>
+              </PageUnder.Provider>
+            </PageSettled.Provider>
           </PageLive.Provider>
         </NavigationReaderContext.Provider>
       </NavigationContext.Provider>

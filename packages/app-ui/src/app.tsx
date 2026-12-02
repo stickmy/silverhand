@@ -275,7 +275,6 @@ function RegisteredAppShell({
     onOpenWorkspace: nav.toWorkspace,
     onOpenDirectPair: nav.toDirect,
     onOpenDirectDraft: nav.toDirectDraft,
-    onOpenAdvanced: (query) => nav.toChatSearch(query ? { q: query } : undefined),
   };
 
   return (

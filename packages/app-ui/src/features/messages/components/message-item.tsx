@@ -191,14 +191,6 @@ export interface MessageItemProps {
    *  #task:857 P0.10). Optional — when absent, formatUserDisplayName
    *  falls back to the raw id, matching v1 behaviour. */
   userResolver?: UserNameResolver;
-  /** In-conversation header find (#task:1335). When set, every occurrence of
-   *  this term in the row's markdown body is highlighted (`<mark>`). Threaded
-   *  straight to `<Markdown>`. Empty / absent → no highlight. */
-  searchQuery?: string;
-  /** This row is the CURRENT prev/next find match: it takes the framed look
-   *  (same `border-accent bg-bg-floating` as `highlighted`) and its keyword
-   *  marks read as "current" via the `data-search-active` hook. */
-  searchActive?: boolean;
 }
 
 /**
@@ -315,8 +307,6 @@ function ActorMessageItem({
   onShare,
   onUnfollowThread,
   userResolver,
-  searchQuery,
-  searchActive = false,
 }: ActorMessageItemProps): JSX.Element {
   const isUser = message.from_kind === "user";
   // A pending optimistic row has no server id/seq: every action that needs a
@@ -403,12 +393,11 @@ function ActorMessageItem({
   // reveals the action bar. Selection-mode also keeps the frame on
   // selected rows so the user can see at a glance which messages are
   // in the export queue.
-  const framed =
-    hover || highlighted || reactionPickerOpen || searchActive || (selectionMode && selected);
-  // Accent border is reserved for the emphasized subset (jumped-to / current
-  // search match / export-selected). Plain hover and the reaction picker are
-  // utility affordances and take the neutral row-hover border instead.
-  const emphasized = highlighted || searchActive || (selectionMode && selected);
+  const framed = hover || highlighted || reactionPickerOpen || (selectionMode && selected);
+  // Accent border is reserved for the emphasized subset (jumped-to /
+  // export-selected). Plain hover and the reaction picker are utility
+  // affordances and take the neutral row-hover border instead.
+  const emphasized = highlighted || (selectionMode && selected);
 
   const { trailing: trailingNode, threadPreview: threadPreviewNode } = messageThreadSummary({
     message,
@@ -456,7 +445,6 @@ function ActorMessageItem({
       onOpenChannelRef={onOpenChannelRef}
       conversationRefsById={conversationRefsById}
       onOpenConversationRef={onOpenConversationRef}
-      searchQuery={searchQuery}
     />
   ) : null;
   /* Continuation rail — occupies the avatar column's exact WIDTH (`w-8`)
@@ -553,7 +541,6 @@ function ActorMessageItem({
     <div
       id={`msg-${message.id}`}
       data-message-row
-      data-search-active={searchActive || undefined}
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") {
           setHover(true);

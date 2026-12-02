@@ -19,6 +19,8 @@ export interface MessageJumpTarget {
    *  and collapse an open thread side panel. Only main-channel targets (no
    *  `threadRootId`) set this. */
   preserveSidePanel?: boolean;
+  /** Replace the current history entry when navigating (e.g. closing a pushed mobile search page). */
+  replace?: boolean;
 }
 
 /**

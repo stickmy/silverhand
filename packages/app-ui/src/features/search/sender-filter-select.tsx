@@ -14,6 +14,7 @@ import {
   FILTER_SELECT_TRIGGER_CLASS,
   FILTER_SELECT_CONTENT_CLASS,
 } from "@/components/ui/filter-select";
+import { cn } from "@/lib/cn";
 import {
   formatUserDisplayName,
   getCurrentUserId,
@@ -96,6 +97,8 @@ export function SenderFilterSelect({
   userResolver,
   onChange,
   ariaLabel = t("search.senderFilter"),
+  triggerClassName,
+  contentClassName,
 }: {
   value: SenderFilterValue;
   agents: AgentDto[];
@@ -103,6 +106,8 @@ export function SenderFilterSelect({
   userResolver: UserNameResolver;
   onChange: (value: SenderFilterValue) => void;
   ariaLabel?: string;
+  triggerClassName?: string;
+  contentClassName?: string;
 }): JSX.Element {
   const agentAvatarUrls = useAgentAvatarObjectUrls(agents);
   const userAvatarUrls = useUserAvatarObjectUrls(users);
@@ -124,7 +129,10 @@ export function SenderFilterSelect({
 
   return (
     <Select.Root value={value} onValueChange={(v) => onChange(v as SenderFilterValue)}>
-      <Select.Trigger aria-label={ariaLabel} className={FILTER_SELECT_TRIGGER_CLASS}>
+      <Select.Trigger
+        aria-label={ariaLabel}
+        className={cn(FILTER_SELECT_TRIGGER_CLASS, triggerClassName)}
+      >
         <span className="flex min-w-0 items-center gap-1.5">
           {selected.icon}
           <span className="truncate">{selected.label}</span>
@@ -138,7 +146,7 @@ export function SenderFilterSelect({
           position="popper"
           sideOffset={4}
           data-dropdown-frame
-          className={FILTER_SELECT_CONTENT_CLASS}
+          className={cn(FILTER_SELECT_CONTENT_CLASS, contentClassName)}
         >
           <Select.Viewport className="p-1">
             <FilterSelectItem value="all" icon={<SearchIcon className="size-3.5" />}>

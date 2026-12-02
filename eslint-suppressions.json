@@ -127,16 +127,6 @@
       "count": 1
     }
   },
-  "packages/app-ui/src/features/search/titlebar-search.tsx": {
-    "silverhand/stable-hook-default": {
-      "count": 1
-    }
-  },
-  "packages/app-ui/src/features/search/use-inline-find.ts": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
   "packages/app-ui/src/features/tasks/components/person-avatar.tsx": {
     "silverhand/stable-hook-default": {
       "count": 1
@@ -214,14 +204,6 @@
     }
   },
   "packages/app-ui/src/pages/chat/saved-list-view.tsx": {
-    "silverhand/stable-hook-default": {
-      "count": 1
-    }
-  },
-  "packages/app-ui/src/pages/chat/search-panel.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 2
-    },
     "silverhand/stable-hook-default": {
       "count": 1
     }

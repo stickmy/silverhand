@@ -95,8 +95,6 @@ export function MessageList({
   canSave = true,
   canParticipate = true,
   canMutateLinkedTask = false,
-  searchQuery,
-  searchActiveMessageId,
   surfaceActive = true,
   streamKey = channelId,
   leadingMessage = null,
@@ -207,13 +205,6 @@ export function MessageList({
    *  (fail-closed). Threaded down to each MessageItem so a non-member sees the
    *  chip read-only. */
   canMutateLinkedTask?: boolean;
-  /** In-conversation header find (#task:1335). The active term — highlighted
-   *  inside every rendered row's body via `MessageItem`→`Markdown`. */
-  searchQuery?: string;
-  /** The id of the CURRENT prev/next find match, framed + marked "current".
-   *  Off-window matches are materialised by the shared jump/prime path (App's
-   *  `handleJumpToMessage`) before they can be the active row. */
-  searchActiveMessageId?: string | null;
   /** False when this list is mounted-but-covered by a front tab overlay
    *  (Tasks / attachment). Chat stays mounted so its scroll survives the
    *  round-trip, but its out-of-flow floating affordances (the
@@ -351,9 +342,6 @@ export function MessageList({
   const [isAtBottom, setIsAtBottom] = useState(true);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [flashedMessageId, setFlashedMessageId] = useState<string | null>(null);
-  // Last find match we locally scrolled to (see the in-window find effect
-  // below). Guards against re-scrolling on every unrelated `items` change.
-  const lastScrolledSearchIdRef = useRef<string | null>(null);
   // Bumped on a disjoint window replacement (latest ↔ around-message). It
   // remounts the scroller so the new window opens at its own anchor, and it
   // clears the message selection made in the window that went away.
@@ -589,26 +577,6 @@ export function MessageList({
     return () => clearTimeout(timer);
   }, [flashedMessageId, onJumped]);
 
-  // In-window find navigation (#task:1335). An active match already in the
-  // loaded window is scrolled to in place — no jump, no prime, no remount.
-  // Off-window matches come through `jumpToMessageId`, which owns
-  // positioning, so we bail while a jump is in flight. We only re-scroll when
-  // the active id actually CHANGES, never on unrelated `items` churn (a new
-  // live message must not yank the reader back to the match).
-  useEffect(() => {
-    if (jumpToMessageId) return;
-    const id = searchActiveMessageId;
-    if (!id) {
-      lastScrolledSearchIdRef.current = null;
-      return;
-    }
-    if (id === lastScrolledSearchIdRef.current) return;
-    const item = items.find((it) => it.kind === "message" && it.message.id === id);
-    if (!item) return; // not in the loaded window — ChannelView escalates it
-    lastScrolledSearchIdRef.current = id;
-    scrollerRef.current?.scrollToKey(itemKey(item), "center");
-  }, [searchActiveMessageId, items, itemKey, jumpToMessageId]);
-
   // In-window targets scroll and flash in place; anything else goes through
   // the owner's prime-and-jump path.
   const rowLocateMessage = useEventCallback((messageId: string) => {
@@ -686,8 +654,6 @@ export function MessageList({
           jumpFlash={flashedMessageId != null && m.id === flashedMessageId}
           continuesPrevious={authorContinuations.has(m.id)}
           userResolver={userResolver}
-          searchQuery={searchQuery}
-          searchActive={searchActiveMessageId != null && m.id === searchActiveMessageId}
         />
       );
     },
@@ -719,8 +685,6 @@ export function MessageList({
       flashedMessageId,
       authorContinuations,
       userResolver,
-      searchQuery,
-      searchActiveMessageId,
     ],
   );
 

@@ -112,7 +112,6 @@ export function ChatBrowseSidebar({
       onSelectSaved={selectSaved}
       archivedActive={view === "archived"}
       onSelectArchived={selectArchived}
-      searchActive={view === "search"}
       onSelectSearch={selectSearch}
       savedCount={savedItems?.length}
       onOpenThread={openThread}

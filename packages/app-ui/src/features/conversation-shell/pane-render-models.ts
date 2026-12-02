@@ -37,7 +37,7 @@ export type PrimaryPaneProps = Pick<
   | "onOpenChannelRef"
   | "onOpenTask"
   | "onJumpToMessage"
-  | "onOpenAdvancedSearch"
+  | "onOpenSearch"
   | "viewTabsEnabled"
   | "onOpenAttachmentPanel"
   | "onCloseChild"
@@ -93,8 +93,7 @@ export type ThreadPaneProps = Pick<
   | "jumpPhase"
   | "onJumped"
   | "onJumpToMessage"
-  | "onOpenAdvancedSearch"
-  | "advancedSearchSender"
+  | "onOpenSearch"
 >;
 
 export type ThreadsPaneProps = Pick<

@@ -10,7 +10,6 @@ import {
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { rehypeHighlightTerm } from "../model/rehype-highlight-term";
 import { rehypeSharedHighlight } from "../model/rehype-shared-highlight";
 import type { AgentDto, UserDto } from "@silverhand/shared";
 import {
@@ -110,11 +109,6 @@ interface MarkdownProps {
    *  diagram. Absent key (diagram failed / timed out pre-render, or interactive
    *  path) → source fallback, exactly as before. */
   mermaidSvgByCode?: ReadonlyMap<string, string>;
-  /** In-conversation header find (#task:1335): when set (non-empty), every
-   *  case-insensitive literal occurrence of this term in the rendered body is
-   *  wrapped in `<mark class="search-hit">` by a rehype plugin. Absent / empty
-   *  → the exact pre-find pipeline (no extra plugin, no re-processing). */
-  searchQuery?: string;
   /** How much markdown this surface is willing to render (see
    *  `markdown-render-budget.ts`). `'message'` (default) bounds the body at the
    *  message content cap and falls back to a plain-text preview above it;
@@ -160,7 +154,6 @@ function MarkdownInner({
   taskReferences = "resolve",
   interactive = true,
   mermaidSvgByCode,
-  searchQuery,
   renderBudget = "message",
 }: MarkdownProps): JSX.Element {
   // Oversized guard: a multi-MB body (legacy DB rows predating the send-side
@@ -186,18 +179,9 @@ function MarkdownInner({
     [taskReferences],
   );
 
-  // Keyword highlight is opt-in: only when the header find is active do we
-  // append `rehypeHighlightTerm` after `rehype-highlight`. Recreated when the
-  // term changes so react-markdown re-processes (that's the point — the marks
-  // must track the query); when there's no term we return the stable
-  // highlight-only array so ordinary rendering is byte-identical to before.
-  const trimmedTerm = searchQuery?.trim() ?? "";
   const rehypePlugins = useMemo<NonNullable<ComponentProps<typeof ReactMarkdown>["rehypePlugins"]>>(
-    () =>
-      trimmedTerm
-        ? [rehypeSharedHighlight, [rehypeHighlightTerm, { term: trimmedTerm }]]
-        : [rehypeSharedHighlight],
-    [trimmedTerm],
+    () => [rehypeSharedHighlight],
+    [],
   );
 
   const preContext = useMemo(

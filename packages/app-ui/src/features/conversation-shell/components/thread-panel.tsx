@@ -1,10 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { paneChrome } from "@/components/layout/pane-chrome";
 import { ArrowUpRightIcon, BellIcon, BellOffIcon, SearchIcon, ThreadIcon } from "@/icons";
-import { InlineFindBar } from "./inline-find-bar";
-import { useInlineFindController, useInlineFindHotkey } from "@/features/search/use-inline-find";
-import type { AdvancedSearchSeed } from "@/features/search/advanced-search-seed";
-import type { SenderFilterValue } from "@/features/search/sender-filter-select";
+import { useSearchHotkey } from "@/features/search/use-search-hotkey";
+import type { SearchScope } from "@/features/search/search-scope";
 import { Composer } from "@/features/messages/components/composer";
 import { SelectionQuoteToolbar } from "@/features/messages/components/selection-quote-toolbar";
 import { ChannelJoinBar } from "@/features/messages/components/channel-join-bar";
@@ -116,22 +114,10 @@ interface ThreadPanelProps {
   /** Called once the jump completes (flashed) or is given up (target not in
    *  the loaded window). App clears the jump target on this. */
   onJumped?: () => void;
-  /** In-conversation header find (#task:1335), scoped to THIS thread stream.
-   *  When provided, the thread header shows a search-toggle icon. The callback
-   *  navigates to a prev/next match via App's shared jump/prime path (carrying
-   *  `threadRootId` so the cluster window is primed + this pane scroll-locates
-   *  the reply). Absent → no find affordance (e.g. docked source viewer). */
+  /** Jumps to an off-window reply inside this thread. */
   onJumpToMessage?: (params: MessageJumpTarget) => void;
-  /** Opens the advanced `SearchPanel`, carrying the current inline query AND the
-   *  narrowing this thread's PARENT conversation can express — its workspace, or
-   *  the sender below for a `direct_pair` (shiki #task:1335, #task:2114). */
-  onOpenAdvancedSearch?: (seed: AdvancedSearchSeed) => void;
-  /** Sender seed for the hand-off above when this thread's PARENT is a
-   *  `direct_pair` (#task:2114). Passed in rather than derived: a thread is not
-   *  a conversation, so this panel holds no descriptor to project a pane mode
-   *  from — its host does. Absent for a workspace channel's thread, which seeds
-   *  `workspaceId` instead. */
-  advancedSearchSender?: SenderFilterValue;
+  /** Opens unified search pre-scoped to this thread. */
+  onOpenSearch?: (scope: SearchScope) => void;
 }
 
 /**
@@ -172,8 +158,7 @@ export function ThreadPanel({
   jumpPhase = null,
   onJumped,
   onJumpToMessage,
-  onOpenAdvancedSearch,
-  advancedSearchSender,
+  onOpenSearch,
 }: ThreadPanelProps): JSX.Element {
   // `canParticipate` (member effects: follow / react / save / attachment export
   // + the mark-read effect below) rides the gate's member-effect axis; the
@@ -293,35 +278,19 @@ export function ThreadPanel({
     [],
   );
 
-  // In-conversation header find (#task:1335), scoped to THIS thread stream
-  // (stream='thread' + thread_root_id). Navigation is "ensure the match is
-  // visible", NOT "reopen a window" (Cindy):
-  //   • a loaded reply → `MessageList` scrolls to the active match itself.
-  //   • the root → scrolled to here; it opens the list, outside its rows.
-  //   • off the loaded window → App's jump/prime path (carrying
-  //     `threadRootId`) primes the cluster window, and the list locates and
-  //     flashes the reply once it lands.
-  // Offered only when the pane supports being jumped into (`onJumpToMessage`).
-  // `findRootRef` is declared before `inlineFindNavigate` so the local locate can
-  // scope its node lookup to THIS pane (see below).
   const findRootRef = useRef<HTMLElement>(null);
-  const findEnabled = !!onJumpToMessage;
-  // In-thread search is a member surface — the allowlist restores
-  // it only on join. Gate the toggle, the ⌘F hotkey, the bar, AND the query
-  // source (via the controller's `enabled`) together, mirroring ChannelView.
-  const findAvailable = findEnabled && canParticipate;
-  const inlineFindNavigate = useCallback(
+  const findAvailable = !!onOpenSearch && canParticipate;
+  const locateOffWindow = useCallback(
     (messageId: string) => {
       if (messageId === rootMessageId) {
-        // Scoped to THIS pane: the root is also rendered in the channel with
-        // the same `id="msg-<root>"`, so a global lookup would scroll the
-        // wrong pane (Cindy).
         listRef.current
           ?.querySelector(`[id="msg-${messageId}"]`)
           ?.scrollIntoView({ block: "center", behavior: "smooth" });
         return;
       }
-      if (replyMessages.some((m) => m.id === messageId)) return;
+      if (replyMessages.some((m) => m.id === messageId)) {
+        return;
+      }
       onJumpToMessage?.({
         workspaceId: workspaceId ?? undefined,
         channelId,
@@ -331,20 +300,21 @@ export function ThreadPanel({
     },
     [replyMessages, onJumpToMessage, workspaceId, channelId, rootMessageId],
   );
-  const find = useInlineFindController({
-    conversationId: channelId,
-    stream: "thread",
-    threadRootId: rootMessageId,
-    onNavigate: inlineFindNavigate,
-    enabled: findAvailable,
-  });
-  // ⌘F opens the thread find — but only when focus is inside this panel (the
-  // channel handles the nowhere-focus default). See useInlineFindHotkey.
-  useInlineFindHotkey({
+  const openThreadSearch = useCallback(() => {
+    onOpenSearch?.({
+      conversationId: channelId,
+      threadRootId: rootMessageId,
+      label: parentTitle ? `${t("search.thread")}: ${parentTitle}` : t("search.thread"),
+      kind: "thread",
+      workspaceId: workspaceId ?? undefined,
+    });
+  }, [onOpenSearch, channelId, rootMessageId, parentTitle, workspaceId]);
+  // ⌘F opens thread-scoped search when focus is inside this panel.
+  useSearchHotkey({
     rootRef: findRootRef,
     enabled: findAvailable,
     isPrimary: false,
-    onOpen: find.openFind,
+    onOpen: openThreadSearch,
   });
 
   useThreadMarkRead({
@@ -368,7 +338,6 @@ export function ThreadPanel({
             id: "find",
             label: t("conversationShell.searchThisThread"),
             icon: iconMarkup(SearchIcon),
-            selected: find.open,
           }
         : null,
       following !== null
@@ -398,7 +367,7 @@ export function ThreadPanel({
       tabs: null,
       addTabs: null,
     };
-  }, [locale, findAvailable, find.open, following, onViewInChannel, parentTitle, replyCount]);
+  }, [locale, findAvailable, following, onViewInChannel, parentTitle, replyCount]);
 
   return (
     <TaskRefContextProvider value={taskRefContext}>
@@ -416,11 +385,7 @@ export function ThreadPanel({
           nativeHandlers={{
             action: ({ id }) => {
               if (id === "find") {
-                if (find.open) {
-                  find.close();
-                } else {
-                  find.openFind();
-                }
+                openThreadSearch();
               } else if (id === "follow") {
                 toggleFollow();
               } else if (id === "view") {
@@ -436,16 +401,10 @@ export function ThreadPanel({
                   data-sticker
                   data-sticker-size="md"
                   data-sticker-tone="neutral"
-                  onClick={find.open ? find.close : find.openFind}
+                  onClick={openThreadSearch}
                   aria-label={t("conversationShell.searchThisThread")}
-                  aria-pressed={find.open}
                   title={t("conversationShell.searchThisThread")}
-                  className={
-                    "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) " +
-                    (find.open
-                      ? "bg-bg-hover text-text-primary"
-                      : "text-text-secondary hover:bg-bg-hover hover:text-text-primary")
-                  }
+                  className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
                 >
                   <SearchIcon className="size-3.5" />
                 </button>
@@ -507,28 +466,6 @@ export function ThreadPanel({
           />
         </SidePanelHeader>
 
-        {/* Inline find bar (#task:1335) — a header OVERLAY, not a flex sibling of
-          the reply scroller. Anchored just below the h-12 header (`top-12`) and
-          out of flow (`absolute`) so opening / closing / typing never changes
-          the scroller's height (shiki: 搜索框不应挤压对话流、不应触发重渲染).
-          It drives only the search controller + overlay; the cluster window is
-          untouched until the user navigates to a match (ensure-visible above). */}
-        {findAvailable && find.open ? (
-          <div data-thread-find className="absolute inset-x-0 top-12 z-(--z-sticky)">
-            <InlineFindBar
-              controller={find}
-              onOpenAdvanced={() =>
-                onOpenAdvancedSearch?.({
-                  query: find.query,
-                  workspaceId: workspaceId ?? undefined,
-                  sender: advancedSearchSender,
-                })
-              }
-              placeholder={t("conversationShell.searchThisThread")}
-            />
-          </div>
-        ) : null}
-
         {rootCtx.isError ? (
           // Root unavailable (404 / legacy thread target / fetch failure).
           // Distinct from "no replies yet" — the thread can't be shown at
@@ -547,7 +484,7 @@ export function ThreadPanel({
               channelId={channelId}
               workspaceId={workspaceId}
               streamKey={`${channelId}#cluster#${rootMessageId}`}
-              onLocateOffWindow={inlineFindNavigate}
+              onLocateOffWindow={locateOffWindow}
               messages={replyMessages}
               leadingMessage={rootCtx.root ?? null}
               emptyState={
@@ -584,8 +521,6 @@ export function ThreadPanel({
               canSave={canParticipate}
               canParticipate={canParticipate}
               canMutateLinkedTask={!closed && !archived && gate.allowMutations}
-              searchQuery={find.highlightQuery}
-              searchActiveMessageId={find.activeMessageId}
             />
           </div>
         )}

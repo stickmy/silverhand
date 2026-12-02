@@ -419,7 +419,6 @@ export const VIEWER_LOCAL_CHANNEL_KEY_CLASSIFICATION: Record<string, ChannelKeyC
     verdicts: ["exempt"],
     reason: "computer-scoped host list; no conversation axis",
   },
-  "inline-find": { verdicts: ["swept"], reason: "['inline-find', cid, …] → position 1" },
   me: { verdicts: ["exempt"], reason: "viewer identity + capabilities; no conversation axis" },
   "me-email": { verdicts: ["exempt"], reason: "viewer's own email; no conversation axis" },
   "message-reactions": {

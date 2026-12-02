@@ -12,6 +12,7 @@ import {
   FILTER_SELECT_TRIGGER_CLASS,
   FILTER_SELECT_CONTENT_CLASS,
 } from "@/components/ui/filter-select";
+import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 
 /**
@@ -40,6 +41,8 @@ export function WorkspaceFilterSelect({
   allIcon,
   showArchivedSuffix = false,
   ariaLabel = t("workspaces.projectFilter"),
+  triggerClassName,
+  contentClassName,
 }: {
   value: WorkspaceFilterValue;
   /** Full list — every workspace the viewer can see is offered. */
@@ -51,6 +54,8 @@ export function WorkspaceFilterSelect({
   /** Tag rows whose workspace is itself archived (Archived panel). */
   showArchivedSuffix?: boolean;
   ariaLabel?: string;
+  triggerClassName?: string;
+  contentClassName?: string;
 }): JSX.Element {
   const { data: agents = [] } = useAgents();
   // Every visible workspace is offered: the `kind === 'regular' || kind ===
@@ -72,7 +77,10 @@ export function WorkspaceFilterSelect({
 
   return (
     <Select.Root value={value} onValueChange={(v) => onChange(v as WorkspaceFilterValue)}>
-      <Select.Trigger aria-label={ariaLabel} className={FILTER_SELECT_TRIGGER_CLASS}>
+      <Select.Trigger
+        aria-label={ariaLabel}
+        className={cn(FILTER_SELECT_TRIGGER_CLASS, triggerClassName)}
+      >
         <span className="flex min-w-0 items-center gap-1.5">
           {selected.icon}
           <span className="truncate">{selected.label}</span>
@@ -86,7 +94,7 @@ export function WorkspaceFilterSelect({
           position="popper"
           sideOffset={4}
           data-dropdown-frame
-          className={FILTER_SELECT_CONTENT_CLASS}
+          className={cn(FILTER_SELECT_CONTENT_CLASS, contentClassName)}
         >
           <Select.Viewport className="p-1">
             <FilterSelectItem value="all" icon={allIcon}>

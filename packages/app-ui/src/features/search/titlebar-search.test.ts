@@ -2,13 +2,14 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { SearchIdentities } from "@silverhand/shared";
-import { TitlebarSearch } from "./titlebar-search";
+import { TitlebarSearch, UnifiedSearchPageContent } from "./titlebar-search";
 import { t } from "@/lib/i18n";
 
 const state = vi.hoisted(() => ({
   identities: undefined as SearchIdentities | undefined,
   error: false,
   filters: {} as Record<string, unknown>,
+  enabled: undefined as boolean | undefined,
   clicks: [] as (() => void)[],
 }));
 vi.mock("react", async () => {
@@ -20,20 +21,44 @@ vi.mock("react", async () => {
 });
 vi.mock("@radix-ui/react-popover", () => {
   const Wrapper = ({ children }: { children: ReactNode }) => children;
-  return { Root: Wrapper, Trigger: Wrapper, Portal: Wrapper, Content: Wrapper };
+  return { Root: Wrapper, Trigger: Wrapper, Portal: Wrapper, Content: Wrapper, Anchor: Wrapper };
+});
+vi.mock("@radix-ui/react-select", () => {
+  const Wrapper = ({ children }: { children?: ReactNode }) => children ?? null;
+  return {
+    Root: Wrapper,
+    Trigger: Wrapper,
+    Icon: Wrapper,
+    Portal: Wrapper,
+    Content: Wrapper,
+    Viewport: Wrapper,
+    Group: Wrapper,
+    Label: Wrapper,
+    Item: Wrapper,
+    ItemText: Wrapper,
+    ItemIndicator: Wrapper,
+  };
 });
 vi.mock("@/features/search/hooks", () => ({
-  useMessageSearch: (filters: Record<string, unknown>) => {
+  useMessageSearch: (filters: Record<string, unknown>, options?: { enabled?: boolean }) => {
     state.filters = filters;
+    state.enabled = options?.enabled;
     return {
       data: { results: [], identities: state.identities },
+      isLoading: false,
       isError: state.error,
       isFetching: false,
       refetch: vi.fn(),
     };
   },
 }));
+vi.mock("@/features/workspaces/hooks", () => ({ useWorkspaces: () => ({ data: [] }) }));
 vi.mock("@/features/agents/hooks/hooks", () => ({ useAgents: () => ({ data: [] }) }));
+vi.mock("@/features/users/hooks", () => ({
+  useUsers: () => ({ data: [] }),
+  useUsersById: () => new Map(),
+  makeUserNameResolver: () => () => "User",
+}));
 vi.mock("@/features/direct-pairs/hooks", () => ({ useDirectPairs: () => [] }));
 vi.mock("@/features/conversations/latest/use-recent-conversations", () => ({
   useRecentConversations: () => [],
@@ -57,12 +82,12 @@ const nav = {
   onOpenWorkspace: vi.fn(),
   onOpenDirectPair: vi.fn(),
   onOpenDirectDraft: vi.fn(),
-  onOpenAdvanced: vi.fn(),
 };
 beforeEach(() => {
   vi.clearAllMocks();
   state.clicks = [];
   state.error = false;
+  state.enabled = undefined;
   state.identities = {
     status: "searched",
     humans: {
@@ -113,4 +138,23 @@ it("shows search failure instead of presenting stale identities or a false no-re
   expect(html).toContain(t("search.searchFailed"));
   expect(html).not.toContain("Discover Human");
   expect(html).not.toContain(t("search.noResults"));
+});
+it("scopes mobile isomorphic search to conversation and thread without identities", () => {
+  renderToStaticMarkup(
+    createElement(UnifiedSearchPageContent, {
+      nav,
+      initialQuery: "needle",
+      initialScope: {
+        conversationId: "conv-1",
+        threadRootId: "root-9",
+        label: "Thread: daemon sdk",
+        kind: "thread",
+      },
+    }),
+  );
+  expect(state.filters.conversation_id).toBe("conv-1");
+  expect(state.filters.thread_root_id).toBe("root-9");
+  expect(state.filters.stream).toBe("thread");
+  expect(state.filters.include_identities).toBe(false);
+  expect(state.enabled).toBe(true);
 });

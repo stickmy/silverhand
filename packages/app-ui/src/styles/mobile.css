@@ -514,7 +514,7 @@
 [data-layout="compact"] [data-pane-chrome-spacer] {
   height: calc(var(--pane-chrome-height, 0px) + 12px);
 }
-[data-layout="compact"] :is([data-find-overlay], [data-conversation-overlay]) {
+[data-layout="compact"] [data-conversation-overlay] {
   top: var(--pane-chrome-height, 0px);
 }
 [data-layout="compact"] [data-pane-chrome] > header[data-conversation-header] {
@@ -820,10 +820,6 @@
    edge fade, which would otherwise dissolve the chips pinned under it. */
 [data-layout="compact"] [data-recent-filter] {
   padding-top: 12px;
-}
-/* A side panel's find bar sits under the native bar. */
-[data-native-bar-clearance] ~ [data-thread-find] {
-  top: var(--native-bar-bottom, env(safe-area-inset-top, 0px));
 }
 /* WebKit gives a hidden scroller the base.css scrollbar gutter, which the page
    on screen draws as an overlay. A kept page would reflow 6px narrower and

@@ -30,4 +30,10 @@ export const search: Translation<typeof en> = {
   recent: "最近",
   private: "私有",
   showingSome: "显示 {total} 个中的 {shown} 个，细化名称可查看更多。",
+  searchIn: "在 {name} 中搜索",
+  searchInThread: "在此话题中搜索",
+  removeScope: "移除范围筛选",
+  clearFilters: "重置",
+  clearSearch: "清空搜索",
+  thread: "话题",
 };

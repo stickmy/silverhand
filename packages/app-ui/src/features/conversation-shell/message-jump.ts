@@ -13,7 +13,7 @@ export interface MessageJumpEnvironment {
   pairs: DirectPairAuthority;
   resolveWorkspace: (workspaceId: string | undefined, conversationId: string) => string | null;
   prime: (target: MessageJumpTarget) => void;
-  navigate: (url: string) => void;
+  navigate: (url: string, options?: { replace?: boolean }) => void;
 }
 
 export function executeMessageJump(
@@ -45,13 +45,16 @@ export function executeMessageJump(
   }
 
   env.prime(target);
-  env.navigate(
-    paneUrl(
-      jumpBasePath(env.section, route),
-      route.threadRootId
-        ? [{ kind: "threads", of: target.channelId, thread: route.threadRootId }]
-        : [],
-    ),
+  const url = paneUrl(
+    jumpBasePath(env.section, route),
+    route.threadRootId
+      ? [{ kind: "threads", of: target.channelId, thread: route.threadRootId }]
+      : [],
   );
+  if (target.replace) {
+    env.navigate(url, { replace: true });
+  } else {
+    env.navigate(url);
+  }
   return true;
 }
