@@ -18,7 +18,7 @@ use silverhand_backend_core::{
         ConversationPlacementKind, ConversationRosterPolicy, MessageTargetCoordinates,
     },
     foundation::identity::{AgentId, ConversationId, WorkspaceId},
-    foundation::name_canonicalization::fold_case_only,
+    foundation::name_canonicalization::{exceptional_search_scalars, fold_case_only},
     foundation::persistence::PersistenceFailure,
 };
 use sqlx::{Row, Sqlite, Transaction};
@@ -341,13 +341,17 @@ async fn collect_hits(
             return Ok(head);
         }
     }
-    read_hits(
-        tx,
-        sqlx::query(statement).bind(agent.as_str()).bind(scope_id),
-        &folded_needle,
-        query.limit,
-    )
-    .await
+    // Broad postings use the authorized scope. Filter in SQLite before sorting
+    // and transferring message bodies. A folded match either contains the
+    // ASCII-lowered literal or uses at least one exceptional source scalar.
+    let alternatives: Vec<char> = exceptional_search_scalars(&folded_needle).take(9).collect();
+    let literal = (alternatives.len() <= 8).then_some(folded_needle.as_str());
+    let request = sqlx::query(statement)
+        .bind(agent.as_str())
+        .bind(scope_id)
+        .bind(literal)
+        .bind(serde_json::json!(alternatives).to_string());
+    read_hits(tx, request, &folded_needle, query.limit).await
 }
 
 async fn read_hits(
@@ -377,7 +381,7 @@ async fn read_hits(
 }
 
 macro_rules! candidate_sql {
-    ($source:literal, $scopepred:literal, $system:literal) => {
+    ($source:literal, $scopepred:literal, $system:literal, $filter:expr) => {
         concat!(
             "SELECT m.id AS id, m.conversation_id AS conversation_id, m.content AS content, \
              m.seq AS seq, m.created_at AS created_at, m.from_kind AS from_kind, \
@@ -400,26 +404,34 @@ macro_rules! candidate_sql {
             $scopepred,
             " ",
             $system,
+            $filter,
             " ORDER BY m.created_at DESC, m.seq DESC, m.id DESC"
         )
     };
 }
 
-// seq is only conversation-local: id remains the global tie breaker.
-const CONV_ALL: &str = candidate_sql!("messages m", "conv.id = ?2", "");
-const CONV_NOSYS: &str =
-    candidate_sql!("messages m", "conv.id = ?2", "AND m.from_kind <> 'system'");
-const WS_ALL: &str = candidate_sql!("messages m", "conv.workspace_id = ?2", "");
-const WS_NOSYS: &str = candidate_sql!(
-    "messages m",
-    "conv.workspace_id = ?2",
-    "AND m.from_kind <> 'system'"
-);
+macro_rules! scoped_scan {
+    ($scope:literal, $system:literal) => {
+        candidate_sql!(
+            "messages m",
+            $scope,
+            $system,
+            " AND (?3 IS NULL OR instr(lower(m.content), ?3) > 0 OR EXISTS (\
+             SELECT 1 FROM json_each(?4) alt WHERE instr(m.content, alt.value) > 0))"
+        )
+    };
+}
+
+const CONV_ALL: &str = scoped_scan!("conv.id = ?2", "");
+const CONV_NOSYS: &str = scoped_scan!("conv.id = ?2", "AND m.from_kind <> 'system'");
+const WS_ALL: &str = scoped_scan!("conv.workspace_id = ?2", "");
+const WS_NOSYS: &str = scoped_scan!("conv.workspace_id = ?2", "AND m.from_kind <> 'system'");
 
 const SPARSE_HITS: &str = candidate_sql!(
     "json_each(?3) ids CROSS JOIN messages m ON m.id=ids.value",
     "((?4 AND conv.id=?2) OR (NOT ?4 AND conv.workspace_id=?2))",
-    "AND (?5 OR m.from_kind <> 'system')"
+    "AND (?5 OR m.from_kind <> 'system')",
+    ""
 );
 
 /// JS-safe integer gate at store→projection: a stored numeric JS can't
@@ -894,6 +906,33 @@ mod tests {
             }
             read.pool.close().await;
         }
+    }
+
+    #[tokio::test]
+    async fn broad_postings_keep_folded_hits_in_the_authorized_scan() {
+        let (_dir, read) = seeded().await;
+        sqlx::query(
+            "WITH RECURSIVE n(i) AS (SELECT 10 UNION ALL SELECT i+1 FROM n WHERE i<2060) \
+             INSERT INTO messages(id,conversation_id,from_kind,content,seq,created_at) \
+             SELECT 'noise-' || i,'chan','system','STRASSE',i,i FROM n",
+        )
+        .execute(&read.pool)
+        .await
+        .unwrap();
+        let mut request = query("strasse");
+        request.include_system = false;
+        let result = read
+            .search(
+                &agent("agent-a"),
+                None,
+                &SearchScopeSelector::Conversation(conv("chan")),
+                &request,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.hits.len(), 1);
+        assert_eq!(result.hits[0].message_id, "m1");
     }
 
     #[tokio::test]
