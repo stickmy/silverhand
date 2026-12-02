@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { COLLECTION_CARD_CLASS, CollectionItemCard } from "./collection-item-card";
 
 /**
- * Invariant: every side-panel "collection item" card — Search, Saved, Archived,
+ * Invariant: every side-panel "collection item" card — Saved, Archived,
  * Activity, channel Threads, channel Attachments — renders through the ONE
  * `<CollectionItemCard>` shell, and the shell is the SOLE owner of the
  * `data-collection-card` theme-paint marker. Before this primitive, thread &
@@ -41,7 +41,6 @@ const BARE_MARKER = /data-collection-card(?![-\w])/g;
 const RETIRED_HOOK = /data-(?:list-row|thread-row|attachment-row)(?![-\w])/g;
 
 const CONSUMERS = [
-  "../../features/search/search-result-item.tsx",
   "../../pages/chat/saved-list-view.tsx",
   "../../pages/chat/archived-channels-panel.tsx",
   "../../pages/activity/activity-view.tsx",

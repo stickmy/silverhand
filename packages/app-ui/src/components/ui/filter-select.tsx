@@ -21,6 +21,9 @@ import { cn } from "@/lib/cn";
 export const FILTER_SELECT_TRIGGER_CLASS =
   "flex h-8 w-full items-center justify-between gap-2 rounded-[var(--control-radius)] border-[length:var(--control-border-width)] border-border bg-bg-floating px-2.5 text-xs text-text-primary outline-none transition-colors hover:border-[color:var(--border-control-hover)] focus:border-border-focus data-[placeholder]:text-text-muted";
 
+export const SEARCH_FILTER_TRIGGER_CLASS =
+  "flex h-7 w-auto items-center justify-between gap-1.5 rounded-[var(--chip-radius)] px-2 text-xs outline-none transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-border-focus";
+
 export const FILTER_SELECT_CONTENT_CLASS =
   "z-[var(--z-in-dialog)] max-h-[42vh] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[var(--select-content-radius)] border border-border bg-bg-floating shadow-popover";
 

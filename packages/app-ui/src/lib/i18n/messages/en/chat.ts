@@ -26,7 +26,6 @@ export const chat = {
   searchPeopleAgentsMessages: "Search people, agents, messages, channels",
   clearSearch: "Clear search",
   time: "Time",
-  clearProjectSenderAnd: "Clear project, sender and time filters to search people and agents.",
   searchFailed: "Search failed.",
   typeToSearch: "Type to search",
   projectFilter: "Project filter",

@@ -35,4 +35,49 @@
     box-shadow: 0 2px 8px -2px rgba(var(--shadow-base), var(--shadow-lift-alpha, 0.12));
     transform: translateY(-1px);
   }
+
+  /* Search popover & page: flat borderless command-palette rows and soft-fill controls. */
+  & [data-search-row]:hover,
+  & [data-search-row][data-active] {
+    background-color: var(--bg-hover);
+  }
+
+  & [data-search-filter] {
+    background-color: var(--chip-bg);
+    color: var(--text-secondary);
+  }
+
+  & [data-search-filter]:hover {
+    background-color: var(--chip-bg-hover);
+    color: var(--text-primary);
+  }
+
+  & [data-search-filter][data-filtered] {
+    background-color: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  & [data-search-filter][data-filtered]:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--accent),
+      transparent calc(100% - var(--soft-alpha) - 5%)
+    );
+  }
+
+  & [data-search-tab] {
+    background-color: transparent;
+    color: var(--text-muted);
+  }
+
+  & [data-search-tab]:not([data-selected]):hover {
+    background-color: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  & [data-search-tab][data-selected] {
+    background-color: var(--chip-bg-hover);
+    color: var(--text-primary);
+  }
 }

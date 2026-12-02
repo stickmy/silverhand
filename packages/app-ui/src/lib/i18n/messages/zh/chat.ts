@@ -29,7 +29,6 @@ export const chat: Translation<typeof en> = {
   searchPeopleAgentsMessages: "搜索成员、agent、消息、频道",
   clearSearch: "清除搜索",
   time: "时间",
-  clearProjectSenderAnd: "清除项目、发送者和时间筛选后，才能搜索成员和 agent。",
   searchFailed: "搜索失败。",
   typeToSearch: "输入以搜索",
   projectFilter: "项目筛选",

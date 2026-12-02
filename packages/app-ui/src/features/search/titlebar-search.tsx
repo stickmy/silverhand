@@ -16,6 +16,7 @@ import {
   CloseIcon,
   EnterIcon,
   HashIcon,
+  LayersIcon,
   LockIcon,
   MembersIcon,
   MessageResultIcon,
@@ -27,9 +28,8 @@ import type { AgentDto, SearchIdentity, SearchResultDto, UserDto } from "@silver
 
 import { AVATAR_PX } from "@/components/avatar-scale";
 import { ChannelIcon } from "@/components/channel-icon";
-import { FILTER_SELECT_TRIGGER_CLASS } from "@/components/ui/filter-select";
+import { SEARCH_FILTER_TRIGGER_CLASS } from "@/components/ui/filter-select";
 import { useSidebarStyle } from "@/features/conversation-shell/use-sidebar-style";
-import { CollectionItemCard } from "@/components/layout/collection-item-card";
 import { ChannelAvatar } from "@/features/conversations/components/channel-avatar";
 import { recentTimeLabel } from "@/features/conversations/latest/recent-rows";
 import {
@@ -208,8 +208,7 @@ export function TitlebarSearch({ nav }: { nav: TitlebarSearchNav }): JSX.Element
           }}
           className={RESULTS_FRAME}
         >
-          <SearchInputRow search={search} inputRef={inputRef} />
-          <SearchFilterBar search={search} mode="popover" />
+          <SearchHeader search={search} inputRef={inputRef} mode="popover" />
           <TitlebarSearchResults search={search} mode="popover" />
         </Popover.Content>
       </Popover.Portal>
@@ -330,8 +329,7 @@ export function NativeTitlebarSearch({
           }}
           className={RESULTS_FRAME}
         >
-          {ownField ? <SearchInputRow search={search} inputRef={inputRef} /> : null}
-          <SearchFilterBar search={search} mode="popover" />
+          <SearchHeader search={search} inputRef={inputRef} showInput={ownField} mode="popover" />
           <TitlebarSearchResults search={search} mode="popover" />
         </Popover.Content>
       </Popover.Portal>
@@ -389,10 +387,7 @@ export function UnifiedSearchPageContent({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0">
-        <SearchInputRow search={search} inputRef={inputRef} />
-        <SearchFilterBar search={search} mode="page" />
-      </div>
+      <SearchHeader search={search} inputRef={inputRef} mode="page" />
       <TitlebarSearchResults search={search} mode="page" />
     </div>
   );
@@ -413,15 +408,20 @@ function ScopeFilterPill({
   className?: string;
 }): JSX.Element {
   return (
-    <span className={cn(FILTER_SELECT_TRIGGER_CLASS, "gap-1.5", className)}>
+    <span
+      data-search-filter=""
+      data-filter-trigger=""
+      data-filtered=""
+      className={cn(SEARCH_FILTER_TRIGGER_CLASS, "gap-1.5", className)}
+    >
       <span className="flex min-w-0 items-center gap-1.5">
         {scope.kind === "thread" ? (
-          <ThreadIcon className="size-3.5 shrink-0 text-text-muted" />
+          <ThreadIcon className="size-3.5 shrink-0 opacity-75" />
         ) : scope.kind === "channel" ? (
           scope.visibility === "private" ? (
-            <LockIcon className="size-3.5 shrink-0 text-text-muted" />
+            <LockIcon className="size-3.5 shrink-0 opacity-75" />
           ) : (
-            <HashIcon className="size-3.5 shrink-0 text-text-muted" />
+            <HashIcon className="size-3.5 shrink-0 opacity-75" />
           )
         ) : null}
         <span className="min-w-0 truncate">{scope.label}</span>
@@ -431,11 +431,35 @@ function ScopeFilterPill({
         onClick={onClear}
         aria-label={t("search.removeScope")}
         title={t("search.removeScope")}
-        className="-mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+        className="-mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full opacity-75 transition-opacity hover:opacity-100 focus-outline"
       >
         <CloseIcon className="size-3" />
       </button>
     </span>
+  );
+}
+
+/** Unified top query zone: optional input and scope/filter controls,
+ *  separated from the results area by a single bottom hairline. */
+function SearchHeader({
+  search,
+  inputRef,
+  showInput = true,
+  mode,
+}: {
+  search: TitlebarSearchModel;
+  inputRef: React.RefObject<HTMLInputElement>;
+  showInput?: boolean;
+  mode: "popover" | "page";
+}): JSX.Element {
+  return (
+    <div
+      data-search-divider="b"
+      className={cn("shrink-0 border-b border-border-subtle pb-2.5", !showInput && "pt-2")}
+    >
+      {showInput ? <SearchInputRow search={search} inputRef={inputRef} /> : null}
+      <SearchFilterBar search={search} mode={mode} />
+    </div>
   );
 }
 
@@ -480,10 +504,7 @@ function SearchInputRow({
     : t("search.searchMessagesChannelsHumans");
 
   return (
-    <div
-      data-search-divider="b"
-      className="flex items-center gap-2 border-b border-border px-3 py-2.5"
-    >
+    <div className="flex items-center gap-2 px-3.5 pt-2.5 pb-2">
       <SearchIcon className="size-4 shrink-0 text-text-muted" />
       <input
         ref={inputRef}
@@ -529,13 +550,13 @@ function SearchFilterBar({
   mode: "popover" | "page";
 }): JSX.Element {
   const triggerSize =
-    mode === "popover" ? "h-7 w-auto max-w-44 px-2" : "h-8 shrink-0 w-auto max-w-44";
+    mode === "popover" ? "h-7 w-auto max-w-44 px-2" : "h-8 shrink-0 w-auto max-w-44 px-2.5";
   const contentZ = mode === "popover" ? "z-(--z-popover-nested)" : undefined;
 
   return (
     <div
       className={cn(
-        "flex items-center gap-1.5 border-b border-border-subtle px-3 py-2",
+        "flex items-center gap-1.5 px-3.5",
         mode === "popover" ? "flex-wrap" : "scrollbar-hide overflow-x-auto",
       )}
     >
@@ -545,7 +566,8 @@ function SearchFilterBar({
         <WorkspaceFilterSelect
           value={search.filters.workspace}
           workspaces={search.workspaces}
-          allIcon={<SearchIcon className="size-3.5 shrink-0 text-text-muted" />}
+          variant="search"
+          allIcon={<LayersIcon className="size-3.5 shrink-0 opacity-70" />}
           onChange={search.setWorkspaceFilter}
           triggerClassName={triggerSize}
           contentClassName={contentZ}
@@ -557,6 +579,7 @@ function SearchFilterBar({
         agents={search.agents}
         users={search.users}
         userResolver={search.userResolver}
+        variant="search"
         onChange={search.setSenderFilter}
         triggerClassName={triggerSize}
         contentClassName={contentZ}
@@ -564,6 +587,7 @@ function SearchFilterBar({
 
       <TimeRangeSelect
         value={search.filters.time}
+        variant="search"
         onChange={search.setTimeRange}
         triggerClassName={triggerSize}
         contentClassName={contentZ}
@@ -573,11 +597,53 @@ function SearchFilterBar({
         <button
           type="button"
           onClick={search.resetFilters}
-          className="ml-auto shrink-0 rounded-(--control-radius) px-2 py-1 text-xs text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+          className="ml-auto shrink-0 rounded-(--chip-radius) px-2 py-1 text-xs text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
         >
           {t("search.clearFilters")}
         </button>
       ) : null}
+    </div>
+  );
+}
+
+function SearchTypeTabs({
+  search,
+  mode,
+}: {
+  search: TitlebarSearchModel;
+  mode: "popover" | "page";
+}): JSX.Element {
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 items-center gap-1.5 px-3.5 pt-2.5 pb-1",
+        mode === "popover" ? "flex-wrap" : "scrollbar-hide overflow-x-auto",
+      )}
+    >
+      {filterTabs().map((tab) => {
+        const selected = search.filter === tab.value;
+        return (
+          <button
+            key={tab.value}
+            type="button"
+            onClick={() => search.setFilter(tab.value)}
+            data-filter-chip=""
+            data-search-tab=""
+            data-selected={selected ? "" : undefined}
+            className={cn(
+              "inline-flex shrink-0 items-center whitespace-nowrap rounded-(--chip-radius) text-xs font-medium leading-none transition-colors focus-outline",
+              mode === "popover" ? "h-7 px-2.5" : "h-8 px-3",
+            )}
+          >
+            <span className="inline-flex items-baseline gap-1.5 leading-none">
+              <span>{tab.label}</span>
+              <span className="font-normal tabular-nums opacity-65">
+                {search.counts[tab.value]}
+              </span>
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -911,51 +977,13 @@ function TitlebarSearchResults({
   }, [activeIndex, mode]);
 
   const showTypeTabs = !scope && hasIntent;
-  const showFilteredPeopleHint =
-    !scope &&
-    hasIntent &&
-    identities?.status === "filtered" &&
-    (search.filter === "all" || search.filter === "people");
 
   return (
     <>
-      {showTypeTabs ? (
-        <div
-          className={cn(
-            "flex shrink-0 items-center gap-1.5 px-3 py-2",
-            mode === "popover" ? "flex-wrap" : "scrollbar-hide overflow-x-auto",
-          )}
-        >
-          {filterTabs().map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              onClick={() => search.setFilter(tab.value)}
-              data-filter-chip
-              className={cn(
-                "inline-flex shrink-0 items-center whitespace-nowrap rounded-(--chip-radius) border-(length:--control-border-width) text-xs font-medium transition-colors",
-                mode === "popover" ? "h-7 px-2.5" : "h-8 px-3",
-                search.filter === tab.value
-                  ? "border-(--border-row-selected) bg-(--bg-row-selected) text-text-on-selected"
-                  : "border-border text-text-secondary hover:border-(--border-control-hover) hover:bg-bg-hover",
-              )}
-            >
-              {tab.label}
-              <span
-                className={cn(
-                  "ml-1.5 text-(length:--text-meta) tabular-nums",
-                  search.filter === tab.value ? "text-text-on-selected/70" : "text-text-muted",
-                )}
-              >
-                {search.counts[tab.value]}
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+      {showTypeTabs ? <SearchTypeTabs search={search} mode={mode} /> : null}
 
       {search.isError ? (
-        <div role="alert" className="shrink-0 px-3 py-2 text-sm text-text-muted">
+        <div role="alert" className="shrink-0 px-3.5 py-2 text-sm text-text-muted">
           {t("search.searchFailed")}{" "}
           <button type="button" className="underline" onClick={() => void search.refetch()}>
             {t("common.retry")}
@@ -963,21 +991,16 @@ function TitlebarSearchResults({
         </div>
       ) : null}
 
-      {showFilteredPeopleHint ? (
-        <p className="shrink-0 px-3 pt-1 text-xs text-text-muted">
-          {t("chat.clearProjectSenderAnd")}
-        </p>
-      ) : null}
-
       {identities && (identities.humans.truncated || identities.agents.truncated) ? (
-        <p className="shrink-0 px-3 py-2 text-xs text-text-muted">{t("search.showingUpTo20")}</p>
+        <p className="shrink-0 px-3.5 pt-2 text-xs text-text-muted">{t("search.showingUpTo20")}</p>
       ) : null}
 
       <div
         ref={listRef}
         className={cn(
           "search-list scrollbar-hide overflow-y-auto",
-          mode === "popover" ? "max-h-[min(56vh,420px)] p-2" : "min-h-0 flex-1 px-3 py-2",
+          mode === "popover" ? "max-h-[min(56vh,420px)] px-1.5" : "min-h-0 flex-1 px-2",
+          showTypeTabs ? "pt-1 pb-2" : "py-2",
         )}
       >
         {hasIntent && search.isLoading && flatRows.length === 0 ? (
@@ -996,13 +1019,20 @@ function TitlebarSearchResults({
           <SearchEmptyState text={t("search.noResults")} />
         ) : (
           sections.map((section) => (
-            <section key={section.key} className="mb-3 last:mb-0">
-              <header className="flex items-center gap-2 px-1 pb-1.5 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
+            <section key={section.key} className="mb-2.5 last:mb-0">
+              <header className="flex items-center gap-1.5 px-2.5 py-1 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
                 {section.icon}
                 <span>{section.label}</span>
-                <span className="text-text-muted/70">{section.rows.length}</span>
+                {section.key !== "recent" ? (
+                  <span className="text-text-muted/70">{section.rows.length}</span>
+                ) : null}
               </header>
-              <ul className="space-y-1.5">
+              <ul
+                data-search-row-list={section.key === "messages" ? "messages" : "compact"}
+                className={
+                  section.key === "messages" ? "flex flex-col gap-1" : "flex flex-col gap-0.5"
+                }
+              >
                 {section.rows.map((row) => {
                   const index = flatRows.indexOf(row);
                   const active = mode === "popover" && index === activeIndex;
@@ -1039,7 +1069,7 @@ function TitlebarSearchResults({
       {mode === "popover" ? (
         <div
           data-search-divider="t"
-          className="flex items-center justify-between gap-3 border-t border-border px-3 py-2 text-(length:--text-meta) text-text-muted"
+          className="flex items-center justify-between gap-3 border-t border-border-subtle px-3.5 py-2 text-(length:--text-meta) text-text-muted"
         >
           <span className="flex items-center gap-3">
             <FooterHint keys={[<EnterIcon className="size-3" />]} label={t("search.open")} />
@@ -1104,13 +1134,13 @@ function RecentConversationRow({
   const at = conversation.latest?.created_at ?? null;
 
   return (
-    <CollectionItemCard
-      as="button"
+    <button
       type="button"
       onMouseEnter={onMouseEnter}
       onClick={onClick}
+      data-search-row=""
       data-active={active ? "" : undefined}
-      className="flex w-full min-w-0 items-center gap-2.5 px-3 py-2 text-left"
+      className="flex w-full min-w-0 items-center gap-2.5 rounded-(--floating-item-radius) px-2.5 py-2 text-left transition-colors"
     >
       {tree ? (
         <span className="flex size-5.5 shrink-0 items-center justify-center">
@@ -1161,7 +1191,7 @@ function RecentConversationRow({
           {recentTimeLabel(at, Date.now())}
         </span>
       ) : null}
-    </CollectionItemCard>
+    </button>
   );
 }
 

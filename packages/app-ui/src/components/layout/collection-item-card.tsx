@@ -1,11 +1,12 @@
 /**
  * `<CollectionItemCard>` — the ONE shell for every side-panel "collection item"
- * card: Search results, Saved messages, Archived channels, Activity rows,
- * channel Thread rows, and channel Attachment rows. These are all the same
- * product concept — a card in a scrollable side-panel list — so they share one
- * frame and one hover language, and drift between them (the bug that motivated
- * this: thread/attachment had forked their own hooks + copy-pasted shells) can't
- * recur.
+ * card: Saved messages, Archived channels, Activity rows, channel Thread rows,
+ * and channel Attachment rows. These are all the same product concept — a card
+ * in a scrollable side-panel list — so they share one frame and one hover
+ * language, and drift between them (the bug that motivated this: thread &
+ * attachment rows had forked their own hooks + copy-pasted shells) can't recur.
+ * (Search results intentionally stay outside this shell: they are lightweight
+ * command-palette rows painted via `[data-search-row]`, not bordered cards.)
  *
  * Contract — the shell owns the FRAME and its hook, nothing else:
  *   • Frame identity: `--row-radius` corner, `--control-border-width` border,

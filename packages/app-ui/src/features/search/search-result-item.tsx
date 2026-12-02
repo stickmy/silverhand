@@ -6,8 +6,8 @@ import { AVATAR_PX } from "@/components/avatar-scale";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { UserAvatar } from "@/components/user-avatar";
 import { WorkspaceIcon } from "@/components/workspace-icon";
-import { CollectionItemCard } from "@/components/layout/collection-item-card";
 import { isAgentSpace } from "@/features/workspaces/workspace-ownership";
+import { cn } from "@/lib/cn";
 
 import { buildExcerpt, highlightText } from "@/features/search/highlight";
 import { MessageResultMeta } from "@/features/search/message-result-meta";
@@ -55,13 +55,16 @@ export function SearchResultItem({
   onClick: () => void;
 }): JSX.Element {
   return (
-    <CollectionItemCard
-      as="button"
+    <button
       type="button"
       onMouseEnter={onMouseEnter}
       onClick={onClick}
+      data-search-row=""
       data-active={active ? "" : undefined}
-      className="flex w-full min-w-0 items-center gap-3 px-3 py-2.5 text-left"
+      className={cn(
+        "flex w-full min-w-0 gap-3 rounded-(--floating-item-radius) px-2.5 text-left transition-colors",
+        item.kind === "message" ? "items-start py-2.5" : "items-center py-2",
+      )}
     >
       <SearchItemLeading
         item={item}
@@ -78,7 +81,7 @@ export function SearchResultItem({
           userAvatarUrls={userAvatarUrls}
         />
       </span>
-    </CollectionItemCard>
+    </button>
   );
 }
 
@@ -127,7 +130,6 @@ function SearchItemLeading({
   return (
     <span
       data-search-item-icon
-      data-collection-card-icon
       className="hidden size-8 shrink-0 items-center justify-center self-center rounded-(--chip-radius) bg-bg-base text-text-muted"
     >
       {item.kind === "workspace" ? (

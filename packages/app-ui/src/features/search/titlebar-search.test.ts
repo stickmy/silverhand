@@ -70,12 +70,17 @@ vi.mock("@/features/agents/hooks/avatar-hooks", () => ({
 vi.mock("@/features/messages/hooks/author-avatar-hooks", () => ({
   useAuthorAvatarObjectUrls: () => ({ agentAvatarUrls: new Map(), humanAvatarUrls: new Map() }),
 }));
-vi.mock("@/components/layout/collection-item-card", () => ({
-  CollectionItemCard: ({ onClick, children }: { onClick: () => void; children: ReactNode }) => {
-    state.clicks.push(onClick);
-    return createElement("button", null, children);
-  },
-}));
+vi.mock("@/features/search/search-result-item", async () => {
+  const actual =
+    await vi.importActual<typeof import("./search-result-item")>("./search-result-item");
+  return {
+    ...actual,
+    SearchResultItem: (props: Parameters<typeof actual.SearchResultItem>[0]) => {
+      state.clicks.push(props.onClick);
+      return actual.SearchResultItem(props);
+    },
+  };
+});
 const nav = {
   onJumpMessage: vi.fn(),
   onOpenConversation: vi.fn(),

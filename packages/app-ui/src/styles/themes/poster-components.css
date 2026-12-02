@@ -47,8 +47,7 @@
   overflow: clip;
 }
 
-/* Titlebar-search dividers: other themes take the neutral hairline the markup
-   ships; poster's poster language wants the control-weight ink rule instead. */
+/* Titlebar-search dividers, controls, and command-palette rows. */
 [data-theme="poster"] [data-search-divider] {
   border-color: var(--border-control);
 }
@@ -57,6 +56,51 @@
 }
 [data-theme="poster"] [data-search-divider="t"] {
   border-top-width: var(--control-border-width);
+}
+
+/* Poster search filters match task filters: flat grey 2px frame at rest, solid ink when active. */
+[data-theme="poster"] [data-search-filter] {
+  border: var(--control-border-width) solid var(--border);
+  background-color: var(--bg-floating);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+[data-theme="poster"] [data-search-filter][data-filtered] {
+  border-color: var(--flat-chip-selected-bg);
+  background-color: var(--flat-chip-selected-bg);
+  color: var(--flat-chip-selected-fg);
+}
+
+[data-theme="poster"] [data-search-tab] {
+  border: var(--control-border-width) solid var(--border);
+  background-color: var(--bg-floating);
+  color: var(--text-secondary);
+}
+[data-theme="poster"] [data-search-tab]:not([data-selected]):hover {
+  background-color: var(--bg-hover);
+  color: var(--poster-ink);
+}
+[data-theme="poster"] [data-search-tab][data-selected] {
+  border-color: var(--poster-ink);
+  background-color: var(--poster-ink);
+  color: var(--poster-paper);
+}
+
+[data-theme="poster"] [data-search-row-list] {
+  gap: 4px;
+}
+[data-theme="poster"] [data-search-row] {
+  border: var(--control-border-width) solid transparent;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    background-color 120ms ease;
+}
+[data-theme="poster"] [data-search-row]:hover,
+[data-theme="poster"] [data-search-row][data-active] {
+  border-color: var(--poster-ink);
+  background-color: var(--bg-floating);
+  box-shadow: var(--poster-shadow);
 }
 
 /* Hooks: Sticker primitive */
