@@ -20,6 +20,7 @@
 		A26630000000000000000003 /* SilverhandNative in Frameworks */ = {isa = PBXBuildFile; productRef = A26630000000000000000004 /* SilverhandNative */; };
 		A26631000000000000000001 /* ClientSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26631000000000000000002 /* ClientSessionTests.swift */; };
 		A26631000000000000000003 /* NetworkAcceptanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26631000000000000000004 /* NetworkAcceptanceTests.swift */; };
+		A26631810000000000000001 /* MessageStreamViewportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26631810000000000000002 /* MessageStreamViewportTests.swift */; };
 		A26631000000000000000005 /* SilverhandNative in Frameworks */ = {isa = PBXBuildFile; productRef = A26630000000000000000004 /* SilverhandNative */; };
 		A26720000000000000000001 /* SilverhandNavigationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26720000000000000000002 /* SilverhandNavigationController.swift */; };
 		A26720000000000000000013 /* SilverhandBars.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26720000000000000000014 /* SilverhandBars.swift */; };
@@ -70,6 +71,7 @@
 		A26630000000000000000002 /* SilverhandClientPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandClientPlugin.swift; sourceTree = "<group>"; };
 		A26631000000000000000002 /* ClientSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ClientSessionTests.swift; path = ../../native/Tests/SilverhandNativeTests/ClientSessionTests.swift; sourceTree = SOURCE_ROOT; };
 		A26631000000000000000004 /* NetworkAcceptanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetworkAcceptanceTests.swift; path = ../../native/Tests/SilverhandNativeTests/NetworkAcceptanceTests.swift; sourceTree = SOURCE_ROOT; };
+		A26631810000000000000002 /* MessageStreamViewportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MessageStreamViewportTests.swift; path = AppTests/MessageStreamViewportTests.swift; sourceTree = SOURCE_ROOT; };
 		A26720000000000000000002 /* SilverhandNavigationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandNavigationController.swift; sourceTree = "<group>"; };
 		A26720000000000000000014 /* SilverhandBars.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandBars.swift; sourceTree = "<group>"; };
 		A26960000000000000000002 /* SilverhandComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandComposer.swift; sourceTree = "<group>"; };
@@ -176,6 +178,7 @@
 			children = (
 				A26631000000000000000002 /* ClientSessionTests.swift */,
 				A26631000000000000000004 /* NetworkAcceptanceTests.swift */,
+				A26631810000000000000002 /* MessageStreamViewportTests.swift */,
 			);
 			name = "Recovered References";
 			sourceTree = "<group>";
@@ -319,6 +322,7 @@
 			files = (
 				A26631000000000000000001 /* ClientSessionTests.swift in Sources */,
 				A26631000000000000000003 /* NetworkAcceptanceTests.swift in Sources */,
+				A26631810000000000000001 /* MessageStreamViewportTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

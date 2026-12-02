@@ -1,161 +1,164 @@
 import Foundation
 
-/// Pure incremental state store for one native message stream pane.
-/// Accepts monotonic `MessageStreamSync` patches (`order + upserts + removes`)
-/// and produces the current ordered `[StreamRowSnapshot]` without full resends.
+/// Content baseline for one native message stream.
+///
+/// Web computes deltas against the last revision native acknowledged. A patch
+/// whose `base` does not match `revision` cannot be applied (native lost its
+/// state, or a previous patch failed to decode), so the store answers
+/// `.resync` and Web re-sends a full snapshot (`base == 0`).
 public struct MessageStreamStore: Equatable, Sendable {
-  public private(set) var key: String = ""
-  public private(set) var revision: Int = -1
-  public private(set) var frame: StreamFrame?
-  public private(set) var visible: Bool = false
-  public private(set) var underlay: Bool = false
-  public private(set) var restAt: String = "bottom"
-  public private(set) var palette: MessageStreamPalette?
+  public let key: String
+  public private(set) var revision: Int = 0
+  public private(set) var chrome: MessageStreamChrome?
   public private(set) var order: [String] = []
   public private(set) var rowsById: [String: StreamRowSnapshot] = [:]
-  public private(set) var edges: StreamEdges?
-  public private(set) var selection: StreamSelectionState?
-  public private(set) var loading: Bool = false
-  public private(set) var empty: StreamEmptyState?
+
+  /// Order last handed to the collection view.
   public private(set) var committedOrder: [String] = []
+  /// Rows whose content changed since the last commit (need relayout + reconfigure).
   public private(set) var pendingChangedRowIds: Set<String> = []
-  public private(set) var pendingReconfigureAll: Bool = false
+  /// Rows whose selection state flipped since the last commit (reconfigure only).
+  public private(set) var pendingSelectionRowIds: Set<String> = []
+  /// Theme or content-width change: every row needs a new layout.
+  public private(set) var pendingRelayoutAll = false
   public private(set) var pendingScrollCommand: StreamScrollCommand?
 
-  public init() {}
+  public init(key: String) {
+    self.key = key
+  }
 
-  public struct ApplyOutcome: Equatable, Sendable {
-    public let accepted: Bool
-    public let changedRowIds: Set<String>
-    public let orderChanged: Bool
-    public let paletteChanged: Bool
-    public let selectionChanged: Bool
-    public let scrollCommand: StreamScrollCommand?
+  public enum ApplyResult: Equatable, Sendable {
+    case applied(changedRowIds: Set<String>, orderChanged: Bool, chromeChanged: Bool)
+    case resync
   }
 
   public struct PendingCommit: Equatable, Sendable {
     public let changedRowIds: Set<String>
-    public let reconfigureAll: Bool
+    public let selectionRowIds: Set<String>
+    public let relayoutAll: Bool
     public let scrollCommand: StreamScrollCommand?
-    public let didPrepend: Bool
     public let wasEmpty: Bool
   }
 
-  public mutating func apply(_ patch: MessageStreamSync) -> ApplyOutcome {
-    if patch.key == key && patch.revision <= revision {
-      return ApplyOutcome(
-        accepted: false,
-        changedRowIds: [],
-        orderChanged: false,
-        paletteChanged: false,
-        selectionChanged: false,
-        scrollCommand: nil
-      )
+  public var palette: MessageStreamPalette? { chrome?.palette }
+  public var edges: StreamEdges? { chrome?.edges }
+  public var selection: StreamSelectionState? { chrome?.selection }
+  public var restAt: StreamRestAt { chrome?.restAt ?? .bottom }
+  public var loading: Bool { chrome?.loading ?? false }
+  public var empty: StreamEmptyState? { chrome?.empty }
+  public var selectionActive: Bool { chrome?.selection?.active ?? false }
+
+  public func isSelected(_ messageId: String) -> Bool {
+    guard let selection = chrome?.selection, selection.active else { return false }
+    return selection.selectedIds.contains(messageId)
+  }
+
+  public mutating func apply(_ patch: MessageStreamSync) -> ApplyResult {
+    guard patch.key == key else { return .resync }
+    let isSnapshot = patch.base == 0
+    if !isSnapshot && patch.base != revision {
+      return .resync
     }
-
-    let isStreamSwitch = !key.isEmpty && key != patch.key
-    if isStreamSwitch {
-      rowsById.removeAll(keepingCapacity: true)
-      order.removeAll(keepingCapacity: true)
-      committedOrder.removeAll(keepingCapacity: true)
-      pendingChangedRowIds.removeAll(keepingCapacity: true)
-      pendingReconfigureAll = false
-      pendingScrollCommand = nil
-    }
-
-    let paletteChanged = palette != patch.palette
-    let selectionChanged = selection != patch.selection
-
-    key = patch.key
-    revision = patch.revision
-    frame = patch.frame
-    visible = patch.visible
-    underlay = patch.underlay ?? false
-    restAt = patch.restAt
-    palette = patch.palette
-    edges = patch.edges
-    selection = patch.selection
-    loading = patch.loading ?? false
-    empty = patch.empty
 
     var changedRowIds: Set<String> = []
-    if let removes = patch.removes {
-      for id in removes {
-        if rowsById.removeValue(forKey: id) != nil {
-          changedRowIds.insert(id)
+    var orderChanged = false
+
+    if isSnapshot {
+      // Full snapshot: rows absent from the snapshot are dropped; rows whose
+      // version is unchanged keep their identity (and cached layout).
+      let nextOrder = patch.order ?? []
+      var nextRows: [String: StreamRowSnapshot] = [:]
+      nextRows.reserveCapacity(nextOrder.count)
+      let upsertsById = Dictionary(
+        (patch.upserts ?? []).map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+      for id in nextOrder {
+        if let row = upsertsById[id] {
+          if rowsById[id]?.version != row.version {
+            changedRowIds.insert(id)
+          }
+          nextRows[id] = row
+        } else if let kept = rowsById[id] {
+          nextRows[id] = kept
         }
       }
-    }
-
-    if let upserts = patch.upserts {
-      for row in upserts {
-        if rowsById[row.id]?.effectiveHash != row.effectiveHash {
+      orderChanged = nextOrder != order
+      order = nextOrder
+      rowsById = nextRows
+    } else {
+      for id in patch.removes ?? [] where rowsById.removeValue(forKey: id) != nil {
+        changedRowIds.insert(id)
+      }
+      for row in patch.upserts ?? [] {
+        if rowsById[row.id]?.version != row.version {
           changedRowIds.insert(row.id)
         }
         rowsById[row.id] = row
       }
-    }
-
-    var orderChanged = isStreamSwitch
-    if let nextOrder = patch.order {
-      if nextOrder != order {
-        order = nextOrder
-        orderChanged = true
-      }
-      // Drop any orphan rows no longer referenced by `order`
-      let live = Set(nextOrder)
-      for existingId in rowsById.keys where !live.contains(existingId) {
-        rowsById.removeValue(forKey: existingId)
+      if let nextOrder = patch.order {
+        if nextOrder != order {
+          order = nextOrder
+          orderChanged = true
+        }
+        let live = Set(nextOrder)
+        for existingId in rowsById.keys where !live.contains(existingId) {
+          rowsById.removeValue(forKey: existingId)
+        }
       }
     }
 
+    var chromeChanged = false
+    if let next = patch.chrome, next != chrome {
+      chromeChanged = true
+      let previous = chrome
+      if previous?.palette != next.palette {
+        pendingRelayoutAll = true
+      }
+      let wasActive = previous?.selection?.active ?? false
+      let isActive = next.selection?.active ?? false
+      if wasActive != isActive {
+        // Entering/leaving selection shifts the content column.
+        pendingRelayoutAll = true
+      } else if isActive {
+        let before = Set(previous?.selection?.selectedIds ?? [])
+        let after = Set(next.selection?.selectedIds ?? [])
+        pendingSelectionRowIds.formUnion(before.symmetricDifference(after))
+      }
+      chrome = next
+    }
+
+    revision = patch.revision
     pendingChangedRowIds.formUnion(changedRowIds)
-    if paletteChanged || selectionChanged {
-      pendingReconfigureAll = true
-    }
     if let scroll = patch.scroll {
       pendingScrollCommand = scroll
     }
-
-    return ApplyOutcome(
-      accepted: true,
-      changedRowIds: changedRowIds,
-      orderChanged: orderChanged,
-      paletteChanged: paletteChanged,
-      selectionChanged: selectionChanged,
-      scrollCommand: patch.scroll
-    )
+    return .applied(
+      changedRowIds: changedRowIds, orderChanged: orderChanged, chromeChanged: chromeChanged)
   }
 
   public var orderedRows: [StreamRowSnapshot] {
     order.compactMap { rowsById[$0] }
   }
 
-  /// Live rows modified since the last committed snapshot, in display order.
+  /// Live rows modified since the last commit, in display order.
   public var pendingChangedRows: [StreamRowSnapshot] {
     if pendingChangedRowIds.isEmpty { return [] }
-    return order.compactMap { id in
-      pendingChangedRowIds.contains(id) ? rowsById[id] : nil
-    }
+    return order.compactMap { id in pendingChangedRowIds.contains(id) ? rowsById[id] : nil }
   }
 
-  /// Drains accumulated dirty rows, reconfigure flags, and scroll commands once
-  /// the collection view actually applies the snapshot. Keeps changes from
-  /// superseded async prepare passes from being silently dropped.
+  /// Drains accumulated changes once the collection view applies the snapshot,
+  /// so changes from a superseded async layout pass are never dropped.
   public mutating func takePendingCommit() -> PendingCommit {
-    let wasEmpty = committedOrder.isEmpty
-    let prevFirstId = committedOrder.first
-    let didPrepend = !wasEmpty && prevFirstId != nil && order.first != prevFirstId
-      && order.contains(prevFirstId!)
+    let live = Set(order)
     let commit = PendingCommit(
-      changedRowIds: pendingChangedRowIds.intersection(order),
-      reconfigureAll: pendingReconfigureAll,
+      changedRowIds: pendingChangedRowIds.intersection(live),
+      selectionRowIds: pendingSelectionRowIds.intersection(live),
+      relayoutAll: pendingRelayoutAll,
       scrollCommand: pendingScrollCommand,
-      didPrepend: didPrepend,
-      wasEmpty: wasEmpty
+      wasEmpty: committedOrder.isEmpty
     )
     pendingChangedRowIds.removeAll(keepingCapacity: true)
-    pendingReconfigureAll = false
+    pendingSelectionRowIds.removeAll(keepingCapacity: true)
+    pendingRelayoutAll = false
     pendingScrollCommand = nil
     committedOrder = order
     return commit

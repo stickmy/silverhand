@@ -379,8 +379,8 @@ function ActorMessageItem({
   const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
   const toggleReaction = useToggleReaction();
   const answerTarget = { channelId: message.conversation_id, messageId: message.id };
-  const answerMessage = useAnswerMessage(answerTarget);
-  const withdrawAnswer = useWithdrawAnswer(answerTarget);
+  const answerMessage = useAnswerMessage();
+  const withdrawAnswer = useWithdrawAnswer();
   // The reaction delta's routing identity, read off this row (#task:1753) — the
   // ACK's authoritative recovery needs the channel + thread context, not just the
   // message id, to reach every projection that displays the row.
@@ -507,11 +507,14 @@ function ActorMessageItem({
         busy={answerMessage.isPending || withdrawAnswer.isPending}
         onAnswer={(pick) =>
           answerMessage.mutate({
-            ...(pick.optionIds.length > 0 ? { option_ids: pick.optionIds } : {}),
-            ...(pick.other !== null ? { other: pick.other } : {}),
+            target: answerTarget,
+            input: {
+              ...(pick.optionIds.length > 0 ? { option_ids: pick.optionIds } : {}),
+              ...(pick.other !== null ? { other: pick.other } : {}),
+            },
           })
         }
-        onWithdraw={() => withdrawAnswer.mutate()}
+        onWithdraw={() => withdrawAnswer.mutate(answerTarget)}
       />
     ) : null;
   const attachmentsNode =

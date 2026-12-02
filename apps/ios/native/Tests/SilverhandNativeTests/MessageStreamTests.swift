@@ -186,235 +186,158 @@ final class MessageStreamTests: XCTestCase {
     """
     let light = try MessageMermaidEngine.renderPNG(source: flowchart, dark: false, scale: 2.0)
     XCTAssertGreaterThan(light.pngData.count, 1000)
-    XCTAssertGreaterThan(light.width, 50)
-    XCTAssertGreaterThan(light.height, 50)
-
     let dark = try MessageMermaidEngine.renderPNG(source: flowchart, dark: true, scale: 2.0)
     XCTAssertGreaterThan(dark.pngData.count, 1000)
 
-    let sequence = """
-    sequenceDiagram
-      participant Web as WKWebView
-      participant Native as MessageStreamView
-      Web->>Native: MessageStreamSync(order, upserts)
-      Native-->>Web: MessageStreamEvent(reachTop)
-    """
-    let seqRes = try MessageMermaidEngine.renderPNG(source: sequence, dark: false, scale: 2.0)
-    XCTAssertGreaterThan(seqRes.pngData.count, 1000)
+    let cache = MermaidRenderCache()
+    let rendered = try XCTUnwrap(cache.render(source: flowchart, dark: false, scale: 2))
+    XCTAssertGreaterThan(rendered.size.width, 50)
+    XCTAssertGreaterThan(rendered.size.height, 50)
+    // Second call is served from cache (same image object).
+    XCTAssertTrue(cache.render(source: flowchart, dark: false, scale: 2)?.image === rendered.image)
 
     XCTAssertThrowsError(try MessageMermaidEngine.renderPNG(source: "", dark: false))
+    XCTAssertNil(cache.render(source: "", dark: false, scale: 2))
   }
 
-  func testMessageStreamStoreIncrementalPatchAndRevisionGuard() {
-    let palette = MessageStreamPalette(
-      dark: false,
-      background: "#ffffff",
-      elevated: "#f4f4f5",
-      border: "#e4e4e7",
-      textPrimary: "#09090b",
-      textSecondary: "#52525b",
-      textMuted: "#71717a",
-      ownBubble: "#09090b",
-      ownText: "#ffffff",
-      otherSurface: "#f4f4f5",
-      accent: "#09090b",
-      danger: "#dc2626",
-      highlightFlash: "#fef08a"
-    )
-    let edges = StreamEdges(
-      hasMoreBefore: true,
-      loadingBefore: false,
-      hasMoreAfter: false,
-      loadingAfter: false,
-      isAtTail: true,
-      hasNewerLiveGap: false,
-      jumpToLatestLabel: "Jump to latest"
-    )
-    var store = MessageStreamStore()
-    let row1 = StreamRowSnapshot(kind: "day_divider", id: "d1", rowHash: "h1", label: "Today", message: nil, systemRow: nil, cluster: nil)
-    let row2 = StreamRowSnapshot(kind: "unread_divider", id: "u1", rowHash: "h2", label: "New", message: nil, systemRow: nil, cluster: nil)
+  // MARK: Store
 
-    let out1 = store.apply(MessageStreamSync(
-      key: "ch1",
-      revision: 1,
-      frame: nil,
-      visible: true,
-      restAt: "bottom",
-      palette: palette,
-      order: ["d1", "u1"],
-      upserts: [row1, row2],
-      removes: nil,
-      scroll: nil,
-      edges: edges,
-      selection: nil,
-      loading: false,
-      empty: nil
-    ))
-    XCTAssertTrue(out1.accepted)
+  static let palette = MessageStreamPalette(
+    dark: false,
+    background: "#ffffff",
+    elevated: "#f4f4f5",
+    border: "#e4e4e7",
+    textPrimary: "#09090b",
+    textSecondary: "#52525b",
+    textMuted: "#71717a",
+    ownBubble: "#09090b",
+    ownText: "#ffffff",
+    otherSurface: "#f4f4f5",
+    accent: "#09090b",
+    danger: "#dc2626",
+    highlightFlash: "#fef08a"
+  )
+
+  static let edges = StreamEdges(
+    hasMoreBefore: true,
+    loadingBefore: false,
+    hasMoreAfter: false,
+    loadingAfter: false,
+    isAtTail: true,
+    hasNewerLiveGap: false,
+    jumpToLatestLabel: "Jump to latest"
+  )
+
+  static func chrome(selection: StreamSelectionState? = nil, dark: Bool = false) -> MessageStreamChrome {
+    let p = palette
+    let pal = dark
+      ? MessageStreamPalette(
+        dark: true, background: "#18181b", elevated: p.elevated, border: p.border, textPrimary: p.textPrimary,
+        textSecondary: p.textSecondary, textMuted: p.textMuted, ownBubble: p.ownBubble, ownText: p.ownText,
+        otherSurface: p.otherSurface, accent: p.accent, danger: p.danger, highlightFlash: p.highlightFlash
+      )
+      : p
+    return MessageStreamChrome(restAt: .bottom, palette: pal, edges: edges, selection: selection, loading: false)
+  }
+
+  func testStoreAppliesDeltasOnlyAgainstAcknowledgedBase() {
+    var store = MessageStreamStore(key: "ch1")
+    let d1 = StreamRowSnapshot(kind: .dayDivider, id: "d1", v: "h1", label: "Today")
+    let u1 = StreamRowSnapshot(kind: .unreadDivider, id: "u1", v: "h2", label: "New")
+
+    // Snapshot (base 0) is always accepted.
+    let first = store.apply(MessageStreamSync(key: "ch1", base: 0, revision: 1, chrome: Self.chrome(), order: ["d1", "u1"], upserts: [d1, u1]))
+    XCTAssertEqual(first, .applied(changedRowIds: ["d1", "u1"], orderChanged: true, chromeChanged: true))
     XCTAssertEqual(store.orderedRows.map(\.id), ["d1", "u1"])
+    XCTAssertEqual(store.revision, 1)
 
-    // Stale revision rejected
-    let stale = store.apply(MessageStreamSync(
-      key: "ch1",
-      revision: 1,
-      frame: nil,
-      visible: true,
-      restAt: "bottom",
-      palette: palette,
-      order: ["d1"],
-      upserts: nil,
-      removes: ["u1"],
-      scroll: nil,
-      edges: edges,
-      selection: nil,
-      loading: false,
-      empty: nil
-    ))
-    XCTAssertFalse(stale.accepted)
+    // Delta against a base native never acknowledged -> resync, state untouched.
+    let stale = store.apply(MessageStreamSync(key: "ch1", base: 5, revision: 6, order: ["d1"], removes: ["u1"]))
+    XCTAssertEqual(stale, .resync)
     XCTAssertEqual(store.orderedRows.count, 2)
+    XCTAssertEqual(store.revision, 1)
 
-    // Incremental remove preserves untouched row1
-    let out2 = store.apply(MessageStreamSync(
-      key: "ch1",
-      revision: 2,
-      frame: nil,
-      visible: true,
-      restAt: "bottom",
-      palette: palette,
-      order: ["d1"],
-      upserts: nil,
-      removes: ["u1"],
-      scroll: nil,
-      edges: edges,
-      selection: nil,
-      loading: false,
-      empty: nil
-    ))
-    XCTAssertTrue(out2.accepted)
-    XCTAssertTrue(out2.orderChanged)
+    // Delta against the acknowledged base applies.
+    let delta = store.apply(MessageStreamSync(key: "ch1", base: 1, revision: 2, order: ["d1"], removes: ["u1"]))
+    XCTAssertEqual(delta, .applied(changedRowIds: ["u1"], orderChanged: true, chromeChanged: false))
     XCTAssertEqual(store.orderedRows.map(\.id), ["d1"])
+
+    // A fresh store (native view recreated) cannot accept deltas.
+    var fresh = MessageStreamStore(key: "ch1")
+    XCTAssertEqual(fresh.apply(MessageStreamSync(key: "ch1", base: 2, revision: 3, order: ["d1"])), .resync)
   }
 
-  func testPendingCommitCoalescesSupersededRowEditsAndScrollCommands() {
-    let palette = MessageStreamPalette(
-      dark: false,
-      background: "#ffffff",
-      elevated: "#f4f4f5",
-      border: "#e4e4e7",
-      textPrimary: "#09090b",
-      textSecondary: "#52525b",
-      textMuted: "#71717a",
-      ownBubble: "#09090b",
-      ownText: "#ffffff",
-      otherSurface: "#f4f4f5",
-      accent: "#09090b",
-      danger: "#dc2626",
-      highlightFlash: "#fef08a"
-    )
-    let edges = StreamEdges(
-      hasMoreBefore: false,
-      loadingBefore: false,
-      hasMoreAfter: false,
-      loadingAfter: false,
-      isAtTail: true,
-      hasNewerLiveGap: false,
-      jumpToLatestLabel: "Jump to latest"
-    )
-    var store = MessageStreamStore()
-    let v1 = StreamRowSnapshot(kind: "day_divider", id: "m1", rowHash: "v1", label: "v1", message: nil, systemRow: nil, cluster: nil)
-    let v2 = StreamRowSnapshot(kind: "day_divider", id: "m1", rowHash: "v2", label: "v2", message: nil, systemRow: nil, cluster: nil)
-    let older = StreamRowSnapshot(kind: "day_divider", id: "m0", rowHash: "v0", label: "v0", message: nil, systemRow: nil, cluster: nil)
+  func testSnapshotKeepsUnchangedRowsAndDropsMissingOnes() {
+    var store = MessageStreamStore(key: "ch1")
+    let a1 = StreamRowSnapshot(kind: .dayDivider, id: "a", v: "1", label: "A")
+    let b1 = StreamRowSnapshot(kind: .dayDivider, id: "b", v: "1", label: "B")
+    _ = store.apply(MessageStreamSync(key: "ch1", base: 0, revision: 1, chrome: Self.chrome(), order: ["a", "b"], upserts: [a1, b1]))
+    _ = store.takePendingCommit()
 
-    // 1. Initial row committed to dataSource
-    _ = store.apply(MessageStreamSync(
-      key: "ch1",
-      revision: 1,
-      frame: nil,
-      visible: true,
-      restAt: "bottom",
-      palette: palette,
-      order: ["m1"],
-      upserts: [v1],
-      removes: nil,
-      scroll: nil,
-      edges: edges,
-      selection: nil,
-      loading: false,
-      empty: nil
-    ))
+    let a2 = StreamRowSnapshot(kind: .dayDivider, id: "a", v: "1", label: "A")
+    let c1 = StreamRowSnapshot(kind: .dayDivider, id: "c", v: "1", label: "C")
+    let result = store.apply(MessageStreamSync(key: "ch1", base: 0, revision: 7, order: ["a", "c"], upserts: [a2, c1]))
+    XCTAssertEqual(result, .applied(changedRowIds: ["c"], orderChanged: true, chromeChanged: false))
+    XCTAssertEqual(store.orderedRows.map(\.id), ["a", "c"])
+    XCTAssertNil(store.rowsById["b"])
+    XCTAssertEqual(store.revision, 7)
+  }
+
+  func testPendingCommitCoalescesSupersededEditsSelectionAndScroll() {
+    var store = MessageStreamStore(key: "ch1")
+    let m1 = StreamRowSnapshot(kind: .dayDivider, id: "m1", v: "v1", label: "v1")
+    _ = store.apply(MessageStreamSync(key: "ch1", base: 0, revision: 1, chrome: Self.chrome(), order: ["m1"], upserts: [m1]))
     let firstCommit = store.takePendingCommit()
     XCTAssertTrue(firstCommit.wasEmpty)
     XCTAssertEqual(firstCommit.changedRowIds, ["m1"])
+    XCTAssertTrue(firstCommit.relayoutAll, "first palette arrival requires a full layout")
 
-    // 2. Patch 2 edits m1 + requests scroll, but async prepare hasn't committed yet
-    let scrollCmd = StreamScrollCommand(kind: "row", animated: false, id: "m1", align: "center", flash: true)
+    // Patch 2 edits m1 + prepends m0 + requests scroll; its layout pass is superseded.
+    let scroll = StreamScrollCommand(kind: .row, animated: false, id: "m1", align: .center, flash: true)
+    let m0 = StreamRowSnapshot(kind: .dayDivider, id: "m0", v: "v0", label: "v0")
+    let m1b = StreamRowSnapshot(kind: .dayDivider, id: "m1", v: "v2", label: "v2")
+    _ = store.apply(MessageStreamSync(key: "ch1", base: 1, revision: 2, order: ["m0", "m1"], upserts: [m0, m1b], scroll: scroll))
+    // Patch 3 only changes selection.
     _ = store.apply(MessageStreamSync(
-      key: "ch1",
-      revision: 2,
-      frame: nil,
-      visible: true,
-      restAt: "bottom",
-      palette: palette,
-      order: ["m0", "m1"],
-      upserts: [older, v2],
-      removes: nil,
-      scroll: scrollCmd,
-      edges: edges,
-      selection: nil,
-      loading: false,
-      empty: nil
+      key: "ch1", base: 2, revision: 3,
+      chrome: Self.chrome(selection: StreamSelectionState(active: false, selectedIds: []))
     ))
 
-    // 3. Patch 3 arrives with metadata-only frame change before Patch 2 commits
-    let metaOutcome = store.apply(MessageStreamSync(
-      key: "ch1",
-      revision: 3,
-      frame: StreamFrame(left: 100, top: 0, width: 400, height: 800),
-      visible: true,
-      restAt: "bottom",
-      palette: palette,
-      order: nil,
-      upserts: nil,
-      removes: nil,
-      scroll: nil,
-      edges: edges,
-      selection: nil,
-      loading: false,
-      empty: nil
-    ))
-    XCTAssertTrue(metaOutcome.accepted)
-    XCTAssertTrue(metaOutcome.changedRowIds.isEmpty)
-    XCTAssertNil(metaOutcome.scrollCommand)
-
-    // Patch 3's commit still drains Patch 2's unrendered edits, prepend, and scroll command
-    XCTAssertEqual(store.pendingChangedRows.map(\.id), ["m0", "m1"])
     let coalesced = store.takePendingCommit()
     XCTAssertFalse(coalesced.wasEmpty)
-    XCTAssertTrue(coalesced.didPrepend)
     XCTAssertEqual(coalesced.changedRowIds, ["m0", "m1"])
-    XCTAssertEqual(coalesced.scrollCommand, scrollCmd)
+    XCTAssertEqual(coalesced.scrollCommand, scroll)
+    XCTAssertFalse(coalesced.relayoutAll)
 
-    // Subsequent metadata-only patch sees clean pending state
-    _ = store.apply(MessageStreamSync(
-      key: "ch1",
-      revision: 4,
-      frame: StreamFrame(left: 200, top: 0, width: 400, height: 800),
-      visible: true,
-      restAt: "bottom",
-      palette: palette,
-      order: nil,
-      upserts: nil,
-      removes: nil,
-      scroll: nil,
-      edges: edges,
-      selection: nil,
-      loading: false,
-      empty: nil
-    ))
-    let clean = store.takePendingCommit()
-    XCTAssertTrue(clean.changedRowIds.isEmpty)
-    XCTAssertFalse(clean.reconfigureAll)
-    XCTAssertNil(clean.scrollCommand)
-    XCTAssertFalse(clean.didPrepend)
+    // Entering selection relayouts everything; toggling within selection only touches the flipped rows.
+    _ = store.apply(MessageStreamSync(key: "ch1", base: 3, revision: 4, chrome: Self.chrome(selection: StreamSelectionState(active: true, selectedIds: []))))
+    XCTAssertTrue(store.takePendingCommit().relayoutAll)
+    _ = store.apply(MessageStreamSync(key: "ch1", base: 4, revision: 5, chrome: Self.chrome(selection: StreamSelectionState(active: true, selectedIds: ["m1"]))))
+    let toggle = store.takePendingCommit()
+    XCTAssertFalse(toggle.relayoutAll)
+    XCTAssertEqual(toggle.selectionRowIds, ["m1"])
+    XCTAssertTrue(toggle.changedRowIds.isEmpty)
+    XCTAssertTrue(store.isSelected("m1"))
+
+    // Theme change relayouts everything.
+    _ = store.apply(MessageStreamSync(key: "ch1", base: 5, revision: 6, chrome: Self.chrome(selection: StreamSelectionState(active: true, selectedIds: ["m1"]), dark: true)))
+    XCTAssertTrue(store.takePendingCommit().relayoutAll)
+  }
+
+  func testSyncPatchDecodesFromWebJSON() throws {
+    let json = """
+    {"key":"ch1","base":0,"revision":3,
+     "chrome":{"restAt":"top","palette":{"dark":false,"background":"#fff","elevated":"#eee","border":"#ddd","textPrimary":"#000","textSecondary":"#333","textMuted":"#777","ownBubble":"#000","ownText":"#fff","otherSurface":"#eee","accent":"#000","danger":"#f00","highlightFlash":"#ff0"},
+               "edges":{"hasMoreBefore":false,"loadingBefore":false,"hasMoreAfter":false,"loadingAfter":false,"isAtTail":true,"hasNewerLiveGap":false,"jumpToLatestLabel":"Latest"}},
+     "order":["day:m1","m1"],
+     "upserts":[{"kind":"day_divider","id":"day:m1","v":"abc","label":"Today"}],
+     "scroll":{"kind":"row","id":"m1","align":"center","flash":true}}
+    """
+    let patch = try JSONDecoder().decode(MessageStreamSync.self, from: Data(json.utf8))
+    XCTAssertEqual(patch.base, 0)
+    XCTAssertEqual(patch.chrome?.restAt, .top)
+    XCTAssertEqual(patch.upserts?.first?.kind, .dayDivider)
+    XCTAssertEqual(patch.scroll?.kind, .row)
+    XCTAssertEqual(patch.scroll?.align, .center)
   }
 }

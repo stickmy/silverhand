@@ -4,12 +4,11 @@ import Foundation
 
 public struct MermaidRenderResult: Sendable {
   public let pngData: Data
-  public let width: CGFloat
-  public let height: CGFloat
 }
 
 /// Pure Swift Mermaid diagram renderer backed by `BeautifulMermaid` (ELK + CoreGraphics).
-/// Callers catch errors and fall back to showing the raw Mermaid source code block.
+/// Renders once; callers decode the PNG for its size. Throws on parse failure so
+/// callers can fall back to showing the source.
 public enum MessageMermaidEngine {
   public static func renderPNG(
     source: String,
@@ -23,12 +22,9 @@ public enum MessageMermaidEngine {
     let renderer = MermaidImageRenderer()
     renderer.theme = dark ? .zincDark : .zincLight
     renderer.scale = scale
-    guard let png = try renderer.renderPNG(from: trimmed),
-          let image = try MermaidRenderer.renderImage(source: trimmed, theme: renderer.theme, scale: scale)
-    else {
+    guard let png = try renderer.renderPNG(from: trimmed), !png.isEmpty else {
       throw NSError(domain: "SilverhandMermaid", code: 2, userInfo: [NSLocalizedDescriptionKey: "Mermaid render returned empty image"])
     }
-    let size = image.size
-    return MermaidRenderResult(pngData: png, width: size.width, height: size.height)
+    return MermaidRenderResult(pngData: png)
   }
 }

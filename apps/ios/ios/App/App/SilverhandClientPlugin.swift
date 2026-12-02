@@ -13,7 +13,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "upload",
     "openSocket", "sendSocket", "closeSocket", "openExternal", "appVersion",
     "navigationSync", "navigationReset",
-    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "pageBarBackProgress", "pageBarTransition", "composerSync", "composerRemove", "composerSetText", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "contextMenuAvailable", "contextMenuShow",
+    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "pageBarBackProgress", "pageBarTransition", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "contextMenuAvailable", "contextMenuShow",
   ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
   @MainActor private var session: ClientSession?
@@ -323,11 +323,30 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     host.onMessageStreamEvent = { [weak self] event in self?.notifyListeners("messageStream", data: event) }
   }
 
+  @objc public func messageStreamLayout(_ call: CAPPluginCall) {
+    guard let key = call.getString("key"), let visible = call.getBool("visible") else {
+      call.reject("Invalid message stream layout")
+      return
+    }
+    let frame = call.getObject("frame").flatMap { rect -> StreamFrame? in
+      guard let left = rect["left"] as? Double, let top = rect["top"] as? Double,
+            let width = rect["width"] as? Double, let height = rect["height"] as? Double else { return nil }
+      return StreamFrame(left: left, top: top, width: width, height: height)
+    }
+    let state = MessageStreamLayoutState(key: key, frame: frame, visible: visible, underlay: call.getBool("underlay"))
+    DispatchQueue.main.async {
+      guard let host = self.navigationHost else {
+        call.reject("Navigation host is unavailable")
+        return
+      }
+      host.applyMessageStreamLayout(state)
+      call.resolve()
+    }
+  }
+
   @objc public func messageStreamSync(_ call: CAPPluginCall) {
-    guard let patchObj = call.getObject("patch"),
-          let data = try? JSONSerialization.data(withJSONObject: patchObj),
-          let patch = try? JSONDecoder().decode(MessageStreamSync.self, from: data)
-    else {
+    guard let json = call.getString("json"),
+          let patch = try? JSONDecoder().decode(MessageStreamSync.self, from: Data(json.utf8)) else {
       call.reject("Invalid message stream patch")
       return
     }
@@ -341,9 +360,12 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
               return try await self.client().download(path: path)
             }
           }
-          host.syncMessageStream(patch)
+          if host.applyMessageStreamContent(patch) {
+            call.resolve(["revision": patch.revision])
+            return
+          }
         }
-        call.resolve()
+        call.resolve(["resync": true])
       }
     }
   }

@@ -952,30 +952,41 @@ export interface StreamActivityClusterData {
 export interface StreamRowSnapshot {
   kind: "day_divider" | "unread_divider" | "message" | "system_row" | "activity_cluster";
   id: string;
-  rowHash?: string;
+  v?: string;
   label?: string;
   message?: StreamMessageData;
   systemRow?: StreamSystemRowData;
   cluster?: StreamActivityClusterData;
 }
 
-export interface MessageStreamSync {
+export interface MessageStreamLayout {
   key: string;
-  revision: number;
   frame: StreamFrame | null;
   visible: boolean;
   underlay?: boolean;
+}
+
+export interface MessageStreamChrome {
   restAt: "bottom" | "top";
   palette: MessageStreamPalette;
-  order?: string[];
-  upserts?: StreamRowSnapshot[];
-  removes?: string[];
-  scroll?: StreamScrollCommand;
   edges: StreamEdges;
   selection?: StreamSelectionState;
   loading?: boolean;
   empty?: StreamEmptyState;
 }
+
+export interface MessageStreamSync {
+  key: string;
+  base: number;
+  revision: number;
+  chrome?: MessageStreamChrome;
+  order?: string[];
+  upserts?: StreamRowSnapshot[];
+  removes?: string[];
+  scroll?: StreamScrollCommand;
+}
+
+export type MessageStreamAck = { revision: number } | { resync: true };
 
 export type MessageStreamEvent =
   | { kind: "reachTop"; key: string }
@@ -1009,10 +1020,11 @@ export type MessageStreamEvent =
   | { kind: "tapLocateMessage"; key: string; messageId: string }
   | { kind: "toggleSelect"; key: string; messageId: string }
   | { kind: "retryPending"; key: string; clientId: string }
-  | { kind: "copyCode"; key: string; text: string };
+  | { kind: "codeCopied"; key: string };
 
 export interface MessageStreamCapability {
-  sync(patch: MessageStreamSync): Promise<void>;
+  layout(state: MessageStreamLayout): Promise<void>;
+  sync(patch: MessageStreamSync): Promise<MessageStreamAck>;
   remove(key: string): Promise<void>;
   presentTextSelection?(input: { text: string; title: string; closeLabel: string }): Promise<void>;
   subscribe(handler: (event: MessageStreamEvent) => void): Promise<() => void>;

@@ -217,6 +217,32 @@ export function formatLocatorLabel(locator: Locator): string {
   return `@${locator.endpoints[0]} & ${locator.endpoints[1]}${threadSuffix}`;
 }
 
+const locatorCache = new WeakMap<CachedMessage, Map<string, Locator>>();
+
+function messageLocators(msg: CachedMessage) {
+  const cached = locatorCache.get(msg);
+  if (cached) {
+    return cached;
+  }
+  const locators = new Map<string, Locator>();
+  locatorCache.set(msg, locators);
+  if (msg.from_kind === "system" || !msg.content.includes("silverhand://")) {
+    return locators;
+  }
+  const prose = stripMarkdownCode(msg.content);
+  for (const m of prose.matchAll(/<silverhand:\/\/([^<>\s]+)>/g)) {
+    const href = `silverhand://${m[1]!}`;
+    if (locators.has(href) || parseReference(href)) {
+      continue;
+    }
+    const parsed = parseLocator(href);
+    if (parsed) {
+      locators.set(href, parsed);
+    }
+  }
+  return locators;
+}
+
 /** Collects distinct valid `<silverhand://...>` container locators from message prose. */
 export function collectReferencedLocators(
   leadingMessage: CachedMessage | null | undefined,
@@ -225,19 +251,8 @@ export function collectReferencedLocators(
   const locators = new Map<string, Locator>();
 
   const scanMessage = (msg: CachedMessage) => {
-    if (msg.from_kind === "system" || !msg.content.includes("silverhand://")) {
-      return;
-    }
-    const prose = stripMarkdownCode(msg.content);
-    for (const m of prose.matchAll(/<silverhand:\/\/([^<>\s]+)>/g)) {
-      const href = `silverhand://${m[1]!}`;
-      if (locators.has(href) || parseReference(href)) {
-        continue;
-      }
-      const parsed = parseLocator(href);
-      if (parsed) {
-        locators.set(href, parsed);
-      }
+    for (const [href, locator] of messageLocators(msg)) {
+      locators.set(href, locator);
     }
   };
 
@@ -356,7 +371,9 @@ export function buildMessageRefs(
   // Scan candidate `@handle`, `#channel`, `#conv:id`, `#task:N`, `#N`, and `<silverhand://...>`
   for (const m of prose.matchAll(/@([a-zA-Z][a-zA-Z0-9_-]*)/g)) {
     const handle = m[1]!;
-    if (mentions[handle]) continue;
+    if (mentions[handle]) {
+      continue;
+    }
     const agent = deps.agentsByName.get(handle);
     if (agent) {
       mentions[handle] = { kind: "agent", id: agent.id, label: agent.display_name || agent.name };
@@ -442,6 +459,24 @@ export function buildMessageRefs(
 /** Collects distinct positive task numbers referenced in prose (`#task:N` / `#N`)
  *  and in task system events so `NativeMessageStream` can resolve them through
  *  the shared board-scoped `useTaskByNumber` TanStack Query cache. */
+const taskNumberCache = new WeakMap<CachedMessage, number[]>();
+
+function messageTaskNumbers(msg: CachedMessage): number[] {
+  if (msg.from_kind === "system") {
+    const partial = readTaskSystemMetadataPartial(
+      (msg.metadata ?? null) as Record<string, unknown> | null,
+    );
+    if (partial && Number.isInteger(partial.task_number) && partial.task_number > 0) {
+      return [partial.task_number];
+    }
+    return [];
+  }
+  if (!msg.content.includes("#")) {
+    return [];
+  }
+  return Array.from(extractTaskNumbersFromProse(stripMarkdownCode(msg.content)));
+}
+
 export function collectReferencedTaskNumbers(
   leadingMessage: CachedMessage | null | undefined,
   items: readonly StreamItem[],
@@ -449,20 +484,13 @@ export function collectReferencedTaskNumbers(
   const nums = new Set<number>();
 
   const scanMessage = (msg: CachedMessage) => {
-    if (msg.from_kind === "system") {
-      const partial = readTaskSystemMetadataPartial(
-        (msg.metadata ?? null) as Record<string, unknown> | null,
-      );
-      if (partial && Number.isInteger(partial.task_number) && partial.task_number > 0) {
-        nums.add(partial.task_number);
-      }
-      return;
+    let referenced = taskNumberCache.get(msg);
+    if (!referenced) {
+      referenced = messageTaskNumbers(msg);
+      taskNumberCache.set(msg, referenced);
     }
-    if (!msg.content.includes("#")) {
-      return;
-    }
-    for (const n of extractTaskNumbersFromProse(stripMarkdownCode(msg.content))) {
-      nums.add(n);
+    for (const number of referenced) {
+      nums.add(number);
     }
   };
 
@@ -874,6 +902,18 @@ export interface ProjectStreamInput {
   canMutateLinkedTask: boolean;
 }
 
+function rowVersion(data: unknown): string {
+  const json = JSON.stringify(data);
+  let first = 2166136261;
+  let second = 5381;
+  for (let i = 0; i < json.length; i++) {
+    const code = json.charCodeAt(i);
+    first = Math.imul(first ^ code, 16777619);
+    second = Math.imul(second, 33) ^ code;
+  }
+  return (first >>> 0).toString(36) + "-" + (second >>> 0).toString(36);
+}
+
 function projectSingleMessage(
   msg: CachedMessage,
   input: ProjectStreamInput,
@@ -891,11 +931,11 @@ function projectSingleMessage(
       locatorsByHref: input.locatorsByHref,
       userResolver: input.userResolver,
     });
-    const rowHash = JSON.stringify(sys);
+    const v = rowVersion(sys);
     return {
       kind: "system_row",
       id: msg.id,
-      rowHash,
+      v,
       systemRow: sys,
     };
   }
@@ -1085,16 +1125,77 @@ function projectSingleMessage(
   return {
     kind: "message",
     id: msg.id,
-    rowHash: JSON.stringify(data),
+    v: rowVersion(data),
     message: data,
   };
 }
 
-export function projectStreamRows(input: ProjectStreamInput): StreamRowSnapshot[] {
+type RowCache = WeakMap<object, { deps: unknown[]; row: StreamRowSnapshot | null }>;
+
+function cachedRow(
+  cache: RowCache | undefined,
+  source: object,
+  deps: unknown[],
+  project: () => StreamRowSnapshot | null,
+) {
+  const entry = cache?.get(source);
+  if (entry && deps.every((value, index) => value === entry.deps[index])) {
+    return entry.row;
+  }
+  const row = project();
+  cache?.set(source, { deps, row });
+  return row;
+}
+
+export function projectStreamRows(
+  input: ProjectStreamInput,
+  cache?: RowCache,
+  locale?: string,
+): StreamRowSnapshot[] {
   const rows: StreamRowSnapshot[] = [];
 
+  function messageRow(message: CachedMessage) {
+    const id = message.id;
+    return cachedRow(
+      cache,
+      message,
+      [
+        locale,
+        input.viewer,
+        input.agentsById,
+        input.agentsByName,
+        input.humansByName,
+        input.channelsByName,
+        input.conversationRefsById,
+        input.userResolver,
+        input.alignOwnRight,
+        input.canMutateLinkedTask,
+        input.canParticipate,
+        input.authorContinuations.has(id),
+        input.replyCountsByRoot?.[id],
+        input.replySummariesByRoot?.[id],
+        input.replySummariesByRoot?.[id]?.last_reply_at
+          ? Math.floor(Date.now() / 60000)
+          : undefined,
+        input.threadUnreadByRoot?.[id],
+        input.replyPreviewsByRoot?.[id],
+        message.content.includes("#") || message.from_kind === "system"
+          ? input.taskRefsByNumber
+          : undefined,
+        ...Array.from(
+          messageLocators(message).keys(),
+          (href) => input.locatorsByHref?.get(href)?.label,
+        ),
+        message.from_kind === "system" && message.content.includes("silverhand://")
+          ? input.locatorsByHref
+          : undefined,
+      ],
+      () => projectSingleMessage(message, input),
+    );
+  }
+
   if (input.leadingMessage) {
-    const rootRow = projectSingleMessage(input.leadingMessage, input);
+    const rootRow = messageRow(input.leadingMessage);
     if (rootRow) {
       rows.push(rootRow);
     }
@@ -1107,30 +1208,38 @@ export function projectStreamRows(input: ProjectStreamInput): StreamRowSnapshot[
       rows.push({
         kind: "day_divider",
         id: `day:${key}`,
-        rowHash: `day:${day}`,
+        v: `day:${day}`,
         label: day,
       });
     }
 
     if (item.kind === "cluster") {
-      const foldedRows = foldTaskRuns(item.messages).map((fold) => {
-        const latest = fold.events[fold.events.length - 1]!;
-        return projectSystemMessageRow(latest, {
-          taskRefsByNumber: input.taskRefsByNumber,
-          userResolver: input.userResolver,
-        });
-      });
-      const clusterData = { rows: foldedRows };
-      rows.push({
-        kind: "activity_cluster",
-        id: item.id,
-        rowHash: JSON.stringify(clusterData),
-        cluster: clusterData,
-      });
+      const cluster = cachedRow(
+        cache,
+        item.messages,
+        [locale, item.id, input.taskRefsByNumber, input.userResolver],
+        () => {
+          const foldedRows = foldTaskRuns(item.messages).map((fold) => {
+            const latest = fold.events[fold.events.length - 1]!;
+            return projectSystemMessageRow(latest, {
+              taskRefsByNumber: input.taskRefsByNumber,
+              userResolver: input.userResolver,
+            });
+          });
+          const clusterData = { rows: foldedRows };
+          return {
+            kind: "activity_cluster",
+            id: item.id,
+            v: rowVersion(clusterData),
+            cluster: clusterData,
+          };
+        },
+      );
+      if (cluster) rows.push(cluster);
       continue;
     }
 
-    const row = projectSingleMessage(item.message, input);
+    const row = messageRow(item.message);
     if (row) {
       rows.push(row);
     }
@@ -1143,6 +1252,7 @@ export interface StreamRowDiff {
   order: string[];
   upserts: StreamRowSnapshot[];
   removes: string[];
+  orderChanged: boolean;
   hasChanges: boolean;
 }
 
@@ -1164,7 +1274,7 @@ export function diffStreamRows(
   }
 
   for (const row of nextRows) {
-    const hash = row.rowHash ?? `${row.kind}:${row.id}:${row.label ?? ""}`;
+    const hash = row.v ?? `${row.kind}:${row.id}:${row.label ?? ""}`;
     if (prevHashes.get(row.id) !== hash) {
       upserts.push(row);
     }
@@ -1184,6 +1294,7 @@ export function diffStreamRows(
     order,
     upserts,
     removes,
+    orderChanged,
     hasChanges: orderChanged || upserts.length > 0 || removes.length > 0,
   };
 }

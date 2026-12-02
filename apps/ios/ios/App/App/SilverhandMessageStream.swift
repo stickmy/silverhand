@@ -1,24 +1,37 @@
 import SilverhandNative
 import UIKit
 
-/// Native UIKit message stream powered by `UICollectionView`, `swift-markdown`,
-/// background concurrent parsing, prepend anchor compensation, same-frame keyboard
-/// clearance with `ComposerView`, and unified compact + wide multi-pane support.
+/// Native message stream: exact-height `UICollectionView` fed by the
+/// background `RowLayoutEngine`.
+///
+/// Pipeline: a content patch updates the store → rows whose layout is missing
+/// or stale are laid out off the main thread (rows near the landing viewport
+/// first) → the snapshot and exact geometry are committed together → the
+/// remaining rows land later as anchor-preserving height updates. Cells only
+/// place precomputed layouts; nothing on the scroll path parses, typesets, or
+/// runs Auto Layout.
 @MainActor
 final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecognizerDelegate {
+  static let engine = RowLayoutEngine()
+
   var onEvent: (([String: Any]) -> Void)?
   var onTapBackground: ((CGPoint) -> Void)?
   var canBeginEdgeBack: (() -> Bool)?
   var onEdgeBack: ((UIPanGestureRecognizer) -> Void)?
   weak var presenter: UIViewController?
 
-  private(set) var store = MessageStreamStore()
-  private let renderCache = MessageStreamRenderCache.shared
-  private var palette: ResolvedStreamPalette?
+  let key: String
+  private(set) var store: MessageStreamStore
+  private(set) var layoutState: MessageStreamLayoutState?
+
+  var layoutFrame: StreamFrame? { layoutState?.frame }
+  var streamVisible: Bool { layoutState?.visible ?? false }
+  var streamUnderlay: Bool { layoutState?.underlay ?? false }
 
   let collectionView: UICollectionView
-  private let edgeBackPan = UIPanGestureRecognizer()
+  private let listLayout = StreamListLayout()
   private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
+  private let edgeBackPan = UIPanGestureRecognizer()
 
   private let topSpinner = UIActivityIndicatorView(style: .medium)
   private let loadingSpinner = UIActivityIndicatorView(style: .medium)
@@ -28,9 +41,12 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   private var loadingSpinnerWorkItem: DispatchWorkItem?
   private var loadingSpinnerShown = false
 
-  // Frame constraints (nil frame = compact spanning host safe-area sides, non-nil = wide pane rect).
   private var screenConstraints: [NSLayoutConstraint] = []
-  private var paneConstraints: (leading: NSLayoutConstraint, top: NSLayoutConstraint, width: NSLayoutConstraint, height: NSLayoutConstraint)?
+  private var paneConstraints:
+    (
+      leading: NSLayoutConstraint, top: NSLayoutConstraint, width: NSLayoutConstraint,
+      height: NSLayoutConstraint
+    )?
   private var topSpinnerTopConstraint: NSLayoutConstraint!
   private var jumpBottomConstraint: NSLayoutConstraint!
 
@@ -38,56 +54,48 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   private var appliedTopClearance: CGFloat = -1
   private var bottomClearance: CGFloat = 76
   private var atBottom = true
-  /// Sticky bottom-pin intent: only cleared by user-initiated scrolling, never
-  /// by programmatic snapshot updates, self-sizing cell height growth, or inset
-  /// changes from bars / composer / safe-area settlement.
+  /// Sticky bottom-pin intent; cleared only by user scrolling or explicit row jumps.
   private var pinnedToBottom = false
   private var isProgrammaticScroll = false
-  private var contentSizeObservation: NSKeyValueObservation?
   private var lastReportedTopRow: String?
   private var reachTopArmed = true
   private var reachBottomArmed = true
   private var blocked = false
   private var isInitialMount = true
-  private var expandedImageMessages = Set<String>()
-  private var systemRowExpanded = [String: Bool]()
-  private var mermaidSourceBlocks = Set<String>()
-  private var optionsDrafts: [String: MessageOptionsDraft] = [:]
 
-  private var effectiveTopClearance: CGFloat { store.frame == nil ? rawTopClearance : 0 }
+  // Layout state
+  private var theme: StreamTheme?
+  private var layouts: [String: (key: RowLayoutEngine.ContextKey, layout: RowLayout)] = [:]
+  private var viewStates: [String: RowViewState] = [:]
+  private var optionsDrafts: [String: MessageOptionsDraft] = [:]
+  private var layingOut = false
+  private var pendingOptionsFocus: String?
+  private var commitScheduled = false
+  private var displayedLayouts: [String: RowLayout] = [:]
+  private var lastLayoutWidth: CGFloat = 0
+
+  private var effectiveTopClearance: CGFloat { layoutFrame == nil ? rawTopClearance : 0 }
+  private var hairline: CGFloat { 1 / max(1, traitCollection.displayScale) }
 
   private static let atBottomThreshold: CGFloat = 24
   private static let reachEdgeThreshold: CGFloat = 280
-
-  override init(frame: CGRect) {
-    let layout = UICollectionViewCompositionalLayout { _, _ in
-      let itemSize = NSCollectionLayoutSize(
-        widthDimension: .fractionalWidth(1.0),
-        heightDimension: .estimated(64)
-      )
-      let item = NSCollectionLayoutItem(layoutSize: itemSize)
-      let groupSize = NSCollectionLayoutSize(
-        widthDimension: .fractionalWidth(1.0),
-        heightDimension: .estimated(64)
-      )
-      let group = NSCollectionLayoutGroup.vertical(layoutSize: groupSize, subitems: [item])
-      return NSCollectionLayoutSection(group: group)
-    }
-
-    collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
+  init(key: String) {
+    self.key = key
+    store = MessageStreamStore(key: key)
+    collectionView = UICollectionView(frame: .zero, collectionViewLayout: listLayout)
     if #available(iOS 26.0, *) {
       jumpBackdrop = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
     } else {
       jumpBackdrop = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
     }
-
-    super.init(frame: frame)
+    super.init(frame: .zero)
     clipsToBounds = true
 
     collectionView.backgroundColor = .clear
     collectionView.alwaysBounceVertical = true
     collectionView.keyboardDismissMode = .interactive
     collectionView.contentInsetAdjustmentBehavior = .automatic
+    collectionView.isPrefetchingEnabled = true
     if #available(iOS 26.0, *) {
       collectionView.topEdgeEffect.style = .soft
     }
@@ -95,10 +103,10 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     collectionView.register(MessageRowCell.self, forCellWithReuseIdentifier: MessageRowCell.reuseId)
     collectionView.register(DividerRowCell.self, forCellWithReuseIdentifier: DividerRowCell.reuseId)
     collectionView.register(SystemRowCell.self, forCellWithReuseIdentifier: SystemRowCell.reuseId)
-    collectionView.register(ActivityClusterCell.self, forCellWithReuseIdentifier: ActivityClusterCell.reuseId)
+    collectionView.register(
+      ActivityClusterCell.self, forCellWithReuseIdentifier: ActivityClusterCell.reuseId)
     collectionView.translatesAutoresizingMaskIntoConstraints = false
     addSubview(collectionView)
-
     NSLayoutConstraint.activate([
       collectionView.topAnchor.constraint(equalTo: topAnchor),
       collectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -111,8 +119,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     addSubview(topSpinner)
     topSpinnerTopConstraint = topSpinner.topAnchor.constraint(equalTo: topAnchor, constant: 12)
     NSLayoutConstraint.activate([
-      topSpinner.centerXAnchor.constraint(equalTo: centerXAnchor),
-      topSpinnerTopConstraint,
+      topSpinner.centerXAnchor.constraint(equalTo: centerXAnchor), topSpinnerTopConstraint,
     ])
 
     emptyLabel.font = .systemFont(ofSize: 14)
@@ -128,7 +135,14 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
       emptyLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -32),
     ])
 
-    setupLoadingSpinner()
+    loadingSpinner.hidesWhenStopped = true
+    loadingSpinner.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(loadingSpinner)
+    NSLayoutConstraint.activate([
+      loadingSpinner.centerXAnchor.constraint(equalTo: centerXAnchor),
+      loadingSpinner.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
+
     setupJumpButton()
     setupDataSource()
 
@@ -141,21 +155,721 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     edgeBackPan.delegate = self
     addGestureRecognizer(edgeBackPan)
     collectionView.panGestureRecognizer.require(toFail: edgeBackPan)
-
-    // Keep bottom-pinned streams locked to the exact bottom as self-sizing cells,
-    // async images, or task titles settle after initial mount.
-    contentSizeObservation = collectionView.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
-      MainActor.assumeIsolated {
-        guard let self else { return }
-        self.maintainBottomPinIfNeeded()
-      }
-    }
   }
 
   deinit {
     loadingSpinnerWorkItem?.cancel()
-    contentSizeObservation?.invalidate()
   }
+
+  private func setupJumpButton() {
+    jumpBackdrop.layer.cornerRadius = 18
+    jumpBackdrop.clipsToBounds = true
+    jumpBackdrop.isHidden = true
+    jumpBackdrop.translatesAutoresizingMaskIntoConstraints = false
+    jumpButton.setImage(UIImage(systemName: "arrow.down"), for: .normal)
+    jumpButton.setPreferredSymbolConfiguration(
+      .init(pointSize: 14, weight: .semibold), forImageIn: .normal)
+    jumpButton.tintColor = .label
+    jumpButton.addTarget(self, action: #selector(jumpToLatestTapped), for: .touchUpInside)
+    jumpButton.translatesAutoresizingMaskIntoConstraints = false
+    jumpBackdrop.contentView.addSubview(jumpButton)
+    addSubview(jumpBackdrop)
+    jumpBottomConstraint = jumpBackdrop.bottomAnchor.constraint(
+      equalTo: bottomAnchor, constant: -(bottomClearance + 12))
+    NSLayoutConstraint.activate([
+      jumpButton.topAnchor.constraint(equalTo: jumpBackdrop.contentView.topAnchor),
+      jumpButton.leadingAnchor.constraint(equalTo: jumpBackdrop.contentView.leadingAnchor),
+      jumpButton.trailingAnchor.constraint(equalTo: jumpBackdrop.contentView.trailingAnchor),
+      jumpButton.bottomAnchor.constraint(equalTo: jumpBackdrop.contentView.bottomAnchor),
+      jumpBackdrop.widthAnchor.constraint(equalToConstant: 36),
+      jumpBackdrop.heightAnchor.constraint(equalToConstant: 36),
+      jumpBackdrop.centerXAnchor.constraint(equalTo: centerXAnchor),
+      jumpBottomConstraint,
+    ])
+  }
+
+  // MARK: - Cells
+
+  private func emit(_ payload: [String: Any]) {
+    var event = payload
+    event["key"] = key
+    onEvent?(event)
+  }
+
+  private func setupDataSource() {
+    dataSource = UICollectionViewDiffableDataSource<Int, String>(collectionView: collectionView) {
+      [weak self] collectionView, indexPath, rowId in
+      guard let self, let theme = self.theme, let layout = self.displayedLayouts[rowId] else {
+        return collectionView.dequeueReusableCell(
+          withReuseIdentifier: DividerRowCell.reuseId, for: indexPath)
+      }
+      switch layout.kind {
+      case .divider(let divider):
+        let cell =
+          collectionView.dequeueReusableCell(
+            withReuseIdentifier: DividerRowCell.reuseId, for: indexPath) as! DividerRowCell
+        cell.configure(layout: layout, divider: divider)
+        return cell
+
+      case .system(let system):
+        let cell =
+          collectionView.dequeueReusableCell(
+            withReuseIdentifier: SystemRowCell.reuseId, for: indexPath) as! SystemRowCell
+        cell.configure(
+          layout: layout,
+          system: system,
+          theme: theme,
+          hairline: self.hairline,
+          onToggleExpand: { [weak self] in self?.toggleSystemExpanded(rowId) },
+          onAction: { [weak self] kind, id in self?.emitSystemAction(kind: kind, id: id) },
+          callbacks: self.callbacks(for: rowId)
+        )
+        return cell
+
+      case .cluster(let cluster):
+        let cell =
+          collectionView.dequeueReusableCell(
+            withReuseIdentifier: ActivityClusterCell.reuseId, for: indexPath)
+          as! ActivityClusterCell
+        cell.configure(layout: layout, cluster: cluster, theme: theme) { [weak self] kind, id in
+          self?.emitSystemAction(kind: kind, id: id)
+        }
+        return cell
+
+      case .message(let message):
+        let cell =
+          collectionView.dequeueReusableCell(
+            withReuseIdentifier: MessageRowCell.reuseId, for: indexPath) as! MessageRowCell
+        cell.configure(
+          layout: layout,
+          row: message,
+          theme: theme,
+          hairline: self.hairline,
+          selectionActive: self.store.selectionActive,
+          selected: self.store.isSelected(message.message.messageId),
+          optionsDraft: self.optionsDrafts[rowId],
+          optionsOtherOpen: self.viewStates[rowId]?.optionsOtherOpen ?? false,
+          callbacks: self.callbacks(for: rowId)
+        )
+        cell.onLongPress = { [weak self] msgId, pt in
+          self?.emit(["kind": "longPress", "messageId": msgId, "x": pt.x, "y": pt.y])
+        }
+        cell.onToggleSelect = { [weak self] msgId in
+          self?.emit(["kind": "toggleSelect", "messageId": msgId])
+        }
+        cell.onTapAuthorName = { [weak self] handle in
+          self?.emit(["kind": "tapAuthorName", "handle": handle])
+        }
+        cell.onTapAuthorAvatar = { [weak self] kind, id in
+          self?.emit(["kind": "tapAuthorAvatar", "authorKind": kind, "id": id])
+        }
+        return cell
+      }
+    }
+  }
+
+  private func callbacks(for rowId: String) -> MessageCellCallbacks {
+    var c = MessageCellCallbacks()
+    c.onTapRef = { [weak self] refKind, id in
+      self?.emit(["kind": "tapRef", "refKind": refKind, "id": id])
+    }
+    c.onTapAttachment = { [weak self] attId in
+      self?.emit(["kind": "tapAttachment", "messageId": rowId, "attachmentId": attId])
+    }
+    c.onTapReaction = { [weak self] emoji in
+      self?.emit(["kind": "tapReaction", "messageId": rowId, "emoji": emoji])
+    }
+    c.onTapLinkedTask = { [weak self] taskId in
+      self?.emit(["kind": "tapLinkedTask", "taskId": taskId])
+    }
+    c.onTapLinkedTaskStatus = { [weak self] taskId, status in
+      self?.emit(["kind": "tapLinkedTaskStatus", "taskId": taskId, "status": status])
+    }
+    c.onTapOption = { [weak self] optionId in
+      self?.emit(["kind": "tapOption", "messageId": rowId, "optionId": optionId])
+    }
+    c.onSubmitOptions = { [weak self] ids, other in
+      var payload: [String: Any] = ["kind": "submitOptions", "messageId": rowId, "optionIds": ids]
+      if let other { payload["other"] = other }
+      self?.emit(payload)
+      self?.updateViewState(rowId) { $0.optionsOtherOpen = false }
+    }
+    c.onWithdrawAnswer = { [weak self] in
+      self?.emit(["kind": "withdrawAnswer", "messageId": rowId])
+    }
+    c.onOptionsDraftChange = { [weak self] draft in self?.optionsDrafts[rowId] = draft }
+    c.onToggleOptionsOther = { [weak self] open in
+      self?.updateViewState(rowId) { $0.optionsOtherOpen = open }
+      self?.pendingOptionsFocus = open ? rowId : nil
+    }
+    c.onTapThreadSummary = { [weak self] rootId, jumpToId in
+      var payload: [String: Any] = ["kind": "tapThreadSummary", "rootMessageId": rootId]
+      if let jumpToId { payload["jumpToMessageId"] = jumpToId }
+      self?.emit(payload)
+    }
+    c.onCopyCode = { [weak self] text in
+      UIPasteboard.general.string = text
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      self?.emit(["kind": "codeCopied"])
+    }
+    c.onPreviewMermaidImage = { [weak self] image, title in
+      guard let host = self?.presenter, let png = UIImage(cgImage: image).pngData() else { return }
+      ImagePreviewController.present(
+        title: title, shareLabel: NativeCopy.share, closeLabel: NativeCopy.close, from: host,
+        load: { png }
+      ) { _ in }
+    }
+    c.onToggleMermaidSource = { [weak self] index, showing in
+      self?.updateViewState(rowId) { state in
+        if showing { state.mermaidSource.insert(index) } else { state.mermaidSource.remove(index) }
+      }
+    }
+    c.onToggleImageStackExpanded = { [weak self] expanded in
+      self?.updateViewState(rowId) { $0.imagesExpanded = expanded }
+    }
+    return c
+  }
+
+  private func emitSystemAction(kind: String, id: String) {
+    switch kind {
+    case "task": emit(["kind": "tapLinkedTask", "taskId": id])
+    case "message": emit(["kind": "tapLocateMessage", "messageId": id])
+    case "channel": emit(["kind": "tapRef", "refKind": "channel", "id": id])
+    case "conversation": emit(["kind": "tapRef", "refKind": "conv", "id": id])
+    default: break
+    }
+  }
+
+  private func toggleSystemExpanded(_ rowId: String) {
+    let defaultExpanded =
+      store.rowsById[rowId]?.systemRow?.collapsibleMarkdown?.defaultExpanded ?? false
+    updateViewState(rowId) { state in
+      state.systemExpanded = !(state.systemExpanded ?? defaultExpanded)
+    }
+  }
+
+  private func focusOptionsField(_ rowId: String) {
+    guard let ip = dataSource.indexPath(for: rowId) else { return }
+    (collectionView.cellForItem(at: ip) as? MessageRowCell)?.focusOptionsOtherField()
+  }
+
+  // MARK: - Layout bookkeeping
+
+  private func currentContext() -> RowLayoutEngine.Context? {
+    guard let theme else { return nil }
+    let width = collectionView.bounds.width
+    guard width > 0 else { return nil }
+    let env = StreamLayoutEnvironment(
+      theme: theme, fonts: .uiKit,
+      scale: traitCollection.displayScale > 0 ? traitCollection.displayScale : UIScreen.main.scale)
+    return RowLayoutEngine.Context(
+      width: width, selectionActive: store.selectionActive, env: env,
+      copy: .init(collapse: NativeCopy.collapse))
+  }
+
+  private func validLayout(_ rowId: String, key: RowLayoutEngine.ContextKey) -> RowLayout? {
+    guard let entry = layouts[rowId], entry.key == key,
+      entry.layout.version == store.rowsById[rowId]?.version
+    else { return nil }
+    return entry.layout
+  }
+
+  private func request(for rowId: String) -> RowLayoutEngine.Request? {
+    guard let row = store.rowsById[rowId] else { return nil }
+    return RowLayoutEngine.Request(row: row, viewState: viewStates[rowId] ?? RowViewState())
+  }
+
+  private func updateViewState(_ rowId: String, _ mutate: (inout RowViewState) -> Void) {
+    var state = viewStates[rowId] ?? RowViewState()
+    mutate(&state)
+    guard state != viewStates[rowId] ?? RowViewState() else { return }
+    viewStates[rowId] = state
+    layouts.removeValue(forKey: rowId)
+    scheduleCommit()
+  }
+
+  // MARK: - Geometry + anchors
+
+  private var viewportTop: CGFloat {
+    collectionView.contentOffset.y + collectionView.adjustedContentInset.top
+  }
+
+  private var maxOffsetY: CGFloat {
+    let inset = collectionView.adjustedContentInset
+    return max(
+      -inset.top, listLayout.geometry.totalHeight + inset.bottom - collectionView.bounds.height)
+  }
+
+  private func captureAnchor() -> StreamListGeometry.Anchor? {
+    listLayout.geometry.anchor(viewportTop: viewportTop)
+  }
+
+  private func restore(_ anchor: StreamListGeometry.Anchor?) {
+    guard let anchor, let top = listLayout.geometry.viewportTop(restoring: anchor) else { return }
+    let target = min(
+      maxOffsetY,
+      max(-collectionView.adjustedContentInset.top, top - collectionView.adjustedContentInset.top))
+    guard abs(collectionView.contentOffset.y - target) > 0.25 else { return }
+    let was = isProgrammaticScroll
+    isProgrammaticScroll = true
+    collectionView.contentOffset.y = target
+    isProgrammaticScroll = was
+  }
+
+  private var shouldStickToBottom: Bool {
+    pinnedToBottom && store.restAt == .bottom && store.edges?.isAtTail == true
+      && !store.order.isEmpty
+  }
+
+  // MARK: - Hosting & layout
+
+  func install(in host: UIView, aboveView: UIView?) {
+    if superview !== host {
+      removeFromSuperview()
+      translatesAutoresizingMaskIntoConstraints = false
+      if let aboveView, aboveView.superview === host {
+        host.insertSubview(self, aboveSubview: aboveView)
+      } else {
+        host.addSubview(self)
+      }
+      screenConstraints = [
+        leadingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.leadingAnchor),
+        trailingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.trailingAnchor),
+        topAnchor.constraint(equalTo: host.topAnchor),
+        bottomAnchor.constraint(equalTo: host.bottomAnchor),
+      ]
+      paneConstraints = (
+        leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        topAnchor.constraint(equalTo: host.topAnchor),
+        widthAnchor.constraint(equalToConstant: 0),
+        heightAnchor.constraint(equalToConstant: 0)
+      )
+      appliedFrame = .none
+    }
+    placeFrame()
+  }
+
+  func remove() {
+    removeFromSuperview()
+    screenConstraints = []
+    paneConstraints = nil
+  }
+
+  private enum AppliedFrame: Equatable {
+    case none
+    case screen
+    case pane(StreamFrame)
+  }
+
+  private var appliedFrame: AppliedFrame = .none
+
+  private func placeFrame() {
+    let next: AppliedFrame = layoutFrame.map { .pane($0) } ?? .screen
+    guard next != appliedFrame else { return }
+    appliedFrame = next
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    defer { CATransaction.commit() }
+    if let frame = layoutFrame, let p = paneConstraints {
+      NSLayoutConstraint.deactivate(screenConstraints)
+      p.leading.constant = CGFloat(frame.left)
+      p.top.constant = CGFloat(frame.top)
+      p.width.constant = CGFloat(max(0, frame.width))
+      p.height.constant = CGFloat(max(0, frame.height))
+      NSLayoutConstraint.activate([p.leading, p.top, p.width, p.height])
+      collectionView.contentInsetAdjustmentBehavior = .never
+    } else {
+      if let p = paneConstraints {
+        NSLayoutConstraint.deactivate([p.leading, p.top, p.width, p.height])
+      }
+      NSLayoutConstraint.activate(screenConstraints)
+      collectionView.contentInsetAdjustmentBehavior = .automatic
+    }
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    if layoutFrame == nil && !isHidden {
+      applyContentInsets(preserveBottom: pinnedToBottom)
+    }
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let width = collectionView.bounds.width
+    if width > 0 && abs(width - lastLayoutWidth) > 0.5 {
+      lastLayoutWidth = width
+      scheduleCommit()
+    }
+    maintainBottomPin()
+  }
+
+  func setTopClearance(_ top: CGFloat) {
+    rawTopClearance = top
+    let effective = effectiveTopClearance
+    guard abs(appliedTopClearance - effective) > 0.5 else { return }
+    appliedTopClearance = effective
+    applyContentInsets(preserveBottom: pinnedToBottom)
+  }
+
+  /// Called in the same UIKit frame as the paired `ComposerView` moves.
+  func updateBottomClearance(_ reserve: CGFloat, animated: Bool) {
+    let target = max(16, reserve + 12)
+    guard abs(bottomClearance - target) > 0.5 else { return }
+    let keepBottom = pinnedToBottom
+    bottomClearance = target
+    let apply = {
+      self.applyContentInsets(preserveBottom: keepBottom)
+      self.layoutIfNeeded()
+    }
+    if animated {
+      UIView.animate(
+        withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .curveEaseOut],
+        animations: apply)
+    } else {
+      apply()
+    }
+  }
+
+  private func applyContentInsets(preserveBottom: Bool) {
+    let top = effectiveTopClearance
+    let autoTop = layoutFrame == nil ? collectionView.safeAreaInsets.top : 0
+    let autoBottom = layoutFrame == nil ? collectionView.safeAreaInsets.bottom : 0
+    let inset = UIEdgeInsets(
+      top: max(0, top - autoTop) + 8, left: 0, bottom: max(0, bottomClearance - autoBottom),
+      right: 0)
+    let was = isProgrammaticScroll
+    isProgrammaticScroll = true
+    collectionView.contentInset = inset
+    collectionView.verticalScrollIndicatorInsets = inset
+    topSpinnerTopConstraint.constant = top + 12
+    jumpBottomConstraint.constant = -(bottomClearance + 12)
+    isProgrammaticScroll = was
+    if preserveBottom && store.restAt == .bottom && store.edges?.isAtTail == true
+      && !store.order.isEmpty
+    {
+      scrollToBottom(animated: false)
+    }
+  }
+
+  private func maintainBottomPin() {
+    guard !isHidden,
+      !isProgrammaticScroll,
+      shouldStickToBottom,
+      collectionView.bounds.height > 1,
+      !collectionView.isDragging,
+      !collectionView.isTracking,
+      !collectionView.isDecelerating,
+      abs(collectionView.contentOffset.y - maxOffsetY) > 1
+    else { return }
+    scrollToBottom(animated: false)
+  }
+
+  // MARK: - Lanes
+
+  /// Geometry lane (latest-wins).
+  func applyLayout(_ state: MessageStreamLayoutState) {
+    let wasHidden = isHidden
+    layoutState = state
+    placeFrame()
+    updateVisibility()
+    if !isHidden && abs(appliedTopClearance - effectiveTopClearance) > 0.5 {
+      appliedTopClearance = effectiveTopClearance
+      applyContentInsets(preserveBottom: pinnedToBottom)
+    }
+    // Returning from a pushed page: re-confirm exact bottom alignment once visible again.
+    if wasHidden && !isHidden && shouldStickToBottom {
+      scrollToBottom(animated: false)
+    }
+  }
+
+  /// Content lane. Returns false when the patch's base does not match the
+  /// acknowledged revision (Web must re-send a full snapshot).
+  func applyContent(_ patch: MessageStreamSync) -> Bool {
+    guard case .applied(_, _, let chromeChanged) = store.apply(patch) else { return false }
+    if let removes = patch.removes {
+      for id in removes {
+        viewStates.removeValue(forKey: id)
+        optionsDrafts.removeValue(forKey: id)
+        layouts.removeValue(forKey: id)
+      }
+    }
+    if chromeChanged { applyChrome() }
+    scheduleCommit()
+    return true
+  }
+
+  private func applyChrome() {
+    if let palette = store.palette {
+      let next = StreamTheme(palette: palette)
+      if next != theme {
+        theme = next
+        backgroundColor = next.background.uiColor
+        emptyLabel.textColor = next.textMuted.uiColor
+        topSpinner.color = next.textMuted.uiColor
+        loadingSpinner.color = next.textMuted.uiColor
+        jumpButton.tintColor = next.textPrimary.uiColor
+      }
+    }
+    updateLoadingSpinner(shouldShow: store.loading && store.order.isEmpty)
+    if let empty = store.empty, store.order.isEmpty, !store.loading {
+      emptyLabel.text = empty.title
+      emptyLabel.isHidden = false
+    } else {
+      emptyLabel.isHidden = true
+    }
+    if store.edges?.loadingBefore == true {
+      topSpinner.startAnimating()
+    } else {
+      topSpinner.stopAnimating()
+      reachTopArmed = true
+    }
+    if store.edges?.loadingAfter == false {
+      reachBottomArmed = true
+    }
+    updateJumpButtonVisibility()
+  }
+
+  // MARK: - Commit pipeline
+
+  private func scheduleCommit() {
+    guard !commitScheduled else { return }
+    commitScheduled = true
+    // Coalesce patches arriving in the same run-loop turn into one layout pass.
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.commitScheduled = false
+      self.startCommit()
+    }
+  }
+
+  private func startCommit() {
+    guard !layingOut, let ctx = currentContext() else { return }
+    let requests = store.order.compactMap { id -> RowLayoutEngine.Request? in
+      guard validLayout(id, key: ctx.key) == nil else { return nil }
+      return request(for: id)
+    }
+    guard !requests.isEmpty else {
+      commit(context: ctx)
+      return
+    }
+
+    layingOut = true
+    let engine = Self.engine
+    Task.detached(priority: .userInitiated) {
+      let laid = engine.layoutBatch(requests, context: ctx)
+      await MainActor.run { [weak self] in
+        guard let self else { return }
+        self.layingOut = false
+        if self.currentContext()?.key == ctx.key {
+          for (request, layout) in zip(requests, laid) {
+            let id = layout.rowId
+            guard self.store.rowsById[id]?.version == layout.version,
+              (self.viewStates[id] ?? RowViewState()) == request.viewState
+            else { continue }
+            self.layouts[id] = (ctx.key, layout)
+          }
+        }
+        self.startCommit()
+      }
+    }
+  }
+
+  private func commit(context ctx: RowLayoutEngine.Context) {
+    let order = store.order
+    var nextLayouts: [String: RowLayout] = [:]
+    var heights: [CGFloat] = []
+    for id in order {
+      guard let layout = validLayout(id, key: ctx.key) else {
+        scheduleCommit()
+        return
+      }
+      nextLayouts[id] = layout
+      heights.append(layout.height)
+    }
+    let pending = store.takePendingCommit()
+    let stick = shouldStickToBottom
+    let initialLanding = (pending.wasEmpty || isInitialMount) && !order.isEmpty
+    let anchor = (stick || pending.scrollCommand != nil || initialLanding) ? nil : captureAnchor()
+
+    let shouldFadeIn = pending.wasEmpty && !order.isEmpty && loadingSpinnerShown
+    if shouldFadeIn {
+      loadingSpinnerShown = false
+      collectionView.alpha = 0
+    }
+
+    var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+    snapshot.appendSections([0])
+    snapshot.appendItems(order, toSection: 0)
+    let live = Set(order)
+    let previous = Set(dataSource.snapshot().itemIdentifiers)
+    var reconfigure = pending.changedRowIds.union(pending.selectionRowIds)
+    for id in order where nextLayouts[id] !== displayedLayouts[id] {
+      reconfigure.insert(id)
+    }
+    layouts = layouts.filter { live.contains($0.key) }
+    displayedLayouts = nextLayouts
+    let toReconfigure = reconfigure.filter { live.contains($0) && previous.contains($0) }
+    if !toReconfigure.isEmpty {
+      snapshot.reconfigureItems(Array(toReconfigure))
+    }
+
+    UIView.performWithoutAnimation {
+      isProgrammaticScroll = true
+      listLayout.setGeometry(StreamListGeometry(ids: order, heights: heights))
+      dataSource.apply(snapshot, animatingDifferences: false)
+      collectionView.layoutIfNeeded()
+      isProgrammaticScroll = false
+
+      if let cmd = pending.scrollCommand {
+        isInitialMount = false
+        executeScrollCommand(cmd)
+      } else if initialLanding {
+        isInitialMount = false
+        if store.restAt == .bottom && store.edges?.isAtTail == true {
+          scrollToBottom(animated: false)
+        } else {
+          pinnedToBottom = false
+        }
+      } else if stick {
+        scrollToBottom(animated: false)
+      } else {
+        restore(anchor)
+      }
+    }
+    applyChrome()
+    if let rowId = pendingOptionsFocus {
+      pendingOptionsFocus = nil
+      focusOptionsField(rowId)
+    }
+
+    if shouldFadeIn {
+      UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut, .allowUserInteraction])
+      {
+        self.collectionView.alpha = 1
+      }
+    }
+  }
+
+  // MARK: - Scrolling
+
+  private func executeScrollCommand(_ cmd: StreamScrollCommand) {
+    switch cmd.kind {
+    case .bottom:
+      scrollToBottom(animated: cmd.animated ?? true)
+    case .row:
+      guard let id = cmd.id, let idx = listLayout.geometry.index(of: id) else { return }
+      pinnedToBottom = false
+      let frame = listLayout.geometry.frame(at: idx, width: collectionView.bounds.width)
+      let inset = collectionView.adjustedContentInset
+      let visibleHeight = collectionView.bounds.height - inset.top - inset.bottom
+      let y: CGFloat =
+        cmd.align == .start
+        ? frame.minY - inset.top
+        : frame.midY - inset.top - visibleHeight / 2
+      let target = min(maxOffsetY, max(-inset.top, y))
+      let animated = cmd.animated ?? true
+      isProgrammaticScroll = true
+      collectionView.setContentOffset(CGPoint(x: 0, y: target), animated: animated)
+      isProgrammaticScroll = false
+      updateAtBottom(abs(target - maxOffsetY) <= Self.atBottomThreshold)
+      if cmd.flash == true, let color = theme?.highlightFlash.uiColor {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.35 : 0.05)) { [weak self] in
+          guard let self, let ip = self.dataSource.indexPath(for: id) else { return }
+          (self.collectionView.cellForItem(at: ip) as? MessageRowCell)?.flashHighlight(color: color)
+        }
+      }
+    }
+  }
+
+  /// Exact: geometry heights are final, so the bottom is a single offset.
+  func scrollToBottom(animated: Bool) {
+    guard !store.order.isEmpty else { return }
+    pinnedToBottom = true
+    let target = maxOffsetY
+    if abs(collectionView.contentOffset.y - target) > 0.25 {
+      let was = isProgrammaticScroll
+      isProgrammaticScroll = !animated
+      collectionView.setContentOffset(CGPoint(x: 0, y: target), animated: animated)
+      isProgrammaticScroll = was
+    }
+    updateAtBottom(true)
+  }
+
+  func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    guard !isProgrammaticScroll, !isHidden else { return }
+    let offsetY = scrollView.contentOffset.y
+    let distanceToBottom = maxOffsetY - offsetY
+    let distanceToTop = offsetY + scrollView.adjustedContentInset.top
+    let nearBottom = distanceToBottom <= Self.atBottomThreshold
+    let userDriving = scrollView.isDragging || scrollView.isTracking || scrollView.isDecelerating
+
+    if userDriving {
+      pinnedToBottom = nearBottom && store.edges?.isAtTail == true
+      updateAtBottom(nearBottom)
+    } else if nearBottom {
+      updateAtBottom(true)
+    }
+
+    guard userDriving else { return }
+    if distanceToTop < Self.reachEdgeThreshold, reachTopArmed, store.edges?.hasMoreBefore == true,
+      store.edges?.loadingBefore == false
+    {
+      reachTopArmed = false
+      emit(["kind": "reachTop"])
+    }
+    if distanceToBottom < Self.reachEdgeThreshold, reachBottomArmed,
+      store.edges?.hasMoreAfter == true, store.edges?.loadingAfter == false
+    {
+      reachBottomArmed = false
+      emit(["kind": "reachBottom"])
+    }
+    if !isInitialMount, let anchor = captureAnchor(), anchor.id != lastReportedTopRow {
+      lastReportedTopRow = anchor.id
+      emit(["kind": "topRowChange", "rowId": anchor.id])
+    }
+  }
+
+  private func updateAtBottom(_ next: Bool) {
+    if atBottom != next {
+      atBottom = next
+      emit(["kind": "atBottomChange", "atBottom": next])
+    }
+    updateJumpButtonVisibility()
+  }
+
+  private func updateJumpButtonVisibility() {
+    let behindTail = store.edges?.isAtTail == false || store.edges?.hasNewerLiveGap == true
+    jumpBackdrop.isHidden = store.order.isEmpty || (atBottom && !behindTail)
+  }
+
+  @objc private func jumpToLatestTapped() {
+    emit(["kind": "jumpToLatest"])
+  }
+
+  private func updateLoadingSpinner(shouldShow: Bool) {
+    if shouldShow {
+      guard !loadingSpinner.isAnimating, loadingSpinnerWorkItem == nil else { return }
+      let item = DispatchWorkItem { [weak self] in
+        guard let self else { return }
+        self.loadingSpinnerWorkItem = nil
+        guard self.store.loading && self.store.order.isEmpty else { return }
+        self.loadingSpinnerShown = true
+        self.loadingSpinner.alpha = 0
+        self.loadingSpinner.startAnimating()
+        UIView.animate(withDuration: 0.15) { self.loadingSpinner.alpha = 1 }
+      }
+      loadingSpinnerWorkItem = item
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
+    } else {
+      loadingSpinnerWorkItem?.cancel()
+      loadingSpinnerWorkItem = nil
+      loadingSpinner.stopAnimating()
+      loadingSpinner.alpha = 1
+    }
+  }
+
+  // MARK: - Gestures & transitions
 
   @objc private func handleBackgroundTap(_ gesture: UITapGestureRecognizer) {
     guard let win = window else { return }
@@ -166,13 +880,15 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     onEdgeBack?(pan)
   }
 
-  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch)
+    -> Bool
+  {
     if gestureRecognizer === edgeBackPan {
-      guard store.frame == nil,
-            store.visible,
-            !isHidden,
-            !blocked,
-            canBeginEdgeBack?() == true
+      guard layoutFrame == nil,
+        streamVisible,
+        !isHidden,
+        !blocked,
+        canBeginEdgeBack?() == true
       else { return false }
       return touch.location(in: self).x <= 28
     }
@@ -199,462 +915,6 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
 
   required init?(coder: NSCoder) { nil }
 
-  private func setupLoadingSpinner() {
-    loadingSpinner.hidesWhenStopped = true
-    loadingSpinner.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(loadingSpinner)
-    NSLayoutConstraint.activate([
-      loadingSpinner.centerXAnchor.constraint(equalTo: centerXAnchor),
-      loadingSpinner.centerYAnchor.constraint(equalTo: centerYAnchor),
-    ])
-  }
-
-  private func updateLoadingSpinner(shouldShow: Bool) {
-    if shouldShow {
-      guard !loadingSpinner.isAnimating, loadingSpinnerWorkItem == nil else { return }
-      let item = DispatchWorkItem { [weak self] in
-        guard let self else { return }
-        self.loadingSpinnerWorkItem = nil
-        guard self.store.loading && self.store.order.isEmpty else { return }
-        self.loadingSpinnerShown = true
-        self.loadingSpinner.alpha = 0
-        self.loadingSpinner.startAnimating()
-        UIView.animate(withDuration: 0.15) {
-          self.loadingSpinner.alpha = 1
-        }
-      }
-      loadingSpinnerWorkItem = item
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
-    } else {
-      loadingSpinnerWorkItem?.cancel()
-      loadingSpinnerWorkItem = nil
-      loadingSpinner.stopAnimating()
-      loadingSpinner.alpha = 1
-    }
-  }
-
-  private func setupJumpButton() {
-    jumpBackdrop.layer.cornerRadius = 18
-    jumpBackdrop.clipsToBounds = true
-    jumpBackdrop.isHidden = true
-    jumpBackdrop.translatesAutoresizingMaskIntoConstraints = false
-
-    jumpButton.setImage(UIImage(systemName: "arrow.down"), for: .normal)
-    jumpButton.setPreferredSymbolConfiguration(.init(pointSize: 14, weight: .semibold), forImageIn: .normal)
-    jumpButton.tintColor = .label
-    jumpButton.addTarget(self, action: #selector(jumpToLatestTapped), for: .touchUpInside)
-    jumpButton.translatesAutoresizingMaskIntoConstraints = false
-    jumpBackdrop.contentView.addSubview(jumpButton)
-    addSubview(jumpBackdrop)
-
-    jumpBottomConstraint = jumpBackdrop.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -(bottomClearance + 12))
-    NSLayoutConstraint.activate([
-      jumpButton.topAnchor.constraint(equalTo: jumpBackdrop.contentView.topAnchor),
-      jumpButton.leadingAnchor.constraint(equalTo: jumpBackdrop.contentView.leadingAnchor),
-      jumpButton.trailingAnchor.constraint(equalTo: jumpBackdrop.contentView.trailingAnchor),
-      jumpButton.bottomAnchor.constraint(equalTo: jumpBackdrop.contentView.bottomAnchor),
-      jumpBackdrop.widthAnchor.constraint(equalToConstant: 36),
-      jumpBackdrop.heightAnchor.constraint(equalToConstant: 36),
-      jumpBackdrop.centerXAnchor.constraint(equalTo: centerXAnchor),
-      jumpBottomConstraint,
-    ])
-  }
-
-  private func setupDataSource() {
-    dataSource = UICollectionViewDiffableDataSource<Int, String>(collectionView: collectionView) {
-      [weak self] collectionView, indexPath, rowId in
-      guard let self, let row = self.store.rowsById[rowId], let palette = self.palette else {
-        return collectionView.dequeueReusableCell(withReuseIdentifier: DividerRowCell.reuseId, for: indexPath)
-      }
-
-      switch row.kind {
-      case "day_divider", "unread_divider":
-        let cell = collectionView.dequeueReusableCell(
-          withReuseIdentifier: DividerRowCell.reuseId,
-          for: indexPath
-        ) as! DividerRowCell
-        cell.configure(text: row.label ?? "", unread: row.kind == "unread_divider", palette: palette)
-        return cell
-
-      case "system_row":
-        let cell = collectionView.dequeueReusableCell(
-          withReuseIdentifier: SystemRowCell.reuseId,
-          for: indexPath
-        ) as! SystemRowCell
-        if let sys = row.systemRow {
-          let rowId = row.id
-          let defaultExpanded = sys.collapsibleMarkdown?.defaultExpanded ?? false
-          let isExpanded = self.systemRowExpanded[rowId] ?? defaultExpanded
-          cell.configure(
-            row: sys,
-            palette: palette,
-            isExpanded: isExpanded,
-            onToggleExpand: { [weak self] in
-              guard let self else { return }
-              let current = self.systemRowExpanded[rowId] ?? defaultExpanded
-              self.systemRowExpanded[rowId] = !current
-              var snap = self.dataSource.snapshot()
-              if snap.indexOfItem(rowId) != nil {
-                snap.reconfigureItems([rowId])
-                UIView.performWithoutAnimation {
-                  self.dataSource.apply(snap, animatingDifferences: false)
-                  self.collectionView.layoutIfNeeded()
-                }
-              }
-            },
-            onAction: { [weak self] kind, id in
-              self?.emitSystemAction(kind: kind, id: id)
-            },
-            onTapRef: { [weak self] refKind, id in
-              guard let self else { return }
-              self.onEvent?(["kind": "tapRef", "key": self.store.key, "refKind": refKind, "id": id])
-            },
-            onCopyCode: { [weak self] text in
-              guard let self else { return }
-              self.onEvent?(["kind": "copyCode", "key": self.store.key, "text": text])
-            }
-          )
-        }
-        return cell
-
-      case "activity_cluster":
-        let cell = collectionView.dequeueReusableCell(
-          withReuseIdentifier: ActivityClusterCell.reuseId,
-          for: indexPath
-        ) as! ActivityClusterCell
-        if let cluster = row.cluster {
-          cell.configure(
-            cluster: cluster,
-            palette: palette,
-            onAction: { [weak self] kind, id in
-              self?.emitSystemAction(kind: kind, id: id)
-            }
-          )
-        }
-        return cell
-
-      default:
-        let cell = collectionView.dequeueReusableCell(
-          withReuseIdentifier: MessageRowCell.reuseId,
-          for: indexPath
-        ) as! MessageRowCell
-        if let msg = row.message {
-          let prepared = self.renderCache.prepared(for: row, palette: palette.raw)
-          let sel = self.store.selection
-          let selected = sel?.selectedIds.contains(msg.messageId) ?? false
-          let callbacks = MessageCellCallbacks(
-            onTapRef: { [weak self] refKind, id in
-              guard let self else { return }
-              self.onEvent?(["kind": "tapRef", "key": self.store.key, "refKind": refKind, "id": id])
-            },
-            onTapAttachment: { [weak self] attId in
-              guard let self else { return }
-              self.onEvent?([
-                "kind": "tapAttachment",
-                "key": self.store.key,
-                "messageId": msg.messageId,
-                "attachmentId": attId,
-              ])
-            },
-            onTapReaction: { [weak self] emoji in
-              guard let self else { return }
-              self.onEvent?([
-                "kind": "tapReaction",
-                "key": self.store.key,
-                "messageId": msg.messageId,
-                "emoji": emoji,
-              ])
-            },
-            onTapLinkedTask: { [weak self] taskId in
-              guard let self else { return }
-              self.onEvent?(["kind": "tapLinkedTask", "key": self.store.key, "taskId": taskId])
-            },
-            onTapLinkedTaskStatus: { [weak self] taskId, status in
-              guard let self else { return }
-              self.onEvent?([
-                "kind": "tapLinkedTaskStatus",
-                "key": self.store.key,
-                "taskId": taskId,
-                "status": status,
-              ])
-            },
-            onTapOption: { [weak self] optionId in
-              guard let self else { return }
-              self.onEvent?([
-                "kind": "tapOption",
-                "key": self.store.key,
-                "messageId": msg.messageId,
-                "optionId": optionId,
-              ])
-            },
-            onSubmitOptions: { [weak self] ids, other in
-              guard let self else { return }
-              var payload: [String: Any] = [
-                "kind": "submitOptions",
-                "key": self.store.key,
-                "messageId": msg.messageId,
-                "optionIds": ids,
-              ]
-              if let other { payload["other"] = other }
-              self.onEvent?(payload)
-            },
-            onWithdrawAnswer: { [weak self] in
-              guard let self else { return }
-              self.onEvent?(["kind": "withdrawAnswer", "key": self.store.key, "messageId": msg.messageId])
-            },
-            onOptionsDraftChange: { [weak self] draft in
-              guard let self else { return }
-              self.optionsDrafts[msg.messageId] = draft
-            },
-            onTapThreadSummary: { [weak self] rootId, jumpToId in
-              guard let self else { return }
-              var payload: [String: Any] = [
-                "kind": "tapThreadSummary",
-                "key": self.store.key,
-                "rootMessageId": rootId,
-              ]
-              if let jumpToId { payload["jumpToMessageId"] = jumpToId }
-              self.onEvent?(payload)
-            },
-            onCopyCode: { [weak self] text in
-              guard let self else { return }
-              self.onEvent?(["kind": "copyCode", "key": self.store.key, "text": text])
-            },
-            onPreviewMermaidImage: { [weak self] image, title in
-              guard let self, let host = self.presenter, let png = image.pngData() else { return }
-              ImagePreviewController.present(
-                title: title,
-                shareLabel: NativeCopy.share,
-                closeLabel: NativeCopy.close,
-                from: host,
-                load: { png }
-              ) { _ in }
-            },
-            isMermaidShowingSource: { [weak self] blockIndex in
-              self?.mermaidSourceBlocks.contains("\(msg.messageId)#\(blockIndex)") ?? false
-            },
-            onToggleMermaidSource: { [weak self] blockIndex, showing in
-              guard let self else { return }
-              let key = "\(msg.messageId)#\(blockIndex)"
-              if showing {
-                self.mermaidSourceBlocks.insert(key)
-              } else {
-                self.mermaidSourceBlocks.remove(key)
-              }
-            },
-            onToggleImageStackExpanded: { [weak self] expanded in
-              guard let self else { return }
-              if expanded {
-                self.expandedImageMessages.insert(msg.messageId)
-              } else {
-                self.expandedImageMessages.remove(msg.messageId)
-              }
-            },
-            onInvalidateLayout: { [weak self] in
-              self?.relayoutVisibleCellsInPlace()
-            }
-          )
-          cell.configure(
-            message: msg,
-            blocks: prepared?.blocks ?? [],
-            palette: palette,
-            selectionActive: sel?.active ?? false,
-            selected: selected,
-            imagesExpanded: self.expandedImageMessages.contains(msg.messageId),
-            optionsDraft: self.optionsDrafts[msg.messageId],
-            callbacks: callbacks
-          )
-          cell.onLongPress = { [weak self] msgId, pt in
-            guard let self else { return }
-            self.onEvent?([
-              "kind": "longPress",
-              "key": self.store.key,
-              "messageId": msgId,
-              "x": pt.x,
-              "y": pt.y,
-            ])
-          }
-          cell.onToggleSelect = { [weak self] msgId in
-            guard let self else { return }
-            self.onEvent?(["kind": "toggleSelect", "key": self.store.key, "messageId": msgId])
-          }
-          cell.onTapAuthorName = { [weak self] handle in
-            guard let self else { return }
-            self.onEvent?(["kind": "tapAuthorName", "key": self.store.key, "handle": handle])
-          }
-          cell.onTapAuthorAvatar = { [weak self] kind, id in
-            guard let self else { return }
-            self.onEvent?(["kind": "tapAuthorAvatar", "key": self.store.key, "authorKind": kind, "id": id])
-          }
-        }
-        return cell
-      }
-    }
-  }
-
-  /// Re-measures visible self-sizing cells in place (e.g. expanding an image
-  /// stack, toggling Mermaid diagram/source, or opening Options "Other") without
-  /// wiping cached off-screen cell heights or causing scroll jumps.
-  private func relayoutVisibleCellsInPlace() {
-    let wasProgrammatic = isProgrammaticScroll
-    isProgrammaticScroll = true
-    UIView.performWithoutAnimation {
-      collectionView.performBatchUpdates(nil)
-    }
-    isProgrammaticScroll = wasProgrammatic
-    maintainBottomPinIfNeeded()
-  }
-
-  private func emitSystemAction(kind: String, id: String) {
-    switch kind {
-    case "task":
-      onEvent?(["kind": "tapLinkedTask", "key": store.key, "taskId": id])
-    case "message":
-      onEvent?(["kind": "tapLocateMessage", "key": store.key, "messageId": id])
-    case "channel":
-      onEvent?(["kind": "tapRef", "key": store.key, "refKind": "channel", "id": id])
-    case "conversation":
-      onEvent?(["kind": "tapRef", "key": store.key, "refKind": "conv", "id": id])
-    default:
-      break
-    }
-  }
-
-  // MARK: - Hosting & Layout
-
-  func install(in host: UIView, aboveView: UIView?) {
-    if superview !== host {
-      removeFromSuperview()
-      translatesAutoresizingMaskIntoConstraints = false
-      if let aboveView, aboveView.superview === host {
-        host.insertSubview(self, aboveSubview: aboveView)
-      } else {
-        host.addSubview(self)
-      }
-      screenConstraints = [
-        leadingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.leadingAnchor),
-        trailingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.trailingAnchor),
-        topAnchor.constraint(equalTo: host.topAnchor),
-        bottomAnchor.constraint(equalTo: host.bottomAnchor),
-      ]
-      let pLead = leadingAnchor.constraint(equalTo: host.leadingAnchor)
-      let pTop = topAnchor.constraint(equalTo: host.topAnchor)
-      let pWidth = widthAnchor.constraint(equalToConstant: 0)
-      let pHeight = heightAnchor.constraint(equalToConstant: 0)
-      paneConstraints = (pLead, pTop, pWidth, pHeight)
-    }
-    placeFrame()
-  }
-
-  func remove() {
-    removeFromSuperview()
-    screenConstraints = []
-    paneConstraints = nil
-  }
-
-  private func placeFrame() {
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    defer { CATransaction.commit() }
-
-    if let frame = store.frame, let p = paneConstraints {
-      NSLayoutConstraint.deactivate(screenConstraints)
-      p.leading.constant = CGFloat(frame.left)
-      p.top.constant = CGFloat(frame.top)
-      p.width.constant = CGFloat(max(0, frame.width))
-      p.height.constant = CGFloat(max(0, frame.height))
-      NSLayoutConstraint.activate([p.leading, p.top, p.width, p.height])
-      collectionView.contentInsetAdjustmentBehavior = .never
-    } else {
-      if let p = paneConstraints {
-        NSLayoutConstraint.deactivate([p.leading, p.top, p.width, p.height])
-      }
-      NSLayoutConstraint.activate(screenConstraints)
-      collectionView.contentInsetAdjustmentBehavior = .automatic
-      if #available(iOS 26.0, *) {
-        collectionView.topEdgeEffect.style = .soft
-      }
-    }
-  }
-
-  override func safeAreaInsetsDidChange() {
-    super.safeAreaInsetsDidChange()
-    if store.frame == nil && !isHidden {
-      applyContentInsets(preserveBottom: pinnedToBottom)
-    }
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    maintainBottomPinIfNeeded()
-  }
-
-  func setTopClearance(_ top: CGFloat) {
-    rawTopClearance = top
-    let effective = effectiveTopClearance
-    guard abs(appliedTopClearance - effective) > 0.5 else { return }
-    appliedTopClearance = effective
-    applyContentInsets(preserveBottom: pinnedToBottom)
-  }
-
-  /// Called in the exact UIKit frame when the paired `ComposerView` changes height
-  /// or animates with the keyboard, giving 120fps zero-bridge-lag clearance.
-  func updateBottomClearance(_ reserve: CGFloat, animated: Bool) {
-    let target = max(16, reserve + 12)
-    guard abs(bottomClearance - target) > 0.5 else { return }
-    let keepBottom = pinnedToBottom
-    bottomClearance = target
-    let apply = {
-      self.applyContentInsets(preserveBottom: keepBottom)
-      self.layoutIfNeeded()
-    }
-    if animated {
-      UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .curveEaseOut], animations: apply)
-    } else {
-      apply()
-    }
-  }
-
-  private func applyContentInsets(preserveBottom: Bool) {
-    let top = effectiveTopClearance
-    let autoTop = store.frame == nil ? collectionView.safeAreaInsets.top : 0
-    let autoBottom = store.frame == nil ? collectionView.safeAreaInsets.bottom : 0
-    let inset = UIEdgeInsets(
-      top: max(0, top - autoTop) + 8,
-      left: 0,
-      bottom: max(0, bottomClearance - autoBottom),
-      right: 0
-    )
-    let wasProgrammatic = isProgrammaticScroll
-    isProgrammaticScroll = true
-    collectionView.contentInset = inset
-    collectionView.verticalScrollIndicatorInsets = inset
-    topSpinnerTopConstraint.constant = top + 12
-    jumpBottomConstraint.constant = -(bottomClearance + 12)
-    isProgrammaticScroll = wasProgrammatic
-    if preserveBottom && store.restAt == "bottom" && store.edges?.isAtTail == true && !store.order.isEmpty {
-      scrollToBottom(animated: false)
-    }
-  }
-
-  private func maintainBottomPinIfNeeded() {
-    guard !isHidden,
-          !isProgrammaticScroll,
-          pinnedToBottom,
-          collectionView.bounds.height > 1,
-          store.restAt == "bottom",
-          store.edges?.isAtTail == true,
-          !store.order.isEmpty,
-          !collectionView.isDragging,
-          !collectionView.isTracking,
-          !collectionView.isDecelerating
-    else { return }
-    let minY = -collectionView.adjustedContentInset.top
-    let maxY = max(minY, collectionView.contentSize.height + collectionView.adjustedContentInset.bottom - collectionView.bounds.height)
-    guard abs(collectionView.contentOffset.y - maxY) > 1 else { return }
-    scrollToBottom(animated: false)
-  }
-
   private var transitionAnimator: UIViewPropertyAnimator?
   private var revealMask: CALayer?
 
@@ -679,7 +939,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   }
 
   func animateSlideIn(fromShare: CGFloat, duration: TimeInterval) {
-    guard store.frame == nil else { return }
+    guard layoutFrame == nil else { return }
     if bounds.width <= 0 {
       superview?.layoutIfNeeded()
     }
@@ -709,7 +969,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   /// edge (`W * (0.3 + 0.7 * p)` in stream-local coords) so the web page stays
   /// visually on top despite sitting beneath this UIKit overlay.
   func animateRevealAsUnderlay(fromShare: CGFloat, duration: TimeInterval) {
-    guard store.frame == nil else { return }
+    guard layoutFrame == nil else { return }
     superview?.layoutIfNeeded()
     let width = bounds.width
     let height = bounds.height
@@ -762,33 +1022,35 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   }
 
   func setBackProgress(_ progress: CGFloat?) {
-    guard store.frame == nil else { return }
+    guard layoutFrame == nil else { return }
     guard let progress else {
       clearTransitionVisuals()
       return
     }
     let clamped = min(1, max(0, progress))
-    if store.visible {
+    if streamVisible {
       if layer.mask != nil {
         layer.mask = nil
         revealMask = nil
       }
       transform = CGAffineTransform(translationX: bounds.width * clamped, y: 0)
-    } else if store.underlay {
+    } else if streamUnderlay {
       let width = bounds.width
       let height = bounds.height
       guard width > 0, height > 0 else { return }
       CATransaction.begin()
       CATransaction.setDisableActions(true)
-      let mask = revealMask ?? {
-        let m = CALayer()
-        m.backgroundColor = UIColor.black.cgColor
-        m.anchorPoint = .zero
-        m.position = .zero
-        layer.mask = m
-        revealMask = m
-        return m
-      }()
+      let mask =
+        revealMask
+        ?? {
+          let m = CALayer()
+          m.backgroundColor = UIColor.black.cgColor
+          m.anchorPoint = .zero
+          m.position = .zero
+          layer.mask = m
+          revealMask = m
+          return m
+        }()
       let clipW = width * (0.3 + 0.7 * clamped)
       mask.bounds = CGRect(x: 0, y: 0, width: clipW, height: height)
       transform = CGAffineTransform(translationX: -width * 0.3 * (1 - clamped), y: 0)
@@ -797,13 +1059,13 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   }
 
   func animateCancelBack(fromShare: CGFloat, duration: TimeInterval) {
-    guard store.frame == nil else { return }
+    guard layoutFrame == nil else { return }
     let width = bounds.width
     let height = bounds.height
     guard width > 0, height > 0 else { return }
     let p0 = min(1, max(0, fromShare))
 
-    if store.visible {
+    if streamVisible {
       transitionAnimator?.stopAnimation(true)
       let animator = UIViewPropertyAnimator(
         duration: duration,
@@ -819,17 +1081,19 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
       }
       transitionAnimator = animator
       animator.startAnimation()
-    } else if store.underlay {
+    } else if streamUnderlay {
       transitionAnimator?.stopAnimation(true)
-      let mask = revealMask ?? {
-        let m = CALayer()
-        m.backgroundColor = UIColor.black.cgColor
-        m.anchorPoint = .zero
-        m.position = .zero
-        layer.mask = m
-        revealMask = m
-        return m
-      }()
+      let mask =
+        revealMask
+        ?? {
+          let m = CALayer()
+          m.backgroundColor = UIColor.black.cgColor
+          m.anchorPoint = .zero
+          m.position = .zero
+          layer.mask = m
+          revealMask = m
+          return m
+        }()
       let startClipW = width * (0.3 + 0.7 * p0)
       let endClipW = width * 0.3
       mask.bounds = CGRect(x: 0, y: 0, width: endClipW, height: height)
@@ -857,373 +1121,10 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   }
 
   private func updateVisibility() {
-    isHidden = blocked || (!store.visible && !store.underlay)
-    isUserInteractionEnabled = store.visible
-    if !store.visible && !store.underlay {
+    isHidden = blocked || (!streamVisible && !streamUnderlay)
+    isUserInteractionEnabled = streamVisible
+    if !streamVisible && !streamUnderlay {
       clearTransitionVisuals()
     }
-  }
-
-  // MARK: - Incremental Sync
-
-  func apply(_ patch: MessageStreamSync) {
-    let wasHidden = isHidden
-    let wasPinnedBottom = pinnedToBottom
-
-    // Capture visible anchor before mutating for prepend zero-jump compensation.
-    let anchor = captureTopVisibleAnchor()
-
-    let outcome = store.apply(patch)
-    guard outcome.accepted else { return }
-
-    if let removes = patch.removes, !removes.isEmpty {
-      for id in removes {
-        expandedImageMessages.remove(id)
-        systemRowExpanded.removeValue(forKey: id)
-        optionsDrafts.removeValue(forKey: id)
-        mermaidSourceBlocks = mermaidSourceBlocks.filter { !$0.hasPrefix("\(id)#") }
-      }
-    }
-
-    let resolvedPalette = ResolvedStreamPalette(patch.palette)
-    palette = resolvedPalette
-    backgroundColor = resolvedPalette.background
-    emptyLabel.textColor = resolvedPalette.textMuted
-    topSpinner.color = resolvedPalette.textMuted
-    loadingSpinner.color = resolvedPalette.textMuted
-    jumpButton.tintColor = resolvedPalette.textPrimary
-
-    placeFrame()
-    updateVisibility()
-    if !isHidden && abs(appliedTopClearance - effectiveTopClearance) > 0.5 {
-      appliedTopClearance = effectiveTopClearance
-      applyContentInsets(preserveBottom: wasPinnedBottom)
-    }
-    // Returning from a pushed page (e.g. Thread -> Channel): if the stream was
-    // pinned at bottom, re-confirm exact bottom alignment once visible again.
-    if wasHidden && !isHidden && wasPinnedBottom && store.restAt == "bottom"
-      && store.edges?.isAtTail == true && !store.order.isEmpty
-    {
-      scrollToBottom(animated: false)
-    }
-
-    updateLoadingSpinner(shouldShow: store.loading && store.order.isEmpty)
-    if let empty = store.empty, store.order.isEmpty && !store.loading {
-      emptyLabel.text = empty.title
-      emptyLabel.isHidden = false
-    } else {
-      emptyLabel.isHidden = true
-    }
-
-    if store.edges?.loadingBefore == true {
-      topSpinner.startAnimating()
-    } else {
-      topSpinner.stopAnimating()
-      reachTopArmed = true
-    }
-    if store.edges?.loadingAfter == false {
-      reachBottomArmed = true
-    }
-
-    updateJumpButtonVisibility()
-
-    // Pre-parse all uncommitted changed rows on a background queue before touching collectionView.
-    let pendingRows = store.pendingChangedRows
-    let rawPalette = patch.palette
-    let revision = patch.revision
-
-    // Split initial/large upserts so only the rows near the landing viewport
-    // block the first paint; remaining offscreen rows warm in the background.
-    let (priorityRows, deferredRows) = splitRowsForRender(
-      upserts: pendingRows,
-      scrollCommand: store.pendingScrollCommand
-    )
-
-    let commitSnapshot = { [weak self] in
-      guard let self, self.store.revision == revision else { return }
-
-      let pending = self.store.takePendingCommit()
-      let isPinnedBottom = self.pinnedToBottom
-
-      var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
-      snapshot.appendSections([0])
-      snapshot.appendItems(self.store.order, toSection: 0)
-
-      let toReconfigure = pending.reconfigureAll
-        ? self.store.order
-        : Array(pending.changedRowIds)
-      if !toReconfigure.isEmpty {
-        snapshot.reconfigureItems(toReconfigure)
-      }
-
-      let didPrepend = pending.didPrepend
-      let wasEmpty = pending.wasEmpty
-
-      let shouldFadeIn = wasEmpty && !self.store.order.isEmpty && self.loadingSpinnerShown
-      if shouldFadeIn {
-        self.loadingSpinnerShown = false
-        self.collectionView.alpha = 0
-      }
-
-      let willScroll =
-        didPrepend
-        || pending.scrollCommand != nil
-        || ((wasEmpty || self.isInitialMount) && !self.store.order.isEmpty
-            && self.store.restAt == "bottom" && self.store.edges?.isAtTail == true)
-        || (isPinnedBottom && self.store.restAt == "bottom" && self.store.edges?.isAtTail == true)
-
-      UIView.performWithoutAnimation {
-        self.isProgrammaticScroll = true
-        self.dataSource.apply(snapshot, animatingDifferences: false)
-        // Skip laying out top rows when immediately jumping to bottom/target;
-        // otherwise UIKit instantiates and sizes offscreen top cells only to
-        // discard them a microsecond later.
-        if !willScroll {
-          self.collectionView.layoutIfNeeded()
-        }
-        self.isProgrammaticScroll = false
-
-        if let cmd = pending.scrollCommand {
-          self.isInitialMount = false
-          self.executeScrollCommand(cmd)
-        } else if didPrepend, let anchor {
-          self.collectionView.layoutIfNeeded()
-          self.restoreTopAnchor(anchor)
-        } else if (wasEmpty || self.isInitialMount) && !self.store.order.isEmpty {
-          self.isInitialMount = false
-          if self.store.restAt == "bottom" && self.store.edges?.isAtTail == true {
-            self.scrollToBottom(animated: false)
-          } else {
-            self.pinnedToBottom = false
-          }
-        } else if isPinnedBottom && self.store.restAt == "bottom" && self.store.edges?.isAtTail == true {
-          self.scrollToBottom(animated: false)
-        }
-      }
-
-      if shouldFadeIn {
-        UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-          self.collectionView.alpha = 1
-        }
-      }
-
-      if !deferredRows.isEmpty {
-        let cache = self.renderCache
-        Task {
-          await cache.prepareBatch(rows: deferredRows, palette: rawPalette, priority: .utility)
-        }
-      }
-    }
-
-    if priorityRows.isEmpty || renderCache.hasAll(rows: priorityRows, palette: rawPalette) {
-      commitSnapshot()
-      return
-    }
-
-    Task { @MainActor [weak self] in
-      guard let self else { return }
-      await self.renderCache.prepareBatch(rows: priorityRows, palette: rawPalette, priority: .userInitiated)
-      commitSnapshot()
-    }
-  }
-
-  /// Selects the ~12 message rows closest to the landing viewport for immediate
-  /// pre-parsing; remaining upserts warm lazily at utility priority.
-  private func splitRowsForRender(
-    upserts: [StreamRowSnapshot],
-    scrollCommand: StreamScrollCommand?
-  ) -> (priority: [StreamRowSnapshot], deferred: [StreamRowSnapshot]) {
-    let messageRows = upserts.filter { $0.kind == "message" && $0.message != nil }
-    let windowSize = 12
-    guard messageRows.count > windowSize else {
-      return (messageRows, [])
-    }
-
-    let order = store.order
-    let priorityIds: Set<String>
-    if let targetId = scrollCommand?.id, let idx = order.firstIndex(of: targetId) {
-      let lo = max(0, idx - windowSize / 2)
-      let hi = min(order.count, lo + windowSize)
-      priorityIds = Set(order[lo..<hi])
-    } else if store.restAt == "bottom" {
-      priorityIds = Set(order.suffix(windowSize))
-    } else {
-      priorityIds = Set(order.prefix(windowSize))
-    }
-
-    var priority: [StreamRowSnapshot] = []
-    var deferred: [StreamRowSnapshot] = []
-    priority.reserveCapacity(windowSize)
-    deferred.reserveCapacity(messageRows.count - windowSize)
-    for row in messageRows {
-      if priorityIds.contains(row.id) {
-        priority.append(row)
-      } else {
-        deferred.append(row)
-      }
-    }
-    return (priority, deferred)
-  }
-
-  private struct VisibleAnchor {
-    let rowId: String
-    let offsetInViewport: CGFloat
-  }
-
-  private func captureTopVisibleAnchor() -> VisibleAnchor? {
-    let visible = collectionView.indexPathsForVisibleItems.sorted()
-    guard let first = visible.first,
-          let rowId = dataSource.itemIdentifier(for: first),
-          let attrs = collectionView.layoutAttributesForItem(at: first)
-    else { return nil }
-    return VisibleAnchor(
-      rowId: rowId,
-      offsetInViewport: attrs.frame.minY - collectionView.contentOffset.y
-    )
-  }
-
-  private func restoreTopAnchor(_ anchor: VisibleAnchor) {
-    guard let ip = dataSource.indexPath(for: anchor.rowId),
-          let attrs = collectionView.layoutAttributesForItem(at: ip)
-    else { return }
-    let targetY = attrs.frame.minY - anchor.offsetInViewport
-    collectionView.setContentOffset(CGPoint(x: 0, y: targetY), animated: false)
-  }
-
-  private func executeScrollCommand(_ cmd: StreamScrollCommand) {
-    if cmd.kind == "bottom" {
-      scrollToBottom(animated: cmd.animated ?? true)
-      return
-    }
-    if cmd.kind == "row", let id = cmd.id, let ip = dataSource.indexPath(for: id) {
-      pinnedToBottom = false
-      let pos: UICollectionView.ScrollPosition = cmd.align == "start" ? .top : .centeredVertically
-      isProgrammaticScroll = true
-      collectionView.scrollToItem(at: ip, at: pos, animated: cmd.animated ?? true)
-      isProgrammaticScroll = false
-      if cmd.flash == true, let color = palette?.highlightFlash {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-          (self?.collectionView.cellForItem(at: ip) as? MessageRowCell)?.flashHighlight(color: color)
-        }
-      }
-    }
-  }
-
-  func scrollToBottom(animated: Bool) {
-    guard !store.order.isEmpty else { return }
-    pinnedToBottom = true
-    let lastItem = store.order.count - 1
-    let lastIndexPath = IndexPath(item: lastItem, section: 0)
-    if animated {
-      if collectionView.numberOfSections > 0,
-         collectionView.numberOfItems(inSection: 0) > lastItem
-      {
-        collectionView.scrollToItem(at: lastIndexPath, at: .bottom, animated: true)
-      }
-      updateAtBottom(true)
-      return
-    }
-
-    let wasProgrammatic = isProgrammaticScroll
-    isProgrammaticScroll = true
-    defer { isProgrammaticScroll = wasProgrammatic }
-
-    // First jump to the last item so UICollectionViewCompositionalLayout
-    // instantiates and self-sizes the real bottom cells instead of relying on
-    // the estimated cell height for offscreen items.
-    if collectionView.numberOfSections > 0,
-       collectionView.numberOfItems(inSection: 0) > lastItem
-    {
-      collectionView.scrollToItem(at: lastIndexPath, at: .bottom, animated: false)
-      collectionView.layoutIfNeeded()
-    }
-    // One convergence pass for exact maxY; any later async image or self-sizing
-    // growth is kept pinned by `contentSizeObservation`.
-    let contentH = collectionView.contentSize.height
-    let boundsH = collectionView.bounds.height
-    let minY = -collectionView.adjustedContentInset.top
-    let maxY = max(minY, contentH + collectionView.adjustedContentInset.bottom - boundsH)
-    if abs(collectionView.contentOffset.y - maxY) > 0.5 {
-      collectionView.setContentOffset(CGPoint(x: 0, y: maxY), animated: false)
-      collectionView.layoutIfNeeded()
-      let settledMaxY = max(
-        -collectionView.adjustedContentInset.top,
-        collectionView.contentSize.height + collectionView.adjustedContentInset.bottom - collectionView.bounds.height
-      )
-      if abs(collectionView.contentOffset.y - settledMaxY) > 0.5 {
-        collectionView.setContentOffset(CGPoint(x: 0, y: settledMaxY), animated: false)
-      }
-    }
-    updateAtBottom(true)
-  }
-
-  // MARK: - UIScrollViewDelegate
-
-  func scrollViewDidScroll(_ scrollView: UIScrollView) {
-    guard !isProgrammaticScroll, !isHidden else { return }
-    let contentH = scrollView.contentSize.height
-    let boundsH = scrollView.bounds.height
-    let offsetY = scrollView.contentOffset.y
-    let topInset = scrollView.adjustedContentInset.top
-    let bottomInset = scrollView.adjustedContentInset.bottom
-    let maxY = max(-topInset, contentH + bottomInset - boundsH)
-    let distanceToBottom = maxY - offsetY
-    let distanceToTop = offsetY + topInset
-    let nearBottom = distanceToBottom <= Self.atBottomThreshold
-    let userDriving = scrollView.isDragging || scrollView.isTracking || scrollView.isDecelerating
-
-    if userDriving {
-      pinnedToBottom = nearBottom && store.edges?.isAtTail == true
-      updateAtBottom(nearBottom)
-    } else if nearBottom {
-      updateAtBottom(true)
-    }
-
-    if userDriving,
-       distanceToTop < Self.reachEdgeThreshold,
-       reachTopArmed,
-       store.edges?.hasMoreBefore == true,
-       store.edges?.loadingBefore == false
-    {
-      reachTopArmed = false
-      onEvent?(["kind": "reachTop", "key": store.key])
-    }
-
-    if userDriving,
-       distanceToBottom < Self.reachEdgeThreshold,
-       reachBottomArmed,
-       store.edges?.hasMoreAfter == true,
-       store.edges?.loadingAfter == false
-    {
-      reachBottomArmed = false
-      onEvent?(["kind": "reachBottom", "key": store.key])
-    }
-
-    if userDriving,
-       !isInitialMount,
-       let topIp = collectionView.indexPathsForVisibleItems.sorted().first,
-       let topId = dataSource.itemIdentifier(for: topIp),
-       topId != lastReportedTopRow
-    {
-      lastReportedTopRow = topId
-      onEvent?(["kind": "topRowChange", "key": store.key, "rowId": topId])
-    }
-  }
-
-  private func updateAtBottom(_ next: Bool) {
-    if atBottom != next {
-      atBottom = next
-      onEvent?(["kind": "atBottomChange", "key": store.key, "atBottom": next])
-    }
-    updateJumpButtonVisibility()
-  }
-
-  private func updateJumpButtonVisibility() {
-    let behindTail = store.edges?.isAtTail == false || store.edges?.hasNewerLiveGap == true
-    jumpBackdrop.isHidden = store.order.isEmpty || (atBottom && !behindTail)
-  }
-
-  @objc private func jumpToLatestTapped() {
-    onEvent?(["kind": "jumpToLatest", "key": store.key])
   }
 }

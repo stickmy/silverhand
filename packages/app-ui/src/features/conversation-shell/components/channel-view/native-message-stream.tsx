@@ -1,3 +1,4 @@
+import { createStreamSync } from "../../model/native-stream-sync";
 import {
   useCallback,
   useEffect,
@@ -8,11 +9,11 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import type {
   MessageStreamCapability,
   MessageStreamEvent,
-  MessageStreamSync,
+  MessageStreamChrome,
   StreamFrame,
   StreamLocatorRef,
   StreamScrollCommand,
@@ -21,15 +22,13 @@ import {
   apiPaths,
   type AgentDto,
   type AttachmentSnapshot,
-  type MessageAnswerAck,
-  type MessageAnswerWithdrawAck,
   type ReplyBadgeSummary,
   type StreamUnreadDto,
   type TaskStatus,
   type ThreadReplyPreviewRow,
   type UserDto,
 } from "@silverhand/shared";
-import { api, fetchBackendBytes } from "@/lib/api";
+import { fetchBackendBytes } from "@/lib/api";
 import { t, useLocale } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { useStreamCovered } from "@/lib/stream-cover-scope";
@@ -42,7 +41,7 @@ import { buildLocatorTargetUrl, useNavActions } from "@/router";
 import { useAppearance } from "@/features/appearance/use-appearance";
 import { htmlPreviewSrcDoc } from "@/features/attachments/html-preview-csp";
 import { type CachedMessage, isCommittedMessage } from "@/features/channels/pending-message";
-import { invalidateMessageRowInActiveProjections } from "@/features/channels/projection-cache";
+import { useAnswerMessage, useWithdrawAnswer } from "@/features/messages/hooks/use-answer-message";
 import { useToggleReaction } from "@/features/channels/reaction-hooks";
 import {
   locatorChannelListWorkspaceId,
@@ -77,7 +76,6 @@ import {
 import {
   collectReferencedLocators,
   collectReferencedTaskNumbers,
-  diffStreamRows,
   projectStreamRows,
   resolveStreamLocators,
   sampleStreamPalette,
@@ -223,7 +221,8 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   const covered = useStreamCovered();
   const { appearance } = useAppearance();
   const layoutMode = useMessageLayoutMode();
-  const qc = useQueryClient();
+  const { mutate: answer } = useAnswerMessage();
+  const { mutate: withdraw } = useWithdrawAnswer();
   const toggleReaction = useToggleReaction();
   const updateTaskStatus = useUpdateTaskStatus();
   const onOpenTask = useTaskRefContext()?.onOpenTask;
@@ -364,10 +363,8 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
     return map;
   }, [taskRefsByNumber, taskQueriesSignature]);
 
-  const revisionRef = useRef(0);
-  const prevKeyRef = useRef<string | null>(null);
-  const prevOrderRef = useRef<string[]>([]);
-  const prevHashesRef = useRef<Map<string, string>>(new Map());
+  const syncRef = useRef<ReturnType<typeof createStreamSync> | null>(null);
+  const rowCache = useMemo(() => new WeakMap(), []);
   const appliedAnchorKeyRef = useRef<string | null>(null);
 
   // Measure pane slot in wide layout; compact spans full `pageArea` (`frame = null`).
@@ -391,29 +388,34 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
 
   const rows = useMemo(() => {
     void locale;
-    return projectStreamRows({
-      leadingMessage,
-      items,
-      dayLabels,
-      authorContinuations,
-      agentsById,
-      agentsByName,
-      humansByName,
-      channelsByName,
-      conversationRefsById,
-      taskRefsByNumber: resolvedTaskRefsByNumber,
-      locatorsByHref,
-      replyCountsByRoot,
-      replySummariesByRoot,
-      threadUnreadByRoot,
-      replyPreviewsByRoot,
-      viewer,
-      userResolver,
-      alignOwnRight: layoutMode === "user-right",
-      canParticipate,
-      canMutateLinkedTask,
-    });
+    return projectStreamRows(
+      {
+        leadingMessage,
+        items,
+        dayLabels,
+        authorContinuations,
+        agentsById,
+        agentsByName,
+        humansByName,
+        channelsByName,
+        conversationRefsById,
+        taskRefsByNumber: resolvedTaskRefsByNumber,
+        locatorsByHref,
+        replyCountsByRoot,
+        replySummariesByRoot,
+        threadUnreadByRoot,
+        replyPreviewsByRoot,
+        viewer,
+        userResolver,
+        alignOwnRight: layoutMode === "user-right",
+        canParticipate,
+        canMutateLinkedTask,
+      },
+      rowCache,
+      locale,
+    );
   }, [
+    rowCache,
     leadingMessage,
     items,
     dayLabels,
@@ -479,26 +481,28 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   const visible = surfaceActive && pageLive && !covered && (compact || wideFrame !== null);
   const underlay = compact && surfaceActive && pageUnder && !pageLive && !covered;
 
-  // Push incremental sync patch to native.
+  useEffect(() => {
+    const engine = createStreamSync(streamKey, stream);
+    syncRef.current = engine;
+    appliedAnchorKeyRef.current = null;
+    return () => {
+      engine.dispose();
+      syncRef.current = null;
+    };
+  }, [stream, streamKey]);
+
+  useEffect(() => {
+    syncRef.current?.setLayout({
+      key: streamKey,
+      frame: compact ? null : wideFrame,
+      visible,
+      underlay,
+    });
+  }, [stream, streamKey, compact, wideFrame, visible, underlay]);
+
   useEffect(() => {
     void appearance.theme;
     void locale;
-    if (prevKeyRef.current !== null && prevKeyRef.current !== streamKey) {
-      void stream.remove(prevKeyRef.current);
-      prevOrderRef.current = [];
-      prevHashesRef.current = new Map();
-      appliedAnchorKeyRef.current = null;
-    }
-    prevKeyRef.current = streamKey;
-
-    const diff = diffStreamRows(prevOrderRef.current, prevHashesRef.current, rows);
-    const nextHashes = new Map<string, string>();
-    for (const row of rows) {
-      nextHashes.set(row.id, row.rowHash ?? `${row.kind}:${row.id}:${row.label ?? ""}`);
-    }
-    prevOrderRef.current = diff.order;
-    prevHashesRef.current = nextHashes;
-
     let scrollCommand = pendingScroll ?? undefined;
     if (!scrollCommand && appliedAnchorKeyRef.current !== streamKey && rows.length > 0) {
       appliedAnchorKeyRef.current = streamKey;
@@ -513,20 +517,9 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
       }
     }
 
-    revisionRef.current += 1;
-    const palette = sampleStreamPalette(isDarkTheme());
-    const patch: MessageStreamSync = {
-      key: streamKey,
-      revision: revisionRef.current,
-      frame: compact ? null : wideFrame,
-      visible,
-      underlay,
+    const chrome: MessageStreamChrome = {
       restAt: leadingMessage ? "top" : "bottom",
-      palette,
-      order: diff.hasChanges ? diff.order : undefined,
-      upserts: diff.upserts.length > 0 ? diff.upserts : undefined,
-      removes: diff.removes.length > 0 ? diff.removes : undefined,
-      scroll: scrollCommand,
+      palette: sampleStreamPalette(isDarkTheme()),
       edges: {
         hasMoreBefore,
         loadingBefore: isFetchingEarlier,
@@ -552,17 +545,13 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
           : undefined,
     };
 
-    void stream.sync(patch);
+    syncRef.current?.update({ rows, chrome }, scrollCommand);
     if (pendingScroll) {
       setPendingScroll(null);
     }
   }, [
     stream,
     streamKey,
-    compact,
-    wideFrame,
-    visible,
-    underlay,
     leadingMessage,
     rows,
     pendingScroll,
@@ -581,15 +570,6 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
     appearance.theme,
     locale,
   ]);
-
-  // Clean up native stream on unmount.
-  useEffect(() => {
-    return () => {
-      if (prevKeyRef.current) {
-        void stream.remove(prevKeyRef.current);
-      }
-    };
-  }, [stream]);
 
   // Show native system context menu for a long-pressed message (reusing `menuSections`).
   const openMessageMenu = useCallback(
@@ -805,57 +785,24 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
             updateTaskStatus.mutate({ taskId: event.taskId, status: event.status as TaskStatus });
           }
           break;
-        case "tapOption": {
-          try {
-            await api<MessageAnswerAck>(apiPaths.messageAnswer(event.messageId), {
-              method: "POST",
-              body: JSON.stringify({ option_ids: [event.optionId] }),
-            });
-            invalidateMessageRowInActiveProjections(qc, {
-              channelId,
-              messageId: event.messageId,
-            });
-          } catch {
-            toast.error(t("messages.couldntAnswer"));
-          }
+        case "tapOption":
+          answer({
+            target: { channelId, messageId: event.messageId },
+            input: { option_ids: [event.optionId] },
+          });
           break;
-        }
-        case "submitOptions": {
-          try {
-            const payload: { option_ids?: string[]; other?: string } = {};
-            if (event.optionIds.length > 0) {
-              payload.option_ids = event.optionIds;
-            }
-            if (event.other && event.other.trim().length > 0) {
-              payload.other = event.other.trim();
-            }
-            await api<MessageAnswerAck>(apiPaths.messageAnswer(event.messageId), {
-              method: "POST",
-              body: JSON.stringify(payload),
-            });
-            invalidateMessageRowInActiveProjections(qc, {
-              channelId,
-              messageId: event.messageId,
-            });
-          } catch {
-            toast.error(t("messages.couldntAnswer"));
-          }
+        case "submitOptions":
+          answer({
+            target: { channelId, messageId: event.messageId },
+            input: {
+              ...(event.optionIds.length ? { option_ids: event.optionIds } : {}),
+              ...(event.other?.trim() ? { other: event.other.trim() } : {}),
+            },
+          });
           break;
-        }
-        case "withdrawAnswer": {
-          try {
-            await api<MessageAnswerWithdrawAck>(apiPaths.messageAnswer(event.messageId), {
-              method: "DELETE",
-            });
-            invalidateMessageRowInActiveProjections(qc, {
-              channelId,
-              messageId: event.messageId,
-            });
-          } catch {
-            toast.error(t("messages.couldntWithdrawAnswer"));
-          }
+        case "withdrawAnswer":
+          withdraw({ channelId, messageId: event.messageId });
           break;
-        }
         case "tapThreadSummary":
           onOpenThread?.(event.rootMessageId, event.jumpToMessageId);
           break;
@@ -869,13 +816,8 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
           }
           break;
         }
-        case "copyCode":
-          try {
-            await navigator.clipboard.writeText(event.text);
-            toast.success(t("messages.copied"));
-          } catch {
-            toast.error(t("common.copyFailed"));
-          }
+        case "codeCopied":
+          toast.success(t("messages.copied"));
           break;
         default:
           break;
@@ -907,7 +849,8 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
       onOpenAttachment,
       canReact,
       toggleReaction,
-      qc,
+      answer,
+      withdraw,
       onOpenThread,
       onLocateMessage,
       actions.selection,

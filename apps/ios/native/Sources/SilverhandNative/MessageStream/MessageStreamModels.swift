@@ -65,12 +65,33 @@ public struct MessageStreamPalette: Codable, Equatable, Hashable, Sendable {
   }
 }
 
+public enum StreamScrollKind: String, Codable, Sendable {
+  case bottom
+  case row
+}
+
+public enum StreamScrollAlign: String, Codable, Sendable {
+  case start
+  case center
+}
+
 public struct StreamScrollCommand: Codable, Equatable, Sendable {
-  public let kind: String // "bottom" | "row"
+  public let kind: StreamScrollKind
   public let animated: Bool?
   public let id: String?
-  public let align: String? // "start" | "center"
+  public let align: StreamScrollAlign?
   public let flash: Bool?
+
+  public init(
+    kind: StreamScrollKind, animated: Bool? = nil, id: String? = nil,
+    align: StreamScrollAlign? = nil, flash: Bool? = nil
+  ) {
+    self.kind = kind
+    self.animated = animated
+    self.id = id
+    self.align = align
+    self.flash = flash
+  }
 }
 
 public struct StreamEdges: Codable, Equatable, Sendable {
@@ -94,7 +115,7 @@ public struct StreamEmptyState: Codable, Equatable, Sendable {
 }
 
 public struct StreamAuthor: Codable, Equatable, Sendable {
-  public let kind: String // "human" | "agent" | "system"
+  public let kind: String  // "human" | "agent" | "system"
   public let id: String
   public let handle: String
   public let displayName: String
@@ -102,18 +123,18 @@ public struct StreamAuthor: Codable, Equatable, Sendable {
   public let fallbackGlyph: String?
 }
 
-public struct StreamMentionRef: Codable, Equatable, Sendable {
-  public let kind: String // "human" | "agent"
+public struct StreamMentionRef: Codable, Hashable, Sendable {
+  public let kind: String  // "human" | "agent"
   public let id: String
   public let label: String
 }
 
-public struct StreamChannelRef: Codable, Equatable, Sendable {
+public struct StreamChannelRef: Codable, Hashable, Sendable {
   public let id: String
   public let title: String
 }
 
-public struct StreamTaskRef: Codable, Equatable, Sendable {
+public struct StreamTaskRef: Codable, Hashable, Sendable {
   public let id: String
   public let number: Int
   public let title: String
@@ -121,13 +142,13 @@ public struct StreamTaskRef: Codable, Equatable, Sendable {
   public let statusColor: String
 }
 
-public struct StreamLocatorRef: Codable, Equatable, Sendable {
-  public let kind: String // "workspace" | "channel" | "direct_pair"
+public struct StreamLocatorRef: Codable, Hashable, Sendable {
+  public let kind: String  // "workspace" | "channel" | "direct_pair"
   public let label: String
   public let clickable: Bool
 }
 
-public struct StreamMessageRefs: Codable, Equatable, Sendable {
+public struct StreamMessageRefs: Codable, Hashable, Sendable {
   public let mentions: [String: StreamMentionRef]?
   public let channels: [String: StreamChannelRef]?
   public let conversations: [String: StreamChannelRef]?
@@ -151,7 +172,7 @@ public struct StreamMessageRefs: Codable, Equatable, Sendable {
 
 public struct StreamAttachmentItem: Codable, Equatable, Sendable {
   public let id: String
-  public let kind: String // "image" | "html" | "file"
+  public let kind: String  // "image" | "html" | "file"
   public let filename: String
   public let sizeLabel: String
   public let mimeType: String?
@@ -224,7 +245,7 @@ public struct StreamReplyPreview: Codable, Equatable, Sendable {
 public struct StreamMessageData: Codable, Equatable, Sendable {
   public let messageId: String
   public let clientId: String?
-  public let state: String // "committed" | "pending" | "failed"
+  public let state: String  // "committed" | "pending" | "failed"
   public let failedLabel: String?
   public let retryLabel: String?
   public let isOwn: Bool
@@ -233,7 +254,7 @@ public struct StreamMessageData: Codable, Equatable, Sendable {
   public let timeLabel: String
   public let editedLabel: String?
   public let content: String
-  public let taskReferences: String // "resolve" | "raw"
+  public let taskReferences: String  // "resolve" | "raw"
   public let refs: StreamMessageRefs
   public let attachments: [StreamAttachmentItem]?
   public let reactions: [StreamReactionItem]?
@@ -244,14 +265,14 @@ public struct StreamMessageData: Codable, Equatable, Sendable {
 }
 
 public struct StreamSystemAction: Codable, Equatable, Sendable {
-  public let kind: String // "task" | "message" | "channel" | "conversation" | "author"
+  public let kind: String  // "task" | "message" | "channel" | "conversation" | "author"
   public let id: String
   public let authorKind: String?
 }
 
 public struct StreamSystemSegment: Codable, Equatable, Sendable {
   public let text: String
-  public let tone: String? // "muted" | "primary" | "badge"
+  public let tone: String?  // "muted" | "primary" | "badge"
   public let badgeColor: String?
   public let action: StreamSystemAction?
 }
@@ -289,7 +310,7 @@ public struct StreamCollapsibleMarkdown: Codable, Equatable, Sendable {
 }
 
 public struct StreamSystemRowData: Codable, Equatable, Sendable {
-  public let layout: String // "inline" | "info"
+  public let layout: String  // "inline" | "info"
   public let segments: [StreamSystemSegment]
   public let timeLabel: String?
   public let taskEvent: StreamTaskEventLine?
@@ -300,68 +321,124 @@ public struct StreamActivityClusterData: Codable, Equatable, Sendable {
   public let rows: [StreamSystemRowData]
 }
 
+public enum StreamRowKind: String, Codable, Sendable {
+  case dayDivider = "day_divider"
+  case unreadDivider = "unread_divider"
+  case message
+  case systemRow = "system_row"
+  case activityCluster = "activity_cluster"
+}
+
 public struct StreamRowSnapshot: Codable, Equatable, Sendable {
-  public let kind: String // "day_divider" | "unread_divider" | "message" | "system_row" | "activity_cluster"
+  public let kind: StreamRowKind
   public let id: String
-  public let rowHash: String?
+  /// Short Web-computed digest of the row view-model; changes iff the row changed.
+  public let v: String?
   public let label: String?
   public let message: StreamMessageData?
   public let systemRow: StreamSystemRowData?
   public let cluster: StreamActivityClusterData?
 
-  public var effectiveHash: String {
-    rowHash ?? "\(kind):\(id):\(label ?? "")"
+  public init(
+    kind: StreamRowKind,
+    id: String,
+    v: String? = nil,
+    label: String? = nil,
+    message: StreamMessageData? = nil,
+    systemRow: StreamSystemRowData? = nil,
+    cluster: StreamActivityClusterData? = nil
+  ) {
+    self.kind = kind
+    self.id = id
+    self.v = v
+    self.label = label
+    self.message = message
+    self.systemRow = systemRow
+    self.cluster = cluster
+  }
+
+  /// Version used for change detection and layout caching.
+  public var version: String {
+    v ?? "\(kind.rawValue):\(label ?? "")"
   }
 }
 
-public struct MessageStreamSync: Codable, Equatable, Sendable {
+public enum StreamRestAt: String, Codable, Sendable {
+  case bottom
+  case top
+}
+
+/// Geometry lane: latest-wins, never queued behind content patches.
+public struct MessageStreamLayoutState: Codable, Equatable, Sendable {
   public let key: String
-  public let revision: Int
+  /// Null in compact layout (fills the page area); pane-relative rect in wide layout.
   public let frame: StreamFrame?
   public let visible: Bool
   public let underlay: Bool?
-  public let restAt: String // "bottom" | "top"
+
+  public init(key: String, frame: StreamFrame?, visible: Bool, underlay: Bool? = nil) {
+    self.key = key
+    self.frame = frame
+    self.visible = visible
+    self.underlay = underlay
+  }
+}
+
+/// Stream-level presentation state, sent only when it changes.
+public struct MessageStreamChrome: Codable, Equatable, Sendable {
+  public let restAt: StreamRestAt
   public let palette: MessageStreamPalette
-  public let order: [String]?
-  public let upserts: [StreamRowSnapshot]?
-  public let removes: [String]?
-  public let scroll: StreamScrollCommand?
   public let edges: StreamEdges
   public let selection: StreamSelectionState?
   public let loading: Bool?
   public let empty: StreamEmptyState?
 
   public init(
-    key: String,
-    revision: Int,
-    frame: StreamFrame?,
-    visible: Bool,
-    underlay: Bool? = nil,
-    restAt: String,
+    restAt: StreamRestAt,
     palette: MessageStreamPalette,
-    order: [String]?,
-    upserts: [StreamRowSnapshot]?,
-    removes: [String]?,
-    scroll: StreamScrollCommand?,
     edges: StreamEdges,
-    selection: StreamSelectionState?,
-    loading: Bool?,
-    empty: StreamEmptyState?
+    selection: StreamSelectionState? = nil,
+    loading: Bool? = nil,
+    empty: StreamEmptyState? = nil
   ) {
-    self.key = key
-    self.revision = revision
-    self.frame = frame
-    self.visible = visible
-    self.underlay = underlay
     self.restAt = restAt
     self.palette = palette
-    self.order = order
-    self.upserts = upserts
-    self.removes = removes
-    self.scroll = scroll
     self.edges = edges
     self.selection = selection
     self.loading = loading
     self.empty = empty
+  }
+}
+
+/// Content lane: ordered deltas against an acknowledged baseline.
+/// `base == 0` carries a full snapshot that replaces whatever native holds.
+public struct MessageStreamSync: Codable, Equatable, Sendable {
+  public let key: String
+  public let base: Int
+  public let revision: Int
+  public let chrome: MessageStreamChrome?
+  public let order: [String]?
+  public let upserts: [StreamRowSnapshot]?
+  public let removes: [String]?
+  public let scroll: StreamScrollCommand?
+
+  public init(
+    key: String,
+    base: Int,
+    revision: Int,
+    chrome: MessageStreamChrome? = nil,
+    order: [String]? = nil,
+    upserts: [StreamRowSnapshot]? = nil,
+    removes: [String]? = nil,
+    scroll: StreamScrollCommand? = nil
+  ) {
+    self.key = key
+    self.base = base
+    self.revision = revision
+    self.chrome = chrome
+    self.order = order
+    self.upserts = upserts
+    self.removes = removes
+    self.scroll = scroll
   }
 }

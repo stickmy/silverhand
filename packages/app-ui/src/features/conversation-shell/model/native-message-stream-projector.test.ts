@@ -3,6 +3,7 @@ import type { StreamRowSnapshot } from "@silverhand/client";
 import type { MessageDto } from "@silverhand/shared";
 import { t } from "@/lib/i18n";
 import {
+  type ProjectStreamInput,
   buildMessageRefs,
   collectReferencedLocators,
   collectReferencedTaskNumbers,
@@ -15,11 +16,11 @@ import {
 
 describe("diffStreamRows", () => {
   it("emits only added/changed rows and removals across incremental updates", () => {
-    const r1: StreamRowSnapshot = { kind: "day_divider", id: "d1", rowHash: "h1", label: "Today" };
+    const r1: StreamRowSnapshot = { kind: "day_divider", id: "d1", v: "h1", label: "Today" };
     const r2: StreamRowSnapshot = {
       kind: "day_divider",
       id: "d2",
-      rowHash: "h2",
+      v: "h2",
       label: "Yesterday",
     };
     const prevHashes = new Map<string, string>();
@@ -38,10 +39,10 @@ describe("diffStreamRows", () => {
     const r2Edited: StreamRowSnapshot = {
       kind: "day_divider",
       id: "d2",
-      rowHash: "h2b",
+      v: "h2b",
       label: "Tue",
     };
-    const r3: StreamRowSnapshot = { kind: "unread_divider", id: "u1", rowHash: "h3", label: "New" };
+    const r3: StreamRowSnapshot = { kind: "unread_divider", id: "u1", v: "h3", label: "New" };
     const delta = diffStreamRows(["d1", "d2"], prevHashes, [r2Edited, r3]);
     expect(delta.hasChanges).toBe(true);
     expect(delta.order).toEqual(["d2", "u1"]);
@@ -241,6 +242,38 @@ describe("task activity clusters and event rows", () => {
       },
       created_at: 1_700_000_000_000,
     }) as unknown as MessageDto;
+
+  it("reuses existing row projections when another message changes", () => {
+    const first = makeTaskMsg("m1", 42, "task_claim", "in_progress");
+    const second = makeTaskMsg("m2", 51, "task_claim", "in_progress");
+    const input: ProjectStreamInput = {
+      items: [
+        { kind: "message", message: first },
+        { kind: "message", message: second },
+      ],
+      dayLabels: new Map(),
+      authorContinuations: new Set(),
+      agentsById: new Map(),
+      agentsByName: new Map(),
+      humansByName: new Map(),
+      channelsByName: new Map(),
+      alignOwnRight: false,
+      canParticipate: true,
+      canMutateLinkedTask: true,
+    };
+    const cache = new WeakMap();
+    const before = projectStreamRows(input, cache);
+    const edited = makeTaskMsg("m2", 51, "task_status", "done");
+    const after = projectStreamRows(
+      {
+        ...input,
+        items: [input.items[0]!, { kind: "message", message: edited }],
+      },
+      cache,
+    );
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]?.v).not.toBe(before[1]?.v);
+  });
 
   it("folds consecutive same-task events into latest-state task event rows", () => {
     const m1 = makeTaskMsg("m1", 700, "task_claim", "in_progress");

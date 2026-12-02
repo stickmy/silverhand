@@ -372,7 +372,7 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     guard width > 0, height > 0 else { return }
 
     let outgoingStreams = messageStreams.filter { _, stream in
-      stream.store.frame == nil && stream.store.visible && !stream.isHidden && stream.window != nil
+      stream.layoutFrame == nil && stream.streamVisible && !stream.isHidden && stream.window != nil
     }
     let outgoingComposers = composers.filter { _, composer in
       composer.state?.frame == nil && !composer.isHidden && composer.window != nil
@@ -750,7 +750,7 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
         guard let self, let host, host === self.page(self.selectedIndex),
           let root = self.content.webView?.scrollView
         else { return }
-        let activeStream = self.messageStreams.values.first { $0.store.frame == nil && !$0.isHidden }
+        let activeStream = self.messageStreams.values.first { $0.layoutFrame == nil && !$0.isHidden }
         let scroller: UIScrollView? = activeStream?.collectionView ?? self.mainScroller(in: root)
         host.setContentScrollView(self.visible ? scroller : nil, for: .bottom)
         // A declared header's bar dissolves the page's content as it scrolls
@@ -995,20 +995,21 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     return composer
   }
 
-  /// Applies an incremental sync patch for a native message stream pane.
-  /// Compact streams stay alive in `messageStreams` while hidden beneath pushed
-  /// pages (e.g. Channel under Thread) so returning preserves exact scroll state;
+  /// Geometry lane for a native message stream pane (latest-wins). Compact
+  /// streams stay alive in `messageStreams` while hidden beneath pushed pages
+  /// (e.g. Channel under Thread) so returning preserves exact scroll state;
   /// only `removeMessageStream(key:)` destroys them on React unmount.
-  func syncMessageStream(_ patch: MessageStreamSync) {
-    let wasVisible = messageStreams[patch.key]?.store.visible ?? false
-    let stream = messageStreams[patch.key] ?? makeMessageStream()
-    messageStreams[patch.key] = stream
+  func applyMessageStreamLayout(_ state: MessageStreamLayoutState) {
+    let existing = messageStreams[state.key]
+    let wasVisible = existing?.streamVisible ?? false
+    let stream = existing ?? makeMessageStream(key: state.key)
+    messageStreams[state.key] = stream
     // Install in the active page host right above `content.view`, keeping the
     // navigation bar, page accessory (channel tabs), composer, selection bar,
     // and tab bar visible and interactive above the stream.
     if let host = page(selectedIndex) {
       stream.install(in: host.view, aboveView: content.view)
-      if patch.visible {
+      if state.visible {
         for other in messageStreams.values where other !== stream && other.superview === host.view {
           host.view.insertSubview(stream, aboveSubview: other)
         }
@@ -1016,7 +1017,7 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
       if let overlay = activeTransition?.overlay, overlay.superview === host.view {
         if activeTransition?.kind == "back" {
           host.view.bringSubviewToFront(overlay)
-        } else if activeTransition?.kind == "push" && patch.visible {
+        } else if activeTransition?.kind == "push" && state.visible {
           host.view.insertSubview(stream, aboveSubview: overlay)
         }
       }
@@ -1027,24 +1028,24 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
         host.view.layoutIfNeeded()
       }
     }
-    if patch.visible {
+    if state.visible {
       stream.setTopClearance(barsBottom)
     }
     stream.setBlocked(blocked)
-    stream.apply(patch)
-    if patch.frame == nil, !patch.visible, patch.underlay == true, let progress = currentBackProgress {
+    stream.applyLayout(state)
+    if state.frame == nil, !state.visible, state.underlay == true, let progress = currentBackProgress {
       stream.setBackProgress(progress)
     }
-    if patch.frame == nil,
-       patch.visible,
+    if state.frame == nil,
+       state.visible,
        !wasVisible,
        var transition = activeTransition,
-       !transition.outgoingStreamKeys.contains(patch.key),
-       !transition.animatedIncomingStreamKeys.contains(patch.key)
+       !transition.outgoingStreamKeys.contains(state.key),
+       !transition.animatedIncomingStreamKeys.contains(state.key)
     {
       let elapsed = max(0, CACurrentMediaTime() - transition.startTime)
       if elapsed < min(0.25, transition.duration) {
-        transition.animatedIncomingStreamKeys.insert(patch.key)
+        transition.animatedIncomingStreamKeys.insert(state.key)
         activeTransition = transition
         let remaining = max(0.05, transition.duration - elapsed)
         let frac = CGFloat(elapsed / max(0.001, transition.duration))
@@ -1056,16 +1057,27 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
         }
       }
     }
-    if patch.visible {
-      composers[patch.key]?.publishMetrics()
-      if patch.frame == nil {
+    if state.visible {
+      composers[state.key]?.publishMetrics()
+      if state.frame == nil {
         observeContentScroll()
       }
     }
   }
 
-  private func makeMessageStream() -> MessageStreamView {
-    let stream = MessageStreamView()
+  /// Content lane. Returns false when native cannot apply the delta (its
+  /// baseline differs), asking Web to re-send a full snapshot.
+  func applyMessageStreamContent(_ patch: MessageStreamSync) -> Bool {
+    let stream = messageStreams[patch.key] ?? {
+      let created = makeMessageStream(key: patch.key)
+      messageStreams[patch.key] = created
+      return created
+    }()
+    return stream.applyContent(patch)
+  }
+
+  private func makeMessageStream(key: String) -> MessageStreamView {
+    let stream = MessageStreamView(key: key)
     stream.onEvent = { [weak self] event in self?.onMessageStreamEvent?(event) }
     stream.onTapBackground = { [weak self] pointInWindow in
       guard let self else { return }
