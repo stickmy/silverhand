@@ -931,8 +931,9 @@ function TitlebarSearchResults({
               key={tab.value}
               type="button"
               onClick={() => search.setFilter(tab.value)}
+              data-filter-chip
               className={cn(
-                "inline-flex shrink-0 items-center whitespace-nowrap rounded-(--pill-radius) border-(length:--control-border-width) text-xs font-medium transition-colors",
+                "inline-flex shrink-0 items-center whitespace-nowrap rounded-(--chip-radius) border-(length:--control-border-width) text-xs font-medium transition-colors",
                 mode === "popover" ? "h-7 px-2.5" : "h-8 px-3",
                 search.filter === tab.value
                   ? "border-(--border-row-selected) bg-(--bg-row-selected) text-text-on-selected"
