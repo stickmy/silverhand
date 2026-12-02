@@ -1,4 +1,8 @@
 import { useEffect, useMemo } from "react";
+import { ArchiveFilledIcon, ArchiveIcon, BookmarkFilledIcon, BookmarkIcon } from "@/icons";
+import { iconMarkup, type NativeBarAction } from "@/components/layout/native-page-bar";
+import { useTitlebarActionsClaim } from "@/components/layout/titlebar-actions";
+import { t, useLocale } from "@/lib/i18n";
 import { useCompactLayout } from "@/navigation/layout";
 import { useChatBrowse } from "./use-chat-browse";
 import { useWorkspaceActions } from "./use-workspace-actions";
@@ -49,6 +53,32 @@ export function ChatShell({
 
   const workspaceActions = useWorkspaceActions(workspaces, selectedWorkspaceId);
   const { savedFilter, setSavedFilter, archivedFilter, setArchivedFilter } = useChatBrowse();
+  const locale = useLocale();
+
+  // Beside a vertical native bar (open iPhone Duo), Saved and Archived move
+  // out of the left sidebar onto the right vertical bar. View switches swap to
+  // filled glyphs instead of `isSelected` (which fills a solid black disc).
+  const sectionTitlebarActions = useMemo<NativeBarAction[] | null>(() => {
+    void locale;
+    if (compact || appSection !== "chat") {
+      return null;
+    }
+    return [
+      {
+        id: "saved",
+        label: t("chat.saved"),
+        icon: iconMarkup(view === "saved" ? BookmarkFilledIcon : BookmarkIcon),
+        run: () => nav.toChatSaved(),
+      },
+      {
+        id: "archived",
+        label: t("common.archived"),
+        icon: iconMarkup(view === "archived" ? ArchiveFilledIcon : ArchiveIcon),
+        run: () => nav.toChatArchived(),
+      },
+    ];
+  }, [compact, appSection, view, nav, locale]);
+  useTitlebarActionsClaim(sectionTitlebarActions, { layer: "section" });
 
   // Wide layout unifies all search into the floating popover; if a URL lands
   // on `/chat/search` while wide (e.g. resizing from compact), hand off to the

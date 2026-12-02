@@ -3,23 +3,42 @@ import type { PageBarItem } from "@silverhand/client";
 import type { NativeBarAction } from "./native-page-bar";
 
 /*
- * A pane header's buttons, handed to the wide layout's native titlebar where
- * it carries them (beside a vertical tab bar, which leaves no titlebar row).
- * The pane on screen claims; the latest claim still standing shows.
+ * Wide-layout buttons handed to the native titlebar where it carries them
+ * (beside a vertical tab bar, which leaves no titlebar row). Section-level
+ * actions (e.g. Chats' Saved / Archived) compose ahead of the active pane
+ * header's own actions so opening Saved or Archived keeps both reachable.
  */
 
-type Claim = { items: PageBarItem[]; run: Map<string, () => void> };
+export type TitlebarActionLayer = "section" | "pane";
+
+type Claim = {
+  layer: TitlebarActionLayer;
+  items: PageBarItem[];
+  run: Map<string, () => void>;
+};
 
 const claims = new Map<symbol, Claim>();
 const listeners = new Set<() => void>();
 let shown: PageBarItem[] = [];
 
+function latestClaim(layer: TitlebarActionLayer): Claim | undefined {
+  let match: Claim | undefined;
+  for (const claim of claims.values()) {
+    if (claim.layer === layer) {
+      match = claim;
+    }
+  }
+  return match;
+}
+
 function publish(): void {
-  const latest = [...claims.values()].at(-1)?.items ?? [];
-  if (JSON.stringify(latest) === JSON.stringify(shown)) {
+  const section = latestClaim("section")?.items ?? [];
+  const pane = latestClaim("pane")?.items ?? [];
+  const next = [...section, ...pane];
+  if (JSON.stringify(next) === JSON.stringify(shown)) {
     return;
   }
-  shown = latest;
+  shown = next;
   for (const listener of listeners) {
     listener();
   }
@@ -37,11 +56,16 @@ export function useTitlebarActions(): PageBarItem[] {
 
 /** Runs the shown button `id`. */
 export function runTitlebarAction(id: string): void {
-  [...claims.values()].at(-1)?.run.get(id)?.();
+  const handler = latestClaim("pane")?.run.get(id) ?? latestClaim("section")?.run.get(id);
+  handler?.();
 }
 
-/** Claims the titlebar's buttons while `actions` is non-null. */
-export function useTitlebarActionsClaim(actions: readonly (NativeBarAction | null)[] | null): void {
+/** Claims titlebar buttons on `layer` while `actions` is non-null. */
+export function useTitlebarActionsClaim(
+  actions: readonly (NativeBarAction | null)[] | null,
+  options?: { layer?: TitlebarActionLayer },
+): void {
+  const layer = options?.layer ?? "pane";
   const [owner] = useState(() => Symbol("titlebar-actions"));
   const latest = useRef(actions);
   latest.current = actions;
@@ -62,11 +86,11 @@ export function useTitlebarActionsClaim(actions: readonly (NativeBarAction | nul
       );
     }
     claims.delete(owner);
-    claims.set(owner, { items: JSON.parse(serialized) as PageBarItem[], run });
+    claims.set(owner, { layer, items: JSON.parse(serialized) as PageBarItem[], run });
     publish();
     return () => {
       claims.delete(owner);
       publish();
     };
-  }, [owner, serialized]);
+  }, [owner, layer, serialized]);
 }

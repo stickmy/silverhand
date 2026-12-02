@@ -68,10 +68,7 @@
 :root[data-vertical-bar][data-layout="regular"][data-theme] [data-section-sheet] {
   border: 0;
 }
-/* Without a titlebar search, the sidebar's entries are one row. */
-:root[data-vertical-bar][data-layout="regular"] [data-sidebar-entries] {
-  display: flex;
-}
+/* Saved and Archived ride the vertical bar (`useTitlebarActionsClaim`). */
 :root[data-vertical-bar][data-layout="regular"] [data-sidebar-entry-list] {
   display: none;
 }

@@ -18,6 +18,17 @@ export const ArchiveIcon = createDrawnIcon("archive", ({ id }) => (
   </>
 ));
 
+/** Solid archive box matching `ArchiveIcon`'s silhouette, for active bar states. */
+export const ArchiveFilledIcon = createDrawnIcon("archive-filled", () => (
+  <g fill="currentColor" stroke="none">
+    <rect x="1.25" y="2" width="21.5" height="6" rx="2.25" />
+    <path
+      fillRule="evenodd"
+      d="M3 9.75H21V17.5A4.5 4.5 0 0 1 16.5 22H7.5A4.5 4.5 0 0 1 3 17.5ZM9.7 13H14.3A1.2 1.2 0 0 1 14.3 15.4H9.7A1.2 1.2 0 0 1 9.7 13Z"
+    />
+  </g>
+));
+
 /** The archive box with an arrow out of it. */
 export const UnarchiveIcon = createDrawnIcon("unarchive", ({ id }) => (
   <>

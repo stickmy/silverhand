@@ -239,7 +239,6 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
               </>
             ) : (
               <>
-                {native.active ? null : <TouchEntryRow {...props} />}
                 {native.active ? null : (
                   <div data-sidebar-entry-list className="mb-3 space-y-1">
                     <SidebarNavigationButton
@@ -340,7 +339,7 @@ function RecentActions(props: {
   const elsewhere = props.savedActive || props.archivedActive;
 
   return (
-    <div className="flex shrink-0 items-center">
+    <div data-sidebar-entry-list className="flex shrink-0 items-center">
       <AppDropdownMenu
         trigger={
           <Button
@@ -381,38 +380,6 @@ interface SidebarNavigationButtonProps {
   active: boolean | undefined;
   onClick: () => void;
   children: ReactNode;
-}
-
-/**
- * The open iPhone Duo (which carries Search on its vertical native bar) shows
- * Saved and Archived in one glass capsule at the top of the sidebar. Only
- * vertical-bar.css shows it, in place of the list of entries.
- */
-function TouchEntryRow(props: ChatSidebarProps): JSX.Element {
-  return (
-    <div data-sidebar-entries className="mb-3 hidden items-center gap-2 pl-2">
-      <div className="glass-surface flex h-11 shrink-0 items-center rounded-full px-0.5">
-        <button
-          type="button"
-          onClick={props.onSelectSaved}
-          aria-pressed={props.savedActive}
-          aria-label={t("chat.saved")}
-          className="grid size-9.5 place-items-center rounded-full text-text-secondary aria-pressed:bg-bg-nav-selected aria-pressed:text-text-nav-selected"
-        >
-          <BookmarkIcon className={cn("size-4.5", props.savedActive ? "fill-current" : "")} />
-        </button>
-        <button
-          type="button"
-          onClick={props.onSelectArchived}
-          aria-pressed={props.archivedActive}
-          aria-label={t("common.archived")}
-          className="grid size-9.5 place-items-center rounded-full text-text-secondary aria-pressed:bg-bg-nav-selected aria-pressed:text-text-nav-selected"
-        >
-          <ArchiveIcon className="size-4.5" />
-        </button>
-      </div>
-    </div>
-  );
 }
 
 function SidebarNavigationButton({
