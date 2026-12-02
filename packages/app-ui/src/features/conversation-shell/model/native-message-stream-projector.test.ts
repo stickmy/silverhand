@@ -296,4 +296,39 @@ describe("task activity clusters and event rows", () => {
       degradedMetaText: "Done",
     });
   });
+
+  it("projects onboarding system rows as collapsed Markdown cards with resolved refs", () => {
+    const msg = {
+      id: "onb1",
+      conversation_id: "c1",
+      thread_root_id: null,
+      from_kind: "system",
+      from_user_id: null,
+      from_agent_id: null,
+      content:
+        "You (<silverhand://agent/Doge>) have just been created.\nWrite guidance to `system_prompt.md` once <silverhand://human/shiki> answers.",
+      metadata: { subtype: "onboarding" },
+      created_at: 1_700_000_000_000,
+    } as unknown as MessageDto;
+
+    const row = projectSystemMessageRow(msg, {
+      agentsByName: new Map([
+        ["Doge", { id: "a_doge", name: "Doge", display_name: "Doge" } as any],
+      ]),
+      humansByName: new Map([
+        ["shiki", { id: "u_shiki", name: "shiki", display_name: "shiki" } as any],
+      ]),
+      channelsByName: new Map(),
+    });
+
+    expect(row.layout).toBe("info");
+    expect(row.collapsibleMarkdown).toMatchObject({
+      badgeLabel: t("messages.onboarding"),
+      previewLine: "You (@Doge) have just been created.",
+      markdown: msg.content,
+    });
+    expect(row.collapsibleMarkdown?.defaultExpanded).toBeUndefined();
+    expect(row.collapsibleMarkdown?.refs?.mentions?.Doge?.id).toBe("a_doge");
+    expect(row.collapsibleMarkdown?.refs?.mentions?.shiki?.id).toBe("u_shiki");
+  });
 });

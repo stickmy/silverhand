@@ -266,11 +266,34 @@ public struct StreamTaskEventLine: Codable, Equatable, Sendable {
   public let taskId: String?
 }
 
+public struct StreamCollapsibleMarkdown: Codable, Equatable, Sendable {
+  public let badgeLabel: String
+  public let previewLine: String
+  public let markdown: String
+  public let refs: StreamMessageRefs?
+  public let defaultExpanded: Bool?
+
+  public init(
+    badgeLabel: String,
+    previewLine: String,
+    markdown: String,
+    refs: StreamMessageRefs? = nil,
+    defaultExpanded: Bool? = nil
+  ) {
+    self.badgeLabel = badgeLabel
+    self.previewLine = previewLine
+    self.markdown = markdown
+    self.refs = refs
+    self.defaultExpanded = defaultExpanded
+  }
+}
+
 public struct StreamSystemRowData: Codable, Equatable, Sendable {
   public let layout: String // "inline" | "info"
   public let segments: [StreamSystemSegment]
   public let timeLabel: String?
   public let taskEvent: StreamTaskEventLine?
+  public let collapsibleMarkdown: StreamCollapsibleMarkdown?
 }
 
 public struct StreamActivityClusterData: Codable, Equatable, Sendable {

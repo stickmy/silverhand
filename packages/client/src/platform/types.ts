@@ -929,11 +929,20 @@ export interface StreamTaskEventLine {
   taskId?: string;
 }
 
+export interface StreamCollapsibleMarkdown {
+  badgeLabel: string;
+  previewLine: string;
+  markdown: string;
+  refs?: StreamMessageRefs;
+  defaultExpanded?: boolean;
+}
+
 export interface StreamSystemRowData {
   layout: "inline" | "info";
   segments: StreamSystemSegment[];
   timeLabel?: string;
   taskEvent?: StreamTaskEventLine;
+  collapsibleMarkdown?: StreamCollapsibleMarkdown;
 }
 
 export interface StreamActivityClusterData {

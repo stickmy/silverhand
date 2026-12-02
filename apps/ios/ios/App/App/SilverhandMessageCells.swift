@@ -244,7 +244,7 @@ final class MessageRowCell: UICollectionViewCell {
       var mermaidIndex = 0
       for block in blocks {
         blocksStack.addArrangedSubview(
-          makeBlockView(
+          Self.makeBlockView(
             block,
             palette: palette,
             isOwnBubble: isOwn,
@@ -348,7 +348,7 @@ final class MessageRowCell: UICollectionViewCell {
     }
   }
 
-  private func makeBlockView(
+  static func makeBlockView(
     _ block: ParsedMessageBlock,
     palette: ResolvedStreamPalette,
     isOwnBubble: Bool,
@@ -429,7 +429,7 @@ final class MessageRowCell: UICollectionViewCell {
         marker.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         let body = UIStackView(arrangedSubviews: item.blocks.map {
-          makeBlockView($0, palette: palette, isOwnBubble: isOwnBubble, mermaidIndex: &mermaidIndex, callbacks: callbacks)
+          Self.makeBlockView($0, palette: palette, isOwnBubble: isOwnBubble, mermaidIndex: &mermaidIndex, callbacks: callbacks)
         })
         body.axis = .vertical
         body.spacing = 4
@@ -667,7 +667,7 @@ final class TaskEventLineView: UIView {
   }
 }
 
-/// Inline or info-card system message row.
+/// Inline, info-card, or collapsible Markdown system message row.
 final class SystemRowCell: UICollectionViewCell {
   static let reuseId = "SystemRowCell"
 
@@ -675,10 +675,16 @@ final class SystemRowCell: UICollectionViewCell {
   private let contentStack = UIStackView()
   private let textView = TappableRichTextView()
   private var leadingConstraint: NSLayoutConstraint!
+  private var stackTop: NSLayoutConstraint!
+  private var stackBottom: NSLayoutConstraint!
+  private var stackLeading: NSLayoutConstraint!
+  private var stackTrailing: NSLayoutConstraint!
+  private var onToggleExpand: (() -> Void)?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    card.layer.cornerRadius = 8
+    card.layer.cornerRadius = 10
+    card.layer.cornerCurve = .continuous
     card.translatesAutoresizingMaskIntoConstraints = false
     contentStack.axis = .vertical
     contentStack.spacing = 0
@@ -687,15 +693,20 @@ final class SystemRowCell: UICollectionViewCell {
     contentView.addSubview(card)
 
     leadingConstraint = card.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 56)
+    stackTop = contentStack.topAnchor.constraint(equalTo: card.topAnchor, constant: 4)
+    stackLeading = contentStack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 8)
+    stackTrailing = contentStack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -8)
+    stackBottom = contentStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -4)
+
     NSLayoutConstraint.activate([
       leadingConstraint,
-      card.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 3),
+      card.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
       card.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-      card.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -3),
-      contentStack.topAnchor.constraint(equalTo: card.topAnchor, constant: 4),
-      contentStack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 8),
-      contentStack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -8),
-      contentStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -4),
+      card.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4),
+      stackTop,
+      stackLeading,
+      stackTrailing,
+      stackBottom,
     ])
   }
 
@@ -703,17 +714,144 @@ final class SystemRowCell: UICollectionViewCell {
 
   override func prepareForReuse() {
     super.prepareForReuse()
+    onToggleExpand = nil
     contentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
   }
 
   func configure(
     row: StreamSystemRowData,
     palette: ResolvedStreamPalette,
-    onAction: @escaping (String, String) -> Void
+    isExpanded: Bool,
+    onToggleExpand: @escaping () -> Void,
+    onAction: @escaping (String, String) -> Void,
+    onTapRef: @escaping (String, String) -> Void,
+    onCopyCode: @escaping (String) -> Void
   ) {
     contentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    self.onToggleExpand = onToggleExpand
+
+    if let cardData = row.collapsibleMarkdown {
+      leadingConstraint.constant = 16
+      stackTop.constant = 10
+      stackBottom.constant = -10
+      stackLeading.constant = 12
+      stackTrailing.constant = -12
+      contentStack.spacing = 6
+      card.backgroundColor = palette.dark
+        ? UIColor.white.withAlphaComponent(0.05)
+        : UIColor.black.withAlphaComponent(0.035)
+      card.layer.borderWidth = 0
+
+      let headerTap = UIControl()
+      headerTap.addTarget(self, action: #selector(handleToggleTap), for: .touchUpInside)
+
+      let chevronConfig = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+      let chevron = UIImageView(
+        image: UIImage(
+          systemName: isExpanded ? "chevron.down" : "chevron.right",
+          withConfiguration: chevronConfig
+        )
+      )
+      chevron.tintColor = palette.textMuted.withAlphaComponent(0.65)
+      chevron.setContentHuggingPriority(.required, for: .horizontal)
+      chevron.isUserInteractionEnabled = false
+
+      let badge = UILabel()
+      badge.attributedText = NSAttributedString(
+        string: cardData.badgeLabel.uppercased(),
+        attributes: [
+          .font: UIFont.systemFont(ofSize: 11, weight: .semibold),
+          .foregroundColor: palette.accent,
+          .kern: 0.6,
+        ]
+      )
+      badge.isUserInteractionEnabled = false
+
+      let headerRow = UIStackView(arrangedSubviews: [chevron, badge, UIView()])
+      headerRow.axis = .horizontal
+      headerRow.alignment = .center
+      headerRow.spacing = 6
+      headerRow.isUserInteractionEnabled = false
+      headerRow.translatesAutoresizingMaskIntoConstraints = false
+      headerTap.addSubview(headerRow)
+      NSLayoutConstraint.activate([
+        headerRow.topAnchor.constraint(equalTo: headerTap.topAnchor),
+        headerRow.leadingAnchor.constraint(equalTo: headerTap.leadingAnchor),
+        headerRow.trailingAnchor.constraint(equalTo: headerTap.trailingAnchor),
+        headerRow.bottomAnchor.constraint(equalTo: headerTap.bottomAnchor),
+      ])
+      contentStack.addArrangedSubview(headerTap)
+
+      if isExpanded {
+        let blocks = MessageMarkdownEngine.parse(
+          content: cardData.markdown,
+          refs: cardData.refs ?? StreamMessageRefs(),
+          resolveTasks: true
+        )
+        let bodyStack = UIStackView()
+        bodyStack.axis = .vertical
+        bodyStack.spacing = 6
+        var mermaidIdx = 0
+        let callbacks = MessageCellCallbacks(
+          onTapRef: onTapRef,
+          onTapAttachment: { _ in },
+          onTapReaction: { _ in },
+          onTapLinkedTask: { taskId in onAction("task", taskId) },
+          onTapLinkedTaskStatus: { _, _ in },
+          onTapOption: { _ in },
+          onSubmitOptions: { _, _ in },
+          onWithdrawAnswer: {},
+          onOptionsDraftChange: { _ in },
+          onTapThreadSummary: { _, _ in },
+          onCopyCode: onCopyCode,
+          onPreviewMermaidImage: { _, _ in },
+          isMermaidShowingSource: { _ in false },
+          onToggleMermaidSource: { _, _ in },
+          onToggleImageStackExpanded: { _ in },
+          onInvalidateLayout: {}
+        )
+        for block in blocks {
+          let view = MessageRowCell.makeBlockView(
+            block,
+            palette: palette,
+            isOwnBubble: false,
+            mermaidIndex: &mermaidIdx,
+            callbacks: callbacks
+          )
+          bodyStack.addArrangedSubview(view)
+        }
+        contentStack.addArrangedSubview(bodyStack)
+      } else {
+        let previewTap = UIControl()
+        previewTap.addTarget(self, action: #selector(handleToggleTap), for: .touchUpInside)
+
+        let preview = UILabel()
+        preview.text = cardData.previewLine
+        preview.font = .systemFont(ofSize: 13.5, weight: .regular)
+        preview.textColor = palette.textMuted
+        preview.numberOfLines = 1
+        preview.lineBreakMode = .byTruncatingTail
+        preview.isUserInteractionEnabled = false
+        preview.translatesAutoresizingMaskIntoConstraints = false
+        previewTap.addSubview(preview)
+        NSLayoutConstraint.activate([
+          preview.topAnchor.constraint(equalTo: previewTap.topAnchor),
+          preview.leadingAnchor.constraint(equalTo: previewTap.leadingAnchor),
+          preview.trailingAnchor.constraint(equalTo: previewTap.trailingAnchor),
+          preview.bottomAnchor.constraint(equalTo: previewTap.bottomAnchor),
+        ])
+        contentStack.addArrangedSubview(previewTap)
+      }
+      return
+    }
+
     let isInfo = row.layout == "info"
     leadingConstraint.constant = isInfo ? 14 : 56
+    stackTop.constant = 4
+    stackBottom.constant = -4
+    stackLeading.constant = 8
+    stackTrailing.constant = -8
+    contentStack.spacing = 0
     card.backgroundColor = isInfo ? palette.elevated : .clear
     card.layer.borderWidth = isInfo ? (1 / UIScreen.main.scale) : 0
     card.layer.borderColor = palette.border.cgColor
@@ -729,6 +867,10 @@ final class SystemRowCell: UICollectionViewCell {
     textView.attributedText = Self.buildAttributed(row: row, palette: palette)
     textView.onTapRef = onAction
     contentStack.addArrangedSubview(textView)
+  }
+
+  @objc private func handleToggleTap() {
+    onToggleExpand?()
   }
 
   static func buildAttributed(row: StreamSystemRowData, palette: ResolvedStreamPalette) -> NSAttributedString {

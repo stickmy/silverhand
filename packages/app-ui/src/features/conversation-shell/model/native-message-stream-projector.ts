@@ -517,10 +517,45 @@ function taskEventVerbLabel(
   }
 }
 
+function firstPreviewLine(
+  markdown: string,
+  refs?: {
+    agentsByName?: Map<string, AgentDto>;
+    humansByName?: Map<string, UserDto>;
+  },
+): string {
+  const firstRaw =
+    markdown
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? "";
+  // Resolve canonical `<silverhand://...>` references in the collapsed preview
+  // so raw URI syntax does not leak into the 1-line summary.
+  const readable = firstRaw.replace(/<silverhand:\/\/([^<>\s]+)>/g, (match, tail: string) => {
+    const canonical = parseReference(`silverhand://${tail}`);
+    if (canonical) {
+      const resolved =
+        refs?.agentsByName?.get(canonical.handle) ?? refs?.humansByName?.get(canonical.handle);
+      return `@${resolved?.display_name || resolved?.name || canonical.handle}`;
+    }
+    const loc = parseLocator(`silverhand://${tail}`);
+    if (loc) {
+      return formatLocatorLabel(loc);
+    }
+    return match;
+  });
+  return plainTextFromMarkdown(readable) || readable;
+}
+
 export function projectSystemMessageRow(
   message: MessageDto,
   deps?: {
+    agentsByName?: Map<string, AgentDto>;
+    humansByName?: Map<string, UserDto>;
+    channelsByName?: Map<string, ChannelReference | null>;
+    conversationRefsById?: Map<string, WorkspaceChannelReference>;
     taskRefsByNumber?: Map<number, ResolvedTaskRef>;
+    locatorsByHref?: ReadonlyMap<string, StreamLocatorRef>;
     userResolver?: UserNameResolver;
   },
 ): StreamSystemRowData {
@@ -744,10 +779,67 @@ export function projectSystemMessageRow(
       sub === "mention_cc" ||
       sub === "onboarding"
     ) {
+      let badgeLabel: string;
+      let markdown = message.content;
+      let defaultExpanded = false;
+
+      if (sub === "onboarding") {
+        badgeLabel = t("messages.onboarding");
+      } else if (sub === "child_context") {
+        badgeLabel = t("messages.inherited");
+        if (meta && typeof meta.summary === "string" && meta.summary.trim().length > 0) {
+          markdown = meta.summary;
+        }
+      } else if (sub === "channel_context") {
+        badgeLabel = t("messages.spawnedFrom");
+      } else if (sub === "thread_anchor") {
+        badgeLabel = t("messages.quoted");
+        defaultExpanded = true;
+        if (
+          meta &&
+          typeof meta.quoted_content === "string" &&
+          meta.quoted_content.trim().length > 0
+        ) {
+          markdown = meta.quoted_content;
+        }
+      } else {
+        badgeLabel = t("messages.mentioned", { author: "" }).trim();
+        if (
+          meta &&
+          typeof meta.source_message_content === "string" &&
+          meta.source_message_content.trim().length > 0
+        ) {
+          markdown = meta.source_message_content;
+        }
+      }
+
+      const refs =
+        deps?.agentsByName && deps.humansByName && deps.channelsByName
+          ? buildMessageRefs(markdown, {
+              agentsByName: deps.agentsByName,
+              humansByName: deps.humansByName,
+              channelsByName: deps.channelsByName,
+              conversationRefsById: deps.conversationRefsById,
+              taskRefsByNumber: deps.taskRefsByNumber,
+              locatorsByHref: deps.locatorsByHref,
+            })
+          : undefined;
+      const previewLine = firstPreviewLine(markdown, {
+        agentsByName: deps?.agentsByName,
+        humansByName: deps?.humansByName,
+      });
+
       return {
         layout: "info",
         timeLabel,
-        segments: [{ text: message.content, tone: "primary" }],
+        segments: [{ text: previewLine, tone: "muted" }],
+        collapsibleMarkdown: {
+          badgeLabel,
+          previewLine,
+          markdown,
+          refs,
+          defaultExpanded: defaultExpanded || undefined,
+        },
       };
     }
   }
@@ -791,7 +883,12 @@ function projectSingleMessage(
       return null;
     }
     const sys = projectSystemMessageRow(msg, {
+      agentsByName: input.agentsByName,
+      humansByName: input.humansByName,
+      channelsByName: input.channelsByName,
+      conversationRefsById: input.conversationRefsById,
       taskRefsByNumber: input.taskRefsByNumber,
+      locatorsByHref: input.locatorsByHref,
       userResolver: input.userResolver,
     });
     const rowHash = JSON.stringify(sys);

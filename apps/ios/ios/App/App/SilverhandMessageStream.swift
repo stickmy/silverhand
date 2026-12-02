@@ -50,6 +50,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   private var blocked = false
   private var isInitialMount = true
   private var expandedImageMessages = Set<String>()
+  private var systemRowExpanded = [String: Bool]()
   private var mermaidSourceBlocks = Set<String>()
   private var optionsDrafts: [String: MessageOptionsDraft] = [:]
 
@@ -281,9 +282,38 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
           for: indexPath
         ) as! SystemRowCell
         if let sys = row.systemRow {
-          cell.configure(row: sys, palette: palette) { [weak self] kind, id in
-            self?.emitSystemAction(kind: kind, id: id)
-          }
+          let rowId = row.id
+          let defaultExpanded = sys.collapsibleMarkdown?.defaultExpanded ?? false
+          let isExpanded = self.systemRowExpanded[rowId] ?? defaultExpanded
+          cell.configure(
+            row: sys,
+            palette: palette,
+            isExpanded: isExpanded,
+            onToggleExpand: { [weak self] in
+              guard let self else { return }
+              let current = self.systemRowExpanded[rowId] ?? defaultExpanded
+              self.systemRowExpanded[rowId] = !current
+              var snap = self.dataSource.snapshot()
+              if snap.indexOfItem(rowId) != nil {
+                snap.reconfigureItems([rowId])
+                UIView.performWithoutAnimation {
+                  self.dataSource.apply(snap, animatingDifferences: false)
+                  self.collectionView.layoutIfNeeded()
+                }
+              }
+            },
+            onAction: { [weak self] kind, id in
+              self?.emitSystemAction(kind: kind, id: id)
+            },
+            onTapRef: { [weak self] refKind, id in
+              guard let self else { return }
+              self.onEvent?(["kind": "tapRef", "key": self.store.key, "refKind": refKind, "id": id])
+            },
+            onCopyCode: { [weak self] text in
+              guard let self else { return }
+              self.onEvent?(["kind": "copyCode", "key": self.store.key, "text": text])
+            }
+          )
         }
         return cell
 
@@ -849,6 +879,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     if let removes = patch.removes, !removes.isEmpty {
       for id in removes {
         expandedImageMessages.remove(id)
+        systemRowExpanded.removeValue(forKey: id)
         optionsDrafts.removeValue(forKey: id)
         mermaidSourceBlocks = mermaidSourceBlocks.filter { !$0.hasPrefix("\(id)#") }
       }
