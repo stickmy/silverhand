@@ -504,8 +504,12 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
     void appearance.theme;
     void locale;
     let scrollCommand = pendingScroll ?? undefined;
-    if (!scrollCommand && appliedAnchorKeyRef.current !== streamKey && rows.length > 0) {
-      appliedAnchorKeyRef.current = streamKey;
+    if (
+      !scrollCommand &&
+      appliedAnchorKeyRef.current !== streamKey &&
+      !isLoading &&
+      items.length > 0
+    ) {
       if (initialAnchor?.kind === "key" && rowIdsRef.current.has(initialAnchor.key)) {
         scrollCommand = {
           kind: "row",
@@ -514,7 +518,12 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
           animated: false,
           flash: flashedMessageId === initialAnchor.key,
         };
+      } else if (isAtTail) {
+        scrollCommand = { kind: "bottom", animated: false };
       }
+    }
+    if (scrollCommand) {
+      appliedAnchorKeyRef.current = streamKey;
     }
 
     const chrome: MessageStreamChrome = {
@@ -554,6 +563,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
     streamKey,
     leadingMessage,
     rows,
+    items.length,
     pendingScroll,
     hasMoreBefore,
     isFetchingEarlier,
