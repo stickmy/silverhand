@@ -406,10 +406,11 @@ final class PageAccessory: UIView, UIDragInteractionDelegate, UIDropInteractionD
     updateTabs(shown.tabs, add: shown.add, enabled: shown.enabled)
   }
 
-  /// An edge swipe hides the accessory behind an image of it.
+  /// The swipe snapshot covers the live tabs. Changing layer opacity here can
+  /// leave glass buttons without a backdrop when the channel reappears.
   @MainActor
   func setSwipeHidden(_ hidden: Bool) {
-    layer.opacity = hidden ? 0 : 1
+    isHidden = hidden
     if hidden {
       glassStale = true
     } else if glassStale {
@@ -490,7 +491,7 @@ final class PageAccessory: UIView, UIDragInteractionDelegate, UIDropInteractionD
     if !glassStale, let shown, shown.tabs == tabs, shown.add == add, shown.enabled == enabled {
       return
     }
-    glassStale = layer.opacity == 0
+    glassStale = isHidden
     let selectionMoved =
       shown?.tabs.firstIndex { $0.item.selected } != tabs.firstIndex { $0.item.selected }
     shown = (tabs, add, enabled)

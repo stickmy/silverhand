@@ -284,6 +284,7 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     }
     if swiping.isEmpty {
       swiping = images(of: stack)
+      guard !swiping.isEmpty else { return }
       stack.navigationBar.layer.opacity = 0
       pageBar.accessory.setSwipeHidden(true)
     }
