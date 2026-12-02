@@ -19,7 +19,7 @@
     {
       "epoch": 71,
       "firstStep": 100,
-      "lastStep": 108,
+      "lastStep": 109,
       "released": false
     }
   ],
@@ -29,8 +29,8 @@
     "packages/shared/src/conversation-title.ts": "5b8f0b3766618373619ea589e632d566e9a43e469d821de4298da76f1bb3b680",
     "packages/shared/src/db/baseline-schema.ts": "7e5b7e9a0aca9b79fa433dca341d68ef4f761c5a545069c6005a4519851130e6",
     "packages/shared/src/db/migration-contracts/task-title-v96.ts": "98b0881301cb959962489178aefca16aa4228c786f03b0b849a654d58504d583",
-    "packages/shared/src/db/migrations.ts": "6d1f7e9919d9b2b82d8746af9ea6a5e16d53e7117d42e65eb08af40fea867419",
-    "packages/shared/src/db/schema-epochs.ts": "b2921b8a90088c4ba1e6a08685ba321c79ea573594bdf05669c07e911e05933b",
+    "packages/shared/src/db/migrations.ts": "257a5520fabda28322c5aa86538ba2508b9fdde2bffb8b67b487c99bc95931eb",
+    "packages/shared/src/db/schema-epochs.ts": "3d5f774966c55dc33664d8a792227f97c8e56a50a6fe0355d1ab6563c6ca3d24",
     "packages/shared/src/display-name-charset.ts": "9d5b574480b3956f37d53bba816b7bff6d3e3edfc861e58c32b896a919f2f8ba",
     "packages/shared/src/unicode-case-fold.ts": "b5cb75d46582dc93b640434ad78fe8f0a741e5e1aa183adbb27368ce2aceb120",
     "packages/shared/src/unicode-name-charset.ts": "bbcda81d89d738fdfe6a9ff0dd4dad633a79a84cd8f82e203753910196967879",
@@ -490,6 +490,13 @@
       "version": 108,
       "name": "agent_env_vars",
       "up": "\n      CREATE TABLE agent_env_vars (\n        agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,\n        position INTEGER NOT NULL,\n        name     TEXT NOT NULL,\n        value    TEXT NOT NULL,\n        PRIMARY KEY (agent_id, name),\n        UNIQUE (agent_id, position)\n      );\n    ",
+      "foreignKeyEscape": false,
+      "precondition": false
+    },
+    {
+      "version": 109,
+      "name": "message_search_candidates",
+      "up": "\n      CREATE TABLE message_search_keys (\n        docid INTEGER PRIMARY KEY,\n        message_id TEXT NOT NULL UNIQUE\n      );\n      CREATE VIRTUAL TABLE message_search_grams USING fts5(\n        grams, content='', detail=none, columnsize=0, tokenize='trigram'\n      );\n      INSERT INTO message_search_keys(docid, message_id) SELECT rowid, id FROM messages WHERE id IS NOT NULL;\n      INSERT INTO message_search_grams(rowid, grams) SELECT rowid, hex(lower(content)) FROM messages WHERE id IS NOT NULL;\n      CREATE TRIGGER messages_search_insert AFTER INSERT ON messages WHEN NEW.id IS NOT NULL BEGIN\n        INSERT INTO message_search_keys(message_id) VALUES (NEW.id);\n        INSERT INTO message_search_grams(rowid, grams)\n          VALUES ((SELECT docid FROM message_search_keys WHERE message_id=NEW.id), hex(lower(NEW.content)));\n      END;\n      CREATE TRIGGER messages_search_delete BEFORE DELETE ON messages BEGIN\n        INSERT INTO message_search_grams(message_search_grams, rowid, grams)\n          SELECT 'delete', docid, hex(lower(OLD.content)) FROM message_search_keys WHERE message_id=OLD.id;\n        DELETE FROM message_search_keys WHERE message_id=OLD.id;\n      END;\n      CREATE TRIGGER messages_search_update AFTER UPDATE OF id, content ON messages\n      WHEN OLD.content IS NOT NEW.content OR OLD.id IS NOT NEW.id BEGIN\n        INSERT INTO message_search_grams(message_search_grams, rowid, grams)\n          SELECT 'delete', docid, hex(lower(OLD.content)) FROM message_search_keys WHERE message_id=OLD.id;\n        DELETE FROM message_search_keys WHERE message_id=OLD.id;\n        INSERT INTO message_search_keys(message_id) SELECT NEW.id WHERE NEW.id IS NOT NULL;\n        INSERT INTO message_search_grams(rowid, grams)\n          SELECT docid, hex(lower(NEW.content)) FROM message_search_keys WHERE message_id=NEW.id;\n      END;\n      CREATE INDEX idx_messages_search_recency ON messages(created_at DESC, seq DESC, id DESC);\n    ",
       "foreignKeyEscape": false,
       "precondition": false
     }

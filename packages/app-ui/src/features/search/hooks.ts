@@ -124,9 +124,9 @@ export function useMessageSearch(filters: SearchFilters, options?: { enabled?: b
     queryKey: [...searchKey, filters] as const,
     enabled,
     staleTime: 5_000,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const qs = buildSearchParams(filters);
-      const response = await api<SearchDto>(`${apiPaths.search}?${qs}`);
+      const response = await api<SearchDto>(`${apiPaths.search}?${qs}`, { signal });
       return filters.include_identities ? SearchWithIdentitiesDtoSchema.parse(response) : response;
     },
   });

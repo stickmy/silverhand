@@ -216,6 +216,24 @@ pub fn fold_case_only(raw: &str) -> String {
     folded
 }
 
+/// Non-ASCII source scalars whose full fold could contribute to a substring
+/// match. At either end the match can start or finish inside an expanded fold.
+pub fn exceptional_search_scalars(needle: &str) -> impl Iterator<Item = char> + '_ {
+    pinned_unicode::CASE_FOLD
+        .iter()
+        .filter_map(move |&(source, replacement)| {
+            if source.is_ascii() {
+                return None;
+            }
+            let overlaps = needle.contains(replacement)
+                || replacement.contains(needle)
+                || replacement.char_indices().skip(1).any(|(at, _)| {
+                    needle.starts_with(&replacement[at..]) || needle.ends_with(&replacement[..at])
+                });
+            overlaps.then_some(source)
+        })
+}
+
 /// Whether a persisted/display name is already in NFC.
 ///
 /// Address decoders use this check without importing a second normalization engine

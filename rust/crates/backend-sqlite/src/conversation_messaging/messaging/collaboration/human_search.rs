@@ -79,47 +79,49 @@ const SELECT_CONVERSATIONS: &str = concat!(
      updated_at DESC,conversation_id ASC LIMIT ?"
 );
 
-macro_rules! message_candidates {
-    () => {
+macro_rules! message_page {
+    ($source:literal, $order:literal) => {
         concat!(
             "WITH p(viewer,needle,has_text,workspace,has_workspace,conversation,has_conversation,\
-             stream,thread_root,sender_kind,sender_id,has_sender,from_mode,from_value,to_mode,\
-             to_value) AS (SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?), candidates AS \
-             (SELECT ",
-            human_participation_source!("c", "p.viewer"),
-            " AS source_viewer,m.id AS message_id,m.conversation_id AS \
-             message_conversation_id,m.from_kind,m.from_agent_id,m.from_user_id,m.author_id,\
-             m.client_message_id,m.author_name,m.author_display_name,m.content,m.metadata,m.seq,m.created_at AS \
-             message_created_at,m.thread_root_id,c.id AS conversation_id,c.placement_kind,\
-             c.roster_policy,c.title,c.workspace_id AS conversation_workspace_id,\
-             c.created_at AS conversation_created_at,w.id AS joined_workspace_id,w.name AS \
-             workspace_name,w.owner_agent_id AS workspace_owner_agent_id FROM p JOIN \
-             messages m JOIN conversations c ON c.id=m.conversation_id LEFT JOIN workspaces w ON \
-             w.id=c.workspace_id WHERE (p.has_text=0 OR m.content LIKE p.needle ESCAPE '\\') AND \
-             (p.has_workspace=0 OR c.workspace_id=p.workspace) AND (p.has_conversation=0 OR \
-             c.id=p.conversation) AND (p.stream='all' OR (p.stream='mainline' AND \
-             m.thread_root_id IS NULL) OR (p.stream='thread' AND m.thread_root_id=p.thread_root)) \
-             AND (p.has_sender=0 OR (m.from_kind=p.sender_kind AND m.author_id=p.sender_id)) AND \
-             (p.from_mode=0 OR (p.from_mode=1 AND m.created_at>=p.from_value)) AND \
-             (p.to_mode!=1 OR m.created_at<=p.to_value)) "
+             stream,thread_root,sender_kind,sender_id,has_sender,from_mode,from_value,to_mode,to_value) \
+             AS (SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?), visible AS MATERIALIZED (\
+             SELECT c.id AS cid, ", human_participation_source!("c", "p.viewer"),
+            " AS source_viewer FROM p CROSS JOIN conversations c WHERE \
+             (p.has_workspace=0 OR c.workspace_id=p.workspace) AND \
+             (p.has_conversation=0 OR c.id=p.conversation)), matches AS MATERIALIZED (\
+             SELECT m.rowid AS rid,m.created_at AS stamp,m.seq AS sequence,m.id AS mid,\
+             m.conversation_id AS page_sort_cid,v.source_viewer FROM p CROSS JOIN ", $source,
+            " WHERE v.source_viewer IS NOT NULL AND (p.has_text=0 OR m.content LIKE p.needle ESCAPE '\\') \
+             AND (p.stream='all' OR (p.stream='mainline' AND m.thread_root_id IS NULL) OR \
+             (p.stream='thread' AND m.thread_root_id=p.thread_root)) AND (p.has_sender=0 OR \
+             (m.from_kind=p.sender_kind AND m.author_id=p.sender_id)) AND (p.from_mode=0 OR \
+             (p.from_mode=1 AND m.created_at>=p.from_value)) AND (p.to_mode!=1 OR m.created_at<=p.to_value)), \
+             page AS (SELECT * FROM matches ORDER BY ", $order, " LIMIT ?17) \
+             SELECT page.source_viewer,(SELECT count(*) FROM matches) AS total,m.id AS message_id,\
+             m.conversation_id AS message_conversation_id,m.from_kind,m.from_agent_id,m.from_user_id,\
+             m.author_id,m.client_message_id,m.author_name,m.author_display_name,m.content,m.metadata,\
+             m.seq,m.created_at AS message_created_at,m.thread_root_id,c.id AS conversation_id,\
+             c.placement_kind,c.roster_policy,c.title,c.workspace_id AS conversation_workspace_id,\
+             c.created_at AS conversation_created_at,w.id AS joined_workspace_id,w.name AS workspace_name,\
+             w.owner_agent_id AS workspace_owner_agent_id FROM page JOIN messages m ON m.rowid=page.rid \
+             JOIN conversations c ON c.id=m.conversation_id LEFT JOIN workspaces w ON w.id=c.workspace_id \
+             ORDER BY ", $order
         )
     };
 }
 
-const COUNT_MESSAGES: &str = concat!(
-    message_candidates!(),
-    "SELECT COUNT(*) AS total,MIN(source_viewer) AS min_source_viewer,MAX(source_viewer) AS \
-     max_source_viewer FROM candidates WHERE source_viewer IS NOT NULL"
-);
-const SELECT_MESSAGES_RECENCY: &str = concat!(
-    message_candidates!(),
-    "SELECT * FROM candidates WHERE source_viewer IS NOT NULL ORDER BY message_created_at DESC,\
-     seq DESC,conversation_id ASC,message_id ASC LIMIT ?"
-);
-const SELECT_MESSAGES_SEQUENCE: &str = concat!(
-    message_candidates!(),
-    "SELECT * FROM candidates WHERE source_viewer IS NOT NULL ORDER BY seq ASC LIMIT ?"
-);
+macro_rules! message_queries {
+    ($order:literal) => {
+        [
+            message_page!("visible v CROSS JOIN messages m ON m.conversation_id=v.cid", $order),
+            message_page!("json_each(?18) ids CROSS JOIN messages m ON m.id=ids.value JOIN visible v ON v.cid=m.conversation_id", $order),
+        ]
+    };
+}
+const MESSAGES_RECENCY: [&str; 2] =
+    message_queries!("stamp DESC,sequence DESC,page_sort_cid ASC,mid ASC");
+const MESSAGES_SEQUENCE: [&str; 2] = message_queries!("sequence ASC");
+
 const SELECT_THREAD_ANCHOR: &str =
     "SELECT id,conversation_id,thread_root_id FROM messages WHERE id=?";
 
@@ -224,9 +226,8 @@ impl SqliteHumanSearchRead {
             } else {
                 Vec::new()
             };
-            let (count_viewer, total) = count_messages(&mut tx, viewer, &effective).await?;
-            let messages = load_messages(&mut tx, viewer, &effective).await?;
-            let count = HumanSearchMessageCountFact::counted(count_viewer, effective, total)
+            let (messages, total) = load_messages(&mut tx, viewer, &effective).await?;
+            let count = HumanSearchMessageCountFact::counted(viewer.clone(), effective, total)
                 .map_err(HumanSearchStoreError::Projection)?;
             (workspaces, conversations, messages, count)
         } else {
@@ -478,47 +479,6 @@ async fn load_conversations(
 
 #[tracing::instrument(
     target = "silverhand::diagnostics",
-    name = "search.message_count",
-    skip_all,
-    fields(
-        elapsed_ms = tracing::field::Empty,
-        outcome = tracing::field::Empty,
-        operation_finished = tracing::field::Empty,
-    )
-)]
-async fn count_messages(
-    tx: &mut Transaction<'_, Sqlite>,
-    viewer: &UserId,
-    query: &HumanSearchQuery,
-) -> Result<(UserId, i64), HumanSearchStoreError> {
-    let observation = silverhand_backend_observability::Operation::current();
-    let result = async {
-        let row = statement(
-            "search.message_count",
-            "select",
-            bind_message_query(sqlx::query(COUNT_MESSAGES), viewer, query, false)
-                .fetch_one(&mut **tx),
-        )
-        .await?;
-        let total: i64 = row.try_get("total")?;
-        let minimum: Option<String> = row.try_get("min_source_viewer")?;
-        let maximum: Option<String> = row.try_get("max_source_viewer")?;
-        let source = match (minimum, maximum) {
-            (None, None) if total == 0 => viewer.clone(),
-            (Some(minimum), Some(maximum)) if minimum == maximum => {
-                UserId::parse(minimum).map_err(|_| field("message_count.source_viewer"))?
-            }
-            _ => return Err(field("message_count.source_viewer")),
-        };
-        Ok((source, total))
-    }
-    .await;
-    observation.finish(&result);
-    result
-}
-
-#[tracing::instrument(
-    target = "silverhand::diagnostics",
     name = "search.messages",
     skip_all,
     fields(
@@ -531,19 +491,25 @@ async fn load_messages(
     tx: &mut Transaction<'_, Sqlite>,
     viewer: &UserId,
     query: &HumanSearchQuery,
-) -> Result<Vec<SelectedHumanSearchMessage>, HumanSearchStoreError> {
+) -> Result<(Vec<SelectedHumanSearchMessage>, i64), HumanSearchStoreError> {
     let observation = silverhand_backend_observability::Operation::current();
     let result = async {
-        let sql = match query.order() {
-            HumanSearchOrder::RecencyDesc => SELECT_MESSAGES_RECENCY,
-            HumanSearchOrder::SequenceAsc => SELECT_MESSAGES_SEQUENCE,
+        let ids = super::search_candidates::candidate_ids(tx, query.text().as_str(), false).await?;
+        let statements = match query.order() {
+            HumanSearchOrder::RecencyDesc => MESSAGES_RECENCY,
+            HumanSearchOrder::SequenceAsc => MESSAGES_SEQUENCE,
         };
-        let rows = statement(
-            "search.messages",
-            "select",
-            bind_message_query(sqlx::query(sql), viewer, query, true).fetch_all(&mut **tx),
-        )
-        .await?;
+        let sql = statements[usize::from(ids.is_some())];
+        let mut request = bind_message_query(sqlx::query(sql), viewer, query);
+        if let Some(ids) = ids {
+            request = request.bind(ids);
+        }
+        let rows = statement("search.messages", "select", request.fetch_all(&mut **tx)).await?;
+        let total = rows
+            .first()
+            .map(|row| row.try_get("total"))
+            .transpose()?
+            .unwrap_or(0);
         // Decode every selected row before the set-shaped live-author lookup.
         let raw = rows
             .iter()
@@ -553,10 +519,12 @@ async fn load_messages(
         let authors = resolve_authors(tx, &evidence)
             .await
             .map_err(HumanSearchStoreError::Author)?;
-        raw.into_iter()
+        let messages = raw
+            .into_iter()
             .zip(authors)
             .map(|(row, author)| row.seal(author))
-            .collect()
+            .collect::<Result<_, _>>()?;
+        Ok((messages, total))
     }
     .await;
     observation.finish(&result);
@@ -567,7 +535,6 @@ fn bind_message_query<'q>(
     query_builder: sqlx::query::Query<'q, Sqlite, SqliteArguments>,
     viewer: &'q UserId,
     query: &'q HumanSearchQuery,
-    include_limit: bool,
 ) -> sqlx::query::Query<'q, Sqlite, SqliteArguments> {
     let (from_mode, from_value) = millis(query.from());
     let (to_mode, to_value) = millis(query.to());
@@ -589,11 +556,7 @@ fn bind_message_query<'q>(
         .bind(from_value)
         .bind(to_mode)
         .bind(to_value);
-    if include_limit {
-        query_builder.bind(i64::from(query.limit()))
-    } else {
-        query_builder
-    }
+    query_builder.bind(i64::from(query.limit()))
 }
 
 #[derive(Clone)]

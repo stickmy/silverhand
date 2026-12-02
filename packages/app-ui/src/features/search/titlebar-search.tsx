@@ -1,12 +1,4 @@
-import {
-  type ReactNode,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
   ArrowDownIcon,
@@ -669,7 +661,17 @@ function useTitlebarSearchModel({
   const [activeIndex, setActiveIndex] = useState(0);
 
   const trimmed = query.trim();
-  const deferredQuery = useDeferredValue(query);
+  const [submittedQuery, setSubmittedQuery] = useState(initialQuery.trim());
+  useEffect(() => {
+    if (!trimmed) {
+      setSubmittedQuery("");
+      return;
+    }
+    if (trimmed === submittedQuery) return;
+    const timer = window.setTimeout(() => setSubmittedQuery(trimmed), 250);
+    return () => window.clearTimeout(timer);
+  }, [trimmed, submittedQuery]);
+  const queryPending = trimmed !== submittedQuery;
 
   const workspacesQuery = useWorkspaces();
   const workspaces = workspacesQuery.data ?? EMPTY_WORKSPACES;
@@ -687,11 +689,11 @@ function useTitlebarSearchModel({
   const hasFilters =
     (!scope && filters.workspace !== "all") || filters.sender !== "all" || filters.time !== "all";
   const hasIntent = trimmed.length > 0 || hasFilters;
-  const deferredHasIntent = deferredQuery.trim().length > 0 || hasFilters;
+  const searchEnabled = !queryPending && hasIntent;
 
   const { data, isLoading, isFetching, isError, refetch } = useMessageSearch(
     {
-      q: deferredQuery,
+      q: submittedQuery,
       include_identities: !scope,
       workspace_id: workspaceIdFilter,
       conversation_id: scope?.conversationId,
@@ -703,11 +705,12 @@ function useTitlebarSearchModel({
       to: timeQuery.to,
       limit: 50,
     },
-    { enabled: deferredHasIntent },
+    { enabled: searchEnabled },
   );
 
-  const identities = isError || scope ? undefined : data?.identities;
-  const results = useMemo(() => data?.results ?? [], [data]);
+  const currentData = searchEnabled ? data : undefined;
+  const identities = isError || scope ? undefined : currentData?.identities;
+  const results = useMemo(() => currentData?.results ?? [], [currentData]);
 
   const channels = useMemo(
     () =>
@@ -767,7 +770,7 @@ function useTitlebarSearchModel({
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [deferredQuery, filter, scope, filters]);
+  }, [submittedQuery, filter, scope, filters]);
 
   useEffect(() => {
     if (activeIndex >= flatRows.length) {
@@ -779,6 +782,7 @@ function useTitlebarSearchModel({
 
   const resetForOpen = useCallback((opts: { scope: SearchScope | null; query?: string }) => {
     setScope(opts.scope);
+    setSubmittedQuery(opts.query?.trim() ?? "");
     if (opts.query !== undefined) {
       setQuery(opts.query);
     } else {
@@ -868,6 +872,10 @@ function useTitlebarSearchModel({
 
   /** Moves the cursor, switches the result type or opens the active row. */
   const press = (key: SearchKey): boolean => {
+    if (key === "enter" && queryPending) {
+      setSubmittedQuery(trimmed);
+      return true;
+    }
     if (key === "down") {
       setActiveIndex((i) => Math.min(i + 1, Math.max(0, flatRows.length - 1)));
       return true;
@@ -910,7 +918,7 @@ function useTitlebarSearchModel({
     query,
     setQuery,
     trimmed,
-    deferredQuery,
+    submittedQuery,
     scope,
     clearScope,
     filters,
@@ -938,7 +946,7 @@ function useTitlebarSearchModel({
     identities,
     sections,
     flatRows,
-    isLoading,
+    isLoading: isLoading || (hasIntent && queryPending),
     isFetching,
     isError,
     refetch,
@@ -1050,7 +1058,7 @@ function TitlebarSearchResults({
                       ) : (
                         <TitlebarSearchRow
                           row={row}
-                          query={search.deferredQuery}
+                          query={search.submittedQuery}
                           active={active}
                           {...search.avatars}
                           onMouseEnter={() => search.setActiveIndex(index)}

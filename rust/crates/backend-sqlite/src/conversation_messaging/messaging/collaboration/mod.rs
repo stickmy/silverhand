@@ -39,3 +39,5 @@ pub use notification::{NotificationStoreError, SqliteNotificationStore};
 pub use reaction::{ReactionStoreError, SqliteReactionStore};
 pub use runtime_control::{RuntimeControlAdmissionStoreError, SqliteRuntimeControlAdmission};
 pub use saved::{SavedStoreError, SqliteSavedStore};
+
+mod search_candidates;

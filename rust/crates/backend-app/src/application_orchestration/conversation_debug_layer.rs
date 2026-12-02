@@ -799,11 +799,9 @@ mod tests {
                         "search.resolve",
                         "search.workspaces",
                         "search.channels",
-                        "search.message_count",
                         "search.messages",
                         "search.assemble",
                         "search.wire",
-                        "db.statement:search.message_count",
                         "db.statement:search.messages",
                     ] {
                         assert_eq!(phases[name]["count"], 1, "{name}: {phases}");

@@ -116,7 +116,7 @@ export const SCHEMA_EPOCH_MANIFEST: readonly SchemaEpochEntry[] = [
   {
     epoch: 71,
     firstStep: 100,
-    lastStep: 108,
+    lastStep: 109,
     released: false,
   },
 ];

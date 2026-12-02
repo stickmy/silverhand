@@ -1451,3 +1451,33 @@ CREATE TABLE agent_env_vars (
         PRIMARY KEY (agent_id, name),
         UNIQUE (agent_id, position)
       );
+
+CREATE TABLE message_search_keys (
+  docid INTEGER PRIMARY KEY,
+  message_id TEXT NOT NULL UNIQUE
+);
+CREATE VIRTUAL TABLE message_search_grams USING fts5(
+  grams, content='', detail=none, columnsize=0, tokenize='trigram'
+);
+INSERT INTO message_search_keys(docid, message_id) SELECT rowid, id FROM messages WHERE id IS NOT NULL;
+INSERT INTO message_search_grams(rowid, grams) SELECT rowid, hex(lower(content)) FROM messages WHERE id IS NOT NULL;
+CREATE TRIGGER messages_search_insert AFTER INSERT ON messages WHEN NEW.id IS NOT NULL BEGIN
+  INSERT INTO message_search_keys(message_id) VALUES (NEW.id);
+  INSERT INTO message_search_grams(rowid, grams)
+    VALUES ((SELECT docid FROM message_search_keys WHERE message_id=NEW.id), hex(lower(NEW.content)));
+END;
+CREATE TRIGGER messages_search_delete BEFORE DELETE ON messages BEGIN
+  INSERT INTO message_search_grams(message_search_grams, rowid, grams)
+    SELECT 'delete', docid, hex(lower(OLD.content)) FROM message_search_keys WHERE message_id=OLD.id;
+  DELETE FROM message_search_keys WHERE message_id=OLD.id;
+END;
+CREATE TRIGGER messages_search_update AFTER UPDATE OF id, content ON messages
+WHEN OLD.content IS NOT NEW.content OR OLD.id IS NOT NEW.id BEGIN
+  INSERT INTO message_search_grams(message_search_grams, rowid, grams)
+    SELECT 'delete', docid, hex(lower(OLD.content)) FROM message_search_keys WHERE message_id=OLD.id;
+  DELETE FROM message_search_keys WHERE message_id=OLD.id;
+  INSERT INTO message_search_keys(message_id) SELECT NEW.id WHERE NEW.id IS NOT NULL;
+  INSERT INTO message_search_grams(rowid, grams)
+    SELECT docid, hex(lower(NEW.content)) FROM message_search_keys WHERE message_id=NEW.id;
+END;
+CREATE INDEX idx_messages_search_recency ON messages(created_at DESC, seq DESC, id DESC);
