@@ -1104,16 +1104,32 @@ final class ReactionsRowView: UIView {
     row.translatesAutoresizingMaskIntoConstraints = false
     scroll.addSubview(row)
 
+    let neutralChipBg = palette.dark
+      ? UIColor.white.withAlphaComponent(0.08)
+      : UIColor.black.withAlphaComponent(0.06)
+    let reactedChipBg = palette.accent.withAlphaComponent(palette.dark ? 0.18 : 0.10)
+    let emojiFont = UIFont.systemFont(ofSize: 13)
+    let countFont = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+
     for item in reactions {
       let pill = UIButton(type: .system)
-      pill.setTitle("\(item.emoji) \(item.count)", for: .normal)
-      pill.titleLabel?.font = .systemFont(ofSize: 12.5, weight: item.reacted ? .semibold : .regular)
-      pill.setTitleColor(palette.textPrimary, for: .normal)
-      pill.backgroundColor = item.reacted ? palette.elevated : palette.background
-      pill.layer.cornerRadius = 12
-      pill.layer.borderWidth = 1
-      pill.layer.borderColor = (item.reacted ? palette.accent : palette.border).cgColor
-      pill.contentEdgeInsets = UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
+      let title = NSMutableAttributedString(
+        string: item.emoji,
+        attributes: [.font: emojiFont]
+      )
+      title.append(NSAttributedString(
+        string: " \(item.count)",
+        attributes: [
+          .font: countFont,
+          .foregroundColor: item.reacted ? palette.textPrimary : palette.textMuted,
+        ]
+      ))
+      pill.setAttributedTitle(title, for: .normal)
+      pill.backgroundColor = item.reacted ? reactedChipBg : neutralChipBg
+      pill.layer.cornerRadius = 8
+      pill.layer.cornerCurve = .continuous
+      pill.contentEdgeInsets = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+      pill.heightAnchor.constraint(equalToConstant: 24).isActive = true
       pill.accessibilityIdentifier = item.emoji
       pill.addTarget(self, action: #selector(pillTapped(_:)), for: .touchUpInside)
       row.addArrangedSubview(pill)

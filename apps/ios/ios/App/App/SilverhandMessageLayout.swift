@@ -344,10 +344,10 @@ enum MessageAttributedBuilder {
     let taskChipBg = isOwnBubble
       ? UIColor.white.withAlphaComponent(0.18)
       : (palette.dark ? UIColor.white.withAlphaComponent(0.09) : UIColor.black.withAlphaComponent(0.055))
-    let mentionBg = isOwnBubble
+    let refChipBg = isOwnBubble
       ? UIColor.white.withAlphaComponent(0.18)
       : palette.accent.withAlphaComponent(palette.dark ? 0.16 : 0.10)
-    let mentionColor = isOwnBubble ? palette.ownText : palette.accent
+    let refChipColor = isOwnBubble ? palette.ownText : palette.accent
     let linkColor = isOwnBubble ? palette.ownText : palette.accent
 
     let paragraph = NSMutableParagraphStyle()
@@ -442,13 +442,51 @@ enum MessageAttributedBuilder {
             chipStr.append(NSAttributedString(string: "\(label)\u{2060}\u{2006}", attributes: baseAttrs))
           }
           result.append(chipStr)
+        } else if kind == .mention {
+          if clickable {
+            let underlineColor = isOwnBubble
+              ? palette.ownText.withAlphaComponent(0.45)
+              : textColor.withAlphaComponent(palette.dark ? 0.32 : 0.28)
+            let atColor = isOwnBubble
+              ? palette.ownText.withAlphaComponent(0.65)
+              : textColor.withAlphaComponent(palette.dark ? 0.50 : 0.48)
+            let tapTarget = SilverhandRefTapTarget(refKind: kind.rawValue, id: id)
+            let shared: [NSAttributedString.Key: Any] = [
+              .underlineStyle: NSUnderlineStyle.single.rawValue,
+              .underlineColor: underlineColor,
+              .paragraphStyle: paragraph,
+              .silverhandRefTap: tapTarget,
+            ]
+            if label.hasPrefix("@") && label.count > 1 {
+              var atAttrs = shared
+              atAttrs[.font] = UIFont.systemFont(ofSize: baseSize, weight: .medium)
+              atAttrs[.foregroundColor] = atColor
+              result.append(NSAttributedString(string: "@", attributes: atAttrs))
+
+              var nameAttrs = shared
+              nameAttrs[.font] = UIFont.systemFont(ofSize: baseSize, weight: .semibold)
+              nameAttrs[.foregroundColor] = textColor
+              result.append(NSAttributedString(string: String(label.dropFirst()), attributes: nameAttrs))
+            } else {
+              var nameAttrs = shared
+              nameAttrs[.font] = UIFont.systemFont(ofSize: baseSize, weight: .semibold)
+              nameAttrs[.foregroundColor] = textColor
+              result.append(NSAttributedString(string: label, attributes: nameAttrs))
+            }
+          } else {
+            result.append(NSAttributedString(string: label, attributes: [
+              .font: UIFont.systemFont(ofSize: baseSize, weight: baseWeight),
+              .foregroundColor: mutedColor,
+              .paragraphStyle: paragraph,
+            ]))
+          }
         } else {
           let chipFont = UIFont.systemFont(ofSize: max(13.5, baseSize - 0.5), weight: .medium)
           var attrs: [NSAttributedString.Key: Any] = [
             .font: chipFont,
-            .foregroundColor: mentionColor,
+            .foregroundColor: refChipColor,
             .silverhandPill: SilverhandPillStyle(
-              fill: mentionBg,
+              fill: refChipBg,
               border: nil,
               cornerRadius: 5,
               horizontalExpand: 1,
