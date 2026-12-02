@@ -131,7 +131,7 @@ export function ArchivedChannelsPanel({
 
         <FilterPanel
           disclosure={filterDisclosure}
-          className="shrink-0 border-b border-border-subtle px-4 py-3"
+          className="shrink-0 border-b border-border-subtle px-(--pane-inset) py-3"
         >
           <div className="flex flex-wrap items-end gap-3">
             <FilterBlock label={t("chat.project")} className="w-full sm:w-72">
@@ -154,7 +154,7 @@ export function ArchivedChannelsPanel({
         </FilterPanel>
       </FloatingPaneChrome>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-(--pane-inset) py-3">
         {/* Workspaces first: restoring a workspace is the precondition for
          * reaching anything archived inside it. */}
         {workspaceRows.length > 0 ? (

@@ -2,9 +2,15 @@
    by the shell as `html[data-vertical-bar]`. Imported after mobile.css, whose
    touch rules these override. Folded, the compact layout keeps the bar too,
    and mobile.css alone lays it out: its pages clear the bar themselves. */
-/* The native bar takes the rail's place. */
+/* The native bar takes the rail's place; pane headers match the 48px
+   conversation header and step inward to clear the display's rounded corner. */
 :root[data-vertical-bar][data-layout="regular"] {
   --nav-rail-width: 0px;
+  --titlebar-height: 48px;
+  --pane-inset: 24px;
+}
+:root[data-vertical-bar][data-layout="regular"] [data-panel="chat"] {
+  --pane-inset: 16px;
 }
 :root[data-vertical-bar][data-layout="regular"] .nav-rail {
   display: none;

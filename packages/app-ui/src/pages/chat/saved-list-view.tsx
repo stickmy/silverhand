@@ -196,7 +196,7 @@ export function SavedListView({
         {showFilters ? (
           <FilterPanel
             disclosure={filterDisclosure}
-            className="shrink-0 border-b border-border-subtle px-4 py-3"
+            className="shrink-0 border-b border-border-subtle px-(--pane-inset) py-3"
           >
             <div className="flex flex-wrap items-end gap-3">
               <FilterBlock label={t("chat.project")} className="w-full sm:w-72">
@@ -229,7 +229,7 @@ export function SavedListView({
         ) : null}
       </FloatingPaneChrome>
 
-      <div className="flex-1 overflow-y-auto px-4 py-3">
+      <div className="flex-1 overflow-y-auto px-(--pane-inset) py-3">
         {isLoading ? (
           <SavedListSkeleton />
         ) : items.length === 0 ? (

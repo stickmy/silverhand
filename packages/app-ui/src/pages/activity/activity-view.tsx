@@ -475,7 +475,7 @@ export function ActivityView({
 
       {/* Filter chips. Selected chips use the theme selection token, never a
           semantic hue (they must not steal the items' volume budget). */}
-      <div className="flex shrink-0 items-center gap-1.5 px-4 py-2">
+      <div className="flex shrink-0 items-center gap-1.5 px-(--pane-inset) py-2">
         {filterTabs().map((f) => {
           const on = f.key === filter;
           return (
@@ -500,7 +500,11 @@ export function ActivityView({
         })}
       </div>
 
-      <div {...readingPosition} data-scroll-root className="flex-1 overflow-y-auto px-4 py-3">
+      <div
+        {...readingPosition}
+        data-scroll-root
+        className="flex-1 overflow-y-auto px-(--pane-inset) py-3"
+      >
         {isLoading ? (
           <ActivityListSkeleton />
         ) : isError ? (

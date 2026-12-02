@@ -39,7 +39,7 @@
   flex: 1;
   flex-direction: column;
   gap: 16px;
-  padding: 20px 16px 24px;
+  padding: 20px var(--pane-inset) 24px;
   overflow-y: auto;
 }
 

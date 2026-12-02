@@ -19,7 +19,7 @@ export function TaskToolbar({
     <div
       data-task-board-toolbar
       className={cn(
-        "flex shrink-0 items-center gap-2 border-b border-border-subtle px-4 py-2",
+        "flex shrink-0 items-center gap-2 border-b border-border-subtle px-(--pane-inset) py-2",
         compact && "flex-wrap",
       )}
     >

@@ -91,7 +91,7 @@ export function TaskBoardColumns({
       ref={boardRef}
       data-tasks-board
       data-scroll-root
-      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 scrollbar-hide"
+      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--pane-inset) py-4 scrollbar-hide"
     >
       {columnSpecs().map((col) => (
         <StatusGroup

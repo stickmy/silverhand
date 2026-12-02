@@ -70,6 +70,8 @@
 :root {
   /* The sidebar's inline inset: its rows and its pinned filter both start here. */
   --sidebar-inset: 6px;
+  /* Inline inset shared by PaneHeader and its aligned body/filter rows. */
+  --pane-inset: 16px;
   --titlebar-height: 36px;
   --nav-rail-width: 36px;
   --sidebar-width: 240px;
