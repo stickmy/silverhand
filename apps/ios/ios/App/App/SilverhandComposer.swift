@@ -84,7 +84,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private let grabber = UIView()
   private let addButton = UIButton(configuration: .plain())
   private let sendButton = UIButton(configuration: .filled())
-  private(set) var joinButton = UIButton(configuration: .filled())
+  private(set) var joinButton = UIButton(configuration: .plain())
   private var heightConstraint: NSLayoutConstraint?
   // Sides: the page's safe area, or the pane's frame (`placeSides`).
   private var screenSides: [NSLayoutConstraint] = []
@@ -150,6 +150,15 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     backdrop.contentView.addSubview(sendButton)
 
     joinButton.isHidden = true
+    joinButton.configurationUpdateHandler = { [weak self] button in
+      guard let self,
+            let state = self.state,
+            let join = state.join
+      else {
+        return
+      }
+      self.applyJoinConfiguration(to: button, join: join, enabled: state.enabled)
+    }
     joinButton.addAction(
       UIAction { [weak self] _ in
         self?.triggerJoin()
@@ -269,6 +278,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     state = next
     if switchedMode {
       published = nil
+      updateBackdropInteractivity(inJoinMode: next.join != nil)
     }
     if previous?.frame != next.frame {
       placeSides()
@@ -562,6 +572,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       onEvent?(["kind": "metrics", "key": key, "rest": 0, "reserve": 0, "overlay": 0, "picker": 0])
     }
     state = nil
+    updateBackdropInteractivity(inJoinMode: false)
     joinButton.isHidden = true
     textView.isHidden = false
     addButton.isHidden = false
@@ -655,12 +666,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     let pad = Self.padding
     let side = Self.button
     if inJoinMode {
-      joinButton.frame = CGRect(
-        x: pad,
-        y: pad,
-        width: max(0, bounds.width - pad * 2),
-        height: max(0, bounds.height - pad * 2)
-      )
+      joinButton.frame = bounds
       grabber.alpha = 0
       publishMetrics()
       return
@@ -821,24 +827,47 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     ])
   }
 
+  private func updateBackdropInteractivity(inJoinMode: Bool) {
+    if #available(iOS 26.0, *) {
+      let glass = UIGlassEffect(style: .regular)
+      glass.isInteractive = inJoinMode
+      backdrop.effect = glass
+    }
+  }
+
   private func styleJoin(_ join: ComposerJoinState?, enabled: Bool) {
     guard let join else {
       joinButton.isHidden = true
       return
     }
     joinButton.isHidden = false
+    joinButton.accessibilityLabel = join.label
+    joinButton.isEnabled = enabled && !join.busy
+    applyJoinConfiguration(to: joinButton, join: join, enabled: enabled)
+  }
+
+  private func applyJoinConfiguration(
+    to button: UIButton,
+    join: ComposerJoinState,
+    enabled: Bool
+  ) {
     let live = enabled && !join.busy
-    let background = (live ? UIColor.label : UIColor.tertiarySystemFill)
+    let baseForeground = (live ? UIColor.label : UIColor.secondaryLabel)
       .resolvedColor(with: traitCollection)
-    let foreground = (live ? UIColor.systemBackground : UIColor.tertiaryLabel)
-      .resolvedColor(with: traitCollection)
+    let foreground: UIColor
+    if live && button.isHighlighted {
+      foreground = baseForeground.withAlphaComponent(0.55)
+    } else {
+      foreground = baseForeground
+    }
     let titleFont = UIFont.systemFont(
       ofSize: UIFont.preferredFont(forTextStyle: .callout).pointSize,
       weight: .semibold
     )
-    var configuration = UIButton.Configuration.filled()
-    configuration.cornerStyle = .capsule
-    configuration.baseBackgroundColor = background
+    var background = UIBackgroundConfiguration.clear()
+    background.backgroundColor = .clear
+    var configuration = UIButton.Configuration.plain()
+    configuration.background = background
     configuration.baseForegroundColor = foreground
     configuration.attributedTitle = AttributedString(
       join.label,
@@ -847,12 +876,13 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         .foregroundColor: foreground,
       ])
     )
+    configuration.titleAlignment = .center
     configuration.titleLineBreakMode = .byTruncatingTail
     configuration.contentInsets = NSDirectionalEdgeInsets(
       top: 0,
-      leading: 16,
+      leading: 20,
       bottom: 0,
-      trailing: 16
+      trailing: 20
     )
     if join.busy {
       configuration.showsActivityIndicator = true
@@ -862,24 +892,20 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         foreground
       }
     } else {
-      let symbolConfig = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-      configuration.image = UIImage(
-        systemName: "arrow.right.circle",
-        withConfiguration: symbolConfig
-      )?.withTintColor(foreground, renderingMode: .alwaysOriginal)
-      configuration.imagePlacement = .leading
-      configuration.imagePadding = 6
+      configuration.showsActivityIndicator = false
+      configuration.image = nil
     }
-    joinButton.configuration = configuration
-    joinButton.accessibilityLabel = join.label
-    joinButton.isEnabled = live
+    button.configuration = configuration
   }
 
   private var sendEnabled = false
 
   override func traitCollectionDidChange(_ previous: UITraitCollection?) {
     super.traitCollectionDidChange(previous)
-    if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+    let appearanceChanged = previous?.userInterfaceStyle != traitCollection.userInterfaceStyle
+    let sizeCategoryChanged =
+      previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+    if appearanceChanged || sizeCategoryChanged {
       styleSend(enabled: sendEnabled)
       if let state, state.join != nil {
         styleJoin(state.join, enabled: state.enabled)

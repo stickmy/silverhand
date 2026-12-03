@@ -133,6 +133,14 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertFalse(composer.joinButton.isHidden)
     XCTAssertTrue(composer.joinButton.isEnabled)
     XCTAssertEqual(composer.joinButton.accessibilityLabel, "Join #Onboarding")
+    XCTAssertEqual(composer.joinButton.frame, composer.bounds)
+    XCTAssertEqual(composer.joinButton.configuration?.background.backgroundColor, .clear)
+    XCTAssertNil(composer.joinButton.configuration?.image)
+    if #available(iOS 26.0, *) {
+      let backdrop = try XCTUnwrap(composer.subviews.first as? UIVisualEffectView)
+      let glass = try XCTUnwrap(backdrop.effect as? UIGlassEffect)
+      XCTAssertTrue(glass.isInteractive)
+    }
     let initialMetrics = events.last { $0["kind"] as? String == "metrics" }
     let initialReserve = try XCTUnwrap(initialMetrics?["reserve"] as? CGFloat)
     XCTAssertGreaterThan(initialReserve, 40)
@@ -182,6 +190,11 @@ final class PageAccessoryTests: XCTestCase {
     host.layoutIfNeeded()
 
     XCTAssertTrue(composer.joinButton.isHidden)
+    if #available(iOS 26.0, *) {
+      let backdrop = try XCTUnwrap(composer.subviews.first as? UIVisualEffectView)
+      let glass = try XCTUnwrap(backdrop.effect as? UIGlassEffect)
+      XCTAssertFalse(glass.isInteractive)
+    }
     let morphedMetrics = events.last { $0["kind"] as? String == "metrics" }
     let morphedReserve = try XCTUnwrap(morphedMetrics?["reserve"] as? CGFloat)
     XCTAssertEqual(morphedReserve, initialReserve, accuracy: 0.5)
