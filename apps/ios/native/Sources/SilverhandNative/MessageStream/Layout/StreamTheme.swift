@@ -32,6 +32,10 @@ public struct StreamColor: Hashable, Sendable {
     StreamColor(r: r, g: g, b: b, a: alpha)
   }
 
+  public func scaledAlpha(_ factor: CGFloat) -> StreamColor {
+    StreamColor(r: r, g: g, b: b, a: max(0, min(1, a * factor)))
+  }
+
   /// Parses `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()/rgba()` (comma or space separated).
   public static func css(_ raw: String, fallback: StreamColor) -> StreamColor {
     let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)

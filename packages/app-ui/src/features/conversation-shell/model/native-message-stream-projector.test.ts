@@ -113,6 +113,8 @@ describe("locator collection and fail-closed resolution", () => {
     const missingChHref = "silverhand://workspace/silverhand/missing";
     const agentSpaceHref = "silverhand://workspace/Norman";
 
+    const archivedChHref = "silverhand://workspace/silverhand/legacy";
+
     const msg = makeMsg(
       "m1",
       [
@@ -123,12 +125,32 @@ describe("locator collection and fail-closed resolution", () => {
         `<${otherDmHref}>`,
         `<${missingChHref}>`,
         `<${agentSpaceHref}>`,
+        `<${archivedChHref}>`,
         "`<silverhand://workspace/in-code>`",
       ].join(" "),
     );
 
-    const collected = collectReferencedLocators(null, [{ kind: "message", message: msg }]);
+    const sysAnchor = {
+      id: "m_sys_anchor",
+      conversation_id: "c1",
+      thread_root_id: null,
+      from_kind: "system",
+      from_user_id: null,
+      from_agent_id: null,
+      content: "",
+      metadata: {
+        subtype: "thread_anchor",
+        quoted_content: "Quoted context in <silverhand://workspace/Northstar/roadmap>",
+      },
+      created_at: 1_700_000_000_000,
+    } as unknown as MessageDto;
+
+    const collected = collectReferencedLocators(null, [
+      { kind: "message", message: msg },
+      { kind: "message", message: sysAnchor },
+    ]);
     expect(collected.has("silverhand://workspace/in-code")).toBe(false);
+    expect(collected.has("silverhand://workspace/Northstar/roadmap")).toBe(true);
 
     const resolved = resolveStreamLocators(collected, {
       workspaces: [
@@ -136,7 +158,13 @@ describe("locator collection and fail-closed resolution", () => {
         { id: "ws_agent", name: "Norman", owner_agent_id: "a1" },
       ],
       channelsByWorkspaceId: new Map([
-        ["ws1", [{ id: "ch1", title: "ui polish", closed_at: null, archived_at: null }]],
+        [
+          "ws1",
+          [
+            { id: "ch1", title: "ui polish", closed_at: null, archived_at: null },
+            { id: "ch_arch", title: "legacy", closed_at: null, archived_at: 1_700_000_000_000 },
+          ],
+        ],
       ]),
       viewerHandle: "shiki",
       pairs: [
@@ -179,6 +207,21 @@ describe("locator collection and fail-closed resolution", () => {
       target: { kind: "direct_pair", conversationId: "dm1", threadRootId: null },
       ref: { kind: "direct_pair", label: "@Norman & shiki", clickable: true },
     });
+    expect(resolved.get(archivedChHref)).toEqual({
+      target: {
+        kind: "channel",
+        workspaceId: "ws1",
+        conversationId: "ch_arch",
+        threadRootId: null,
+        closed: true,
+      },
+      ref: {
+        kind: "channel",
+        label: "silverhand / #legacy",
+        clickable: true,
+        dimmed: true,
+      },
+    });
     // Fail-closed: DM viewer is not part of, missing channel, and Agent Space stay inert
     expect(resolved.has(otherDmHref)).toBe(false);
     expect(resolved.has(missingChHref)).toBe(false);
@@ -217,6 +260,27 @@ describe("stripMarkdownCode and collectReferencedTaskNumbers", () => {
     expect(
       collectReferencedTaskNumbers(null, [{ kind: "message", message: makeMsg("m1", content) }]),
     ).toEqual([2, 42, 317, 318, 3171]);
+  });
+
+  it("strips fenced code blocks nested inside blockquotes and lists", () => {
+    const nested = [
+      "> ```md",
+      "> #task:999 <silverhand://workspace/Northstar/in-quote-fence>",
+      "> ```",
+      "- item",
+      "  ```md",
+      "  #task:888 <silverhand://workspace/Northstar/in-list-fence>",
+      "  ```",
+      "Real #task:77 and <silverhand://workspace/Northstar/general>",
+    ].join("\n");
+
+    expect(
+      collectReferencedTaskNumbers(null, [{ kind: "message", message: makeMsg("m2", nested) }]),
+    ).toEqual([77]);
+    const locators = collectReferencedLocators(null, [
+      { kind: "message", message: makeMsg("m2", nested) },
+    ]);
+    expect(Array.from(locators.keys())).toEqual(["silverhand://workspace/Northstar/general"]);
   });
 });
 

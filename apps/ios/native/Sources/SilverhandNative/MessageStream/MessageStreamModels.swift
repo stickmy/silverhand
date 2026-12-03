@@ -146,6 +146,19 @@ public struct StreamLocatorRef: Codable, Hashable, Sendable {
   public let kind: String  // "workspace" | "channel" | "direct_pair"
   public let label: String
   public let clickable: Bool
+  public let dimmed: Bool?
+
+  public init(
+    kind: String,
+    label: String,
+    clickable: Bool,
+    dimmed: Bool? = nil
+  ) {
+    self.kind = kind
+    self.label = label
+    self.clickable = clickable
+    self.dimmed = dimmed
+  }
 }
 
 public struct StreamMessageRefs: Codable, Hashable, Sendable {

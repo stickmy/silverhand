@@ -85,7 +85,7 @@ final class MessageStreamTests: XCTestCase {
       var inertCount = 0
       for run in runs {
         switch run {
-        case let .chip(kind, id, _, _, _):
+        case let .chip(kind, id, _, _, _, _):
           if kind == .mention && id == "Norman" {
             chipIds.append("silverhand://agent/Norman")
           } else if kind == .locator {
@@ -139,7 +139,7 @@ final class MessageStreamTests: XCTestCase {
     }
     if case let .paragraph(runs) = blocks[1] {
       XCTAssertTrue(runs.contains(where: {
-        if case let .chip(.task, id, _, _, true) = $0 {
+        if case let .chip(.task, id, _, _, true, _) = $0 {
           return id == "t42"
         }
         return false
@@ -355,5 +355,111 @@ final class MessageStreamTests: XCTestCase {
     XCTAssertEqual(patch.upserts?.first?.kind, .dayDivider)
     XCTAssertEqual(patch.scroll?.kind, .row)
     XCTAssertEqual(patch.scroll?.align, .center)
+  }
+
+  func testContinuationLineAutolinkAndDimmedLocatorChip() {
+    let href = "silverhand://workspace/Northstar/UI%2FUX%20优化"
+    let spoofHref = "silverhand://workspace/Northstar/spoof"
+    let md = """
+    - First line of list item
+      continuation with <\(href)> and shortcut [\(spoofHref)]
+
+    > Quoted first line
+    >   indented continuation <\(href)>
+
+    [\(spoofHref)]: \(spoofHref)
+    """
+
+    let refs = StreamMessageRefs(
+      locators: [
+        href: StreamLocatorRef(
+          kind: "channel",
+          label: "Northstar / #UI/UX 优化",
+          clickable: true,
+          dimmed: true
+        ),
+        spoofHref: StreamLocatorRef(
+          kind: "channel",
+          label: "Northstar / #spoof",
+          clickable: true
+        ),
+      ]
+    )
+
+    let blocks = MessageMarkdownEngine.parse(content: md, refs: refs, resolveTasks: true)
+    var locatorChips: [(id: String, dimmed: Bool)] = []
+    var inertTexts: [String] = []
+
+    func collectRuns(from blockList: [ParsedMessageBlock]) {
+      for block in blockList {
+        switch block {
+        case .paragraph(let runs), .heading(_, let runs):
+          for run in runs {
+            if case let .chip(.locator, id, _, _, _, dimmed) = run {
+              locatorChips.append((id: id, dimmed: dimmed))
+            } else if case let .inertReference(text) = run {
+              inertTexts.append(text)
+            }
+          }
+        case .blockquote(let nested):
+          collectRuns(from: nested)
+        case .list(_, _, let items):
+          for item in items {
+            collectRuns(from: item.blocks)
+          }
+        default:
+          break
+        }
+      }
+    }
+
+    collectRuns(from: blocks)
+    XCTAssertEqual(locatorChips.count, 2)
+    XCTAssertEqual(locatorChips[0].id, href)
+    XCTAssertTrue(locatorChips[0].dimmed)
+    XCTAssertEqual(locatorChips[1].id, href)
+    XCTAssertTrue(locatorChips[1].dimmed)
+    XCTAssertEqual(inertTexts, [spoofHref])
+
+    let env = StreamLayoutEnvironment(
+      theme: StreamTheme(palette: Self.palette),
+      fonts: .coreText,
+      scale: 2
+    )
+    let dimmedStr = InlineTextBuilder.message(
+      runs: [
+        .chip(
+          kind: .locator,
+          id: href,
+          label: "Northstar / #UI/UX 优化",
+          statusColor: nil,
+          clickable: true,
+          dimmed: true
+        )
+      ],
+      env: env,
+      isOwnBubble: false
+    )
+    let normalStr = InlineTextBuilder.message(
+      runs: [
+        .chip(
+          kind: .locator,
+          id: href,
+          label: "Northstar / #UI/UX 优化",
+          statusColor: nil,
+          clickable: true,
+          dimmed: false
+        )
+      ],
+      env: env,
+      isOwnBubble: false
+    )
+    let dimmedPill = dimmedStr.attribute(StreamTextKey.pill, at: 0, effectiveRange: nil) as? StreamPill
+    let normalPill = normalStr.attribute(StreamTextKey.pill, at: 0, effectiveRange: nil) as? StreamPill
+    XCTAssertNotNil(dimmedPill)
+    XCTAssertNotNil(normalPill)
+    if let dimmedPill, let normalPill {
+      XCTAssertEqual(dimmedPill.fill.a, normalPill.fill.a * 0.6, accuracy: 0.001)
+    }
   }
 }

@@ -101,7 +101,7 @@ public enum InlineTextBuilder {
         }
         result.append(NSAttributedString(string: label, attributes: attrs))
 
-      case .chip(let kind, let id, let label, let statusColor, let clickable):
+      case .chip(let kind, let id, let label, let statusColor, let clickable, let dimmed):
         switch kind {
         case .task:
           let chipSize = max(13, baseSize - 1.5)
@@ -175,11 +175,13 @@ public enum InlineTextBuilder {
 
         case .channel, .conv, .locator:
           let chipFont = fonts.font(max(13.5, baseSize - 0.5), .medium)
+          let pillFill = dimmed ? refChipBg.scaledAlpha(0.6) : refChipBg
+          let pillTextColor = dimmed ? refChipColor.scaledAlpha(0.6) : refChipColor
           var attrs: [NSAttributedString.Key: Any] = [
             StreamTextKey.font: chipFont,
-            StreamTextKey.color: refChipColor.cgColor,
+            StreamTextKey.color: pillTextColor.cgColor,
             StreamTextKey.pill: StreamPill(
-              fill: refChipBg, cornerRadius: 5, horizontalExpand: 1, verticalPad: 1.5),
+              fill: pillFill, cornerRadius: 5, horizontalExpand: 1, verticalPad: 1.5),
           ]
           if clickable {
             attrs[StreamTextKey.ref] = StreamRefTarget(refKind: kind.rawValue, id: id)

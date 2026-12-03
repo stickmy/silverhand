@@ -72,9 +72,19 @@ export interface ResolvedStreamLocator {
 }
 
 const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})/;
+const BLOCKQUOTE_PREFIX_RE = /^(?: {0,3}> ?)+/;
+const LIST_MARKER_RE = /^( {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+)/;
 // Matches `#task:N` (any positive int) or bare `#11+` (matching `remark-refs.ts`
 // and `SilverhandRefScanner.swift`), rejecting trailing word chars like `#123abc`.
 const PROSE_TASK_REF_RE = /(?:#task:([1-9]\d*)(?!\w)|#((?:1[1-9]|[2-9]\d|[1-9]\d{2,}))(?!\w))/g;
+
+function countLeadingSpaces(text: string): number {
+  let count = 0;
+  while (count < text.length && text[count] === " ") {
+    count += 1;
+  }
+  return count;
+}
 
 /** Strips fenced code blocks and CommonMark inline code spans so ref scanners
  *  and query collectors ignore tokens inside code (e.g. CSS `#333` / `#123456`). */
@@ -87,31 +97,64 @@ export function stripMarkdownCode(markdown: string): string {
   const proseLines: string[] = [];
   let fenceChar: "`" | "~" | null = null;
   let fenceLen = 0;
+  let fenceInQuote = false;
+  let fenceBaseIndent = 0;
+  let activeListIndent = 0;
 
   for (const line of lines) {
+    const hasQuote = /^ {0,3}>/.test(line);
+    const afterQuote = hasQuote ? line.replace(BLOCKQUOTE_PREFIX_RE, "") : line;
+
     if (fenceChar !== null) {
-      const trimmed = line.replace(/^ {0,3}/, "");
-      let count = 0;
-      while (count < trimmed.length && trimmed[count] === fenceChar) {
-        count += 1;
-      }
-      if (count >= fenceLen && trimmed.slice(count).trim().length === 0) {
+      if (fenceInQuote && !hasQuote) {
         fenceChar = null;
         fenceLen = 0;
+        fenceInQuote = false;
+        fenceBaseIndent = 0;
+      } else {
+        const leading = countLeadingSpaces(afterQuote);
+        if (leading <= fenceBaseIndent + 3) {
+          const trimmed = afterQuote.slice(leading);
+          let count = 0;
+          while (count < trimmed.length && trimmed[count] === fenceChar) {
+            count += 1;
+          }
+          if (count >= fenceLen && trimmed.slice(count).trim().length === 0) {
+            fenceChar = null;
+            fenceLen = 0;
+            fenceInQuote = false;
+            fenceBaseIndent = 0;
+          }
+        }
+        proseLines.push("");
+        continue;
       }
-      proseLines.push("");
-      continue;
     }
 
-    const open = FENCE_OPEN_RE.exec(line);
+    let candidate = afterQuote;
+    const listMatch = LIST_MARKER_RE.exec(afterQuote);
+    if (listMatch) {
+      activeListIndent = listMatch[1]!.length;
+      candidate = afterQuote.slice(activeListIndent);
+    } else if (afterQuote.trim().length === 0) {
+      candidate = "";
+    } else if (activeListIndent > 0 && countLeadingSpaces(afterQuote) >= activeListIndent) {
+      candidate = afterQuote.slice(activeListIndent);
+    } else {
+      activeListIndent = 0;
+    }
+
+    const open = FENCE_OPEN_RE.exec(candidate);
     if (open) {
       const marker = open[1]!;
       const ch = marker[0] as "`" | "~";
-      const rest = line.slice(open[0].length);
+      const rest = candidate.slice(open[0].length);
       // Backtick info strings cannot contain backticks (CommonMark §4.5).
       if (ch === "~" || !rest.includes("`")) {
         fenceChar = ch;
         fenceLen = marker.length;
+        fenceInQuote = hasQuote;
+        fenceBaseIndent = activeListIndent;
         proseLines.push("");
         continue;
       }
@@ -217,6 +260,47 @@ export function formatLocatorLabel(locator: Locator): string {
   return `@${locator.endpoints[0]} & ${locator.endpoints[1]}${threadSuffix}`;
 }
 
+function collapsibleSystemMarkdown(
+  message: Pick<CachedMessage, "from_kind" | "metadata" | "content">,
+): string | null {
+  if (message.from_kind !== "system") {
+    return null;
+  }
+  const meta = (message.metadata ?? null) as Record<string, unknown> | null;
+  const rawSubtype = meta && typeof meta.subtype === "string" ? meta.subtype : null;
+  const resolution = resolveSubtype(rawSubtype);
+  if (resolution.kind !== "current") {
+    return null;
+  }
+  const sub = resolution.subtype;
+  if (sub === "onboarding" || sub === "channel_context") {
+    return message.content;
+  }
+  if (sub === "child_context") {
+    if (meta && typeof meta.summary === "string" && meta.summary.trim().length > 0) {
+      return meta.summary;
+    }
+    return message.content;
+  }
+  if (sub === "thread_anchor") {
+    if (meta && typeof meta.quoted_content === "string" && meta.quoted_content.trim().length > 0) {
+      return meta.quoted_content;
+    }
+    return message.content;
+  }
+  if (sub === "mention_cc") {
+    if (
+      meta &&
+      typeof meta.source_message_content === "string" &&
+      meta.source_message_content.trim().length > 0
+    ) {
+      return meta.source_message_content;
+    }
+    return message.content;
+  }
+  return null;
+}
+
 const locatorCache = new WeakMap<CachedMessage, Map<string, Locator>>();
 
 function messageLocators(msg: CachedMessage) {
@@ -226,10 +310,11 @@ function messageLocators(msg: CachedMessage) {
   }
   const locators = new Map<string, Locator>();
   locatorCache.set(msg, locators);
-  if (msg.from_kind === "system" || !msg.content.includes("silverhand://")) {
+  const source = msg.from_kind === "system" ? collapsibleSystemMarkdown(msg) : msg.content;
+  if (!source || !source.includes("silverhand://")) {
     return locators;
   }
-  const prose = stripMarkdownCode(msg.content);
+  const prose = stripMarkdownCode(source);
   for (const m of prose.matchAll(/<silverhand:\/\/([^<>\s]+)>/g)) {
     const href = `silverhand://${m[1]!}`;
     if (locators.has(href) || parseReference(href)) {
@@ -293,12 +378,14 @@ export function resolveStreamLocators(
     if (!target) {
       continue;
     }
+    const dimmed = target.kind === "channel" && target.closed;
     resolved.set(href, {
       target,
       ref: {
         kind: locator.kind,
         label: formatLocatorLabel(locator),
         clickable: true,
+        ...(dimmed ? { dimmed: true } : {}),
       },
     });
   }
@@ -468,6 +555,10 @@ function messageTaskNumbers(msg: CachedMessage): number[] {
     );
     if (partial && Number.isInteger(partial.task_number) && partial.task_number > 0) {
       return [partial.task_number];
+    }
+    const collapsible = collapsibleSystemMarkdown(msg);
+    if (collapsible && collapsible.includes("#")) {
+      return Array.from(extractTaskNumbersFromProse(stripMarkdownCode(collapsible)));
     }
     return [];
   }
@@ -807,38 +898,21 @@ export function projectSystemMessageRow(
       sub === "mention_cc" ||
       sub === "onboarding"
     ) {
+      const markdown = collapsibleSystemMarkdown(message) ?? message.content;
       let badgeLabel: string;
-      let markdown = message.content;
       let defaultExpanded = false;
 
       if (sub === "onboarding") {
         badgeLabel = t("messages.onboarding");
       } else if (sub === "child_context") {
         badgeLabel = t("messages.inherited");
-        if (meta && typeof meta.summary === "string" && meta.summary.trim().length > 0) {
-          markdown = meta.summary;
-        }
       } else if (sub === "channel_context") {
         badgeLabel = t("messages.spawnedFrom");
       } else if (sub === "thread_anchor") {
         badgeLabel = t("messages.quoted");
         defaultExpanded = true;
-        if (
-          meta &&
-          typeof meta.quoted_content === "string" &&
-          meta.quoted_content.trim().length > 0
-        ) {
-          markdown = meta.quoted_content;
-        }
       } else {
         badgeLabel = t("messages.mentioned", { author: "" }).trim();
-        if (
-          meta &&
-          typeof meta.source_message_content === "string" &&
-          meta.source_message_content.trim().length > 0
-        ) {
-          markdown = meta.source_message_content;
-        }
       }
 
       const refs =
@@ -1182,13 +1256,13 @@ export function projectStreamRows(
         message.content.includes("#") || message.from_kind === "system"
           ? input.taskRefsByNumber
           : undefined,
-        ...Array.from(
-          messageLocators(message).keys(),
-          (href) => input.locatorsByHref?.get(href)?.label,
-        ),
-        message.from_kind === "system" && message.content.includes("silverhand://")
-          ? input.locatorsByHref
-          : undefined,
+        ...Array.from(messageLocators(message).keys(), (href) => {
+          const ref = input.locatorsByHref?.get(href);
+          if (!ref) {
+            return undefined;
+          }
+          return `${ref.label}:${ref.clickable}:${ref.dimmed === true}`;
+        }),
       ],
       () => projectSingleMessage(message, input),
     );

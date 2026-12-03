@@ -23,7 +23,14 @@ public enum ParsedInlineRun: Equatable, Sendable {
   case text(String, InlineStyle)
   case lineBreak
   case link(label: String, url: String, style: InlineStyle)
-  case chip(kind: ParsedInlineChipKind, id: String, label: String, statusColor: String?, clickable: Bool)
+  case chip(
+    kind: ParsedInlineChipKind,
+    id: String,
+    label: String,
+    statusColor: String?,
+    clickable: Bool,
+    dimmed: Bool = false
+  )
   case inertReference(String)
 }
 
@@ -274,7 +281,16 @@ public enum MessageMarkdownEngine {
             let clickable = refs.mentions?[canonical.handle] != nil
             out.append(.chip(kind: .mention, id: canonical.handle, label: label, statusColor: nil, clickable: clickable))
           } else if let locator = refs.locators?[authored] {
-            out.append(.chip(kind: .locator, id: authored, label: locator.label, statusColor: nil, clickable: locator.clickable))
+            out.append(
+              .chip(
+                kind: .locator,
+                id: authored,
+                label: locator.label,
+                statusColor: nil,
+                clickable: locator.clickable,
+                dimmed: locator.dimmed == true
+              )
+            )
           } else {
             out.append(.inertReference(visible.isEmpty ? authored : visible))
           }
@@ -321,11 +337,86 @@ public enum MessageMarkdownEngine {
   /// Verifies bare CommonMark autolink `<dest>` directly against the original source bytes.
   /// Returns the authored destination bytes inside `<...>` when proven, or nil otherwise.
   public static func bareAutolinkDestination(for link: Markdown.Link, lineIndex: SourceLineIndex) -> String? {
-    guard let slice = lineIndex.slice(range: link.range) else { return nil }
-    guard slice.hasPrefix("<"), slice.hasSuffix(">"), slice.count > 2 else { return nil }
-    let inner = String(slice.dropFirst().dropLast())
-    guard !inner.contains("<"), !inner.contains(">") else { return nil }
-    return inner
+    if let slice = lineIndex.slice(range: link.range),
+       slice.hasPrefix("<"),
+       slice.hasSuffix(">"),
+       slice.count > 2
+    {
+      let inner = String(slice.dropFirst().dropLast())
+      if !inner.contains("<"), !inner.contains(">") {
+        return inner
+      }
+    }
+
+    // Fallback when cmark-gfm adds container `block_offset`, tab expansion, or BOM
+    // column drift on continuation lines: require a single-line bare-autolink AST
+    // (`childCount == 1`, single `Text` child spanning `(lower + 1)..<(upper - 1)`)
+    // and verify the nearest matching delimiter on that source line is `<...>`.
+    guard link.childCount == 1,
+          let textChild = link.child(at: 0) as? Markdown.Text,
+          let linkRange = link.range,
+          let childRange = textChild.range,
+          linkRange.lowerBound.line == linkRange.upperBound.line,
+          childRange.lowerBound.line == linkRange.lowerBound.line,
+          childRange.upperBound.line == linkRange.upperBound.line,
+          childRange.lowerBound.column == linkRange.lowerBound.column + 1,
+          childRange.upperBound.column == linkRange.upperBound.column - 1
+    else {
+      return nil
+    }
+
+    let candidate = textChild.string
+    guard !candidate.isEmpty,
+          !candidate.contains("<"),
+          !candidate.contains(">"),
+          let sourceLine = lineIndex.line(at: linkRange.lowerBound.line)
+    else {
+      return nil
+    }
+
+    let targetUtf8Offset = max(0, linkRange.lowerBound.column - 1)
+    let angleMatch = closestUtf8Offset(
+      of: "<\(candidate)>",
+      in: sourceLine,
+      near: targetUtf8Offset
+    )
+    guard let angleOffset = angleMatch else {
+      return nil
+    }
+
+    if let bracketOffset = closestUtf8Offset(
+      of: "[\(candidate)]",
+      in: sourceLine,
+      near: targetUtf8Offset
+    ) {
+      let angleDistance = abs(angleOffset - targetUtf8Offset)
+      let bracketDistance = abs(bracketOffset - targetUtf8Offset)
+      if bracketDistance <= angleDistance {
+        return nil
+      }
+    }
+
+    return candidate
+  }
+
+  private static func closestUtf8Offset(
+    of needle: String,
+    in haystack: Substring,
+    near targetOffset: Int
+  ) -> Int? {
+    var searchStart = haystack.startIndex
+    var bestOffset: Int?
+    var bestDistance = Int.max
+    while let range = haystack.range(of: needle, range: searchStart..<haystack.endIndex) {
+      let utf8Offset = haystack[..<range.lowerBound].utf8.count
+      let distance = abs(utf8Offset - targetOffset)
+      if distance < bestDistance {
+        bestDistance = distance
+        bestOffset = utf8Offset
+      }
+      searchStart = haystack.index(after: range.lowerBound)
+    }
+    return bestOffset
   }
 }
 
@@ -347,6 +438,33 @@ public struct SourceLineIndex {
       idx = next
     }
     self.lineStarts = starts
+  }
+
+  public func line(at lineNumber: Int) -> Substring? {
+    let lineIdx = lineNumber - 1
+    guard lineIdx >= 0, lineIdx < lineStarts.count else {
+      return nil
+    }
+    let start = lineStarts[lineIdx]
+    let rawEnd: String.UTF8View.Index
+    if lineIdx + 1 < lineStarts.count {
+      rawEnd = source.utf8.index(before: lineStarts[lineIdx + 1])
+    } else {
+      rawEnd = source.utf8.endIndex
+    }
+    var end = rawEnd
+    if end > start {
+      let prev = source.utf8.index(before: end)
+      if source.utf8[prev] == 0x0D { // '\r'
+        end = prev
+      }
+    }
+    guard let sIdx = start.samePosition(in: source),
+          let eIdx = end.samePosition(in: source)
+    else {
+      return nil
+    }
+    return source[sIdx..<eIdx]
   }
 
   public func slice(range: SourceRange?) -> Substring? {
