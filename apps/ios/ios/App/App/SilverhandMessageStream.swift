@@ -989,8 +989,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
 
   required init?(coder: NSCoder) { nil }
 
-  private var transitionAnimator: UIViewPropertyAnimator?
-  private var revealMask: CALayer?
+  private let motion = PageOverlayMotion()
 
   func setBlocked(_ blocked: Bool) {
     self.blocked = blocked
@@ -1002,195 +1001,69 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   }
 
   func clearTransitionVisuals() {
-    transitionAnimator?.stopAnimation(true)
-    transitionAnimator = nil
-    layer.removeAllAnimations()
-    revealMask?.removeAllAnimations()
-    layer.mask = nil
-    revealMask = nil
-    transform = .identity
-    alpha = 1
+    motion.clearVisuals(on: self)
   }
 
   func animateSlideIn(fromShare: CGFloat, duration: TimeInterval) {
-    guard layoutFrame == nil else { return }
+    guard layoutFrame == nil else {
+      return
+    }
     if bounds.width <= 0 {
       superview?.layoutIfNeeded()
     }
-    let width = bounds.width > 0 ? bounds.width : (superview?.bounds.width ?? 0)
-    guard width > 0 else { return }
-    clearTransitionVisuals()
-    let clamped = min(1, max(0, fromShare))
-    transform = CGAffineTransform(translationX: width * clamped, y: 0)
-    let animator = UIViewPropertyAnimator(
-      duration: duration,
-      controlPoint1: CGPoint(x: 0.32, y: 0.72),
-      controlPoint2: CGPoint(x: 0, y: 1)
+    let travelWidth = bounds.width > 0 ? bounds.width : (superview?.bounds.width ?? 0)
+    motion.animateSlideIn(
+      primary: self,
+      travelWidth: travelWidth,
+      fromShare: fromShare,
+      duration: duration
     )
-    animator.addAnimations { [weak self] in
-      self?.transform = .identity
-    }
-    animator.addCompletion { [weak self] _ in
-      self?.transform = .identity
-      self?.transitionAnimator = nil
-    }
-    transitionAnimator = animator
-    animator.startAnimation()
   }
 
-  /// Reveals this compact stream as the `-30%` parallax under-layer behind a
-  /// sliding-off web page: `layer.mask` tracks the leaving web page's leading
-  /// edge (`W * (0.3 + 0.7 * p)` in stream-local coords) so the web page stays
-  /// visually on top despite sitting beneath this UIKit overlay.
   func animateRevealAsUnderlay(fromShare: CGFloat, duration: TimeInterval) {
-    guard layoutFrame == nil else { return }
+    guard layoutFrame == nil else {
+      return
+    }
     superview?.layoutIfNeeded()
-    let width = bounds.width
-    let height = bounds.height
-    guard width > 0, height > 0 else { return }
-    clearTransitionVisuals()
-
-    let p0 = min(1, max(0, fromShare))
-    let startTx = -width * 0.3 * (1 - p0)
-    let startClipW = width * (0.3 + 0.7 * p0)
-
-    transform = CGAffineTransform(translationX: startTx, y: 0)
-
-    let mask = CALayer()
-    mask.backgroundColor = UIColor.black.cgColor
-    mask.anchorPoint = .zero
-    mask.position = .zero
-    mask.bounds = CGRect(x: 0, y: 0, width: width, height: height)
-    layer.mask = mask
-    revealMask = mask
-
-    let timing = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
-    let clipAnim = CABasicAnimation(keyPath: "bounds.size.width")
-    clipAnim.fromValue = startClipW
-    clipAnim.toValue = width
-    clipAnim.duration = duration
-    clipAnim.timingFunction = timing
-    mask.add(clipAnim, forKey: "revealClip")
-
-    let animator = UIViewPropertyAnimator(
-      duration: duration,
-      controlPoint1: CGPoint(x: 0.32, y: 0.72),
-      controlPoint2: CGPoint(x: 0, y: 1)
+    let screenWidth = superview?.bounds.width ?? bounds.width
+    motion.animateRevealAsUnderlay(
+      primary: self,
+      screenWidth: screenWidth,
+      fromShare: fromShare,
+      duration: duration
     )
-    animator.addAnimations { [weak self] in
-      self?.transform = .identity
-    }
-    animator.addCompletion { [weak self] _ in
-      guard let self else { return }
-      self.transform = .identity
-      if self.layer.mask === mask {
-        self.layer.mask = nil
-      }
-      if self.revealMask === mask {
-        self.revealMask = nil
-      }
-      self.transitionAnimator = nil
-    }
-    transitionAnimator = animator
-    animator.startAnimation()
   }
 
   func setBackProgress(_ progress: CGFloat?) {
-    guard layoutFrame == nil else { return }
+    guard layoutFrame == nil else {
+      return
+    }
     guard let progress else {
       clearTransitionVisuals()
       return
     }
-    let clamped = min(1, max(0, progress))
     if streamVisible {
-      if layer.mask != nil {
-        layer.mask = nil
-        revealMask = nil
-      }
-      transform = CGAffineTransform(translationX: bounds.width * clamped, y: 0)
+      motion.applyForegroundProgress(progress, to: self, travelWidth: bounds.width)
     } else if streamUnderlay {
-      let width = bounds.width
-      let height = bounds.height
-      guard width > 0, height > 0 else { return }
-      CATransaction.begin()
-      CATransaction.setDisableActions(true)
-      let mask =
-        revealMask
-        ?? {
-          let m = CALayer()
-          m.backgroundColor = UIColor.black.cgColor
-          m.anchorPoint = .zero
-          m.position = .zero
-          layer.mask = m
-          revealMask = m
-          return m
-        }()
-      let clipW = width * (0.3 + 0.7 * clamped)
-      mask.bounds = CGRect(x: 0, y: 0, width: clipW, height: height)
-      transform = CGAffineTransform(translationX: -width * 0.3 * (1 - clamped), y: 0)
-      CATransaction.commit()
+      let screenWidth = superview?.bounds.width ?? bounds.width
+      motion.applyUnderlayProgress(progress, to: self, screenWidth: screenWidth)
     }
   }
 
   func animateCancelBack(fromShare: CGFloat, duration: TimeInterval) {
-    guard layoutFrame == nil else { return }
-    let width = bounds.width
-    let height = bounds.height
-    guard width > 0, height > 0 else { return }
-    let p0 = min(1, max(0, fromShare))
-
+    guard layoutFrame == nil else {
+      return
+    }
     if streamVisible {
-      transitionAnimator?.stopAnimation(true)
-      let animator = UIViewPropertyAnimator(
-        duration: duration,
-        controlPoint1: CGPoint(x: 0.32, y: 0.72),
-        controlPoint2: CGPoint(x: 0, y: 1)
-      )
-      animator.addAnimations { [weak self] in
-        self?.transform = .identity
-      }
-      animator.addCompletion { [weak self] _ in
-        self?.transform = .identity
-        self?.transitionAnimator = nil
-      }
-      transitionAnimator = animator
-      animator.startAnimation()
+      motion.animateCancelForeground(primary: self, duration: duration)
     } else if streamUnderlay {
-      transitionAnimator?.stopAnimation(true)
-      let mask =
-        revealMask
-        ?? {
-          let m = CALayer()
-          m.backgroundColor = UIColor.black.cgColor
-          m.anchorPoint = .zero
-          m.position = .zero
-          layer.mask = m
-          revealMask = m
-          return m
-        }()
-      let startClipW = width * (0.3 + 0.7 * p0)
-      let endClipW = width * 0.3
-      mask.bounds = CGRect(x: 0, y: 0, width: endClipW, height: height)
-      let clipAnim = CABasicAnimation(keyPath: "bounds.size.width")
-      clipAnim.fromValue = startClipW
-      clipAnim.toValue = endClipW
-      clipAnim.duration = duration
-      clipAnim.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
-      mask.add(clipAnim, forKey: "cancelRevealClip")
-
-      let animator = UIViewPropertyAnimator(
-        duration: duration,
-        controlPoint1: CGPoint(x: 0.32, y: 0.72),
-        controlPoint2: CGPoint(x: 0, y: 1)
+      let screenWidth = superview?.bounds.width ?? bounds.width
+      motion.animateCancelUnderlay(
+        primary: self,
+        screenWidth: screenWidth,
+        fromShare: fromShare,
+        duration: duration
       )
-      animator.addAnimations { [weak self] in
-        self?.transform = CGAffineTransform(translationX: -width * 0.3, y: 0)
-      }
-      animator.addCompletion { [weak self] _ in
-        self?.transitionAnimator = nil
-      }
-      transitionAnimator = animator
-      animator.startAnimation()
     }
   }
 

@@ -326,6 +326,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       && window != nil
       && !UIAccessibility.isReduceMotionEnabled
     state = next
+
     if switchedKey {
       idleJoinWidth = nil
       textView.text = ""
@@ -342,153 +343,49 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
 
     if let join = next.join {
-      if textView.isFirstResponder {
-        textView.resignFirstResponder()
-      }
-      if isEditing {
-        isEditing = false
-        placeBottom()
-      }
-      draggedHeight = nil
-      textView.isEditable = false
-      grabber.alpha = 0
-
-      if shouldAnimateMorph {
-        morphGeneration += 1
-        let generation = morphGeneration
-        UIView.performWithoutAnimation {
-          self.styleJoin(join, enabled: next.enabled)
-          self.joinButton.alpha = 0
-          self.joinButton.isHidden = false
-          self.superview?.layoutIfNeeded()
-        }
-        placeSides()
-        heightConstraint?.constant = heights().drawn
-        showPicker(nil)
-        showActivity(nil)
-        UIView.animate(
-          withDuration: 0.38,
-          delay: 0,
-          usingSpringWithDamping: 0.86,
-          initialSpringVelocity: 0,
-          options: [.allowUserInteraction, .beginFromCurrentState]
-        ) {
-          self.updateBackdropInteractivity(inJoinMode: true)
-          self.superview?.layoutIfNeeded()
-          self.joinButton.alpha = 1
-          self.textView.alpha = 0
-          self.placeholder.alpha = 0
-          self.addButton.alpha = 0
-          self.sendButton.alpha = 0
-        } completion: { _ in
-          guard self.morphGeneration == generation, self.state?.join != nil else {
-            return
-          }
-          self.textView.isHidden = true
-          self.placeholder.isHidden = true
-          self.addButton.isHidden = true
-          self.sendButton.isHidden = true
-        }
-        return
-      }
-
-      if switchedMode || previous == nil {
-        morphGeneration += 1
-        updateBackdropInteractivity(inJoinMode: true)
-        joinButton.alpha = 1
-        joinButton.isHidden = false
-        textView.alpha = 0
-        textView.isHidden = true
-        placeholder.alpha = 0
-        placeholder.isHidden = true
-        addButton.alpha = 0
-        addButton.isHidden = true
-        sendButton.alpha = 0
-        sendButton.isHidden = true
-      }
-      styleJoin(join, enabled: next.enabled)
-      placeSides()
-      showPicker(nil)
-      showActivity(nil)
-      refresh(animated: false)
+      applyJoinMode(
+        join,
+        next: next,
+        shouldAnimateMorph: shouldAnimateMorph,
+        resetVisibility: switchedMode || previous == nil
+      )
       return
     }
 
-    idleJoinWidth = nil
-    let camera = UIImagePickerController.isSourceTypeAvailable(.camera)
+    applyComposeMode(
+      next,
+      previousFrame: previous?.frame,
+      switchedMode: switchedMode,
+      shouldAnimateMorph: shouldAnimateMorph,
+      resetVisibility: switchedMode || previous == nil
+    )
+  }
+
+  private var composeControls: [UIView] {
+    [textView, placeholder, addButton, sendButton]
+  }
+
+  private func setComposeControls(alpha: CGFloat) {
+    for control in composeControls {
+      control.alpha = alpha
+    }
+  }
+
+  private func setComposeControls(hidden: Bool) {
+    for control in composeControls {
+      control.isHidden = hidden
+    }
+  }
+
+  private func configureComposeControls(for next: ComposerState) {
+    let cameraAvailable = UIImagePickerController.isSourceTypeAvailable(.camera)
     let menuChildren = next.add
-      .filter { $0.pick != "camera" || camera }
+      .filter { $0.pick != "camera" || cameraAvailable }
       .map { item in
         UIAction(title: item.label, image: BarGlyphs.image(item.icon, size: 18)) { [weak self] _ in
           self?.choose(item)
         }
       }
-
-    if shouldAnimateMorph {
-      morphGeneration += 1
-      let generation = morphGeneration
-      UIView.performWithoutAnimation {
-        self.textView.isEditable = next.enabled
-        self.placeholder.text = next.placeholder
-        self.placeholder.isHidden = !self.textView.text.isEmpty
-        self.addButton.isEnabled = next.enabled
-        self.addButton.accessibilityLabel = next.addLabel
-        self.addButton.menu = UIMenu(children: menuChildren)
-        self.sendButton.accessibilityLabel = next.sendLabel
-        self.styleSend(enabled: next.enabled && next.canSend)
-        self.textView.alpha = 0
-        self.textView.isHidden = false
-        self.placeholder.alpha = 0
-        self.addButton.alpha = 0
-        self.addButton.isHidden = false
-        self.sendButton.alpha = 0
-        self.sendButton.isHidden = false
-        self.joinButton.isHidden = false
-        self.superview?.layoutIfNeeded()
-      }
-      placeSides()
-      heightConstraint?.constant = heights().drawn
-      showPicker(next.picker)
-      showActivity(next.picker == nil ? next.activity : nil)
-      UIView.animate(
-        withDuration: 0.38,
-        delay: 0,
-        usingSpringWithDamping: 0.86,
-        initialSpringVelocity: 0,
-        options: [.allowUserInteraction, .beginFromCurrentState]
-      ) {
-        self.updateBackdropInteractivity(inJoinMode: false)
-        self.superview?.layoutIfNeeded()
-        self.joinButton.alpha = 0
-        self.textView.alpha = 1
-        self.placeholder.alpha = 1
-        self.addButton.alpha = 1
-        self.sendButton.alpha = 1
-      } completion: { _ in
-        guard self.morphGeneration == generation, self.state?.join == nil else {
-          return
-        }
-        self.joinButton.isHidden = true
-      }
-      return
-    }
-
-    if switchedMode || previous == nil {
-      morphGeneration += 1
-      updateBackdropInteractivity(inJoinMode: false)
-      joinButton.alpha = 0
-      joinButton.isHidden = true
-      textView.alpha = 1
-      textView.isHidden = false
-      placeholder.alpha = 1
-      addButton.alpha = 1
-      addButton.isHidden = false
-      sendButton.alpha = 1
-      sendButton.isHidden = false
-    }
-    if switchedMode || previous?.frame != next.frame {
-      placeSides()
-    }
     textView.isEditable = next.enabled
     placeholder.text = next.placeholder
     addButton.isEnabled = next.enabled
@@ -496,9 +393,147 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     addButton.menu = UIMenu(children: menuChildren)
     sendButton.accessibilityLabel = next.sendLabel
     styleSend(enabled: next.enabled && next.canSend)
-    showPicker(next.picker)
-    showActivity(next.picker == nil ? next.activity : nil)
+  }
+
+  private func applyJoinMode(
+    _ join: ComposerJoinState,
+    next: ComposerState,
+    shouldAnimateMorph: Bool,
+    resetVisibility: Bool
+  ) {
+    if textView.isFirstResponder {
+      textView.resignFirstResponder()
+    }
+    if isEditing {
+      isEditing = false
+      placeBottom()
+    }
+    draggedHeight = nil
+    textView.isEditable = false
+    grabber.alpha = 0
+
+    if shouldAnimateMorph {
+      runModeMorphAnimation(
+        inJoinMode: true,
+        prepare: {
+          self.styleJoin(join, enabled: next.enabled)
+          self.joinButton.alpha = 0
+          self.joinButton.isHidden = false
+        },
+        picker: nil,
+        activity: nil,
+        completion: {
+          guard self.state?.join != nil else {
+            return
+          }
+          self.setComposeControls(hidden: true)
+        }
+      )
+      return
+    }
+
+    if resetVisibility {
+      morphGeneration += 1
+      updateBackdropInteractivity(inJoinMode: true)
+      joinButton.alpha = 1
+      joinButton.isHidden = false
+      setComposeControls(alpha: 0)
+      setComposeControls(hidden: true)
+    }
+    styleJoin(join, enabled: next.enabled)
+    placeSides()
+    showPicker(nil)
+    showActivity(nil)
     refresh(animated: false)
+  }
+
+  private func applyComposeMode(
+    _ next: ComposerState,
+    previousFrame: ComposerFrame?,
+    switchedMode: Bool,
+    shouldAnimateMorph: Bool,
+    resetVisibility: Bool
+  ) {
+    idleJoinWidth = nil
+    let activeActivity = next.picker == nil ? next.activity : nil
+
+    if shouldAnimateMorph {
+      runModeMorphAnimation(
+        inJoinMode: false,
+        prepare: {
+          self.configureComposeControls(for: next)
+          self.setComposeControls(alpha: 0)
+          self.textView.isHidden = false
+          self.placeholder.isHidden = !self.textView.text.isEmpty
+          self.addButton.isHidden = false
+          self.sendButton.isHidden = false
+          self.joinButton.isHidden = false
+        },
+        picker: next.picker,
+        activity: activeActivity,
+        completion: {
+          guard self.state?.join == nil else {
+            return
+          }
+          self.joinButton.isHidden = true
+        }
+      )
+      return
+    }
+
+    if resetVisibility {
+      morphGeneration += 1
+      updateBackdropInteractivity(inJoinMode: false)
+      joinButton.alpha = 0
+      joinButton.isHidden = true
+      setComposeControls(alpha: 1)
+      textView.isHidden = false
+      addButton.isHidden = false
+      sendButton.isHidden = false
+    }
+    if switchedMode || previousFrame != next.frame {
+      placeSides()
+    }
+    configureComposeControls(for: next)
+    showPicker(next.picker)
+    showActivity(activeActivity)
+    refresh(animated: false)
+  }
+
+  private func runModeMorphAnimation(
+    inJoinMode: Bool,
+    prepare: () -> Void,
+    picker: ComposerPicker?,
+    activity: ComposerActivity?,
+    completion: @escaping () -> Void
+  ) {
+    morphGeneration += 1
+    let generation = morphGeneration
+    UIView.performWithoutAnimation {
+      prepare()
+      self.superview?.layoutIfNeeded()
+    }
+    placeSides()
+    heightConstraint?.constant = heights().drawn
+    showPicker(picker)
+    showActivity(activity)
+    UIView.animate(
+      withDuration: 0.38,
+      delay: 0,
+      usingSpringWithDamping: 0.86,
+      initialSpringVelocity: 0,
+      options: [.allowUserInteraction, .beginFromCurrentState]
+    ) {
+      self.updateBackdropInteractivity(inJoinMode: inJoinMode)
+      self.superview?.layoutIfNeeded()
+      self.joinButton.alpha = inJoinMode ? 1 : 0
+      self.setComposeControls(alpha: inJoinMode ? 0 : 1)
+    } completion: { _ in
+      guard self.morphGeneration == generation else {
+        return
+      }
+      completion()
+    }
   }
 
   private func showPicker(_ next: ComposerPicker?) {
@@ -572,141 +607,64 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
   }
 
-  private var transitionAnimator: UIViewPropertyAnimator?
-  private var revealMask: CALayer?
+  private let motion = PageOverlayMotion()
+
+  private var motionCompanions: [UIView] {
+    [picker, activity]
+  }
 
   func clearTransitionVisuals() {
-    transitionAnimator?.stopAnimation(true)
-    transitionAnimator = nil
-    layer.removeAllAnimations()
-    revealMask?.removeAllAnimations()
-    layer.mask = nil
-    revealMask = nil
-    transform = .identity
-    picker.transform = .identity
-    activity.transform = .identity
+    motion.clearVisuals(on: self, companions: motionCompanions)
   }
 
   func animateSlideIn(fromShare: CGFloat, duration: TimeInterval) {
-    guard state?.frame == nil, let width = superview?.bounds.width, width > 0 else { return }
-    clearTransitionVisuals()
-    let clamped = min(1, max(0, fromShare))
-    let start = CGAffineTransform(translationX: width * clamped, y: 0)
-    transform = start
-    picker.transform = start
-    activity.transform = start
-    let animator = UIViewPropertyAnimator(
-      duration: duration,
-      controlPoint1: CGPoint(x: 0.32, y: 0.72),
-      controlPoint2: CGPoint(x: 0, y: 1)
+    guard state?.frame == nil, let width = superview?.bounds.width, width > 0 else {
+      return
+    }
+    motion.animateSlideIn(
+      primary: self,
+      companions: motionCompanions,
+      travelWidth: width,
+      fromShare: fromShare,
+      duration: duration
     )
-    animator.addAnimations { [weak self] in
-      self?.transform = .identity
-      self?.picker.transform = .identity
-      self?.activity.transform = .identity
-    }
-    animator.addCompletion { [weak self] _ in
-      self?.transform = .identity
-      self?.picker.transform = .identity
-      self?.activity.transform = .identity
-      self?.transitionAnimator = nil
-    }
-    transitionAnimator = animator
-    animator.startAnimation()
   }
 
   func animateRevealAsUnderlay(fromShare: CGFloat, duration: TimeInterval) {
-    guard state?.frame == nil, let parent = superview else { return }
+    guard state?.frame == nil, let parent = superview else {
+      return
+    }
     parent.layoutIfNeeded()
-    let screenWidth = parent.bounds.width
-    guard screenWidth > 0, bounds.width > 0, bounds.height > 0 else { return }
-    clearTransitionVisuals()
-
-    let p0 = min(1, max(0, fromShare))
-    let startTx = -screenWidth * 0.3 * (1 - p0)
-    let startVisibleRightInSelf = max(0, min(bounds.width, screenWidth * p0 - (frame.minX + startTx)))
-
-    let startTransform = CGAffineTransform(translationX: startTx, y: 0)
-    transform = startTransform
-    picker.transform = startTransform
-    activity.transform = startTransform
-
-    let mask = CALayer()
-    mask.backgroundColor = UIColor.black.cgColor
-    mask.anchorPoint = .zero
-    mask.position = .zero
-    mask.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height)
-    layer.mask = mask
-    revealMask = mask
-
-    let timing = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
-    let clipAnim = CABasicAnimation(keyPath: "bounds.size.width")
-    clipAnim.fromValue = startVisibleRightInSelf
-    clipAnim.toValue = bounds.width
-    clipAnim.duration = duration
-    clipAnim.timingFunction = timing
-    mask.add(clipAnim, forKey: "revealClip")
-
-    let animator = UIViewPropertyAnimator(
-      duration: duration,
-      controlPoint1: CGPoint(x: 0.32, y: 0.72),
-      controlPoint2: CGPoint(x: 0, y: 1)
+    motion.animateRevealAsUnderlay(
+      primary: self,
+      companions: motionCompanions,
+      screenWidth: parent.bounds.width,
+      fromShare: fromShare,
+      duration: duration
     )
-    animator.addAnimations { [weak self] in
-      self?.transform = .identity
-      self?.picker.transform = .identity
-      self?.activity.transform = .identity
-    }
-    animator.addCompletion { [weak self] _ in
-      guard let self else { return }
-      self.transform = .identity
-      self.picker.transform = .identity
-      self.activity.transform = .identity
-      if self.layer.mask === mask {
-        self.layer.mask = nil
-      }
-      if self.revealMask === mask {
-        self.revealMask = nil
-      }
-      self.transitionAnimator = nil
-    }
-    transitionAnimator = animator
-    animator.startAnimation()
   }
 
   /// An edge swipe carries the page, and the composer with it, `progress`
   /// of the way off; nil puts it back.
   func setBackProgress(_ progress: CGFloat?) {
-    guard progress != nil else {
+    guard let progress else {
       clearTransitionVisuals()
       return
     }
-    let share = min(1, max(0, progress ?? 0))
-    transform = CGAffineTransform(translationX: (superview?.bounds.width ?? 0) * share, y: 0)
-    picker.transform = transform
-    activity.transform = transform
+    motion.applyForegroundProgress(
+      progress,
+      to: self,
+      companions: motionCompanions,
+      travelWidth: superview?.bounds.width ?? 0
+    )
   }
 
   func animateCancelBack(duration: TimeInterval) {
-    transitionAnimator?.stopAnimation(true)
-    let animator = UIViewPropertyAnimator(
-      duration: duration,
-      controlPoint1: CGPoint(x: 0.32, y: 0.72),
-      controlPoint2: CGPoint(x: 0, y: 1)
+    motion.animateCancelForeground(
+      primary: self,
+      companions: motionCompanions,
+      duration: duration
     )
-    animator.addAnimations { [weak self] in
-      self?.transform = .identity
-      self?.picker.transform = .identity
-      self?.activity.transform = .identity
-    }
-    animator.addCompletion { [weak self] _ in
-      self?.transform = .identity
-      self?.picker.transform = .identity
-      self?.activity.transform = .identity
-      self?.transitionAnimator = nil
-    }
-    transitionAnimator = animator
-    animator.startAnimation()
   }
 
   /// A web modal covers the page; native chrome cannot sit under its
