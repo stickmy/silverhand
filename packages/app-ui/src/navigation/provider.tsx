@@ -100,7 +100,7 @@ export function NavigationProvider({
     };
   }, [store, allowed, launch]);
 
-  const run = useNativeNavigation(store, allowed, dark, subscribeGuards);
+  const run = useNativeNavigation(store, allowed, dark, subscribeGuards, false, snapshot.revision);
   const registerLeaveGuard = useCallback(
     (guard: () => boolean) => {
       guards.add(guard);

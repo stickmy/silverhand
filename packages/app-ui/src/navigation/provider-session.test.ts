@@ -3,10 +3,21 @@ import { afterEach, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   effects: [] as Array<() => void | (() => void)>,
   platform: {} as Record<string, unknown>,
+  slots: null as unknown[] | null,
+  cursor: 0,
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
-  useState: (init: unknown) => [typeof init === "function" ? init() : init, vi.fn()],
+  useState: (init: unknown) => {
+    if (!h.slots) {
+      return [typeof init === "function" ? init() : init, vi.fn()];
+    }
+    const index = h.cursor++;
+    if (!(index in h.slots)) {
+      h.slots[index] = typeof init === "function" ? init() : init;
+    }
+    return [h.slots[index], vi.fn()];
+  },
   useMemo: (fn: () => unknown) => fn(),
   useCallback: (fn: unknown) => fn,
   useRef: (value: unknown) => ({ current: value }),
@@ -20,6 +31,8 @@ import { NavigationProvider } from "./provider";
 
 afterEach(() => {
   h.platform = {};
+  h.slots = null;
+  h.cursor = 0;
   vi.unstubAllGlobals();
 });
 function mountWindow(hash: string) {
@@ -131,7 +144,10 @@ it("re-syncs native navigation after StrictMode effect cleanup and replay", asyn
     },
   };
 
-  const mounted = render(new NavigationLaunch("/chat"));
+  h.slots = [];
+  h.cursor = 0;
+  const launch = new NavigationLaunch("/chat");
+  const mounted = render(launch);
   const firstCleanup = mounted.setup();
   await vi.waitFor(() => {
     expect(events).toEqual(["sync"]);
@@ -148,13 +164,22 @@ it("re-syncs native navigation after StrictMode effect cleanup and replay", asyn
   expect(syncPayloads.at(-1)?.visible).toBe(true);
   expect(syncPayloads.at(-1)?.stack).toHaveLength(1);
 
+  // `driver.go` does NOT fire `navigation.sync` prematurely inside `store.subscribe`
+  // before child `<PageBarHost>` commits; it fires on `NavigationProvider`'s commit effect.
   mounted.driver.go("/chat/d/conv-1");
+  expect(events).toEqual(["sync", "reset", "sync"]);
+  h.cursor = 0;
+  h.effects = [];
+  NavigationProvider({ children: null, launch });
+  events.push("child-pageBar-effect");
+  const commitEffect = h.effects.at(-1)!;
+  commitEffect();
   await vi.waitFor(() => {
-    expect(events).toEqual(["sync", "reset", "sync", "sync"]);
+    expect(events).toEqual(["sync", "reset", "sync", "child-pageBar-effect", "sync"]);
   });
   expect(syncPayloads.at(-1)?.visible).toBe(false);
   expect(syncPayloads.at(-1)?.stack).toHaveLength(2);
 
   replayCleanup();
-  expect(events).toEqual(["sync", "reset", "sync", "sync", "reset"]);
+  expect(events).toEqual(["sync", "reset", "sync", "child-pageBar-effect", "sync", "reset"]);
 });

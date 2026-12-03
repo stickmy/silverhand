@@ -104,6 +104,17 @@ struct PageBarState: Equatable {
   var addTabs: PageBarAddMenu?
 }
 
+private final class WindowAwareTitleButton: UIButton {
+  var onMoveToWindow: (() -> Void)?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window != nil {
+      onMoveToWindow?()
+    }
+  }
+}
+
 /// A compact page's header: Back, the title and the page's action capsules
 /// in the system navigation bar, with the page's view tabs as glass capsules
 /// in a strip under it.
@@ -118,14 +129,28 @@ final class PageBar {
   var state: PageBarState?
   var onEvent: (([String: Any]) -> Void)?
   let accessory = PageAccessory()
-  private lazy var titleButton: UIButton = {
-    let button = UIButton(configuration: .plain())
+  private var titleGlassStale = false
+  private var lastTitleStyle: (alignment: UIButton.Configuration.TitleAlignment, enabled: Bool)?
+  private lazy var titleButton: WindowAwareTitleButton = {
+    let button = WindowAwareTitleButton(configuration: .plain())
     button.addAction(
       UIAction { [weak self] _ in
         self?.emit(["kind": "title"])
       },
       for: .primaryActionTriggered
     )
+    button.onMoveToWindow = { [weak self, weak button] in
+      guard let self,
+        let button,
+        self.titleGlassStale,
+        let state = self.state,
+        let last = self.lastTitleStyle
+      else {
+        return
+      }
+      self.style(button, for: state, alignment: last.alignment, enabled: last.enabled)
+      button.sizeToFit()
+    }
     return button
   }()
 
@@ -400,6 +425,8 @@ final class PageBar {
       configuration.contentInsets = NSDirectionalEdgeInsets(
         top: 6, leading: 0, bottom: 6, trailing: 0)
     }
+    lastTitleStyle = (alignment, enabled)
+    titleGlassStale = button.window == nil && state.titleIcon != nil
     button.configuration = configuration
     button.contentHorizontalAlignment = alignment == .leading ? .leading : .center
     button.isEnabled = enabled
@@ -467,6 +494,13 @@ final class PageAccessory: UIView, UIDragInteractionDelegate, UIDropInteractionD
   /// The height it takes; zero when it carries nothing.
   var height: CGFloat {
     (showsTitle ? Self.titleHeight : 0) + (showsTabs ? Self.tabsHeight : 0)
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window != nil && glassStale {
+      rebuildGlass()
+    }
   }
 
   /// Glass capsules show flat once they come back from off screen or from
@@ -553,7 +587,7 @@ final class PageAccessory: UIView, UIDragInteractionDelegate, UIDropInteractionD
     if !glassStale, let shown, shown.tabs == tabs, shown.add == add, shown.enabled == enabled {
       return
     }
-    glassStale = isHidden
+    glassStale = isHidden || window == nil
     let selectionMoved =
       shown?.tabs.firstIndex { $0.item.selected } != tabs.firstIndex { $0.item.selected }
     shown = (tabs, add, enabled)

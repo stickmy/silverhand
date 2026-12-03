@@ -25,6 +25,8 @@ export function useNativeNavigation(
   allowed: () => boolean,
   dark: boolean,
   subscribeGuards?: (listener: () => void) => () => void,
+  syncOnStoreChange = true,
+  committedRevision?: number,
 ) {
   const native = getPlatform().navigation;
   const compact = useCompactLayout();
@@ -102,7 +104,11 @@ export function useNativeNavigation(
     };
     const offModal = modalScope.subscribe(syncIfAlive);
     const offGuards = subscribeGuards?.(syncIfAlive);
-    const off = store.subscribe(syncIfAlive);
+    // When driven by `NavigationProvider` (`syncOnStoreChange === false`),
+    // route changes sync from the commit `useEffect` below AFTER child
+    // `<PageBarHost>` / `<NativeMessageStream>` effects have already flushed
+    // their bar and overlay declarations for the new page.
+    const off = syncOnStoreChange ? store.subscribe(syncIfAlive) : () => {};
     const listening = native.subscribe((intent) => {
       if (!alive || intent.session !== store.session) {
         return;
@@ -132,7 +138,7 @@ export function useNativeNavigation(
       void native.reset(store.session);
       document.documentElement.style.removeProperty("--native-tab-bar-height");
     };
-  }, [store, native, run, sync, subscribeGuards]);
+  }, [store, native, run, sync, subscribeGuards, syncOnStoreChange]);
 
   useEffect(() => {
     if (!native) {
@@ -143,7 +149,7 @@ export function useNativeNavigation(
     return () => {
       alive = false;
     };
-  }, [native, sync, compact, dark]);
+  }, [native, sync, compact, dark, committedRevision]);
 
   return run;
 }

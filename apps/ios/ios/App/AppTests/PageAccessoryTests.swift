@@ -103,7 +103,10 @@ final class PageAccessoryTests: XCTestCase {
     let channelSlot = try XCTUnwrap(stack.viewControllers.last as? PageSlotController)
     XCTAssertEqual(channelSlot.pageId, "p1")
     if controller.verticalBarEdge == nil {
-      XCTAssertTrue(channelSlot.hidesBottomBarWhenPushed)
+      XCTAssertFalse(channelSlot.hidesBottomBarWhenPushed)
+      if #available(iOS 18.0, *) {
+        XCTAssertTrue(controller.isTabBarHidden)
+      }
       XCTAssertFalse(channelSlot.navigationItem.hidesBackButton)
       XCTAssertNil(channelSlot.navigationItem.leftBarButtonItems)
       XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, true)
@@ -871,7 +874,11 @@ final class PageAccessoryTests: XCTestCase {
         dark: false
       )
     )
-    try await Task.sleep(nanoseconds: 160_000_000)
+    // 4a. Cold async icon path (`p0 -> p2`): `setPageBar("p2")` arrives 70ms after
+    // `syncNavigation` (within the 140ms stage ceiling), so `stagePush` holds
+    // `pushViewController` until `p2` has its full glass capsules ready on frame 0!
+    try await Task.sleep(nanoseconds: 70_000_000)
+    XCTAssertEqual(stack.viewControllers.count, 1)
     controller.setPageBar(
       PageBarState(
         title: "general",
@@ -880,10 +887,12 @@ final class PageAccessoryTests: XCTestCase {
         titleIcon: .glyph(""),
         largeTitle: false,
         back: "Back",
-        actions: []
+        actions: [[BarAction(id: "more", label: "More", icon: "", selected: false, dot: false)]]
       ),
       pageKey: "p2"
     )
+    // `checkStagedPushReadiness()` immediately starts the push with `titleView` already attached!
+    XCTAssertEqual(stack.viewControllers.count, 2)
     try await Task.sleep(nanoseconds: 50_000_000)
     try await waitForTransitions(in: stack)
     window.layoutIfNeeded()
@@ -1399,6 +1408,15 @@ final class PageAccessoryTests: XCTestCase {
 
     let p2Slot = controller.slot(forPageId: "p2")
     let streamView = try XCTUnwrap(controller.messageStreams[streamKey])
+    // `p2` pushes synchronously (`0ms` stage wait) because `pageBar` was already synced
+    // and `stream.hasTheme == false` is not blocking layout!
+    XCTAssertEqual(stack.viewControllers.count, 2)
+    XCTAssertFalse(p2Slot.hidesBottomBarWhenPushed)
+    if controller.verticalBarEdge == nil {
+      if #available(iOS 18.0, *) {
+        XCTAssertTrue(controller.isTabBarHidden)
+      }
+    }
     if #available(iOS 26.0, *) {
       // Top scroll-edge glass is bound synchronously on `performPush` (0ms delay).
       XCTAssertTrue(p2Slot.contentScrollView(for: .top) === streamView.collectionView)

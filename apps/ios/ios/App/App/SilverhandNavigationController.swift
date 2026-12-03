@@ -47,7 +47,7 @@ final class SilverhandNavigationController:
   UINavigationControllerDelegate,
   UIGestureRecognizerDelegate
 {
-  private static let pushStageCeilingSeconds: TimeInterval = 0.035
+  private static let pushStageCeilingSeconds: TimeInterval = 0.14
   private static let snapshotHandoffDelaySeconds: TimeInterval = 0.22
   private static let snapshotHandoffFadeSeconds: TimeInterval = 0.10
   private static let nativePopSnapshotFallbackSeconds: TimeInterval = 0.50
@@ -762,7 +762,11 @@ final class SilverhandNavigationController:
     }
   }
 
-  private func updateTabBarVisibility() {
+  private func updateTabBarVisibility(animated: Bool = false) {
+    let canAnimate =
+      animated
+      && view.window != nil
+      && !UIAccessibility.isReduceMotionEnabled
     if blocked {
       hideBar(true, animated: false)
       return
@@ -776,19 +780,14 @@ final class SilverhandNavigationController:
       return
     }
     if let stack = selectedViewController as? UINavigationController,
-      let rootSlot = stack.viewControllers.first as? PageSlotController,
-      rootSlot.hasRecordedTabBarVisibility
+      let topSlot = (stack.topViewController as? PageSlotController)
+        ?? (stack.viewControllers.last as? PageSlotController),
+      topSlot.hasRecordedTabBarVisibility
     {
-      if stack.viewControllers.count > 1 && rootSlot.showsTabBar {
-        // Leave the tab bar active on `UITabBarController` so `UINavigationController`
-        // coordinates horizontal dismissal/reveal through `hidesBottomBarWhenPushed`.
-        hideBar(false, animated: false)
-        return
-      }
-      hideBar(!rootSlot.showsTabBar, animated: false)
+      hideBar(!topSlot.showsTabBar, animated: canAnimate)
       return
     }
-    hideBar(!visible, animated: false)
+    hideBar(!visible, animated: canAnimate)
   }
 
   private func updateInteractivePopState(in stack: UINavigationController) {
@@ -899,7 +898,7 @@ final class SilverhandNavigationController:
     view.layoutIfNeeded()
     pruneUnusedSlots()
     observeContentScroll()
-    return verticalBarEdge == nil ? tabBar.frame.height : 0
+    return verticalBarEdge == nil ? max(tabBar.frame.height, tabBar.bounds.height) : 0
   }
 
   private func reconcileStack(
@@ -951,13 +950,14 @@ final class SilverhandNavigationController:
       desiredSlots = [activeSlot]
     }
 
-    for (index, candidate) in desiredSlots.enumerated() {
-      if compactLayout && verticalBarEdge == nil {
-        let slotShowsTabBar = index == 0 ? candidate.showsTabBar : (candidate.pageId == pageId && showsTabBar)
-        candidate.hidesBottomBarWhenPushed = !slotShowsTabBar
-      } else {
-        candidate.hidesBottomBarWhenPushed = false
-      }
+    // Never set `hidesBottomBarWhenPushed = true`: in iOS 26/27 UIKit,
+    // `UINavigationController`'s legacy bottom-bar hide transition container
+    // suppresses `UIScrollEdgeEffect` (`topEdgeEffect` behind `UINavigationBar`)
+    // until ~110ms after push completion (~0.49s total). Driving visibility via
+    // `UITabBarController.setTabBarHidden(_:animated:)` keeps top scroll-edge
+    // Liquid Glass blur active from the first frame of the push slide.
+    for candidate in desiredSlots {
+      candidate.hidesBottomBarWhenPushed = false
     }
 
     if let staged = stagedPush {
@@ -1054,6 +1054,7 @@ final class SilverhandNavigationController:
       stack.popToViewController(landing, animated: true)
       recordCommittedStack(in: stack, tabIndex: tabIndex)
       isReconcilingStack = false
+      updateTabBarVisibility(animated: true)
       return
     }
 
@@ -1083,13 +1084,17 @@ final class SilverhandNavigationController:
   }
 
   private func isSlotReadyForPush(_ slot: PageSlotController) -> Bool {
-    guard slot.effectiveBarState(fallback: pageBar.state) != nil else {
+    let hasBarReady =
+      slot.hasSyncedPageBar
+      || slot.effectiveBarState(fallback: pageBar.state) != nil
+    guard hasBarReady else {
       return false
     }
     let pendingStream = messageStreams.values.contains { stream in
       stream.superview === slot.view
         && stream.layoutFrame == nil
         && stream.streamVisible
+        && stream.hasTheme
         && !stream.store.order.isEmpty
         && !stream.hasCommittedRows
     }
@@ -1259,7 +1264,7 @@ final class SilverhandNavigationController:
     stack.pushViewController(slot, animated: true)
     recordCommittedStack(in: stack, tabIndex: tabIndex)
     isReconcilingStack = false
-    updateTabBarVisibility()
+    updateTabBarVisibility(animated: true)
     applyBars()
     observeContentScroll()
   }
@@ -1271,8 +1276,27 @@ final class SilverhandNavigationController:
     willShow viewController: UIViewController,
     animated: Bool
   ) {
-    if animated, viewController !== navigationController.topViewController {
+    if animated {
       editingComposer?.endEditing()
+    }
+    guard navigationController === selectedViewController,
+      let targetSlot = viewController as? PageSlotController
+    else {
+      return
+    }
+    if let coordinator = navigationController.transitionCoordinator {
+      if coordinator.isInteractive {
+        coordinator.notifyWhenInteractionChanges { [weak self] context in
+          if !context.isCancelled {
+            self?.updateTabBarVisibility(animated: true)
+          }
+        }
+        coordinator.animate(alongsideTransition: nil) { [weak self] context in
+          self?.updateTabBarVisibility(animated: !context.isCancelled)
+        }
+      } else if targetSlot.hasRecordedTabBarVisibility {
+        updateTabBarVisibility(animated: animated)
+      }
     }
   }
 
@@ -1743,6 +1767,7 @@ final class SilverhandNavigationController:
     }
     stream.onCommitRows = { [weak self] in
       self?.checkStagedPushReadiness()
+      self?.observeContentScroll()
     }
     stream.onTapBackground = { [weak self] pointInWindow in
       guard let self, let composer = self.editingComposer else {

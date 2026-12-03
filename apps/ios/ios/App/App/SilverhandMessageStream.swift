@@ -26,6 +26,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
 
   var layoutFrame: StreamFrame? { layoutState?.frame }
   var streamVisible: Bool { layoutState?.visible ?? false }
+  var hasTheme: Bool { theme != nil }
 
   let collectionView: UICollectionView
   private let listLayout = StreamListLayout()
