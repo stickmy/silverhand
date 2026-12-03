@@ -13,13 +13,31 @@ and first-launch setup complete, and an installed iOS simulator runtime.
 ```sh
 pnpm install
 SILVERHAND_DEFAULT_SERVER_URL=https://your-server.example pnpm --filter @silverhand/ios sync
-pnpm --filter @silverhand/ios open
+pnpm --filter @silverhand/ios sim
 ```
 
-Choose the App scheme and a simulator. Simulator builds need normal ad-hoc
-signing (`CODE_SIGN_IDENTITY=-`), not `CODE_SIGNING_ALLOWED=NO`: Keychain access
+`sim` syncs Web assets, builds incrementally under `.cache/ios-derived` with
+shared SwiftPM checkouts in `.cache/ios-spm`, boots a simulator if needed,
+installs `App.app`, and launches it. Pass `--swift-only` during native Swift
+iteration to skip `pnpm sync` once `public/index.html` exists, or `--id <udid|name>`
+to pick a specific simulator.
+
+To build, install, and launch a signed `Release` build on a connected physical
+iPhone:
+
+```sh
+pnpm --filter @silverhand/ios device
+pnpm --filter @silverhand/ios device --swift-only
+pnpm --filter @silverhand/ios device --team YOURTEAMID --bundle-id com.example.silverhand
+```
+
+You can also open the project in Xcode directly (`pnpm --filter @silverhand/ios open`)
+and choose the App scheme. Simulator builds need normal ad-hoc signing
+(`CODE_SIGN_IDENTITY=-`), not `CODE_SIGNING_ALLOWED=NO`: Keychain access
 requires a signed process. A physical device requires a Development Team and
-provisioning choice valid for the configured bundle identifier.
+provisioning choice valid for the configured bundle identifier (`--team` /
+`--bundle-id` or `DEVELOPMENT_TEAM` / `PRODUCT_BUNDLE_IDENTIFIER` override the
+checked-in project settings without dirtying `project.pbxproj`).
 
 `SILVERHAND_DEFAULT_SERVER_URL` is optional and is captured by Capacitor during
 `sync` (or `cap copy ios`), then bundled for the native client. It must be an HTTPS

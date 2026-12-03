@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "sync": "pnpm build && cap sync ios",
+    "sim": "node scripts/run.mjs sim",
+    "device": "node scripts/run.mjs device",
     "archive": "node scripts/archive.mjs",
     "open": "cap open ios"
   },
