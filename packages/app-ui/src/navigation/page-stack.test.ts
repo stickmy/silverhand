@@ -97,6 +97,7 @@ it("scopes usePageOverlayKey to the enclosing PageStack frame and falls back out
     canBack: snap.canBack,
     page: snap.page,
     backPage: snap.back?.page ?? null,
+    stack: snap.stack,
     keptPages: snap.keptPages,
     registerLeaveGuard: () => () => {},
   };

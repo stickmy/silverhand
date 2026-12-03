@@ -6,39 +6,14 @@ import XCTest
 
 @MainActor
 final class PageAccessoryTests: XCTestCase {
-  func testSwipeSnapshotHidesLiveTabsAndRestoresTheirActions() throws {
-    let bar = PageAccessory(frame: CGRect(x: 0, y: 0, width: 390, height: PageAccessory.tabsHeight))
-    let tasks = PageBarTab(
-      item: BarAction(id: "tasks", label: "Tasks", icon: "", selected: false, dot: false),
-      closeLabel: nil)
-    bar.update(title: nil, titleButton: nil, tabs: [tasks], add: nil, enabled: true)
-    bar.setSwipeHidden(true)
-    XCTAssertTrue(bar.isHidden)
-
-    // The destination can publish its tab list while the swipe snapshot is still visible.
-    bar.update(title: nil, titleButton: nil, tabs: nil, add: nil, enabled: true)
-    bar.update(title: nil, titleButton: nil, tabs: [tasks], add: nil, enabled: true)
-    bar.setSwipeHidden(false)
-    bar.layoutIfNeeded()
-
-    let scroll = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIScrollView }.first)
-    let row = try XCTUnwrap(scroll.subviews.compactMap { $0 as? UIStackView }.first)
-    let button = try XCTUnwrap(row.arrangedSubviews.first as? UIButton)
-    var tapped: String?
-    bar.onEvent = { event in
-      tapped = event["id"] as? String
-    }
-    XCTAssertFalse(bar.isHidden)
-    button.sendActions(for: .primaryActionTriggered)
-    XCTAssertEqual(tapped, "tasks")
-  }
-
-  func testEdgeSwipeHidesLiveNavigationBarAndRestoresItAfterCancelOrPop() async throws {
+  func testPushedSlotUsesSystemBackAndDisablesInteractivePopWhenLeaveGuarded() throws {
     let scene = try XCTUnwrap(
-      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
     let window = UIWindow(windowScene: scene)
     let controller = SilverhandNavigationController()
     window.rootViewController = controller
+    window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
     window.isHidden = false
     defer {
       window.isHidden = true
@@ -46,132 +21,208 @@ final class PageAccessoryTests: XCTestCase {
     window.layoutIfNeeded()
 
     let stack = try XCTUnwrap(controller.selectedViewController as? UINavigationController)
-    let threadBar = PageBarState(
-      title: "Thread",
-      subtitle: "#general",
+    let chatsBar = PageBarState(
+      title: "Chats",
+      subtitle: nil,
       titleAction: nil,
-      largeTitle: false,
-      back: "Back",
+      largeTitle: true,
+      back: nil,
       actions: []
     )
-    let tasks = PageBarTab(
+    let tasksTab = PageBarTab(
       item: BarAction(id: "tasks", label: "Tasks", icon: "", selected: false, dot: false),
       closeLabel: nil
     )
     let channelBar = PageBarState(
       title: "general",
-      subtitle: nil,
+      subtitle: "#silverhand",
       titleAction: nil,
       largeTitle: false,
-      back: "Chats",
+      back: "Back",
       actions: [],
-      tabs: [tasks]
+      tabs: [tasksTab]
     )
 
-    controller.pageBar.state = threadBar
-    controller.applyBars()
+    controller.setPageBar(chatsBar, pageKey: "p0")
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s1",
+        key: "k0",
+        page: "p0",
+        stack: ["p0"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: true,
+        dark: false
+      )
+    )
     window.layoutIfNeeded()
-    CATransaction.flush()
-    // Let the render server commit one frame so snapshotView(afterScreenUpdates: false) has pixels.
-    try await Task.sleep(nanoseconds: 100_000_000)
-    XCTAssertFalse(stack.navigationBar.isHidden)
-    XCTAssertEqual(stack.navigationBar.layer.opacity, 1)
 
-    // Cancelled swipe restores the live navigation bar via endSwipe().
-    controller.setBackProgress(0.4)
-    XCTAssertTrue(stack.navigationBar.isHidden)
-    XCTAssertEqual(stack.navigationBar.layer.opacity, 1)
-    controller.setBackProgress(nil)
-    XCTAssertFalse(stack.navigationBar.isHidden)
-    CATransaction.flush()
-    try await Task.sleep(nanoseconds: 50_000_000)
+    XCTAssertEqual(stack.viewControllers.count, 1)
+    let rootSlot = try XCTUnwrap(stack.viewControllers.first as? PageSlotController)
+    XCTAssertEqual(rootSlot.pageId, "p0")
+    XCTAssertFalse(rootSlot.hidesBottomBarWhenPushed)
+    XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, false)
 
-    // Completed swipe crosses into another page's bars (fade == true) and still unhides the bar.
-    controller.setBackProgress(0.6)
-    XCTAssertTrue(stack.navigationBar.isHidden)
-    controller.pageBar.state = channelBar
-    controller.applyBars()
+    // Pre-populate destination bar so push executes immediately without staging wait.
+    controller.setPageBar(channelBar, pageKey: "p1")
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s1",
+        key: "k1",
+        page: "p1",
+        stack: ["p0", "p1"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
+    )
     window.layoutIfNeeded()
-    XCTAssertFalse(stack.navigationBar.isHidden)
-    XCTAssertFalse(controller.pageBar.accessory.isHidden)
 
-    // Swiping back from a page with accessory tabs slides the accessory horizontally
-    // with the leaving page while fading the shared navigation bar in place.
-    CATransaction.flush()
-    try await Task.sleep(nanoseconds: 80_000_000)
-    let viewsBeforeSwipe = Set(controller.view.subviews.map(ObjectIdentifier.init))
-    controller.setBackProgress(0.4)
-    let swipeSnapshots = controller.view.subviews.filter {
-      !viewsBeforeSwipe.contains(ObjectIdentifier($0))
+    XCTAssertEqual(stack.viewControllers.count, 2)
+    let channelSlot = try XCTUnwrap(stack.viewControllers.last as? PageSlotController)
+    XCTAssertEqual(channelSlot.pageId, "p1")
+    if controller.verticalBarEdge == nil {
+      XCTAssertTrue(channelSlot.hidesBottomBarWhenPushed)
+      XCTAssertFalse(channelSlot.navigationItem.hidesBackButton)
+      XCTAssertNil(channelSlot.navigationItem.leftBarButtonItems)
+    } else {
+      XCTAssertFalse(channelSlot.hidesBottomBarWhenPushed)
+      XCTAssertTrue(channelSlot.navigationItem.hidesBackButton)
     }
-    XCTAssertEqual(swipeSnapshots.count, 2)
-    let expectedSlideX = controller.view.bounds.width * 0.4
-    XCTAssertTrue(
-      swipeSnapshots.contains { abs($0.transform.tx - expectedSlideX) < 0.5 && abs($0.alpha - 1) < 0.01 }
+    XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, true)
+    XCTAssertTrue(channelSlot.pageBar.accessory.superview === channelSlot.view)
+    XCTAssertNotNil(rootSlot.webSnapshotView)
+
+    var receivedEvents: [[String: Any]] = []
+    controller.onPageBarEvent = { event in
+      receivedEvents.append(event)
+    }
+    let scroll = try XCTUnwrap(
+      channelSlot.pageBar.accessory.subviews.compactMap { $0 as? UIScrollView }.first
     )
-    XCTAssertTrue(
-      swipeSnapshots.contains { abs($0.transform.tx) < 0.5 && abs($0.alpha - 0.6) < 0.01 }
+    let row = try XCTUnwrap(scroll.subviews.compactMap { $0 as? UIStackView }.first)
+    let tabButton = try XCTUnwrap(row.arrangedSubviews.first as? UIButton)
+    tabButton.sendActions(for: .primaryActionTriggered)
+    XCTAssertEqual(receivedEvents.last?["id"] as? String, "tasks")
+    XCTAssertEqual(receivedEvents.last?["pageKey"] as? String, "p1")
+
+    // Leave guard switches to JS-controlled back button and disables interactive edge pop.
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s1",
+        key: "k1",
+        page: "p1",
+        stack: ["p0", "p1"],
+        compact: true,
+        leaveGuarded: true,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
     )
-    controller.setBackProgress(nil)
+    XCTAssertTrue(channelSlot.navigationItem.hidesBackButton)
+    if controller.verticalBarEdge == nil {
+      XCTAssertEqual(channelSlot.navigationItem.leftBarButtonItems?.count, 1)
+    }
+    XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, false)
   }
 
-  func testOptimisticSwipeCommitAbsorbsJsConfirmationAndRollsBackOnDecline() throws {
+  func testDuoFoldUnfoldProjectsSingleRegularRootAndRestoresFullCompactStack() throws {
     let scene = try XCTUnwrap(
       UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
     )
     let window = UIWindow(windowScene: scene)
     let controller = SilverhandNavigationController()
     window.rootViewController = controller
+    window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
     window.isHidden = false
     defer {
       window.isHidden = true
     }
     window.layoutIfNeeded()
 
-    let composerState = ComposerState(
-      key: "dm_leo",
-      placeholder: "Message",
-      enabled: true,
-      canSend: false,
-      sendLabel: "Send",
-      addLabel: "Add",
-      accessoryHeight: 0,
-      add: [],
-      picker: nil,
-      activity: nil,
-      join: nil,
-      frame: nil
-    )
-    controller.showComposer(composerState)
-    window.layoutIfNeeded()
-    let composer = try XCTUnwrap(controller.composers["dm_leo"])
-    XCTAssertFalse(composer.isHidden)
+    let stack = try XCTUnwrap(controller.selectedViewController as? UINavigationController)
+    for id in ["p0", "p1", "p2"] {
+      controller.setPageBar(
+        PageBarState(
+          title: id,
+          subtitle: nil,
+          titleAction: nil,
+          largeTitle: id == "p0",
+          back: id == "p0" ? nil : "Back",
+          actions: []
+        ),
+        pageKey: id
+      )
+    }
 
-    // Declined optimistic commit (`setBackProgress(nil)` before JS confirms) restores live overlays.
-    controller.setBackProgress(0.35)
-    controller.beginPageTransition(
-      kind: "back",
-      from: 0.35,
-      duration: 0.25,
-      optimisticSwipeCommit: true
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-duo",
+        key: "k2",
+        page: "p2",
+        stack: ["p0", "p1", "p2"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
     )
-    XCTAssertTrue(composer.isHidden)
-    controller.setBackProgress(nil)
-    XCTAssertFalse(composer.isHidden)
-    XCTAssertEqual(composer.transform, .identity)
+    let compactSlots = try XCTUnwrap(stack.viewControllers as? [PageSlotController])
+    XCTAssertEqual(compactSlots.map(\.pageId), ["p0", "p1", "p2"])
 
-    // Confirmed optimistic commit absorbs follow-up JS `beginPageTransition` without cancelling.
-    controller.setBackProgress(0.4)
-    controller.beginPageTransition(
-      kind: "back",
-      from: 0.4,
-      duration: 0.25,
-      optimisticSwipeCommit: true
+    // Unfold Duo -> regular layout projects only the active page slot without destroying p0/p1.
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-duo",
+        key: "k2",
+        page: "p2",
+        stack: ["p0", "p1", "p2"],
+        compact: false,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
     )
-    XCTAssertTrue(composer.isHidden)
-    controller.beginPageTransition(kind: "back", from: 0.4, duration: 0.25)
-    controller.setBackProgress(nil)
-    XCTAssertTrue(composer.isHidden)
+    let unfoldedSlots = try XCTUnwrap(stack.viewControllers as? [PageSlotController])
+    XCTAssertEqual(unfoldedSlots.map(\.pageId), ["p2"])
+    XCTAssertTrue(unfoldedSlots.first === compactSlots.last)
+
+    // Fold Duo -> full compact stack is restored with the exact same slot instances.
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-duo",
+        key: "k2",
+        page: "p2",
+        stack: ["p0", "p1", "p2"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
+    )
+    let refoldedSlots = try XCTUnwrap(stack.viewControllers as? [PageSlotController])
+    XCTAssertEqual(refoldedSlots.map(\.pageId), ["p0", "p1", "p2"])
+    XCTAssertTrue(zip(compactSlots, refoldedSlots).allSatisfy { $0 === $1 })
   }
 
   func testComposerJoinCapsuleEmitsJoinAndMorphsInPlaceToCompose() throws {
@@ -443,7 +494,7 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertEqual(composer.bounds.width, fullWidth, accuracy: 0.5)
   }
 
-  func testDuplicateConversationStackFramesPreserveUnderlyingStreamOnBack() throws {
+  func testFourHopConversationStackPreservesSlotsOverlaysAndEmitsPopTo() async throws {
     let scene = try XCTUnwrap(
       UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
     )
@@ -456,6 +507,12 @@ final class PageAccessoryTests: XCTestCase {
       window.isHidden = true
     }
     window.layoutIfNeeded()
+
+    let stack = try XCTUnwrap(navigation.selectedViewController as? UINavigationController)
+    var intents: [[String: Any]] = []
+    navigation.onIntent = { intent in
+      intents.append(intent)
+    }
 
     let makePatch = { (key: String, rowIds: [String]) -> MessageStreamSync in
       let rowsPayload = rowIds.map { id in
@@ -475,49 +532,160 @@ final class PageAccessoryTests: XCTestCase {
       return try! JSONDecoder().decode(MessageStreamSync.self, from: Data(json.utf8))
     }
 
-    // 1. DM #1 mounts on page p1
-    let firstKey = "p1::conv-1"
+    let makeBar = { (title: String, root: Bool) -> PageBarState in
+      PageBarState(
+        title: title,
+        subtitle: nil,
+        titleAction: nil,
+        largeTitle: root,
+        back: root ? nil : "Back",
+        actions: []
+      )
+    }
+
+    let makeComposer = { (key: String) -> ComposerState in
+      ComposerState(
+        key: key,
+        placeholder: "Message",
+        enabled: true,
+        canSend: false,
+        sendLabel: "Send",
+        addLabel: "Add",
+        accessoryHeight: 0,
+        add: [],
+        picker: nil,
+        activity: nil,
+        join: nil,
+        frame: nil
+      )
+    }
+
+    // 0. Root Chats (p0)
+    navigation.setPageBar(makeBar("Chats", true), pageKey: "p0")
+    navigation.syncNavigation(
+      NavigationSyncInput(
+        session: "s-4hop",
+        key: "k0",
+        page: "p0",
+        stack: ["p0"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 1,
+        visible: true,
+        dark: false
+      )
+    )
+
+    try await Task.sleep(nanoseconds: 50_000_000)
+
+    // 1. Push DM #1 (p1) — keeps stream + composer mounted inside slot(p1)
+    let firstStreamKey = "p1::conv-1"
+    let firstDraftKey = "p1::draft-1"
     XCTAssertEqual(
       navigation.applyMessageStreamLayout(
-        MessageStreamLayoutState(key: firstKey, frame: nil, visible: true, underlay: false)
+        MessageStreamLayoutState(key: firstStreamKey, frame: nil, visible: true)
       ),
       0
     )
-    XCTAssertTrue(navigation.applyMessageStreamContent(makePatch(firstKey, ["m1"])))
-
-    // 2. Push Agent Profile -> DM #1 hides in stack
-    XCTAssertEqual(
-      navigation.applyMessageStreamLayout(
-        MessageStreamLayoutState(key: firstKey, frame: nil, visible: false, underlay: false)
-      ),
-      1
+    XCTAssertTrue(navigation.applyMessageStreamContent(makePatch(firstStreamKey, ["m1"])))
+    navigation.showComposer(makeComposer(firstDraftKey))
+    navigation.setPageBar(makeBar("Shannon", false), pageKey: "p1")
+    navigation.syncNavigation(
+      NavigationSyncInput(
+        session: "s-4hop",
+        key: "k1",
+        page: "p1",
+        stack: ["p0", "p1"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 1,
+        visible: false,
+        dark: false
+      )
     )
+    let p1Slot = navigation.slot(forPageId: "p1")
+    XCTAssertTrue(navigation.messageStreams[firstStreamKey]?.superview === p1Slot.view)
+    XCTAssertTrue(navigation.composers[firstDraftKey]?.superview === p1Slot.view)
 
-    // 3. Push DM #2 from Agent Profile -> mounts on page p3
-    let secondKey = "p3::conv-1"
+    try await Task.sleep(nanoseconds: 50_000_000)
+
+    // 2. Push Agent Profile (p2, Web page) — DM #1 stream & composer stay live in slot(p1)!
+    navigation.setPageBar(makeBar("Agent", false), pageKey: "p2")
+    navigation.syncNavigation(
+      NavigationSyncInput(
+        session: "s-4hop",
+        key: "k2",
+        page: "p2",
+        stack: ["p0", "p1", "p2"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 1,
+        visible: false,
+        dark: false
+      )
+    )
+    let p2Slot = navigation.slot(forPageId: "p2")
+    XCTAssertEqual(navigation.messageStreams[firstStreamKey]?.isHidden, false)
+    XCTAssertNotNil(navigation.composers[firstDraftKey])
+
+    // 3. Push DM #2 (p3) from Agent Profile — independent slot(p3) overlays, p1 untouched!
+    let secondStreamKey = "p3::conv-1"
+    let secondDraftKey = "p3::draft-1"
     XCTAssertEqual(
       navigation.applyMessageStreamLayout(
-        MessageStreamLayoutState(key: secondKey, frame: nil, visible: true, underlay: false)
+        MessageStreamLayoutState(key: secondStreamKey, frame: nil, visible: true)
       ),
       0
     )
-    XCTAssertTrue(navigation.applyMessageStreamContent(makePatch(secondKey, ["m1", "m2"])))
+    XCTAssertTrue(navigation.applyMessageStreamContent(makePatch(secondStreamKey, ["m1", "m2"])))
+    navigation.showComposer(makeComposer(secondDraftKey))
+    navigation.setPageBar(makeBar("Shannon", false), pageKey: "p3")
+    navigation.syncNavigation(
+      NavigationSyncInput(
+        session: "s-4hop",
+        key: "k3",
+        page: "p3",
+        stack: ["p0", "p1", "p2", "p3"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 1,
+        visible: false,
+        dark: false
+      )
+    )
+    try await Task.sleep(nanoseconds: 50_000_000)
+    let p3Slot = navigation.slot(forPageId: "p3")
+    XCTAssertEqual(stack.viewControllers.count, 4)
     XCTAssertEqual(navigation.messageStreams.count, 2)
-    XCTAssertTrue(navigation.messageStreams[firstKey]?.isHidden == true)
-    XCTAssertTrue(navigation.messageStreams[secondKey]?.isHidden == false)
+    XCTAssertEqual(navigation.composers.count, 2)
+    XCTAssertTrue(navigation.messageStreams[secondStreamKey]?.superview === p3Slot.view)
+    XCTAssertTrue(navigation.composers[secondDraftKey]?.superview === p3Slot.view)
+    XCTAssertNotNil(p2Slot.webSnapshotView)
 
-    // 4. First Back (DM #2 -> Agent Profile) unmounts only p3::conv-1
-    navigation.removeMessageStream(key: secondKey)
-    XCTAssertNil(navigation.messageStreams[secondKey])
-    XCTAssertNotNil(navigation.messageStreams[firstKey])
-    XCTAssertEqual(navigation.messageStreams[firstKey]?.store.order, ["m1"])
+    // 4. Simulate native UINavigationController pop p3 -> p2
+    stack.setViewControllers([navigation.slot(forPageId: "p0"), p1Slot, p2Slot], animated: false)
+    navigation.navigationController(stack, didShow: p2Slot, animated: false)
+    XCTAssertEqual(intents.last?["kind"] as? String, "popTo")
+    XCTAssertEqual(intents.last?["target"] as? String, "p2")
+    navigation.removeMessageStream(key: secondStreamKey)
+    navigation.removeComposer(key: secondDraftKey)
 
-    // 5. Second Back (Agent Profile -> DM #1) restores p1::conv-1 with intact revision and rows
-    let restoredRevision = navigation.applyMessageStreamLayout(
-      MessageStreamLayoutState(key: firstKey, frame: nil, visible: true, underlay: false)
-    )
-    XCTAssertEqual(restoredRevision, 1)
-    XCTAssertEqual(navigation.messageStreams[firstKey]?.isHidden, false)
-    XCTAssertEqual(navigation.messageStreams[firstKey]?.store.order, ["m1"])
+    // 5. Simulate native UINavigationController pop p2 -> p1: DM #1 is immediately ready!
+    stack.setViewControllers([navigation.slot(forPageId: "p0"), p1Slot], animated: false)
+    navigation.navigationController(stack, didShow: p1Slot, animated: false)
+    XCTAssertEqual(intents.last?["kind"] as? String, "popTo")
+    XCTAssertEqual(intents.last?["target"] as? String, "p1")
+    XCTAssertEqual(navigation.messageStreams[firstStreamKey]?.isHidden, false)
+    XCTAssertEqual(navigation.messageStreams[firstStreamKey]?.store.revision, 1)
+    XCTAssertEqual(navigation.messageStreams[firstStreamKey]?.store.order, ["m1"])
+    XCTAssertNotNil(navigation.composers[firstDraftKey])
   }
 }

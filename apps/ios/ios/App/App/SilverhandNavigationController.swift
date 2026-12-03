@@ -7,130 +7,326 @@ enum NavigationItemStyle {
   static let font = UIFont.systemFont(ofSize: 12, weight: .medium)
 }
 
-// The web page owns navigation: history, the page stack, push and Back and
-// their animation, and the edge swipe. UIKit draws chrome over it and reports
-// what was tapped; it holds no navigation state of its own.
+struct NavigationSyncInput {
+  let session: String
+  let key: String
+  let page: String
+  let stack: [String]
+  let compact: Bool
+  let leaveGuarded: Bool
+  let tab: String
+  let blocked: Bool
+  let modalVersion: Int
+  let visible: Bool
+  let dark: Bool
+}
+
+// Shared navigation authority stays in the web store; UIKit projects each Tab's
+// compact history onto a real `UINavigationController` stack of
+// `PageSlotController` instances so push, pop, interactive left-edge back,
+// `UINavigationBar` item morphing, and `hidesBottomBarWhenPushed` horizontal
+// Tab Bar motion run natively on CoreAnimation.
 //
-// Each tab is a navigation stack of one page, which hosts the one shared
-// Capacitor controller while its tab is selected. The chrome follows the
-// page's layout:
-// - compact (iPhone): the tab bar, at the bottom; a page that declares its
-//   header gets the navigation bar and a tab strip under it (`PageBar`);
-// - compact on iPhone Duo: the tab bar stands on a side edge as the vertical
-//   bar, and takes the page's Back and header actions (`PageBar`);
-// - wide on iPad: no tab bar; the navigation bar is the window titlebar
-//   (`Titlebar`) and the page shows its own rail;
-// - wide on an open iPhone Duo: the vertical bar stays in place of the rail,
-//   and takes the titlebar's search and sidebar toggle above its tabs; there
-//   is no titlebar row.
-//
-// When the page on screen changes, its bars cross-fade as the page beneath
-// them slides.
+// In regular width (iPad or unfolded iPhone Duo), the active Tab's
+// `UINavigationController` projects `[activeSlot]` hosting the multi-pane
+// canvas while preserving deeper `PageSlotController` instances across folds.
 @MainActor
-final class SilverhandNavigationController: UITabBarController, UITabBarControllerDelegate,
+final class SilverhandNavigationController:
+  UITabBarController,
+  UITabBarControllerDelegate,
+  UINavigationControllerDelegate,
   UIGestureRecognizerDelegate
 {
+  private static let pushStageCeilingSeconds: TimeInterval = 0.02
+
+  private struct StagedPush {
+    let tabIndex: Int
+    let desiredIds: [String]
+    let targetSlot: PageSlotController
+    let workItem: DispatchWorkItem
+  }
+
+  private final class StackPopGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+    weak var stack: UINavigationController?
+    var isAllowed: (() -> Bool)?
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+      guard let stack, isAllowed?() == true else {
+        return false
+      }
+      return stack.viewControllers.count > 1 && stack.transitionCoordinator == nil
+    }
+  }
+
   let content = SilverhandViewController()
   let titlebar = Titlebar()
+  /// Fallback page bar for unscoped callers before a `pageKey` is established.
   let pageBar = PageBar()
-  /// One per pane showing a conversation, by draft key.
+  var onPageBarEvent: (([String: Any]) -> Void)?
+  /// One per pane showing a conversation, by `<pageId>::<draftKey>`.
   private(set) var composers: [String: ComposerView] = [:]
   var onComposerEvent: (([String: Any]) -> Void)?
   /// Native UIKit message stream per conversation pane, paired with `composers[key]`.
   private(set) var messageStreams: [String: MessageStreamView] = [:]
   var onMessageStreamEvent: (([String: Any]) -> Void)?
-  private var composerTopLimit: CGFloat = 0
   let banner = BannerView()
   let toast = ToastView()
-  /// Where the bars end, in the root view; a toast hangs just below.
+  /// Where the active page's bars end in the root view; a toast hangs just below.
   private var barsBottom: CGFloat = 0
   let selectionBar = SelectionBarView()
   var onIntent: (([String: Any]) -> Void)?
-  /// The selected page's safe area, horizontally: overlays that float over
-  /// the page (composer, selection bar, banner) keep inside it. The root
-  /// view's own safe area misses a vertical bar beside the page, as in Split
-  /// View on iPhone Duo, where the bar stands on the app's outer edge.
+
+  /// The selected page's horizontal safe area for root-level overlays (banner, toast).
   private let pageArea = UILayoutGuide()
   private var pageAreaSides: (left: NSLayoutConstraint, right: NSLayoutConstraint)?
 
-  // Shared navigation state, as last synced from the page.
+  // Shared navigation state, as last synced from the web store.
   private let names = ["chat", "activity", "tasks", "me"]
+  private var bootstrapSlots: [PageSlotController] = []
+  private var popGestureDelegates: [StackPopGestureDelegate] = []
+  private var tabSlots: [[String: PageSlotController]] = Array(repeating: [:], count: 4)
+  private var tabStackIds: [[String]] = Array(repeating: [], count: 4)
   private var session = ""
   private var entryKey = ""
-  /// The tab the last sync showed. A tap moves `selectedIndex` ahead of it.
+  private var activePageId = ""
+  private var compactLayout = true
+  private var leaveGuarded = false
   private var syncedTab = 0
   private var invalidatedSessions = Set<String>()
   private var pendingBadges: (session: String, values: [Bool])?
   private var modalVersion = 0
   private var blocked = false
   private var requestedVisible = false
+  private var isReconcilingStack = false
+  private var stagedPush: StagedPush?
 
   // Tab bar presence. A vertical bar stays on every page: it holds its place
   // beside the camera as the device folds, and never costs content height.
   private var barEdge: NSDirectionalRectEdge?
-  private var visible: Bool { requestedVisible || verticalBarEdge != nil }
-  private var appliedBars: AppliedBars?
-  private let transitions = PageTransitionCoordinator()
-  /// The navigation bar's extent below the safe area, as last shown; the
-  /// system bar's at first.
+  private var visible: Bool {
+    requestedVisible || verticalBarEdge != nil
+  }
+  /// The navigation bar's extent below the safe area, as last shown.
   private lazy var navigationBarHeight = UINavigationBar().sizeThatFits(view.bounds.size).height
 
   override func viewDidLoad() {
     super.viewDidLoad()
     delegate = self
+    pageBar.onEvent = { [weak self] event in
+      self?.onPageBarEvent?(event)
+    }
+
     tabBar.tintColor = .label
     tabBar.unselectedItemTintColor = .label
     let appearance = tabBar.standardAppearance.copy()
-    for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
-      appearance.compactInlineLayoutAppearance]
-    {
-      for state in [layout.normal, layout.selected] {
-        state.titleTextAttributes = [.font: NavigationItemStyle.font, .foregroundColor: UIColor.label]
-        state.iconColor = .label
+    let layouts = [
+      appearance.stackedLayoutAppearance,
+      appearance.inlineLayoutAppearance,
+      appearance.compactInlineLayoutAppearance,
+    ]
+    for layout in layouts {
+      for itemState in [layout.normal, layout.selected] {
+        itemState.titleTextAttributes = [
+          .font: NavigationItemStyle.font,
+          .foregroundColor: UIColor.label,
+        ]
+        itemState.iconColor = .label
       }
     }
     tabBar.standardAppearance = appearance
     tabBar.scrollEdgeAppearance = appearance
-    // Asset names; the visible titles come from `NativeCopy`.
+
     let glyphs = ["Chats", "Activity", "Tasks", "Me"]
     let labels = NativeCopy.tabTitles
-    // Each tab is a navigation stack of one page, whose navigation bar
-    // carries the page's bars. Pages are pushed and popped in the web view.
+    bootstrapSlots = (0..<glyphs.count).map { _ in
+      makeSlot(pageId: "")
+    }
+    popGestureDelegates = []
     viewControllers = glyphs.enumerated().map { index, glyph in
-      let stack = UINavigationController(rootViewController: PageHost())
+      let rootSlot = bootstrapSlots[index]
+      let stack = UINavigationController(rootViewController: rootSlot)
+      stack.delegate = self
       stack.setNavigationBarHidden(true, animated: false)
       stack.navigationBar.prefersLargeTitles = true
+      let popDelegate = StackPopGestureDelegate()
+      popDelegate.stack = stack
+      popDelegate.isAllowed = { [weak self, weak stack] in
+        guard let self, let stack else {
+          return false
+        }
+        return self.canBeginSystemPop(in: stack)
+      }
+      popGestureDelegates.append(popDelegate)
+      stack.interactivePopGestureRecognizer?.delegate = popDelegate
       stack.interactivePopGestureRecognizer?.isEnabled = false
-      if #available(iOS 26.0, *) { stack.interactiveContentPopGestureRecognizer?.isEnabled = false }
+      stack.interactivePopGestureRecognizer?.addTarget(
+        self,
+        action: #selector(handleInteractivePopGesture(_:))
+      )
+      if #available(iOS 26.0, *) {
+        stack.interactiveContentPopGestureRecognizer?.isEnabled = false
+      }
       stack.tabBarItem = UITabBarItem(
-        title: labels[index], image: UIImage(named: "Navigation" + glyph),
-        selectedImage: UIImage(named: "Navigation" + glyph + "Selected"))
+        title: labels[index],
+        image: UIImage(named: "Navigation" + glyph),
+        selectedImage: UIImage(named: "Navigation" + glyph + "Selected")
+      )
       stack.tabBarItem.tag = index
       return stack
     }
-    if let first = page(0) { attachContent(to: first) }
+    if let first = topSlot(in: 0) {
+      attachContent(to: first)
+    }
+
     view.addLayoutGuide(pageArea)
     let left = pageArea.leftAnchor.constraint(equalTo: view.leftAnchor)
     let right = pageArea.rightAnchor.constraint(equalTo: view.rightAnchor)
     pageAreaSides = (left, right)
     NSLayoutConstraint.activate([
-      left, right,
+      left,
+      right,
       pageArea.topAnchor.constraint(equalTo: view.topAnchor),
       pageArea.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
     hideBar(true, animated: false)
   }
 
-  // MARK: Bars
+  // MARK: - Slots
+
+  private func makeSlot(pageId: String) -> PageSlotController {
+    let slot = PageSlotController(pageId: pageId)
+    slot.pageBar.onEvent = { [weak self] event in
+      self?.onPageBarEvent?(event)
+    }
+    slot.onDidLayout = { [weak self] laidOutSlot in
+      guard let self, let stack = laidOutSlot.navigationController else {
+        return
+      }
+      self.layoutAccessory(in: laidOutSlot, stack: stack)
+    }
+    return slot
+  }
+
+  func navigationStack(at index: Int) -> UINavigationController? {
+    guard let controllers = viewControllers, index >= 0, index < controllers.count else {
+      return nil
+    }
+    return controllers[index] as? UINavigationController
+  }
+
+  func topSlot(in index: Int) -> PageSlotController? {
+    if let staged = stagedPush, staged.tabIndex == index {
+      return staged.targetSlot
+    }
+    return navigationStack(at: index)?.topViewController as? PageSlotController
+  }
+
+  func slot(forPageId pageId: String, preferredTab: Int? = nil) -> PageSlotController {
+    let fallbackTab = preferredTab ?? selectedIndex
+    if pageId.isEmpty {
+      let clamped = min(max(fallbackTab, 0), max(0, bootstrapSlots.count - 1))
+      return bootstrapSlots[clamped]
+    }
+    for tabIndex in 0..<tabSlots.count {
+      if let existing = tabSlots[tabIndex][pageId] {
+        if let preferredTab, preferredTab != tabIndex,
+          existing.navigationController == nil
+        {
+          tabSlots[tabIndex][pageId] = nil
+          tabSlots[preferredTab][pageId] = existing
+        }
+        return existing
+      }
+    }
+    let targetTab = min(max(fallbackTab, 0), tabSlots.count - 1)
+    let created = makeSlot(pageId: pageId)
+    let initialBounds = navigationViewBounds(for: targetTab)
+    if initialBounds.width > 0 && initialBounds.height > 0 {
+      created.view.frame = initialBounds
+    }
+    tabSlots[targetTab][pageId] = created
+    return created
+  }
+
+  private func existingSlot(forPageId pageId: String) -> PageSlotController? {
+    guard !pageId.isEmpty else {
+      return topSlot(in: selectedIndex)
+    }
+    for tabIndex in 0..<tabSlots.count {
+      if let found = tabSlots[tabIndex][pageId] {
+        return found
+      }
+    }
+    return nil
+  }
+
+  private func slotForOverlayKey(_ key: String) -> PageSlotController? {
+    if let pageId = PageSlotKey.pageId(from: key) {
+      return slot(forPageId: pageId, preferredTab: selectedIndex)
+    }
+    return topSlot(in: selectedIndex)
+  }
+
+  private func navigationViewBounds(for tabIndex: Int) -> CGRect {
+    if let stack = navigationStack(at: tabIndex), stack.view.bounds.width > 0 {
+      return stack.view.bounds
+    }
+    return view.bounds
+  }
+
+  private func pruneUnusedSlots() {
+    for tabIndex in 0..<tabSlots.count {
+      let activeControllers = Set(
+        (navigationStack(at: tabIndex)?.viewControllers ?? []).map(ObjectIdentifier.init)
+      )
+      let stackedIds = Set(tabStackIds[tabIndex])
+      for (pageId, candidate) in tabSlots[tabIndex] {
+        if pageId == activePageId {
+          continue
+        }
+        if stackedIds.contains(pageId) {
+          continue
+        }
+        if activeControllers.contains(ObjectIdentifier(candidate)) {
+          continue
+        }
+        if stagedPush?.targetSlot === candidate {
+          continue
+        }
+        if hasMountedOverlays(in: candidate) {
+          continue
+        }
+        candidate.clearWebSnapshot()
+        tabSlots[tabIndex][pageId] = nil
+      }
+    }
+  }
+
+  private func hasMountedOverlays(in slot: PageSlotController) -> Bool {
+    let hasStream = messageStreams.values.contains { stream in
+      stream.superview === slot.view
+    }
+    if hasStream {
+      return true
+    }
+    let hasComposer = composers.values.contains { composer in
+      composer.superview === slot.view
+    }
+    return hasComposer
+  }
+
+  private func hasVisibleScreenStream(in slot: PageSlotController) -> Bool {
+    messageStreams.values.contains { stream in
+      stream.superview === slot.view && stream.layoutFrame == nil && stream.streamVisible
+    }
+  }
+
+  // MARK: - Bars & Appearance
 
   @available(iOS 27.1, *)
   override var childForPreferredVerticalBarBehavior: UIViewController? { nil }
 
-  /// The theme is dark (from the navigation state).
   private var darkTheme = false
-  /// The applied appearance: the shell's (the theme's) and the navigation
-  /// bars' (also dark over the wide layout's dark window frame). Unset until
-  /// first applied, so a light theme pins light under a dark system.
   private var appliedStyle: (shell: Bool, bars: Bool)?
 
   override var childForStatusBarStyle: UIViewController? { nil }
@@ -139,364 +335,323 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
   }
 
   override var keyCommands: [UIKeyCommand]? {
-    guard let state = titlebar.state, !blocked else { return nil }
+    guard let state = titlebar.state, !blocked else {
+      return nil
+    }
     return [
       UIKeyCommand(
-        title: state.searchShortcut, action: #selector(focusSearch), input: "k",
-        modifierFlags: .command)
+        title: state.searchShortcut,
+        action: #selector(focusSearch),
+        input: "k",
+        modifierFlags: .command
+      )
     ]
   }
 
-  @objc private func focusSearch() { titlebar.focusSearch() }
+  @objc private func focusSearch() {
+    titlebar.focusSearch()
+  }
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     if verticalBarEdge != barEdge {
       barEdge = verticalBarEdge
-      if !session.isEmpty { hideBar(!visible || blocked, animated: false) }
+      if !session.isEmpty {
+        updateTabBarVisibility()
+      }
     }
     applyBars()
     trackPageArea()
-    for composer in composers.values { composer.publishMetrics() }
+    for composer in composers.values {
+      composer.publishMetrics()
+    }
   }
 
   private func trackPageArea() {
-    guard let sides = pageAreaSides, let pageView = page(selectedIndex)?.view else { return }
+    guard let sides = pageAreaSides, let pageView = topSlot(in: selectedIndex)?.view else {
+      return
+    }
     let area = pageView.convert(pageView.bounds.inset(by: pageView.safeAreaInsets), to: view)
     let left = max(area.minX, view.safeAreaInsets.left)
     let right = max(view.bounds.maxX - area.maxX, view.safeAreaInsets.right)
-    guard sides.left.constant != left || sides.right.constant != -right else { return }
+    guard sides.left.constant != left || sides.right.constant != -right else {
+      return
+    }
     sides.left.constant = left
     sides.right.constant = -right
   }
 
-  enum Bars: Equatable {
-    case none
-    case titlebar(TitlebarState)
-    case page(PageBarState, vertical: Bool)
-  }
-
-  private struct AppliedBars: Equatable {
-    let host: ObjectIdentifier
-    let bars: Bars
-    let width: CGFloat
-    let enabled: Bool
-    /// The bar's edge can settle a layout pass after the width does (Duo
-    /// unfolding), so it must redraw the titlebar on its own.
-    let vertical: Bool
-  }
-
-  /// What the selected page's navigation bar carries: the titlebar in the
-  /// wide layout, else the page's declared header. The bar shows only while
-  /// it carries one of them.
-  private var bars: Bars {
-    if let state = titlebar.state { return .titlebar(state) }
-    if let state = pageBar.state { return .page(state, vertical: verticalBarEdge != nil) }
-    return .none
+  func setPageBar(_ state: PageBarState?, pageKey: String?) {
+    if let pageKey, !pageKey.isEmpty {
+      let targetSlot = slot(forPageId: pageKey, preferredTab: selectedIndex)
+      targetSlot.pageBar.state = state
+    } else {
+      pageBar.state = state
+      if pageKey == nil && state == nil {
+        for tabIndex in 0..<tabSlots.count {
+          for slot in tabSlots[tabIndex].values {
+            slot.pageBar.state = nil
+          }
+        }
+      }
+    }
+    applyBars()
+    checkStagedPushReadiness()
+    observeContentScroll()
   }
 
   func applyBars() {
-    guard let stack = selectedViewController as? UINavigationController,
-      let host = stack.topViewController
-    else { return }
-    let next = AppliedBars(
-      host: ObjectIdentifier(host), bars: bars, width: view.bounds.width, enabled: !blocked,
-      vertical: verticalBarEdge != nil)
-    // Layout passes call this too; rebuilding unchanged items would restart
-    // their glass animations.
-    guard next != appliedBars else {
-      place(next.bars, in: host, stack: stack)
-      publishBarMetrics(in: stack)
-      return
-    }
-    // Another page's bars cross-fade in: the bar appears, leaves, or names
-    // another page. Changes within a page apply in place. This reads the bars
-    // alone, which arrive apart from the navigation state.
-    // One Tab root to another is a Tab switch, which swaps the page at once;
-    // its bars do too (a fading glass button shows as a grey disc).
-    let fade = appliedBars?.host == next.host && appliedBars.map {
-      Self.page(of: $0.bars) != Self.page(of: next.bars)
-        && !(Self.isTabRoot($0.bars) && Self.isTabRoot(next.bars))
-    } == true && !UIAccessibility.isReduceMotionEnabled
-    appliedBars = next
-    defer { publishBarMetrics(in: stack) }
-    let leaving = transitions.prepareBarTransition(
-      in: view,
-      tabBar: tabBar,
-      stack: stack,
-      accessory: pageBar.accessory,
-      fade: fade
-    )
-    draw(next.bars, on: host)
-    applyChromeStyle()
-    // A web modal's backdrop cannot cover native chrome, so the bars leave
-    // while one is open.
-    stack.setNavigationBarHidden(next.bars == .none || blocked, animated: false)
-    stack.navigationBar.isHidden = stack.isNavigationBarHidden
-    place(next.bars, in: host, stack: stack)
-    guard fade else {
-      return
-    }
-    pageBar.accessory.setSwipeHidden(false)
-    transitions.animateBarCrossFade(
-      leaving: leaving,
-      arrivingBar: stack.navigationBar,
-      slideWidth: view.bounds.width
-    )
-  }
-
-  /// An edge swipe carries the page `progress` of the way off: the navigation
-  /// bar fades in place while the page's accessory tabs slide with the page.
-  /// Null ends the swipe with the bars back as they were.
-  func setBackProgress(_ progress: CGFloat?) {
     guard let stack = selectedViewController as? UINavigationController else {
       return
     }
-    transitions.setBackProgress(
-      progress,
-      in: view,
-      tabBar: tabBar,
-      stack: stack,
-      accessory: pageBar.accessory,
-      composers: composers.values,
-      streams: messageStreams.values,
-      selectionBar: selectionBar,
-      blocked: blocked
-    )
-  }
-
-  func handleStreamEdgeBack(_ pan: UIPanGestureRecognizer, stream: MessageStreamView) {
-    // Measure translation and velocity in the stationary host view rather than
-    // `stream`, whose own `transform` moves every frame with `setBackProgress`.
-    let container = stream.superview ?? view!
-    let width = max(1, stream.bounds.width > 0 ? stream.bounds.width : container.bounds.width)
-    let share = PageTransitionCurve.clampShare(pan.translation(in: container).x / width)
-
-    switch pan.state {
-    case .began:
-      transitions.stopCancelAnimation()
-      editingComposer?.endEditing()
-      setBackProgress(share)
-      pageBar.onEvent?([
-        "kind": "swipeProgress",
-        "progress": Double(share),
-      ])
-
-    case .changed:
-      setBackProgress(share)
-      pageBar.onEvent?([
-        "kind": "swipeProgress",
-        "progress": Double(share),
-      ])
-
-    case .ended, .cancelled, .failed:
-      let velocityX = pan.velocity(in: container).x
-      let commit = PageTransitionCurve.shouldCommitSwipe(
-        share: share,
-        velocityX: velocityX,
-        ended: pan.state == .ended
-      )
-      if commit {
-        setBackProgress(share)
-        if !UIAccessibility.isReduceMotionEnabled {
-          let commitDuration = PageTransitionCurve.scaledDuration(for: 1 - share)
-          beginPageTransition(
-            kind: PageTransitionKind.back.rawValue,
-            from: share,
-            duration: commitDuration,
-            optimisticSwipeCommit: true
-          )
-        }
-        pageBar.onEvent?([
-          "kind": "swipeEnd",
-          "commit": true,
-          "progress": Double(share),
-        ])
-        return
-      }
-
-      let cancelDuration =
-        UIAccessibility.isReduceMotionEnabled ? 0 : PageTransitionCurve.scaledDuration(for: share)
-      pageBar.onEvent?([
-        "kind": "swipeEnd",
-        "commit": false,
-        "progress": Double(share),
-      ])
-      guard cancelDuration > 0, share > 0 else {
-        setBackProgress(nil)
-        return
-      }
-      transitions.animateSwipeCancel(
-        fromShare: share,
-        duration: cancelDuration,
-        streams: messageStreams.values,
-        composers: composers.values,
-        selectionBar: selectionBar
-      ) { [weak self] in
-        self?.setBackProgress(nil)
-      }
-
-    default:
-      break
+    let stackSlots = (stack.viewControllers as? [PageSlotController]) ?? []
+    for (index, slot) in stackSlots.enumerated() {
+      applySlotBars(slot, stackIndex: index, in: stack)
     }
-  }
-
-  /// Synchronizes native compact `MessageStreamView` and `ComposerView` overlays
-  /// with the web `PageStack` 380ms cubic-bezier `(0.32, 0.72, 0, 1)` slide.
-  func beginPageTransition(
-    kind: String,
-    from: CGFloat,
-    duration: TimeInterval,
-    optimisticSwipeCommit: Bool = false
-  ) {
-    guard let transitionKind = PageTransitionKind(rawValue: kind),
-          let host = page(selectedIndex)
-    else {
-      transitions.cancelTransition(
-        streams: messageStreams.values,
-        composers: composers.values,
-        blocked: blocked
-      )
-      return
+    if let staged = stagedPush,
+      staged.tabIndex == selectedIndex,
+      !stackSlots.contains(where: { $0 === staged.targetSlot })
+    {
+      applySlotBars(staged.targetSlot, stackIndex: stackSlots.count, in: stack)
     }
-    transitions.beginTransition(
-      kind: transitionKind,
-      from: from,
-      duration: duration,
-      optimisticSwipeCommit: optimisticSwipeCommit,
-      hostView: host.view,
-      rootWidth: view.bounds.width,
-      contentView: content.view,
-      accessory: pageBar.accessory,
-      streams: messageStreams,
-      composers: composers,
-      blocked: blocked
-    )
-  }
 
-  private static func isTabRoot(_ bars: Bars) -> Bool {
-    if case .page(let state, _) = bars { return state.largeTitle && state.back == nil }
-    return false
-  }
+    applyChromeStyle()
 
-  /// What a page's bars name it by, for telling one page's bars from another's.
-  private static func page(of bars: Bars) -> String? {
-    switch bars {
-    case .none: nil
-    case .titlebar: "titlebar"
-    case .page(let state, _): "page:" + state.title + "\n" + (state.subtitle ?? "")
-    }
-  }
-
-  /// Tells the page where its bars end. The bar keeps its height while
-  /// hidden, so a page lays out for its bar before it shows.
-  private func publishBarMetrics(in stack: UINavigationController) {
-    let top = view.safeAreaInsets.top
-    let bottom: CGFloat
-    if verticalBarEdge != nil, titlebar.state != nil {
-      // The panes' own headers clear the display's corners by their own
-      // padding, so they need only a small gap above.
-      bottom = view.safeAreaInsets.top + 10
-    } else if verticalBarEdge != nil {
-      bottom = verticalBarTop + PageAccessory.titleHeight
-    } else if !stack.isNavigationBarHidden {
-      bottom = stack.navigationBar.frame.maxY
-      navigationBarHeight = stack.navigationBar.frame.height
+    let visibleTopSlot = (stack.topViewController as? PageSlotController) ?? stackSlots.last
+    let topHasBar: Bool
+    if titlebar.state != nil {
+      topHasBar = true
+    } else if let visibleTopSlot {
+      topHasBar = visibleTopSlot.effectiveBarState(fallback: pageBar.state) != nil
     } else {
-      bottom = top + navigationBarHeight
+      topHasBar = pageBar.state != nil
     }
-    content.publishBarMetrics(
-      bottom: bottom, tabs: PageAccessory.tabsHeight, vertical: verticalBarEdge != nil)
-    barsBottom = bottom + (pageBar.accessory.window == nil ? 0 : pageBar.accessory.height)
-    toast.setTop(barsBottom)
-    composerTopLimit = bottom + (pageBar.accessory.window == nil ? 0 : pageBar.accessory.height)
-    for composer in composers.values { composer.topLimit = composerTopLimit }
-    for stream in messageStreams.values where !stream.isHidden {
-      stream.setTopClearance(barsBottom)
+    let hideNavigationBar = !topHasBar || blocked
+    if stack.isNavigationBarHidden != hideNavigationBar {
+      stack.setNavigationBarHidden(hideNavigationBar, animated: false)
     }
+    stack.navigationBar.isHidden = stack.isNavigationBarHidden
+    updateInteractivePopState(in: stack)
+    publishBarMetrics(in: stack)
   }
 
-  /// Draws `bars` into the page's navigation item. A page's bar keeps what
-  /// it already shows (`PageBar.apply`).
-  private func draw(_ bars: Bars, on page: UIViewController) {
-    let item = page.navigationItem
-    if case .page = bars {
-      pageBar.apply(to: item, vertical: verticalBarEdge != nil, enabled: !blocked)
+  private func applySlotBars(
+    _ slot: PageSlotController,
+    stackIndex: Int,
+    in stack: UINavigationController
+  ) {
+    let item = slot.navigationItem
+    let vertical = verticalBarEdge != nil
+    let enabled = !blocked
+
+    if titlebar.state != nil {
+      let bar = slot.activePageBar(fallback: pageBar)
+      bar.invalidate()
+      bar.accessory.removeFromSuperview()
+      clearNavigationItem(item)
+      titlebar.apply(
+        to: item,
+        width: view.bounds.width,
+        vertical: vertical,
+        enabled: enabled
+      )
       return
     }
-    pageBar.invalidate()
+
+    let bar = slot.activePageBar(fallback: pageBar)
+    if let state = slot.effectiveBarState(fallback: pageBar.state) {
+      let usesSystemBack =
+        compactLayout
+        && !vertical
+        && stackIndex > 0
+        && !leaveGuarded
+        && state.back != nil
+      bar.apply(
+        to: item,
+        vertical: vertical,
+        enabled: enabled,
+        usesSystemBack: usesSystemBack
+      )
+      placeAccessory(bar.accessory, hasPageBar: true, in: slot, stack: stack)
+      return
+    }
+
+    bar.invalidate()
+    bar.accessory.removeFromSuperview()
+    clearNavigationItem(item)
+  }
+
+  private func clearNavigationItem(_ item: UINavigationItem) {
     item.titleView = nil
     item.title = nil
+    item.hidesBackButton = true
     item.leftBarButtonItems = nil
     item.rightBarButtonItems = nil
-    if #available(iOS 16.0, *) { item.trailingItemGroups = [] }
-    if #available(iOS 26.0, *) { item.subtitle = nil }
-    item.largeTitleDisplayMode = .never
-    if case .titlebar = bars {
-      titlebar.apply(
-        to: item, width: view.bounds.width, vertical: verticalBarEdge != nil, enabled: !blocked)
+    if #available(iOS 16.0, *) {
+      item.trailingItemGroups = []
     }
+    if #available(iOS 26.0, *) {
+      item.subtitle = nil
+    }
+    item.largeTitleDisplayMode = .never
   }
 
-  /// The page's accessory (Duo title, view tabs) sits under the navigation
-  /// bar; the page clears both itself (`publishBarMetrics`). With the vertical
-  /// bar the navigation bar is empty, so the accessory starts at the top of
-  /// the screen.
-  private func place(_ bars: Bars, in page: UIViewController, stack: UINavigationController) {
-    let accessory = pageBar.accessory
-    guard case .page = bars, accessory.height > 0, !blocked else {
+  private func placeAccessory(
+    _ accessory: PageAccessory,
+    hasPageBar: Bool,
+    in slot: PageSlotController,
+    stack: UINavigationController
+  ) {
+    guard hasPageBar, accessory.height > 0, !blocked else {
       accessory.removeFromSuperview()
       return
     }
-    if accessory.superview !== page.view {
-      page.view.addSubview(accessory)
+    if accessory.superview !== slot.view {
+      slot.view.addSubview(accessory)
       accessory.rebuildGlass()
-    } else {
-      page.view.bringSubviewToFront(accessory)
     }
-    let top = verticalBarEdge != nil ? verticalBarTop : stack.navigationBar.frame.maxY
-    // Inside the page's side safe area, which holds a vertical bar on either
-    // edge (in Split View, the app's outer one).
-    let sides = page.view.safeAreaInsets
+    restackOverlays(in: slot)
+    layoutAccessory(in: slot, stack: stack)
+  }
+
+  private func layoutAccessory(in slot: PageSlotController, stack: UINavigationController) {
+    let accessory = slot.activePageBar(fallback: pageBar).accessory
+    guard accessory.superview === slot.view, accessory.height > 0 else {
+      return
+    }
+    let top = navigationBarBottom(in: stack)
+    let sides = slot.view.safeAreaInsets
+    let width = max(0, slot.view.bounds.width - sides.left - sides.right)
     accessory.frame = CGRect(
-      x: sides.left, y: top, width: page.view.bounds.width - sides.left - sides.right,
-      height: accessory.height)
+      x: sides.left,
+      y: top,
+      width: width,
+      height: accessory.height
+    )
   }
 
-  // MARK: Pages
-
-  /// The tab's page.
-  private func page(_ index: Int) -> UIViewController? {
-    (viewControllers?[index] as? UINavigationController)?.topViewController
-  }
-
-  private func attachContent(to host: UIViewController) {
-    guard content.parent !== host else { return }
-    content.willMove(toParent: nil)
-    content.view.removeFromSuperview()
-    content.removeFromParent()
-    host.addChild(content)
-    content.view.frame = host.view.bounds
-    content.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    host.view.insertSubview(content.view, at: 0)
-    content.didMove(toParent: host)
-    for stream in messageStreams.values {
-      stream.install(in: host.view, aboveView: content.view)
+  private func navigationBarBottom(in stack: UINavigationController) -> CGFloat {
+    if verticalBarEdge != nil && titlebar.state != nil {
+      return view.safeAreaInsets.top + 10
     }
-    if pageBar.accessory.superview === host.view {
-      host.view.bringSubviewToFront(pageBar.accessory)
+    if verticalBarEdge != nil {
+      return verticalBarTop + PageAccessory.titleHeight
+    }
+    if !stack.isNavigationBarHidden && stack.navigationBar.frame.maxY > 0 {
+      navigationBarHeight = stack.navigationBar.frame.height
+      return stack.navigationBar.frame.maxY
+    }
+    return view.safeAreaInsets.top + navigationBarHeight
+  }
+
+  private func topClearance(
+    for slot: PageSlotController,
+    in stack: UINavigationController
+  ) -> CGFloat {
+    let base = navigationBarBottom(in: stack)
+    return base + slot.activeAccessoryHeight(fallback: pageBar)
+  }
+
+  private func publishBarMetrics(in stack: UINavigationController) {
+    let bottom = navigationBarBottom(in: stack)
+    content.publishBarMetrics(
+      bottom: bottom,
+      tabs: PageAccessory.tabsHeight,
+      vertical: verticalBarEdge != nil
+    )
+
+    let activeSlot = topSlot(in: selectedIndex)
+    if let activeSlot {
+      barsBottom = topClearance(for: activeSlot, in: stack)
+    } else {
+      barsBottom = bottom
+    }
+    toast.setTop(barsBottom)
+
+    for (key, composer) in composers {
+      if let ownerSlot = ownerSlot(forOverlayView: composer, key: key) {
+        let ownerStack = ownerSlot.navigationController ?? stack
+        composer.topLimit = topClearance(for: ownerSlot, in: ownerStack)
+      } else {
+        composer.topLimit = barsBottom
+      }
+    }
+    for (key, stream) in messageStreams where !stream.isHidden {
+      if let ownerSlot = ownerSlot(forOverlayView: stream, key: key) {
+        let ownerStack = ownerSlot.navigationController ?? stack
+        stream.setTopClearance(topClearance(for: ownerSlot, in: ownerStack))
+      } else {
+        stream.setTopClearance(barsBottom)
+      }
     }
   }
 
-  /// The theme sets the whole shell's appearance, not the system's: the glass
-  /// tab bar resolves its style above `tabBar`. The page paints itself from
-  /// the theme and declares no color scheme, so the web view draws the same.
-  /// The wide layout's dark window frame darkens the navigation bars alone.
+  private func ownerSlot(forOverlayView overlay: UIView, key: String) -> PageSlotController? {
+    if let pageId = PageSlotKey.pageId(from: key), let found = existingSlot(forPageId: pageId) {
+      return found
+    }
+    for tabIndex in 0..<bootstrapSlots.count {
+      if bootstrapSlots[tabIndex].view === overlay.superview {
+        return bootstrapSlots[tabIndex]
+      }
+    }
+    return topSlot(in: selectedIndex)
+  }
+
+  // MARK: - Content Hosting & Overlay Z-Order
+
+  private func attachContent(to slot: PageSlotController) {
+    if content.parent !== slot {
+      content.willMove(toParent: nil)
+      content.view.removeFromSuperview()
+      content.removeFromParent()
+      slot.addChild(content)
+      content.view.frame = slot.view.bounds
+      content.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      slot.view.insertSubview(content.view, at: 0)
+      content.didMove(toParent: slot)
+    }
+    restackOverlays(in: slot)
+  }
+
+  private func restackOverlays(in slot: PageSlotController) {
+    if content.parent === slot && content.view.superview === slot.view {
+      slot.view.sendSubviewToBack(content.view)
+    }
+    if let snapshot = slot.webSnapshotView, snapshot.superview === slot.view {
+      if content.view.superview === slot.view {
+        slot.view.insertSubview(snapshot, aboveSubview: content.view)
+      } else {
+        slot.view.sendSubviewToBack(snapshot)
+      }
+    }
+    let slotStreams = messageStreams.values.filter { $0.superview === slot.view }
+    for stream in slotStreams where !stream.streamVisible {
+      slot.view.bringSubviewToFront(stream)
+    }
+    for stream in slotStreams where stream.streamVisible {
+      slot.view.bringSubviewToFront(stream)
+    }
+    let accessory = slot.activePageBar(fallback: pageBar).accessory
+    if accessory.superview === slot.view {
+      slot.view.bringSubviewToFront(accessory)
+    }
+    for composer in composers.values where composer.superview === slot.view {
+      composer.bringOverlayToFront()
+    }
+    if selectionBar.superview === slot.view {
+      slot.view.bringSubviewToFront(selectionBar)
+    }
+  }
+
   private func applyChromeStyle() {
     var dark = darkTheme
-    // Beside the vertical bar the page is one canvas, without the dark frame.
-    if case .titlebar(let state) = bars, verticalBarEdge == nil { dark = dark || state.dark }
-    if let applied = appliedStyle, applied == (darkTheme, dark) { return }
+    if let state = titlebar.state, verticalBarEdge == nil {
+      dark = dark || state.dark
+    }
+    if let applied = appliedStyle, applied == (darkTheme, dark) {
+      return
+    }
     appliedStyle = (darkTheme, dark)
     overrideUserInterfaceStyle = darkTheme ? .dark : .light
     for case let other as UINavigationController in viewControllers ?? [] {
@@ -513,52 +668,425 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     }
   }
 
-  // MARK: Shared navigation state
+  private func updateTabBarVisibility() {
+    if blocked {
+      hideBar(true, animated: false)
+      return
+    }
+    if verticalBarEdge != nil {
+      hideBar(false, animated: false)
+      return
+    }
+    if !compactLayout {
+      hideBar(true, animated: false)
+      return
+    }
+    if let stack = selectedViewController as? UINavigationController,
+      let rootSlot = stack.viewControllers.first as? PageSlotController,
+      rootSlot.hasRecordedTabBarVisibility
+    {
+      if stack.viewControllers.count > 1 && rootSlot.showsTabBar {
+        // Leave the tab bar active on `UITabBarController` so `UINavigationController`
+        // coordinates horizontal dismissal/reveal through `hidesBottomBarWhenPushed`.
+        hideBar(false, animated: false)
+        return
+      }
+      hideBar(!rootSlot.showsTabBar, animated: false)
+      return
+    }
+    hideBar(!visible, animated: false)
+  }
+
+  private func canBeginSystemPop(in stack: UINavigationController) -> Bool {
+    compactLayout
+      && !blocked
+      && !leaveGuarded
+      && stack.viewControllers.count > 1
+  }
+
+  private func updateInteractivePopState(in stack: UINavigationController) {
+    stack.interactivePopGestureRecognizer?.isEnabled = canBeginSystemPop(in: stack)
+    if #available(iOS 26.0, *) {
+      stack.interactiveContentPopGestureRecognizer?.isEnabled = false
+    }
+  }
+
+  @objc private func handleInteractivePopGesture(_ gesture: UIGestureRecognizer) {
+    if gesture.state == .began {
+      editingComposer?.endEditing()
+    }
+  }
+
+  // MARK: - Shared Navigation Sync & Stack Reconciliation
 
   func sync(_ call: CAPPluginCall) -> CGFloat {
-    let nextSession = call.getString("session") ?? ""
-    guard !nextSession.isEmpty, !invalidatedSessions.contains(nextSession) else { return 0 }
+    let rawStack = (call.getArray("stack") as? [String]) ?? []
+    let input = NavigationSyncInput(
+      session: call.getString("session") ?? "",
+      key: call.getString("key") ?? "",
+      page: call.getString("page") ?? "",
+      stack: rawStack,
+      compact: call.getBool("compact") ?? true,
+      leaveGuarded: call.getBool("leaveGuarded") ?? false,
+      tab: call.getString("tab") ?? "",
+      blocked: call.getBool("blocked") ?? false,
+      modalVersion: call.getInt("modalVersion") ?? 0,
+      visible: call.getBool("visible") ?? false,
+      dark: call.getBool("dark") ?? false
+    )
+    return syncNavigation(input)
+  }
+
+  @discardableResult
+  func syncNavigation(_ input: NavigationSyncInput) -> CGFloat {
+    let nextSession = input.session
+    guard !nextSession.isEmpty, !invalidatedSessions.contains(nextSession) else {
+      return 0
+    }
     if session != nextSession {
       session = nextSession
-      for index in 0..<3 { setDot(false, at: index) }
+      for index in 0..<3 {
+        setDot(false, at: index)
+      }
     }
     applyBadges()
-    let previousKey = entryKey
+
     let previousTab = syncedTab
-    entryKey = call.getString("key") ?? ""
-    modalVersion = call.getInt("modalVersion") ?? 0
-    blocked = call.getBool("blocked") ?? false
-    requestedVisible = call.getBool("visible") ?? false
-    darkTheme = call.getBool("dark") ?? false
+    entryKey = input.key
+    activePageId = input.page
+    compactLayout = input.compact
+    leaveGuarded = input.leaveGuarded
+    modalVersion = input.modalVersion
+    blocked = input.blocked
+    requestedVisible = input.visible
+    darkTheme = input.dark
     applyChromeStyle()
+
     if blocked {
       presentedViewController?.dismiss(animated: false)
       banner.dismiss()
     }
-    for composer in composers.values { composer.setBlocked(blocked) }
-    for stream in messageStreams.values { stream.setBlocked(blocked) }
+    for composer in composers.values {
+      composer.setBlocked(blocked)
+    }
+    for stream in messageStreams.values {
+      stream.setBlocked(blocked)
+    }
     selectionBar.isHidden = blocked
-    if let index = names.firstIndex(of: call.getString("tab") ?? ""), let host = page(index) {
-      selectedIndex = index
-      attachContent(to: host)
+
+    let targetTab = names.firstIndex(of: input.tab) ?? selectedIndex
+    if selectedIndex != targetTab {
+      cancelStagedPush()
+      selectedIndex = targetTab
     }
     syncedTab = selectedIndex
-    // A page pushed or popped within the tab takes the tab bar with it.
-    let moved = selectedIndex == previousTab && entryKey != previousKey && !previousKey.isEmpty
-    hideBar(!visible || blocked, animated: moved && !UIAccessibility.isReduceMotionEnabled)
+
+    reconcileStack(
+      forTab: targetTab,
+      previousTab: previousTab,
+      pageId: input.page,
+      stackIds: input.stack,
+      showsTabBar: input.visible
+    )
+
+    updateTabBarVisibility()
     applyBars()
     view.layoutIfNeeded()
+    pruneUnusedSlots()
     observeContentScroll()
     return verticalBarEdge == nil ? tabBar.frame.height : 0
   }
 
-  /// iPhone Duo stands the tab bar on a side edge. The page's side safe-area
-  /// inset already clears it there, so no bottom inset applies.
-  var verticalBarEdge: NSDirectionalRectEdge? { traitCollection.tabBarEdge }
+  private func reconcileStack(
+    forTab tabIndex: Int,
+    previousTab: Int,
+    pageId: String,
+    stackIds: [String],
+    showsTabBar: Bool
+  ) {
+    guard let stack = navigationStack(at: tabIndex) else {
+      return
+    }
 
-  /// Where the page's own title starts beside the vertical bar. The top safe
-  /// area there is zero, so the corner-adapted one keeps the title off the
-  /// display's rounded corner.
+    let normalizedIds: [String]
+    if !stackIds.isEmpty {
+      normalizedIds = stackIds
+    } else if !pageId.isEmpty {
+      normalizedIds = [pageId]
+    } else {
+      normalizedIds = []
+    }
+    tabStackIds[tabIndex] = normalizedIds
+
+    let fullStackSlots: [PageSlotController]
+    if normalizedIds.isEmpty {
+      let fallback = bootstrapSlots[tabIndex]
+      fallback.showsTabBar = showsTabBar
+      fallback.hasRecordedTabBarVisibility = true
+      fullStackSlots = [fallback]
+    } else {
+      fullStackSlots = normalizedIds.enumerated().map { index, id in
+        let resolved = slot(forPageId: id, preferredTab: tabIndex)
+        if id == pageId {
+          resolved.showsTabBar = showsTabBar
+          resolved.hasRecordedTabBarVisibility = true
+        } else if index == 0 && !resolved.hasRecordedTabBarVisibility {
+          resolved.showsTabBar = true
+          resolved.hasRecordedTabBarVisibility = true
+        }
+        return resolved
+      }
+    }
+
+    let desiredSlots: [PageSlotController]
+    if compactLayout {
+      desiredSlots = fullStackSlots
+    } else {
+      let activeSlot = fullStackSlots.last ?? bootstrapSlots[tabIndex]
+      desiredSlots = [activeSlot]
+    }
+
+    for (index, candidate) in desiredSlots.enumerated() {
+      if compactLayout && verticalBarEdge == nil {
+        let slotShowsTabBar = index == 0 ? candidate.showsTabBar : (candidate.pageId == pageId && showsTabBar)
+        candidate.hidesBottomBarWhenPushed = !slotShowsTabBar
+      } else {
+        candidate.hidesBottomBarWhenPushed = false
+      }
+    }
+
+    if let staged = stagedPush {
+      if staged.tabIndex == tabIndex && staged.desiredIds == normalizedIds && compactLayout {
+        attachContent(to: staged.targetSlot)
+        checkStagedPushReadiness()
+        return
+      }
+      cancelStagedPush()
+    }
+
+    let currentSlots = (stack.viewControllers as? [PageSlotController]) ?? []
+    if currentSlots.count == desiredSlots.count && zip(currentSlots, desiredSlots).allSatisfy({ $0 === $1 }) {
+      if let top = desiredSlots.last {
+        attachContent(to: top)
+        if top.webSnapshotView != nil {
+          top.clearWebSnapshot(afterDelay: 0.035)
+        }
+      }
+      return
+    }
+
+    let canAnimateWithinTab =
+      compactLayout
+      && tabIndex == previousTab
+      && stack.transitionCoordinator == nil
+      && view.window != nil
+      && !UIAccessibility.isReduceMotionEnabled
+
+    // Single-step push (`[P0, ...] -> [P0, ..., Pn]`).
+    let isSinglePush =
+      desiredSlots.count == currentSlots.count + 1
+      && zip(currentSlots, desiredSlots.dropLast()).allSatisfy({ $0 === $1 })
+    if canAnimateWithinTab, isSinglePush, let outgoing = currentSlots.last, let incoming = desiredSlots.last {
+      if content.parent === outgoing && !hasVisibleScreenStream(in: outgoing) {
+        outgoing.captureWebSnapshot(from: content.view)
+      }
+      incoming.clearWebSnapshot()
+      let bounds = navigationViewBounds(for: tabIndex)
+      if bounds.width > 0 && bounds.height > 0 {
+        incoming.view.frame = bounds
+      }
+      attachContent(to: incoming)
+      applySlotBars(incoming, stackIndex: desiredSlots.count - 1, in: stack)
+      incoming.view.layoutIfNeeded()
+
+      if isSlotReadyForPush(incoming) {
+        performPush(incoming, on: stack)
+      } else {
+        stagePush(
+          incoming,
+          tabIndex: tabIndex,
+          desiredIds: normalizedIds,
+          on: stack
+        )
+      }
+      return
+    }
+
+    // Programmatic single/multi-step pop to an ancestor on the stack.
+    let isAncestorPop =
+      !desiredSlots.isEmpty
+      && desiredSlots.count < currentSlots.count
+      && zip(currentSlots.prefix(desiredSlots.count), desiredSlots).allSatisfy({ $0 === $1 })
+    if canAnimateWithinTab, isAncestorPop, let leaving = currentSlots.last, let landing = desiredSlots.last {
+      if content.parent === leaving && !hasVisibleScreenStream(in: leaving) {
+        leaving.captureWebSnapshot(from: content.view)
+      }
+      attachContent(to: landing)
+      landing.clearWebSnapshot(afterDelay: 0.05)
+      isReconcilingStack = true
+      stack.popToViewController(landing, animated: true)
+      isReconcilingStack = false
+      return
+    }
+
+    // Non-animated reconciliation (initial mount, Tab restore, root replace,
+    // multi-push jump, or Duo compact <-> regular projection).
+    if let currentHost = content.parent as? PageSlotController,
+      currentHost !== desiredSlots.last,
+      fullStackSlots.contains(where: { $0 === currentHost }),
+      !hasVisibleScreenStream(in: currentHost)
+    {
+      currentHost.captureWebSnapshot(from: content.view)
+    }
+    if let targetHost = desiredSlots.last {
+      targetHost.clearWebSnapshot()
+      attachContent(to: targetHost)
+    }
+    isReconcilingStack = true
+    UIView.performWithoutAnimation {
+      stack.setViewControllers(desiredSlots, animated: false)
+    }
+    isReconcilingStack = false
+  }
+
+  private func isSlotReadyForPush(_ slot: PageSlotController) -> Bool {
+    guard slot.effectiveBarState(fallback: pageBar.state) != nil else {
+      return false
+    }
+    let pendingStream = messageStreams.values.contains { stream in
+      stream.superview === slot.view
+        && stream.layoutFrame == nil
+        && stream.streamVisible
+        && !stream.store.order.isEmpty
+        && !stream.hasCommittedRows
+    }
+    return !pendingStream
+  }
+
+  private func stagePush(
+    _ targetSlot: PageSlotController,
+    tabIndex: Int,
+    desiredIds: [String],
+    on stack: UINavigationController
+  ) {
+    cancelStagedPush()
+    let item = DispatchWorkItem { [weak self] in
+      guard let self, let staged = self.stagedPush, staged.targetSlot === targetSlot else {
+        return
+      }
+      self.stagedPush = nil
+      guard let currentStack = self.navigationStack(at: staged.tabIndex) else {
+        return
+      }
+      self.performPush(targetSlot, on: currentStack)
+    }
+    stagedPush = StagedPush(
+      tabIndex: tabIndex,
+      desiredIds: desiredIds,
+      targetSlot: targetSlot,
+      workItem: item
+    )
+    DispatchQueue.main.asyncAfter(
+      deadline: .now() + Self.pushStageCeilingSeconds,
+      execute: item
+    )
+  }
+
+  private func checkStagedPushReadiness() {
+    guard let staged = stagedPush else {
+      return
+    }
+    guard isSlotReadyForPush(staged.targetSlot) else {
+      return
+    }
+    staged.workItem.cancel()
+    stagedPush = nil
+    guard let stack = navigationStack(at: staged.tabIndex) else {
+      return
+    }
+    performPush(staged.targetSlot, on: stack)
+  }
+
+  private func cancelStagedPush() {
+    stagedPush?.workItem.cancel()
+    stagedPush = nil
+  }
+
+  private func performPush(_ slot: PageSlotController, on stack: UINavigationController) {
+    guard !stack.viewControllers.contains(where: { $0 === slot }) else {
+      return
+    }
+    isReconcilingStack = true
+    if stack.transitionCoordinator != nil {
+      var updated = stack.viewControllers
+      updated.append(slot)
+      UIView.performWithoutAnimation {
+        stack.setViewControllers(updated, animated: false)
+      }
+    } else {
+      stack.pushViewController(slot, animated: true)
+    }
+    isReconcilingStack = false
+    updateTabBarVisibility()
+    applyBars()
+    observeContentScroll()
+  }
+
+  // MARK: - UINavigationControllerDelegate
+
+  func navigationController(
+    _ navigationController: UINavigationController,
+    didShow viewController: UIViewController,
+    animated: Bool
+  ) {
+    guard navigationController === selectedViewController,
+      let landedSlot = viewController as? PageSlotController
+    else {
+      return
+    }
+    guard stagedPush == nil else {
+      return
+    }
+
+    attachContent(to: landedSlot)
+
+    let currentIds = navigationController.viewControllers.compactMap { controller -> String? in
+      guard let slot = controller as? PageSlotController, !slot.pageId.isEmpty else {
+        return nil
+      }
+      return slot.pageId
+    }
+
+    if !isReconcilingStack,
+      compactLayout,
+      !landedSlot.pageId.isEmpty,
+      landedSlot.pageId != activePageId,
+      !currentIds.contains(activePageId)
+    {
+      activePageId = landedSlot.pageId
+      tabStackIds[selectedIndex] = currentIds
+      if !session.isEmpty {
+        onIntent?([
+          "session": session,
+          "modalVersion": modalVersion,
+          "kind": "popTo",
+          "target": landedSlot.pageId,
+        ])
+      }
+    }
+
+    updateTabBarVisibility()
+    applyBars()
+    pruneUnusedSlots()
+    observeContentScroll()
+  }
+
+  // MARK: - Duo Vertical Bar & Scroll Edge Observation
+
+  var verticalBarEdge: NSDirectionalRectEdge? {
+    traitCollection.tabBarEdge
+  }
+
   private var verticalBarTop: CGFloat {
     var top = view.safeAreaInsets.top
     if #available(iOS 26.0, *) {
@@ -567,36 +1095,50 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     return top + 4
   }
 
-  // WebKit backs each overflow scroller with its own UIScrollView. Handing the
-  // page's main one to UIKit lets the glass tab bar minimize on scroll. WebKit
-  // may replace it after layout, so look again once the page settles.
   func observeContentScroll() {
-    guard #available(iOS 26.0, *) else { return }
-    tabBarMinimizeBehavior = visible ? .onScrollDown : .never
-    let host = page(selectedIndex)
+    guard #available(iOS 26.0, *) else {
+      return
+    }
+    let currentTabBarVisible: Bool
+    if let stack = selectedViewController as? UINavigationController,
+      let top = stack.topViewController as? PageSlotController,
+      compactLayout && verticalBarEdge == nil && top.hasRecordedTabBarVisibility
+    {
+      currentTabBarVisible = top.showsTabBar && !blocked
+    } else {
+      currentTabBarVisible = visible && !blocked
+    }
+    tabBarMinimizeBehavior = currentTabBarVisible ? .onScrollDown : .never
+
+    let host = topSlot(in: selectedIndex)
     for delay in [0.05, 0.6] {
       DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-        guard let self, let host, host === self.page(self.selectedIndex),
+        guard let self,
+          let host,
+          host === self.topSlot(in: self.selectedIndex),
           let root = self.content.webView?.scrollView
-        else { return }
-        let activeStream = self.messageStreams.values.first {
-          $0.layoutFrame == nil && $0.streamVisible && !$0.isHidden
+        else {
+          return
+        }
+        let activeStream = self.messageStreams.values.first { stream in
+          stream.superview === host.view
+            && stream.layoutFrame == nil
+            && stream.streamVisible
+            && !stream.isHidden
         }
         let scroller: UIScrollView? = activeStream?.collectionView ?? self.mainScroller(in: root)
-        host.setContentScrollView(self.visible ? scroller : nil, for: .bottom)
-        // A declared header's bar dissolves the page's content as it scrolls
-        // beneath it; the view tabs under the bar stay their own capsules,
-        // outside the effect. A page's own backdrop or a Tab root's large
-        // title lets the page show through instead, under the page's own
-        // wash. The wide layout's titlebar has its own row above the page,
-        // so nothing scrolls beneath it.
-        let page = self.pageBar.state != nil
-        let clear =
+        host.setContentScrollView(currentTabBarVisible ? scroller : nil, for: .bottom)
+
+        let slotBarState = host.effectiveBarState(fallback: self.pageBar.state)
+        let hasPageBar = self.titlebar.state == nil && slotBarState != nil
+        let clearTopEdge =
           self.titlebar.state != nil
-          || self.pageBar.state.map { $0.backdrop || ($0.largeTitle && $0.back == nil) } ?? false
-        host.setContentScrollView(page ? scroller : nil, for: .top)
-        for view in [root, scroller].compactMap({ $0 }) { view.topEdgeEffect.isHidden = clear }
-        self.pageBar.accessory.observe(page ? scroller : nil)
+          || slotBarState.map { $0.backdrop || ($0.largeTitle && $0.back == nil) } ?? false
+        host.setContentScrollView(hasPageBar ? scroller : nil, for: .top)
+        for targetView in [root, scroller].compactMap({ $0 }) {
+          targetView.topEdgeEffect.isHidden = clearTopEdge
+        }
+        host.activePageBar(fallback: self.pageBar).accessory.observe(hasPageBar ? scroller : nil)
       }
     }
   }
@@ -607,9 +1149,12 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     var stack: [UIView] = root.subviews
     while let next = stack.popLast() {
       stack.append(contentsOf: next.subviews)
-      guard let scroller = next as? UIScrollView, scroller.window != nil,
+      guard let scroller = next as? UIScrollView,
+        scroller.window != nil,
         scroller.contentSize.height > scroller.bounds.height + 1
-      else { continue }
+      else {
+        continue
+      }
       let area = scroller.bounds.width * scroller.bounds.height
       if area > bestArea {
         best = scroller
@@ -620,11 +1165,10 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
   }
 
   func invalidate() {
-    if !session.isEmpty { invalidatedSessions.insert(session) }
+    if !session.isEmpty {
+      invalidatedSessions.insert(session)
+    }
     reset(session: session)
-    // The page resets its bars whenever its layout changes, while the
-    // composer is a page's own and leaves with it; only a lost session takes
-    // it with the bars.
     removeComposer(key: nil)
     removeMessageStream(key: nil)
     removeSelectionBar(key: nil)
@@ -632,9 +1176,8 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     toast.dismiss()
   }
 
-  // MARK: Tab items
+  // MARK: - Tab Items
 
-  /// Redraws tab titles after the page reports its language.
   func applyLocale() {
     for (stack, title) in zip(viewControllers ?? [], NativeCopy.tabTitles) {
       stack.tabBarItem.title = title
@@ -650,28 +1193,28 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
   }
 
   private func applyBadges() {
-    guard let pendingBadges, pendingBadges.session == session else { return }
+    guard let pendingBadges, pendingBadges.session == session else {
+      return
+    }
     for (index, value) in pendingBadges.values.enumerated() {
       setDot(value, at: index)
     }
   }
 
-  /// The system badge is a count capsule of at least 18pt even when empty;
-  /// unread is an 8pt dot drawn into the tab image instead.
   private func setDot(_ shown: Bool, at index: Int) {
-    guard let item = viewControllers?[index].tabBarItem else { return }
+    guard let item = viewControllers?[index].tabBarItem else {
+      return
+    }
     let titles = ["Chats", "Activity", "Tasks"]
-    guard index < titles.count else { return }
+    guard index < titles.count else {
+      return
+    }
     let image = UIImage(named: "Navigation" + titles[index])
     let selected = UIImage(named: "Navigation" + titles[index] + "Selected")
     item.image = shown ? image.map(Self.dotted) : image
     item.selectedImage = shown ? selected.map(Self.dotted) : selected
   }
 
-  /// Bakes the dot into the glyph's 24pt canvas, so the tab item keeps its size.
-  /// The dot sits in the top-right corner with a 2pt knockout ring. Template
-  /// tinting would paint the dot too, so each appearance is rendered in its
-  /// resolved label colour and registered on one asset.
   private static func dotted(_ glyph: UIImage) -> UIImage {
     let size = CGSize(width: 24, height: 24)
     let center = CGPoint(x: size.width - 4, y: 4)
@@ -689,59 +1232,100 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
         cg.fillEllipse(in: CGRect(x: center.x - 4, y: center.y - 4, width: 8, height: 8))
       }
       .withRenderingMode(.alwaysOriginal)
-      // Without a display scale the asset hands back a 1x image of the
-      // 3x bitmap, three times too large.
       asset.register(
         rendered,
         with: UITraitCollection(traitsFrom: [
-          traits, UITraitCollection(displayScale: rendered.scale),
-        ]))
+          traits,
+          UITraitCollection(displayScale: rendered.scale),
+        ])
+      )
     }
     return asset.image(with: UITraitCollection.current)
   }
 
-  // MARK: Session
+  // MARK: - Session
 
   func reset(session expected: String) {
-    guard expected == session else { return }
+    guard expected == session else {
+      return
+    }
+    cancelStagedPush()
     session = ""
     pendingBadges = nil
-    applyBars()
-    for index in 0..<3 { setDot(false, at: index) }
+    pageBar.state = nil
+    for index in 0..<bootstrapSlots.count {
+      bootstrapSlots[index].pageBar.state = nil
+      bootstrapSlots[index].showsTabBar = false
+      bootstrapSlots[index].hasRecordedTabBarVisibility = false
+      bootstrapSlots[index].clearWebSnapshot()
+      if let stack = navigationStack(at: index) {
+        isReconcilingStack = true
+        UIView.performWithoutAnimation {
+          stack.setViewControllers([bootstrapSlots[index]], animated: false)
+        }
+        isReconcilingStack = false
+      }
+    }
+    for index in 0..<tabSlots.count {
+      for slot in tabSlots[index].values {
+        slot.clearWebSnapshot()
+      }
+      tabSlots[index].removeAll()
+      tabStackIds[index].removeAll()
+    }
+    if let first = bootstrapSlots.first {
+      attachContent(to: first)
+    }
+    for index in 0..<3 {
+      setDot(false, at: index)
+    }
     entryKey = ""
+    activePageId = ""
+    compactLayout = true
+    leaveGuarded = false
     requestedVisible = false
     blocked = false
+    applyBars()
     hideBar(true, animated: false)
     if !(presentedViewController is AuthWelcomeController) {
       presentedViewController?.dismiss(animated: false)
     }
   }
 
-  // MARK: Composer
+  // MARK: - Composer, Message Stream & Overlays
 
-  /// While the composer edits, a tap on the page only ends editing, as the
-  /// tap that lowers a keyboard does elsewhere in iOS.
   private lazy var pageTap: UITapGestureRecognizer = {
     let tap = UITapGestureRecognizer(target: self, action: #selector(pageTapped))
     tap.delegate = self
     return tap
   }()
 
-  private var editingComposer: ComposerView? { composers.values.first { $0.isEditing } }
+  private var editingComposer: ComposerView? {
+    composers.values.first { $0.isEditing }
+  }
 
-  @objc private func pageTapped() { editingComposer?.endEditing() }
+  @objc private func pageTapped() {
+    editingComposer?.endEditing()
+  }
 
   func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-    recognizer !== pageTap
-      || editingComposer?.endsEditing(at: recognizer.location(in: view)) == true
+    guard recognizer === pageTap else {
+      return true
+    }
+    guard let composer = editingComposer else {
+      return false
+    }
+    let referenceView = composer.superview ?? view!
+    return composer.endsEditing(at: recognizer.location(in: referenceView))
   }
 
   func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-  ) -> Bool { true }
+  ) -> Bool {
+    true
+  }
 
-  /// Follows each touch on the page from its start to its end.
   private lazy var pageTouch: UILongPressGestureRecognizer = {
     let touch = UILongPressGestureRecognizer(target: self, action: #selector(pageTouched(_:)))
     touch.minimumPressDuration = 0
@@ -753,10 +1337,17 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
 
   @objc private func pageTouched(_ touch: UILongPressGestureRecognizer) {
     switch touch.state {
-    case .began: editingComposer?.holdFocus(true, at: touch.location(in: view))
+    case .began:
+      if let composer = editingComposer {
+        let referenceView = composer.superview ?? view!
+        composer.holdFocus(true, at: touch.location(in: referenceView))
+      }
     case .ended, .cancelled, .failed:
-      for composer in composers.values { composer.holdFocus(false, at: .zero) }
-    default: break
+      for composer in composers.values {
+        composer.holdFocus(false, at: .zero)
+      }
+    default:
+      break
     }
   }
 
@@ -773,22 +1364,35 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
       web.addGestureRecognizer(pageTap)
       web.addGestureRecognizer(pageTouch)
     }
-    // A screen-wide composer is the page's only one: a new draft replaces it.
+    let ownerPageId = PageSlotKey.pageId(from: state.key)
     if state.frame == nil {
       for (key, other) in composers where key != state.key {
-        other.remove()
-        composers[key] = nil
+        if other.state?.frame == nil && PageSlotKey.pageId(from: key) == ownerPageId {
+          other.remove()
+          composers[key] = nil
+        }
       }
     }
-    let wasHidden = composers[state.key]?.isHidden ?? true
+
     let composer = composers[state.key] ?? makeComposer()
     composers[state.key] = composer
-    composer.install(in: view, area: pageArea)
-    composer.setBlocked(blocked)
-    composer.setSteppedAside(selectionBar.state != nil)
-    composer.apply(state)
-    if state.frame == nil, wasHidden, !composer.isHidden {
-      transitions.animateIncomingComposerIfNeeded(composer, key: state.key)
+    if let targetSlot = slotForOverlayKey(state.key) {
+      composer.install(in: targetSlot.view, area: targetSlot.view.safeAreaLayoutGuide)
+      if let stack = targetSlot.navigationController ?? (selectedViewController as? UINavigationController) {
+        composer.topLimit = topClearance(for: targetSlot, in: stack)
+      }
+      let selectionStepsAside =
+        selectionBar.state != nil
+        && PageSlotKey.pageId(from: selectionBar.state?.key ?? "") == ownerPageId
+      composer.setSteppedAside(selectionStepsAside)
+      composer.setBlocked(blocked)
+      composer.apply(state)
+      restackOverlays(in: targetSlot)
+    } else {
+      composer.install(in: view, area: pageArea)
+      composer.setBlocked(blocked)
+      composer.setSteppedAside(selectionBar.state != nil)
+      composer.apply(state)
     }
   }
 
@@ -796,125 +1400,102 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     let composer = ComposerView()
     composer.onEvent = { [weak self] event in
       if event["kind"] as? String == "metrics",
-         let key = event["key"] as? String,
-         let reserve = event["reserve"] as? CGFloat
+        let key = event["key"] as? String,
+        let reserve = event["reserve"] as? CGFloat
       {
         self?.messageStreams[key]?.updateBottomClearance(reserve, animated: false)
       }
       self?.onComposerEvent?(event)
     }
     composer.presenter = self
-    composer.topLimit = composerTopLimit
+    composer.topLimit = barsBottom
     return composer
   }
 
-  /// Geometry lane for a native message stream pane (latest-wins). Compact
-  /// streams stay alive in `messageStreams` while hidden beneath pushed pages
-  /// (e.g. Channel under Thread) so returning preserves exact scroll state;
-  /// only `removeMessageStream(key:)` destroys them on React unmount.
   @discardableResult
   func applyMessageStreamLayout(_ state: MessageStreamLayoutState) -> Int {
-    let existing = messageStreams[state.key]
-    let wasVisible = existing?.streamVisible ?? false
-    let stream = existing ?? makeMessageStream(key: state.key)
+    let stream = messageStreams[state.key] ?? makeMessageStream(key: state.key)
     messageStreams[state.key] = stream
-    // Install in the active page host right above `content.view`, keeping the
-    // navigation bar, page accessory (channel tabs), composer, selection bar,
-    // and tab bar visible and interactive above the stream.
-    if let host = page(selectedIndex) {
-      stream.install(in: host.view, aboveView: content.view)
-      if state.visible {
-        for other in messageStreams.values where other !== stream && other.superview === host.view {
-          host.view.insertSubview(stream, aboveSubview: other)
-        }
+
+    if let targetSlot = slotForOverlayKey(state.key) {
+      let bounds = navigationViewBounds(for: selectedIndex)
+      if targetSlot.view.bounds.width <= 0 && bounds.width > 0 && bounds.height > 0 {
+        targetSlot.view.frame = bounds
       }
-      transitions.orderStreamRelativeToActiveOverlay(
-        stream,
-        visible: state.visible,
-        in: host.view
-      )
-      if pageBar.accessory.superview === host.view {
-        host.view.bringSubviewToFront(pageBar.accessory)
-      }
+      let anchorView = targetSlot.webSnapshotView ?? (content.parent === targetSlot ? content.view : nil)
+      stream.install(in: targetSlot.view, aboveView: anchorView)
+      restackOverlays(in: targetSlot)
       if stream.bounds.width <= 0 {
-        host.view.layoutIfNeeded()
+        targetSlot.view.layoutIfNeeded()
+      }
+      if state.visible,
+        let stack = targetSlot.navigationController ?? (selectedViewController as? UINavigationController)
+      {
+        stream.setTopClearance(topClearance(for: targetSlot, in: stack))
       }
     }
-    if state.visible {
-      stream.setTopClearance(barsBottom)
-    }
+
     stream.setBlocked(blocked)
     stream.applyLayout(state)
-    if state.frame == nil,
-       !state.visible,
-       state.underlay == true,
-       let progress = transitions.currentBackProgress
-    {
-      stream.setBackProgress(progress)
-    }
-    if state.frame == nil, state.visible, !wasVisible {
-      transitions.animateIncomingStreamIfNeeded(stream, key: state.key)
-    }
+
     if state.visible {
       composers[state.key]?.publishMetrics()
       if state.frame == nil {
         observeContentScroll()
       }
     }
+    checkStagedPushReadiness()
     return stream.store.revision
   }
 
-  /// Content lane. Returns false when native cannot apply the delta (its
-  /// baseline differs), asking Web to re-send a full snapshot.
   func applyMessageStreamContent(_ patch: MessageStreamSync) -> Bool {
-    let stream = messageStreams[patch.key] ?? {
+    let stream: MessageStreamView
+    if let existing = messageStreams[patch.key] {
+      stream = existing
+    } else {
       let created = makeMessageStream(key: patch.key)
       messageStreams[patch.key] = created
-      return created
-    }()
+      stream = created
+    }
     return stream.applyContent(patch)
   }
 
   private func makeMessageStream(key: String) -> MessageStreamView {
     let stream = MessageStreamView(key: key)
-    stream.onEvent = { [weak self] event in self?.onMessageStreamEvent?(event) }
+    stream.onEvent = { [weak self] event in
+      self?.onMessageStreamEvent?(event)
+    }
+    stream.onCommitRows = { [weak self] in
+      self?.checkStagedPushReadiness()
+    }
     stream.onTapBackground = { [weak self] pointInWindow in
-      guard let self else { return }
-      let pt = self.view.convert(pointInWindow, from: nil)
-      if self.editingComposer?.endsEditing(at: pt) == true {
-        self.editingComposer?.endEditing()
+      guard let self, let composer = self.editingComposer else {
+        return
       }
-    }
-    stream.canBeginEdgeBack = { [weak self] in
-      guard let self else {
-        return false
+      let referenceView = composer.superview ?? self.view!
+      let point = referenceView.convert(pointInWindow, from: nil)
+      if composer.endsEditing(at: point) {
+        composer.endEditing()
       }
-      return !self.blocked
-        && !self.transitions.isTransitionActive
-        && self.pageBar.state?.back != nil
-    }
-    stream.onEdgeBack = { [weak self, weak stream] pan in
-      guard let self, let stream else { return }
-      self.handleStreamEdgeBack(pan, stream: stream)
     }
     stream.presenter = self
     return stream
   }
 
-  /// Removes the native message stream for `key`; without a key, every one.
   func removeMessageStream(key: String?) {
     for (candidate, stream) in messageStreams where key == nil || candidate == key {
       stream.remove()
       messageStreams[candidate] = nil
     }
+    pruneUnusedSlots()
   }
 
-  /// Removes the composer for draft `key`; without a key, every one.
   func removeComposer(key: String?) {
     for (candidate, composer) in composers where key == nil || candidate == key {
       composer.remove()
       composers[candidate] = nil
     }
+    pruneUnusedSlots()
   }
 
   func setComposerText(key: String, text: String, caret: Int, focus: Bool) {
@@ -922,40 +1503,61 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
   }
 
   func showSelectionBar(_ state: SelectionBarState) {
-    selectionBar.install(in: view, area: pageArea)
-    selectionBar.isHidden = blocked
-    selectionBar.apply(state)
-    for composer in composers.values { composer.setSteppedAside(true) }
+    let ownerPageId = PageSlotKey.pageId(from: state.key)
+    if let targetSlot = slotForOverlayKey(state.key) {
+      selectionBar.install(in: targetSlot.view, area: targetSlot.view.safeAreaLayoutGuide)
+      selectionBar.isHidden = blocked
+      selectionBar.apply(state)
+      restackOverlays(in: targetSlot)
+    } else {
+      selectionBar.install(in: view, area: pageArea)
+      selectionBar.isHidden = blocked
+      selectionBar.apply(state)
+    }
+    for (key, composer) in composers {
+      let samePage = ownerPageId == nil || PageSlotKey.pageId(from: key) == ownerPageId
+      if samePage {
+        composer.setSteppedAside(true)
+      }
+    }
   }
 
-  /// Removes the selection bar if it shows pane `key`, or whatever it shows
-  /// without one; the composer comes back.
   func removeSelectionBar(key: String?) {
-    guard selectionBar.state != nil, key == nil || selectionBar.state?.key == key else { return }
+    guard selectionBar.state != nil, key == nil || selectionBar.state?.key == key else {
+      return
+    }
     selectionBar.remove()
-    for composer in composers.values { composer.setSteppedAside(false) }
+    for composer in composers.values {
+      composer.setSteppedAside(false)
+    }
   }
 
   func tabBarController(
-    _ tabBarController: UITabBarController, shouldSelect viewController: UIViewController
+    _ tabBarController: UITabBarController,
+    shouldSelect viewController: UIViewController
   ) -> Bool {
-    guard !session.isEmpty, !blocked else { return false }
+    guard !session.isEmpty, !blocked else {
+      return false
+    }
     let index = viewController.tabBarItem.tag
     onIntent?([
-      "session": session, "modalVersion": modalVersion, "kind": "tab", "target": names[index],
+      "session": session,
+      "modalVersion": modalVersion,
+      "kind": "tab",
+      "target": names[index],
     ])
-    // Re-tapping the current tab is the page's own pop-to-root; nothing moves.
-    guard index != selectedIndex, let host = page(index) else { return false }
-    // UIKit animates the selection only when it makes it itself; one set from
-    // sync after the round trip jumps. Sync stays the authority: it confirms
-    // this index, or puts the previous one back when the page refuses.
+    guard index != selectedIndex, let host = topSlot(in: index) else {
+      return false
+    }
+    cancelStagedPush()
     attachContent(to: host)
     return true
   }
 
-  /// The Me tab shows the viewer's avatar; without one it keeps the asset glyph.
   func setAvatar(_ image: UIImage?) {
-    guard let item = viewControllers?[3].tabBarItem else { return }
+    guard let item = viewControllers?[3].tabBarItem else {
+      return
+    }
     guard let image else {
       item.image = UIImage(named: "NavigationMe")
       item.selectedImage = UIImage(named: "NavigationMeSelected")
@@ -966,8 +1568,6 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     item.selectedImage = avatar
   }
 
-  /// UIKit tints template images; an avatar keeps its own pixels. The glass
-  /// selection platter alone marks the selected tab.
   private static func circularTabImage(_ image: UIImage) -> UIImage {
     let side: CGFloat = 26
     let bounds = CGRect(x: 0, y: 0, width: side, height: side)
@@ -977,25 +1577,13 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
       let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
       image.draw(
         in: CGRect(
-          x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
-          width: size.width, height: size.height))
+          x: bounds.midX - size.width / 2,
+          y: bounds.midY - size.height / 2,
+          width: size.width,
+          height: size.height
+        )
+      )
     }
     return rendered.withRenderingMode(.alwaysOriginal)
-  }
-}
-
-/// A tab's page: an empty host for the web content and its navigation item.
-final class PageHost: UIViewController {
-  init() {
-    super.init(nibName: nil, bundle: nil)
-    // Back is the page's own control; the system button never shows.
-    navigationItem.hidesBackButton = true
-  }
-
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  override func viewDidLoad() {
-    super.viewDidLoad()
-    view.backgroundColor = .systemBackground
   }
 }

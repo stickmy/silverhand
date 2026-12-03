@@ -131,13 +131,13 @@ describe("native stream acknowledgments", () => {
       expect(nativeRevision).toBe(1);
 
       // Matching native revision on layout change sends no redundant snapshot.
-      engine.setLayout({ key: "p1::conv-1", frame: null, visible: false, underlay: false });
+      engine.setLayout({ key: "p1::conv-1", frame: null, visible: false });
       await Promise.resolve();
       expect(patches).toHaveLength(1);
 
       // Simulate native recreating an empty MessageStreamView (revision reset to 0) while idle.
       nativeRevision = 0;
-      engine.setLayout({ key: "p1::conv-1", frame: null, visible: true, underlay: false });
+      engine.setLayout({ key: "p1::conv-1", frame: null, visible: true });
       await Promise.resolve();
       await Promise.resolve();
 

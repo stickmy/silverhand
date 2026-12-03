@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { PageBarCapability, PageBarEvent, PageBarState } from "@silverhand/client";
 import { getPlatform } from "@/platform";
+import { useCompactLayout } from "./layout";
+import { usePageInstanceKey } from "./page-instance";
 import { NavigationContext } from "./provider";
 import { t } from "@/lib/i18n";
 
@@ -12,8 +14,8 @@ import { t } from "@/lib/i18n";
  *   page ◀──handlers[kind]────── PageBarHub ◀──event── native tap
  *
  * The hub shows the latest-mounted claim still standing; the shell's fallback
- * claims below every page. Pages claim only while on screen, so one page hands
- * the bar to the next within a commit, and the hub sends once, after it.
+ * claims below every page. Under native stack ownership, each stacked page
+ * syncs its own bar by `pageKey`; otherwise only the page on screen claims.
  * Native code draws and reports which control was used; it decides nothing.
  */
 
@@ -22,22 +24,22 @@ export type PageBarDeclaration = Omit<PageBarState, "back">;
 /** A declaration, or `"none"` for no bar. */
 export type PageBarClaim = PageBarDeclaration | "none";
 export type PageBarHandlers = {
-  [K in Exclude<PageBarEvent["kind"], "back" | "swipeProgress" | "swipeEnd">]?: (
+  [K in Exclude<PageBarEvent["kind"], "back">]?: (
     event: Extract<PageBarEvent, { kind: K }>,
   ) => void;
 };
 
-/** Drives the web PageStack when a native overlay (e.g. MessageStreamView) owns
- * the left-edge back gesture on compact layouts. */
-export type NativeSwipeHandler = {
-  onProgress: (progress: number) => void;
-  onEnd: (commit: boolean, progress: number) => void;
+type Claim = {
+  pageKey?: string | null;
+  fallback?: boolean;
+  bar: PageBarDeclaration | null;
+  handlers: () => PageBarHandlers;
 };
 
-type Claim = { bar: PageBarDeclaration | null; handlers: () => PageBarHandlers };
-
-/** The order of the shell's fallback, below every page's. */
+/** Legacy order constant for direct shell fallback claims in tests. */
 export const FALLBACK_ORDER = 0;
+
+const STACK_SENT_SENTINEL = "__stacked__";
 
 /** Decides what the native bar shows and where its events go. `flush` sends
  * the outcome of every change since the last one. */
@@ -45,10 +47,14 @@ export class PageBarHub {
   private readonly claims = new Map<number, Claim>();
   private next = FALLBACK_ORDER;
   private sent = "null";
-  private synced: Promise<void> = Promise.resolve();
-  private swipeLeft: string | null = null;
-  private swipeHandler: NativeSwipeHandler | null = null;
-  private navigation = { canBack: false, page: null as string | null, back: () => {} };
+  private readonly sentByPage = new Map<string, string>();
+  private navigation = {
+    canBack: false,
+    page: null as string | null,
+    stack: [] as readonly string[],
+    keptPages: [] as readonly string[],
+    back: () => {},
+  };
 
   constructor(
     private readonly bar: PageBarCapability,
@@ -68,38 +74,55 @@ export class PageBarHub {
     this.changed();
   }
 
-  navigate(navigation: { canBack: boolean; page: string | null; back: () => void }): void {
-    this.navigation = navigation;
-  }
-
-  setSwipeHandler(handler: NativeSwipeHandler | null): void {
-    this.swipeHandler = handler;
-  }
-
-  /** An edge swipe carries the page `share` of the way off; the bar fades with it. */
-  swipeProgress(share: number): void {
-    void this.bar.backProgress(share).catch(() => {});
-  }
-
-  /** Synchronizes native overlays with a compact PageStack push or back slide. */
-  transition(kind: "push" | "back", from: number, durationMs: number): void {
-    void this.bar.transition?.({ kind, from, durationMs }).catch(() => {});
-  }
-
-  /** The finger let go. After Back from `left`, the fade ends once the next
-   * page's bar has been sent, so the faded bar never shows again. */
-  swipeEnd(left: string | null): void {
-    if (left === null) {
-      void this.bar.backProgress(null).catch(() => {});
-      return;
-    }
-    this.swipeLeft = left;
-    this.changed();
+  navigate(navigation: {
+    canBack: boolean;
+    page: string | null;
+    stack?: readonly string[];
+    keptPages?: readonly string[];
+    back: () => void;
+  }): void {
+    this.navigation = {
+      canBack: navigation.canBack,
+      page: navigation.page,
+      stack: navigation.stack ?? [],
+      keptPages: navigation.keptPages ?? [],
+      back: navigation.back,
+    };
   }
 
   flush(): void {
-    const bar = this.standing()?.bar ?? null;
-    const { canBack } = this.navigation;
+    const { stack, keptPages, canBack } = this.navigation;
+    if (stack.length > 0) {
+      this.sent = STACK_SENT_SENTINEL;
+      const retained = new Set([...stack, ...keptPages]);
+      for (const existingKey of this.sentByPage.keys()) {
+        if (!retained.has(existingKey)) {
+          this.sentByPage.delete(existingKey);
+        }
+      }
+      stack.forEach((pageKey, index) => {
+        const bar = this.standingForPage(pageKey)?.bar ?? null;
+        const pageCanBack = index > 0 || (stack.length === 1 && canBack);
+        const state = bar
+          ? {
+              ...bar,
+              back: pageCanBack ? t("common.back") : null,
+              largeTitle: pageCanBack ? undefined : bar.largeTitle,
+            }
+          : null;
+        const serialized = JSON.stringify(state);
+        if (serialized !== this.sentByPage.get(pageKey)) {
+          this.sentByPage.set(pageKey, serialized);
+          void this.bar.sync(state, pageKey).catch(() => {});
+        }
+      });
+      return;
+    }
+
+    if (this.sentByPage.size > 0) {
+      this.sentByPage.clear();
+    }
+    const bar = this.standingForPage(this.navigation.page)?.bar ?? null;
     // A pushed page's title is never large.
     const state = bar
       ? {
@@ -111,11 +134,7 @@ export class PageBarHub {
     const serialized = JSON.stringify(state);
     if (serialized !== this.sent) {
       this.sent = serialized;
-      this.synced = this.bar.sync(state).catch(() => {});
-    }
-    if (this.swipeLeft !== null && this.swipeLeft !== this.navigation.page) {
-      this.swipeLeft = null;
-      void this.synced.then(() => this.bar.backProgress(null)).catch(() => {});
+      void this.bar.sync(state).catch(() => {});
     }
   }
 
@@ -123,7 +142,8 @@ export class PageBarHub {
    * flush of the same page draws it again instead of taking it as current. */
   clear(): void {
     this.sent = "null";
-    this.synced = this.bar.sync(null).catch(() => {});
+    this.sentByPage.clear();
+    void this.bar.sync(null).catch(() => {});
   }
 
   dispatch(event: PageBarEvent): void {
@@ -131,22 +151,43 @@ export class PageBarHub {
       this.navigation.back();
       return;
     }
-    if (event.kind === "swipeProgress") {
-      this.swipeHandler?.onProgress(event.progress);
-      return;
-    }
-    if (event.kind === "swipeEnd") {
-      this.swipeHandler?.onEnd(event.commit, event.progress);
-      return;
-    }
-    const handler = this.standing()?.handlers()[event.kind] as
+    const targetPage = event.pageKey ?? this.navigation.page;
+    const handler = this.standingForPage(targetPage)?.handlers()[event.kind] as
       | ((e: PageBarEvent) => void)
       | undefined;
     handler?.(event);
   }
 
-  private standing(): Claim | null {
-    return this.claims.get(Math.max(-1, ...this.claims.keys())) ?? null;
+  private standingForPage(pageKey: string | null): Claim | null {
+    let bestOrder = -1;
+    let bestClaim: Claim | null = null;
+    let bestFallbackOrder = -1;
+    let bestFallback: Claim | null = null;
+
+    for (const [order, claim] of this.claims) {
+      const claimPage = claim.pageKey ?? null;
+      const matchesPage = pageKey === null || claimPage === null || claimPage === pageKey;
+      if (!matchesPage) {
+        continue;
+      }
+      const isFallback = order === FALLBACK_ORDER || claim.fallback === true;
+      if (isFallback) {
+        if (order > bestFallbackOrder) {
+          bestFallbackOrder = order;
+          bestFallback = claim;
+        }
+        continue;
+      }
+      if (order > bestOrder) {
+        bestOrder = order;
+        bestClaim = claim;
+      }
+    }
+
+    if (bestClaim !== null) {
+      return bestClaim;
+    }
+    return bestFallback;
   }
 }
 
@@ -154,7 +195,10 @@ const HubContext = createContext<PageBarHub | null>(null);
 
 /** Hosts the hub for the platform's native page bar, if it has one. */
 export function PageBarHost({ children }: { children: ReactNode }): JSX.Element {
-  const pageBar = getPlatform().pageBar;
+  const platform = getPlatform();
+  const pageBar = platform.pageBar;
+  const ownsPageStack = Boolean(platform.navigation?.ownsPageStack);
+  const compact = useCompactLayout();
   const driver = useContext(NavigationContext);
   const [version, setVersion] = useState(0);
   const [hub] = useState(() =>
@@ -163,20 +207,34 @@ export function PageBarHost({ children }: { children: ReactNode }): JSX.Element 
 
   const canBack = driver?.canBack ?? false;
   const page = driver?.page ?? null;
+  const stack = compact && ownsPageStack ? driver?.stack : undefined;
+  const keptPages = driver?.keptPages;
   const back = driver?.back;
   useEffect(() => {
-    hub?.navigate({ canBack, page, back: () => void back?.() });
+    hub?.navigate({
+      canBack,
+      page,
+      stack,
+      keptPages,
+      back: () => {
+        void back?.();
+      },
+    });
     hub?.flush();
-  }, [hub, version, canBack, page, back]);
+  }, [hub, version, canBack, page, stack, keptPages, back]);
 
   useEffect(() => {
     if (!pageBar || !hub) {
       return;
     }
 
-    const listening = pageBar.subscribe((event) => hub.dispatch(event));
+    const listening = pageBar.subscribe((event) => {
+      hub.dispatch(event);
+    });
     return () => {
-      void listening.then((remove) => remove());
+      void listening.then((remove) => {
+        remove();
+      });
       // The shell leaves (a session lost to the sign-in gate) without a last
       // flush, so the bar would keep the previous page.
       hub.clear();
@@ -194,7 +252,8 @@ export function usePageBarClaim(
   { fallback = false }: { fallback?: boolean } = {},
 ): void {
   const hub = useContext(HubContext);
-  const [order] = useState(() => (fallback ? FALLBACK_ORDER : (hub?.order() ?? FALLBACK_ORDER)));
+  const enclosingPageKey = usePageInstanceKey();
+  const [order] = useState(() => hub?.order() ?? FALLBACK_ORDER);
   const latest = useRef(handlers);
   latest.current = handlers;
   const serialized = bar ? JSON.stringify(bar) : null;
@@ -206,14 +265,13 @@ export function usePageBarClaim(
 
     const claimed = JSON.parse(serialized) as PageBarClaim;
     hub.claim(order, {
+      pageKey: enclosingPageKey,
+      fallback,
       bar: claimed === "none" ? null : claimed,
       handlers: () => latest.current,
     });
-    return () => hub.claim(order, null);
-  }, [hub, order, serialized]);
-}
-
-/** The bar's side of an edge swipe; null without a native bar. */
-export function usePageBarSwipe(): PageBarHub | null {
-  return useContext(HubContext);
+    return () => {
+      hub.claim(order, null);
+    };
+  }, [hub, order, enclosingPageKey, fallback, serialized]);
 }

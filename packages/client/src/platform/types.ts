@@ -415,17 +415,28 @@ export interface NativeNavigationState {
   modalVersion: number;
   session: string;
   key: string;
+  page: string;
+  stack: readonly string[];
+  compact: boolean;
+  leaveGuarded: boolean;
   tab: "chat" | "activity" | "tasks" | "me";
   visible: boolean;
   /** The theme is dark, so native chrome and the status bar take the dark appearance. */
   dark: boolean;
 }
-export interface NativeNavigationIntent {
-  modalVersion: number;
-  session: string;
-  kind: "tab";
-  target: string;
-}
+export type NativeNavigationIntent =
+  | {
+      modalVersion: number;
+      session: string;
+      kind: "tab";
+      target: string;
+    }
+  | {
+      modalVersion: number;
+      session: string;
+      kind: "popTo";
+      target: string;
+    };
 /**
  * Native bars render what the shared UI declares and report taps back as
  * events; every state, rule and string comes from the declaration.
@@ -514,24 +525,17 @@ export interface PageBarState {
   addTabs: { label: string; items: PageBarItem[] } | null;
 }
 export type PageBarEvent =
-  | { kind: "back" }
-  | { kind: "title" }
-  | { kind: "action"; id: string }
-  | { kind: "tab"; id: string }
-  | { kind: "closeTab"; id: string }
-  | { kind: "moveTab"; id: string; to: number }
-  | { kind: "addTab"; id: string }
-  | { kind: "swipeProgress"; progress: number }
-  | { kind: "swipeEnd"; commit: boolean; progress: number };
+  | { kind: "back"; pageKey?: string }
+  | { kind: "title"; pageKey?: string }
+  | { kind: "action"; id: string; pageKey?: string }
+  | { kind: "tab"; id: string; pageKey?: string }
+  | { kind: "closeTab"; id: string; pageKey?: string }
+  | { kind: "moveTab"; id: string; to: number; pageKey?: string }
+  | { kind: "addTab"; id: string; pageKey?: string };
 /** A native navigation bar for the compact page header. The page owns state and behaviour. */
 export interface PageBarCapability {
-  /** Shows the bar with this state; null removes it. */
-  sync(state: PageBarState | null): Promise<void>;
-  /** How far an edge swipe has carried the page off screen, from 0 to 1; the
-   * bar fades with it. Null ends the swipe, after any bar synced before it. */
-  backProgress(progress: number | null): Promise<void>;
-  /** Synchronizes native overlay streams and composers with a compact PageStack push/back slide. */
-  transition?(input: { kind: "push" | "back"; from: number; durationMs: number }): Promise<void>;
+  /** Shows the bar for `pageKey` (or the active page when omitted); null removes it. */
+  sync(state: PageBarState | null, pageKey?: string): Promise<void>;
   subscribe(handler: (event: PageBarEvent) => void): Promise<() => void>;
 }
 /** An item of the composer's add menu. With `pick`, native runs that system
@@ -708,6 +712,8 @@ export interface ToastCapability {
   subscribe(handler: (event: ToastEvent) => void): Promise<() => void>;
 }
 export interface NavigationCapability {
+  /** True when native `UINavigationController` owns compact page-stack push/pop/swipe animations. */
+  ownsPageStack?: boolean;
   badges(input: {
     session: string;
     chat?: boolean;
@@ -972,7 +978,6 @@ export interface MessageStreamLayout {
   key: string;
   frame: StreamFrame | null;
   visible: boolean;
-  underlay?: boolean;
 }
 
 export interface MessageStreamChrome {

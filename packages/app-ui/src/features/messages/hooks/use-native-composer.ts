@@ -199,10 +199,14 @@ export function useNativeComposer(options: NativeComposerOptions): {
   focusText: (text: string, caret: number) => void;
 } {
   const { draft, caret, picker } = options;
-  const capability = getOptionalPlatform()?.composer;
+  const platform = getOptionalPlatform();
+  const capability = platform?.composer;
+  const compact = useCompactLayout();
   const live = usePageLive();
+  const ownsPageStack = Boolean(platform?.navigation?.ownsPageStack);
+  const stackMounted = live || (compact && ownsPageStack);
   const native = useNativeComposerPlatform();
-  const wanted = options.shown && live && native;
+  const wanted = options.shown && stackMounted && native;
   const activity = useNativeComposerActivity(
     options.conversationId,
     options.activityAgentIds,
@@ -329,7 +333,7 @@ export function useNativeComposer(options: NativeComposerOptions): {
 
   return {
     focusText: (text, nextCaret) => {
-      if (!shown || !capability) {
+      if (!shown || !live || !capability) {
         return;
       }
       shownText.current = text;
@@ -355,10 +359,14 @@ export interface NativeJoinBarOptions {
  * without dropping bottom clearance.
  */
 export function useNativeJoinBar(options: NativeJoinBarOptions): void {
-  const capability = getOptionalPlatform()?.composer;
+  const platform = getOptionalPlatform();
+  const capability = platform?.composer;
+  const compact = useCompactLayout();
   const live = usePageLive();
+  const ownsPageStack = Boolean(platform?.navigation?.ownsPageStack);
+  const stackMounted = live || (compact && ownsPageStack);
   const native = useNativeComposerPlatform();
-  const wanted = options.shown && live && native && options.draftKey.length > 0;
+  const wanted = options.shown && stackMounted && native && options.draftKey.length > 0;
   const key = usePageOverlayKey(options.draftKey);
   const frame = usePaneFrame(options.host, wanted);
   const shown = wanted && frame !== undefined;

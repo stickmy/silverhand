@@ -15,8 +15,6 @@ function harness() {
     titlebar: vi.fn(async () => {}),
     titlebarEndSearch: vi.fn(async () => {}),
     pageBar: vi.fn(async () => {}),
-    pageBarBackProgress: vi.fn(async () => {}),
-    pageBarTransition: vi.fn(async () => {}),
     composerSync: vi.fn(async () => {}),
     composerRemove: vi.fn(async () => {}),
     composerSetText: vi.fn(async () => {}),
@@ -118,9 +116,14 @@ describe("iOS platform", () => {
         }),
     );
     const navigation = platform.navigation!;
+    expect(navigation.ownsPageStack).toBe(true);
     const sync = navigation.sync({
       session: "s",
       key: "entry",
+      page: "p1",
+      stack: ["p1"],
+      compact: true,
+      leaveGuarded: false,
       tab: "chat",
       blocked: false,
       modalVersion: 0,

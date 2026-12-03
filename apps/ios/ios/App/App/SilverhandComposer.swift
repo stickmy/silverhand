@@ -203,7 +203,14 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   /// Places the composer in `host`, its bottom above the keyboard and its
   /// sides, screen-wide, inside `area`.
   func install(in host: UIView, area: UILayoutGuide) {
-    guard superview !== host else { return }
+    guard superview !== host else {
+      return
+    }
+    if superview != nil {
+      picker.removeFromSuperview()
+      activity.removeFromSuperview()
+      removeFromSuperview()
+    }
     host.addSubview(self)
     translatesAutoresizingMaskIntoConstraints = false
     let guide = host.keyboardLayoutGuide
@@ -268,6 +275,15 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       activity.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
       activity.bottomAnchor.constraint(equalTo: topAnchor, constant: -Self.padding),
     ])
+  }
+
+  func bringOverlayToFront() {
+    guard let host = superview else {
+      return
+    }
+    host.bringSubviewToFront(self)
+    host.bringSubviewToFront(picker)
+    host.bringSubviewToFront(activity)
   }
 
   private func placeSides() {
@@ -605,66 +621,6 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         self?.textView.holdsFocus = false
       }
     }
-  }
-
-  private let motion = PageOverlayMotion()
-
-  private var motionCompanions: [UIView] {
-    [picker, activity]
-  }
-
-  func clearTransitionVisuals() {
-    motion.clearVisuals(on: self, companions: motionCompanions)
-  }
-
-  func animateSlideIn(fromShare: CGFloat, duration: TimeInterval) {
-    guard state?.frame == nil, let width = superview?.bounds.width, width > 0 else {
-      return
-    }
-    motion.animateSlideIn(
-      primary: self,
-      companions: motionCompanions,
-      travelWidth: width,
-      fromShare: fromShare,
-      duration: duration
-    )
-  }
-
-  func animateRevealAsUnderlay(fromShare: CGFloat, duration: TimeInterval) {
-    guard state?.frame == nil, let parent = superview else {
-      return
-    }
-    parent.layoutIfNeeded()
-    motion.animateRevealAsUnderlay(
-      primary: self,
-      companions: motionCompanions,
-      screenWidth: parent.bounds.width,
-      fromShare: fromShare,
-      duration: duration
-    )
-  }
-
-  /// An edge swipe carries the page, and the composer with it, `progress`
-  /// of the way off; nil puts it back.
-  func setBackProgress(_ progress: CGFloat?) {
-    guard let progress else {
-      clearTransitionVisuals()
-      return
-    }
-    motion.applyForegroundProgress(
-      progress,
-      to: self,
-      companions: motionCompanions,
-      travelWidth: superview?.bounds.width ?? 0
-    )
-  }
-
-  func animateCancelBack(duration: TimeInterval) {
-    motion.animateCancelForeground(
-      primary: self,
-      companions: motionCompanions,
-      duration: duration
-    )
   }
 
   /// A web modal covers the page; native chrome cannot sit under its

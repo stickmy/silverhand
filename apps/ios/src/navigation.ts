@@ -13,6 +13,7 @@ export function createIOSNavigation(
   };
 
   return {
+    ownsPageStack: true,
     badges: (input) => navigationCall(() => bridge.navigationBadges(input)),
     sync: (state) => navigationCall(() => bridge.navigationSync(state)),
     reset: (session) => navigationCall(() => bridge.navigationReset({ session })),

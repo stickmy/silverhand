@@ -34,8 +34,9 @@ export function useNativeBar(
   const platform = useNativeBarPlatform();
   const visible = useHeaderSectionVisible();
   const live = usePageLive();
+  const ownsPageStack = Boolean(getPlatform().navigation?.ownsPageStack);
   const declared = platform && visible ? bar : null;
-  usePageBarClaim(live ? declared : null, handlers);
+  usePageBarClaim(live || ownsPageStack ? declared : null, handlers);
 
   const extent =
     declared === null ? null : declared === "none" ? "none" : declared.tabs ? "tabs" : "";

@@ -114,13 +114,18 @@ struct PageBarState: Equatable {
 /// Safari's page does.
 @MainActor
 final class PageBar {
+  let pageKey: String?
   var state: PageBarState?
   var onEvent: (([String: Any]) -> Void)?
   let accessory = PageAccessory()
   private lazy var titleButton: UIButton = {
     let button = UIButton(configuration: .plain())
     button.addAction(
-      UIAction { [weak self] _ in self?.onEvent?(["kind": "title"]) }, for: .primaryActionTriggered)
+      UIAction { [weak self] _ in
+        self?.emit(["kind": "title"])
+      },
+      for: .primaryActionTriggered
+    )
     return button
   }()
 
@@ -128,32 +133,70 @@ final class PageBar {
   private struct Header: Equatable {
     let item: ObjectIdentifier
     let state: PageBarState
-    let vertical, enabled: Bool
+    let vertical: Bool
+    let enabled: Bool
+    let usesSystemBack: Bool
   }
   private var drawn: Header?
 
-  init() {
-    accessory.onEvent = { [weak self] in self?.onEvent?($0) }
+  init(pageKey: String? = nil) {
+    self.pageKey = pageKey
+    accessory.onEvent = { [weak self] event in
+      self?.emit(event)
+    }
+  }
+
+  private func emit(_ payload: [String: Any]) {
+    var enriched = payload
+    if let pageKey, !pageKey.isEmpty {
+      enriched["pageKey"] = pageKey
+    }
+    onEvent?(enriched)
   }
 
   private func header(
-    for state: PageBarState, item: UINavigationItem, vertical: Bool, enabled: Bool
+    for state: PageBarState,
+    item: UINavigationItem,
+    vertical: Bool,
+    enabled: Bool,
+    usesSystemBack: Bool
   ) -> Header {
     // Every other field is part of the header, including fields added later.
     var header = state
     header.tabs = nil
     header.addTabs = nil
-    return Header(item: ObjectIdentifier(item), state: header, vertical: vertical, enabled: enabled)
+    return Header(
+      item: ObjectIdentifier(item),
+      state: header,
+      vertical: vertical,
+      enabled: enabled,
+      usesSystemBack: usesSystemBack
+    )
   }
 
   /// Forgets the drawn header, once something else has drawn into its item.
-  func invalidate() { drawn = nil }
+  func invalidate() {
+    drawn = nil
+  }
 
-  func apply(to item: UINavigationItem, vertical: Bool, enabled: Bool) {
-    guard let state else { return }
+  func apply(
+    to item: UINavigationItem,
+    vertical: Bool,
+    enabled: Bool,
+    usesSystemBack: Bool = false
+  ) {
+    guard let state else {
+      return
+    }
     // A change of view tab leaves the header as it is; redrawing its title
     // and buttons would make them blink.
-    let next = header(for: state, item: item, vertical: vertical, enabled: enabled)
+    let next = header(
+      for: state,
+      item: item,
+      vertical: vertical,
+      enabled: enabled,
+      usesSystemBack: usesSystemBack
+    )
     guard next != drawn else {
       updateTabs(state: state, vertical: vertical, enabled: enabled)
       return
@@ -163,18 +206,32 @@ final class PageBar {
     item.title = nil
     item.leftBarButtonItems = nil
     item.rightBarButtonItems = nil
-    if #available(iOS 16.0, *) { item.trailingItemGroups = [] }
-    if #available(iOS 26.0, *) { item.subtitle = nil }
-    let send: (String) -> Void = { [weak self] id in
-      self?.onEvent?(id == "back" ? ["kind": "back"] : ["kind": "action", "id": id])
+    if #available(iOS 16.0, *) {
+      item.trailingItemGroups = []
     }
-    let backItem = state.back.map {
+    if #available(iOS 26.0, *) {
+      item.subtitle = nil
+    }
+    let send: (String) -> Void = { [weak self] id in
+      if id == "back" {
+        self?.emit(["kind": "back"])
+      } else {
+        self?.emit(["kind": "action", "id": id])
+      }
+    }
+    let backItem = state.back.map { label in
       BarGlyphs.item(
-        for: BarAction(id: "back", label: $0, icon: "", selected: false, dot: false), onTap: send)
+        for: BarAction(id: "back", label: label, icon: "", selected: false, dot: false),
+        onTap: send
+      )
     }
     backItem?.image = UIImage(systemName: "chevron.backward")
-    let actions = state.actions.map { $0.map { BarGlyphs.item(for: $0, onTap: send) } }
-    for item in actions.joined() { item.isEnabled = enabled }
+    let actions = state.actions.map { group in
+      group.map { BarGlyphs.item(for: $0, onTap: send) }
+    }
+    for actionItem in actions.joined() {
+      actionItem.isEnabled = enabled
+    }
     backItem?.isEnabled = enabled
     // A Tab root's large title shares the row with the bar's buttons, so the
     // bar keeps one height on every page; Duo's vertical bar and iOS before 17
@@ -192,8 +249,11 @@ final class PageBar {
     }
 
     if vertical, #available(iOS 27.1, *) {
+      item.hidesBackButton = true
       let groups = (backItem.map { [[$0]] } ?? []) + actions
-      for item in groups.joined() { item.axisBehavior = .verticalPreferred }
+      for groupItem in groups.joined() {
+        groupItem.axisBehavior = .verticalPreferred
+      }
       item.verticalBarCompressionBehavior = .prefersTabBar
       item.trailingItemGroups = BarGlyphs.groups(groups)
       if state.titleAction != nil {
@@ -203,7 +263,13 @@ final class PageBar {
       return
     }
 
-    item.leftBarButtonItems = backItem.map { [$0] }
+    if usesSystemBack {
+      item.hidesBackButton = false
+      item.leftBarButtonItems = nil
+    } else {
+      item.hidesBackButton = true
+      item.leftBarButtonItems = backItem.map { [$0] }
+    }
     // In a horizontal bar the selection disc takes the item's tint and so
     // would hide a template glyph; the glyph is inverted here.
     for action in actions.joined() where action.isSelected {
@@ -401,21 +467,11 @@ final class PageAccessory: UIView, UIDragInteractionDelegate, UIDropInteractionD
   /// a hidden layer, so they are rebuilt then.
   @MainActor
   func rebuildGlass() {
-    guard let shown else { return }
+    guard let shown else {
+      return
+    }
     glassStale = true
     updateTabs(shown.tabs, add: shown.add, enabled: shown.enabled)
-  }
-
-  /// The swipe snapshot covers the live tabs. Changing layer opacity here can
-  /// leave glass buttons without a backdrop when the channel reappears.
-  @MainActor
-  func setSwipeHidden(_ hidden: Bool) {
-    isHidden = hidden
-    if hidden {
-      glassStale = true
-    } else if glassStale {
-      rebuildGlass()
-    }
   }
 
   /// The page scroller whose top edge this extends. The strip joins the bar's

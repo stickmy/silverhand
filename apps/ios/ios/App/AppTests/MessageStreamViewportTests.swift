@@ -79,7 +79,7 @@ final class MessageStreamViewportTests: XCTestCase {
       }
 
       let previousOffset = list.contentOffset.y
-      stream.applyLayout(.init(key: "channel", frame: nil, visible: false, underlay: true))
+      stream.applyLayout(.init(key: "channel", frame: nil, visible: false))
       navigation.setNavigationBarHidden(true, animated: false)
       window.layoutIfNeeded()
       stream.applyLayout(.init(key: "channel", frame: nil, visible: true))

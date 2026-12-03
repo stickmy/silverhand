@@ -18,8 +18,16 @@ import {
   type NavigationType,
 } from "react-router-dom";
 import { modalScope } from "@/lib/modal-scope";
+import { useLocale } from "@/lib/i18n";
+import { getOptionalPlatform } from "@/platform";
 import { useCompactLayout } from "./layout";
-import { usePageBarSwipe } from "./page-bar";
+import { onNativeSyncedPage } from "./native";
+import {
+  PageInstanceKey,
+  scopePageOverlayKey,
+  usePageInstanceKey,
+  usePageOverlayKey,
+} from "./page-instance";
 import { showsTabBar } from "./presentation";
 import {
   NavigationContext,
@@ -28,18 +36,16 @@ import {
   useNavigationReaderValue,
   type Driver,
 } from "./provider";
-import { useLocale } from "@/lib/i18n";
 
 const PageLive = createContext(true);
 const PageSettled = createContext(true);
-const PageUnder = createContext(false);
-const PageInstanceKey = createContext<string | null>(null);
+
+export { scopePageOverlayKey, usePageInstanceKey, usePageOverlayKey };
 
 /** Whether this subtree is the page on screen. A kept page stays mounted, so
  * its effects keep running: `PageStack` cuts off only its navigation, leave
  * guards and input (`inert`). An effect with an outside consequence — a read
- * mark, a bar claim, a window or document listener — must stop while this is
- * false. */
+ * mark, a window or document listener — must stop while this is false. */
 export function usePageLive(): boolean {
   return useContext(PageLive);
 }
@@ -51,32 +57,6 @@ export function usePageSettled(): boolean {
   return useContext(PageSettled);
 }
 
-/** True only while this kept page is directly beneath a top page being dragged
- * off by an interactive edge swipe on compact layouts. */
-export function usePageUnder(): boolean {
-  return useContext(PageUnder);
-}
-
-/** Stable mount-lifetime identity of the enclosing `PageStack` frame, or `null`
- * outside `PageStack`. */
-export function usePageInstanceKey(): string | null {
-  return useContext(PageInstanceKey);
-}
-
-/** Scopes a pane-level native overlay key (`streamKey` / `draftKey`) to its
- * enclosing `PageStack` frame so duplicate conversations on a navigation stack
- * (or across kept Tab stacks) own independent native UIKit views. */
-export function scopePageOverlayKey(pageInstanceKey: string | null, paneKey: string): string {
-  if (!pageInstanceKey || !paneKey) {
-    return paneKey;
-  }
-  return `${pageInstanceKey}::${paneKey}`;
-}
-
-export function usePageOverlayKey(paneKey: string): string {
-  return scopePageOverlayKey(usePageInstanceKey(), paneKey);
-}
-
 type Kept = { location: Location; element: ReactNode };
 type Transition = { kind: "push" | "back"; top: string; under: string; from: number };
 
@@ -86,14 +66,18 @@ const EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const PARALLAX = 0.3;
 /** A touch starting this close to the left edge can begin Back. */
 const EDGE = 24;
+/** Safety ceiling for releasing a staged outgoing page cover if native sync is delayed. */
+const NATIVE_STAGE_COVER_TIMEOUT_MS = 60;
 
 /**
  * Compact pages are pushed: the pages beneath stay mounted and hidden, so Back
  * reveals each as it was, with its scroll, images and state. Every Tab keeps
- * its stack the same way. History is the only state: a push slides the new
- * page in over the old, Back slides it off, and an edge swipe drives Back with
- * the finger. Animation moves pages by transform only, so no page lays out
- * again while it moves.
+ * its stack the same way. When native `ownsPageStack` is false (Web/Desktop),
+ * `PageStack` animates push, Back, and edge-swipe transforms itself. When
+ * native `ownsPageStack` is true (iOS `UINavigationController`), UIKit owns
+ * the view-controller stack and transitions while `PageStack` preserves the
+ * kept React trees and holds the outgoing DOM page briefly on push until UIKit
+ * snapshots it before detaching the shared WebView.
  *
  * A page off screen is inert and receives a driver that cannot navigate or
  * hold a leave guard. App-level logic runs once, outside, for the page on
@@ -104,6 +88,7 @@ const EDGE = 24;
  */
 export function PageStack({ children }: { children: ReactNode }) {
   const compact = useCompactLayout();
+  const nativeStack = compact && Boolean(getOptionalPlatform()?.navigation?.ownsPageStack);
   const driver = useNavigationDriver();
   const { page, backPage, keptPages } = driver;
   const location = useLocation();
@@ -121,7 +106,7 @@ export function PageStack({ children }: { children: ReactNode }) {
   const draggingRef = useRef(false);
   const progress = useRef(0);
   const cancelMoves = useRef<Animation[]>([]);
-  const barSwipe = usePageBarSwipe();
+  const stagedCoverRef = useRef<{ cover: string; forPage: string } | null>(null);
 
   // The instance on screen keeps its React key when the width class changes.
   if (compact !== keys.current.compact) {
@@ -134,14 +119,28 @@ export function PageStack({ children }: { children: ReactNode }) {
     keys.current.compact = compact;
   }
 
-  // A push lands on a page whose parent was on screen; a back on the parent
-  // of the page that was. Anything else (a Tab, a replace) shows at once.
-  // Computed purely during render without `setState`, avoiding a synchronous
-  // second render pass on the critical swipe-release path while remaining
-  // idempotent under React StrictMode.
   const previousShown = committedShown.current;
-  const moving: Transition | null =
-    page !== previousShown.page
+  if (!nativeStack) {
+    stagedCoverRef.current = null;
+  } else if (page !== previousShown.page) {
+    if (backPage === previousShown.page && kept.current.has(previousShown.page)) {
+      stagedCoverRef.current = {
+        cover: previousShown.page,
+        forPage: page,
+      };
+    } else {
+      stagedCoverRef.current = null;
+    }
+  } else if (stagedCoverRef.current && stagedCoverRef.current.forPage !== page) {
+    stagedCoverRef.current = null;
+  }
+
+  const stagedCoverPage =
+    nativeStack && stagedCoverRef.current?.forPage === page ? stagedCoverRef.current.cover : null;
+
+  const moving: Transition | null = nativeStack
+    ? null
+    : page !== previousShown.page
       ? deriveTransition({
           previous: previousShown,
           page,
@@ -164,6 +163,28 @@ export function PageStack({ children }: { children: ReactNode }) {
     ? [...pages]
     : [[keys.current.regular, { location, element: children }]];
 
+  useEffect(() => {
+    if (!stagedCoverPage) {
+      return;
+    }
+    const releaseCover = () => {
+      if (stagedCoverRef.current?.forPage === page) {
+        stagedCoverRef.current = null;
+        bumpTransition((n) => n + 1);
+      }
+    };
+    const unsubscribe = onNativeSyncedPage((syncedPage) => {
+      if (syncedPage === page) {
+        releaseCover();
+      }
+    });
+    const timer = window.setTimeout(releaseCover, NATIVE_STAGE_COVER_TIMEOUT_MS);
+    return () => {
+      unsubscribe();
+      window.clearTimeout(timer);
+    };
+  }, [stagedCoverPage, page]);
+
   useLayoutEffect(() => {
     const previous = committedShown.current;
     if (page === previous.page) {
@@ -174,6 +195,15 @@ export function PageStack({ children }: { children: ReactNode }) {
     }
 
     cancelAnimations(runningMoves);
+
+    if (nativeStack) {
+      committedShown.current = { page, backPage };
+      progress.current = 0;
+      clearTransform(frames.current.get(previous.page));
+      clearTransform(frames.current.get(page));
+      runningTransition.current = null;
+      return;
+    }
 
     const nextMoving = deriveTransition({
       previous,
@@ -211,7 +241,6 @@ export function PageStack({ children }: { children: ReactNode }) {
     const from = enter ? 1 : nextMoving.from;
     const to = enter ? 0 : 1;
     const duration = scaledDuration(Math.abs(to - from));
-    barSwipe?.transition(nextMoving.kind, enter ? 0 : nextMoving.from, duration);
 
     // Clear inline drag transforms in the same layout pass right as WAAPI
     // takes over, preventing any intermediate snapped frame.
@@ -236,16 +265,17 @@ export function PageStack({ children }: { children: ReactNode }) {
       },
       () => {},
     );
-  }, [page, backPage, compact, barSwipe]);
+  }, [page, backPage, compact, nativeStack]);
 
   useLayoutEffect(() => {
     return () => {
       cancelAnimations(runningMoves);
+      cancelAnimations(cancelMoves);
     };
   }, []);
 
-  // Back by edge swipe: the page follows the finger over the page beneath,
-  // and Back runs once the finger lets go far or fast enough.
+  // Back by edge swipe on Web compact layouts: the page follows the finger over
+  // the page beneath, and Back runs once the finger lets go far or fast enough.
   const beginSwipe = useCallback(
     (event: React.TouchEvent) => {
       const touch = event.touches[0];
@@ -253,6 +283,7 @@ export function PageStack({ children }: { children: ReactNode }) {
       const under = backPage ? frames.current.get(backPage) : undefined;
       if (
         !compact ||
+        nativeStack ||
         !touch ||
         event.touches.length > 1 ||
         touch.clientX > EDGE ||
@@ -301,7 +332,6 @@ export function PageStack({ children }: { children: ReactNode }) {
         last = { x: currentTouch.clientX, t: now };
         const share = clampShare(dx / width);
         progress.current = share;
-        barSwipe?.swipeProgress(share);
         stageSwipeFrames(top, under, share);
       };
 
@@ -318,11 +348,9 @@ export function PageStack({ children }: { children: ReactNode }) {
         const commit = share > 0.5 || (flick && share > 0.05);
         if (commit && driver.back()) {
           stopDragging();
-          barSwipe?.swipeEnd(page);
           return;
         }
         progress.current = 0;
-        barSwipe?.swipeEnd(null);
         finishCancelledSwipe(top, under, share, cancelMoves, stopDragging);
       };
 
@@ -330,74 +358,8 @@ export function PageStack({ children }: { children: ReactNode }) {
       window.addEventListener("touchend", end);
       window.addEventListener("touchcancel", end);
     },
-    [compact, page, backPage, driver, barSwipe],
+    [compact, nativeStack, page, backPage, driver],
   );
-
-  // Native overlays (such as MessageStreamView) cover WKWebView and intercept
-  // left-edge touches; they drive PageStack through the same progress/commit
-  // contract so web and native pages beneath track the finger in lockstep.
-  useEffect(() => {
-    if (!compact || !barSwipe) {
-      return;
-    }
-
-    const stopDragging = () => {
-      draggingRef.current = false;
-      setDragging(false);
-    };
-
-    barSwipe.setSwipeHandler({
-      onProgress: (share) => {
-        const top = frames.current.get(page);
-        const under = backPage ? frames.current.get(backPage) : undefined;
-        if (runningTransition.current || modalScope.blocked || !top || !under) {
-          return;
-        }
-        cancelAnimations(cancelMoves);
-        const clamped = clampShare(share);
-        progress.current = clamped;
-        // Reveal and transform `under` synchronously on the DOM before React
-        // commits `dragging`, avoiding a blank first swipe frame.
-        stageSwipeFrames(top, under, clamped);
-        if (!draggingRef.current) {
-          draggingRef.current = true;
-          setDragging(true);
-        }
-      },
-      onEnd: (commit, share) => {
-        const top = frames.current.get(page);
-        const under = backPage ? frames.current.get(backPage) : undefined;
-        const clamped = clampShare(share);
-        cancelAnimations(cancelMoves);
-        progress.current = clamped;
-
-        // Keep `top` and `under` at `clamped` while `driver.back()` commits;
-        // `useLayoutEffect` clears the inline transform in the same frame that
-        // WAAPI starts, preventing a 1-frame snapback to x = 0.
-        if (top && under && commit) {
-          stageSwipeFrames(top, under, clamped);
-        }
-
-        if (commit && driver.back()) {
-          stopDragging();
-          barSwipe.swipeEnd(page);
-          return;
-        }
-
-        progress.current = 0;
-        if (commit) {
-          // A leave guard declined Back after native thought it committed.
-          barSwipe.swipeEnd(null);
-        }
-        finishCancelledSwipe(top, under, clamped, cancelMoves, stopDragging);
-      },
-    });
-
-    return () => {
-      cancelAnimations(cancelMoves);
-      barSwipe.setSwipeHandler(null);
-    };
-  }, [compact, page, backPage, driver, barSwipe]);
 
   // One keyed list in both widths, so the page on screen keeps its instance
   // when the width class changes. Map order is creation order, so a kept page
@@ -407,25 +369,28 @@ export function PageStack({ children }: { children: ReactNode }) {
     <div
       data-page-stack=""
       className={compact ? "relative flex min-w-0 flex-1 overflow-hidden" : "contents"}
-      onTouchStart={compact ? beginSwipe : undefined}
+      onTouchStart={compact && !nativeStack ? beginSwipe : undefined}
     >
       {entries.map(([id, entry]) => {
-        const instanceKey = compact ? (keys.current.alias.get(id) ?? id) : id;
+        const reactKey = compact ? (keys.current.alias.get(id) ?? id) : id;
+        const overlayPageId = compact ? id : page;
         const live = !compact || id === page;
-        const settled = live && !moving && !dragging;
+        const settled = live && !moving && !dragging && stagedCoverPage === null;
+        const isStagedCover = id === stagedCoverPage;
+        const shown = live || isStagedCover || id === shownPair?.top || id === shownPair?.under;
+        const raised = isStagedCover || id === shownPair?.top;
         return (
           <PageFrame
-            key={instanceKey}
+            key={reactKey}
             id={id}
-            instanceKey={instanceKey}
+            pageInstanceKey={overlayPageId}
             frames={frames.current}
             location={live ? location : entry.location}
             navigationType={live ? navigationType : ("POP" as NavigationType)}
             live={live}
             settled={settled}
-            under={compact && dragging && id === shownPair?.under}
-            shown={live || id === shownPair?.top || id === shownPair?.under}
-            raised={id === shownPair?.top}
+            shown={shown}
+            raised={raised}
             stacked={compact}
           >
             {entry.element}
@@ -538,26 +503,24 @@ function finishCancelledSwipe(
 
 const PageFrame = memo(function PageFrame({
   id,
-  instanceKey,
+  pageInstanceKey,
   frames,
   location,
   navigationType,
   live,
   settled,
-  under,
   shown,
   raised,
   stacked,
   children,
 }: {
   id: string;
-  instanceKey: string;
+  pageInstanceKey: string;
   frames: Map<string, HTMLDivElement>;
   location: Location;
   navigationType: NavigationType;
   live: boolean;
   settled: boolean;
-  under: boolean;
   shown: boolean;
   raised: boolean;
   stacked: boolean;
@@ -572,8 +535,11 @@ const PageFrame = memo(function PageFrame({
   const ref = useCallback(
     (next: HTMLDivElement | null) => {
       node.current = next;
-      if (next) frames.set(id, next);
-      else frames.delete(id);
+      if (next) {
+        frames.set(id, next);
+      } else {
+        frames.delete(id);
+      }
     },
     [frames, id],
   );
@@ -606,11 +572,9 @@ const PageFrame = memo(function PageFrame({
         <NavigationReaderContext.Provider value={reader}>
           <PageLive.Provider value={live}>
             <PageSettled.Provider value={settled}>
-              <PageUnder.Provider value={under}>
-                <PageInstanceKey.Provider value={instanceKey}>
-                  <LocationContext.Provider value={value}>{children}</LocationContext.Provider>
-                </PageInstanceKey.Provider>
-              </PageUnder.Provider>
+              <PageInstanceKey.Provider value={pageInstanceKey}>
+                <LocationContext.Provider value={value}>{children}</LocationContext.Provider>
+              </PageInstanceKey.Provider>
             </PageSettled.Provider>
           </PageLive.Provider>
         </NavigationReaderContext.Provider>

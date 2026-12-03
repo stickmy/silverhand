@@ -25,7 +25,7 @@
 		A26631000000000000000005 /* SilverhandNative in Frameworks */ = {isa = PBXBuildFile; productRef = A26630000000000000000004 /* SilverhandNative */; };
 		A26720000000000000000001 /* SilverhandNavigationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26720000000000000000002 /* SilverhandNavigationController.swift */; };
 		A26720000000000000000013 /* SilverhandBars.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26720000000000000000014 /* SilverhandBars.swift */; };
-		A31810000000000000000001 /* SilverhandPageTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31810000000000000000002 /* SilverhandPageTransition.swift */; };
+		A31810000000000000000001 /* SilverhandPageSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31810000000000000000002 /* SilverhandPageSlot.swift */; };
 		A26960000000000000000001 /* SilverhandComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26960000000000000000002 /* SilverhandComposer.swift */; };
 		A26970000000000000000001 /* SilverhandComposerPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26970000000000000000002 /* SilverhandComposerPicker.swift */; };
 		A26980000000000000000001 /* SilverhandBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26980000000000000000002 /* SilverhandBanner.swift */; };
@@ -77,7 +77,7 @@
 		A26631820000000000000002 /* PageAccessoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PageAccessoryTests.swift; path = AppTests/PageAccessoryTests.swift; sourceTree = SOURCE_ROOT; };
 		A26720000000000000000002 /* SilverhandNavigationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandNavigationController.swift; sourceTree = "<group>"; };
 		A26720000000000000000014 /* SilverhandBars.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandBars.swift; sourceTree = "<group>"; };
-		A31810000000000000000002 /* SilverhandPageTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandPageTransition.swift; sourceTree = "<group>"; };
+		A31810000000000000000002 /* SilverhandPageSlot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandPageSlot.swift; sourceTree = "<group>"; };
 		A26960000000000000000002 /* SilverhandComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandComposer.swift; sourceTree = "<group>"; };
 		A26970000000000000000002 /* SilverhandComposerPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandComposerPicker.swift; sourceTree = "<group>"; };
 		A26980000000000000000002 /* SilverhandBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandBanner.swift; sourceTree = "<group>"; };
@@ -147,7 +147,7 @@
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				A26720000000000000000002 /* SilverhandNavigationController.swift */,
 				A26720000000000000000014 /* SilverhandBars.swift */,
-				A31810000000000000000002 /* SilverhandPageTransition.swift */,
+				A31810000000000000000002 /* SilverhandPageSlot.swift */,
 				A26960000000000000000002 /* SilverhandComposer.swift */,
 				A26970000000000000000002 /* SilverhandComposerPicker.swift */,
 				A26990000000000000000002 /* SilverhandComposerActivity.swift */,
@@ -298,7 +298,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				A26720000000000000000001 /* SilverhandNavigationController.swift in Sources */,
 				A26720000000000000000013 /* SilverhandBars.swift in Sources */,
-				A31810000000000000000001 /* SilverhandPageTransition.swift in Sources */,
+				A31810000000000000000001 /* SilverhandPageSlot.swift in Sources */,
 				A26960000000000000000001 /* SilverhandComposer.swift in Sources */,
 				A26970000000000000000001 /* SilverhandComposerPicker.swift in Sources */,
 				A26990000000000000000001 /* SilverhandComposerActivity.swift in Sources */,

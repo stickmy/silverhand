@@ -4,7 +4,7 @@ import { useContextualCloseResponder } from "@/features/app-shell/keyboard-short
 import { useMarkMessageChannelRead } from "@/features/channels/hooks";
 import { resolveTaskDetail } from "@/features/tasks/model/task-detail-surface";
 import { useNav, useRouteState } from "@/router";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PaneJumpModel, PaneReadModel } from "./conversation-shell-models";
 import { threadJumpOutlivedPane } from "./model/thread-jump-lifetime";
 
@@ -59,14 +59,18 @@ export function useConversationPanes(
   const task = resolveTaskDetail(route);
   const taskPaneId = task?.surface === "pane" ? task.id : null;
   const taskPaneEditingRef = useRef(false);
+  const [taskPaneEditing, setTaskPaneEditingState] = useState(false);
   const { registerLeaveGuard } = useNavigationDriver();
-  useEffect(
-    () => registerLeaveGuard(() => taskPaneId === null || !taskPaneEditingRef.current),
-    [registerLeaveGuard, taskPaneId],
-  );
+  useEffect(() => {
+    if (!taskPaneId) {
+      return;
+    }
+    return registerLeaveGuard(() => !taskPaneEditingRef.current);
+  }, [registerLeaveGuard, taskPaneId, taskPaneEditing]);
 
   const setTaskPaneEditing = useCallback((editing: boolean) => {
     taskPaneEditingRef.current = editing;
+    setTaskPaneEditingState(editing);
   }, []);
 
   const requestCloseTaskPane = useCallback(() => {

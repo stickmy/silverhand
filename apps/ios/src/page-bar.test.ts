@@ -56,4 +56,35 @@ describe("iOS page bar", () => {
     expect(immediate.actions[0]?.[0]?.icon).toBe("png:find");
     await pending;
   });
+
+  it("tracks concurrent syncs independently per pageKey without cancelling sibling slots", async () => {
+    const pageBar = vi.fn(async () => {});
+    const bar = createIOSPageBar({ pageBar } as unknown as NativeBridge);
+
+    await Promise.all([
+      bar.sync(
+        {
+          ...state("Root"),
+          titleIcon: { glyph: '<svg data-id="rootIcon"></svg>' },
+        },
+        "page-root",
+      ),
+      bar.sync(
+        {
+          ...state("Channel"),
+          titleIcon: { glyph: '<svg data-id="chanIcon"></svg>' },
+        },
+        "page-channel",
+      ),
+    ]);
+
+    expect(pageBar).toHaveBeenCalledTimes(2);
+    const payloads = pageBar.mock.calls.map(
+      (call) => (call as unknown as [{ pageKey?: string; state: PageBarState }])[0],
+    );
+    expect(payloads.map((p) => ({ pageKey: p.pageKey, title: p.state.title }))).toEqual([
+      { pageKey: "page-root", title: "Root" },
+      { pageKey: "page-channel", title: "Channel" },
+    ]);
+  });
 });

@@ -387,13 +387,11 @@ public struct MessageStreamLayoutState: Codable, Equatable, Sendable {
   /// Null in compact layout (fills the page area); pane-relative rect in wide layout.
   public let frame: StreamFrame?
   public let visible: Bool
-  public let underlay: Bool?
 
-  public init(key: String, frame: StreamFrame?, visible: Bool, underlay: Bool? = nil) {
+  public init(key: String, frame: StreamFrame?, visible: Bool) {
     self.key = key
     self.frame = frame
     self.visible = visible
-    self.underlay = underlay
   }
 }
 

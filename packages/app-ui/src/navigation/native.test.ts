@@ -43,6 +43,8 @@ function setup() {
     },
     emit: (target: string, modalVersion = modalScope.version) =>
       handler({ session: store.session, modalVersion, kind: "tab", target }),
+    emitPopTo: (target: string, modalVersion = modalScope.version) =>
+      handler({ session: store.session, modalVersion, kind: "popTo", target }),
   };
 }
 it("hides global navigation in details, retains workspace and filtered task roots", () => {
@@ -63,13 +65,19 @@ it("commits at once, and not at all while a leave guard holds", () => {
   cleanup();
 });
 
-it("syncs the entry on screen on every change, without the page Back returns to", async () => {
+it("syncs the entry and stack on screen on every change", async () => {
   const { store, cleanup } = setup();
+  const rootPage = store.getSnapshot().page;
   store.go("/chat/d/c");
+  const detailSnap = store.getSnapshot();
   await vi.waitFor(() =>
     expect(h.native.sync.mock.calls.at(-1)[0]).toEqual({
       session: store.session,
-      key: store.getSnapshot().location.key,
+      key: detailSnap.location.key,
+      page: detailSnap.page,
+      stack: [rootPage, detailSnap.page],
+      compact: true,
+      leaveGuarded: false,
       tab: "chat",
       blocked: false,
       modalVersion: modalScope.version,
@@ -79,6 +87,33 @@ it("syncs the entry on screen on every change, without the page Back returns to"
   );
   store.back();
   await vi.waitFor(() => expect(h.native.sync.mock.calls.at(-1)[0].visible).toBe(true));
+  cleanup();
+});
+
+it("pops to a stacked page from native popTo intent, and restores native when refused", async () => {
+  const { store, emitPopTo, deny, cleanup } = setup();
+  const rootPage = store.getSnapshot().page;
+  store.go("/chat/dm/conv-1");
+  const dmFirst = store.getSnapshot().page;
+  store.go("/chat/dm/conv-1?pane=agent:a1");
+  const agentProfile = store.getSnapshot().page;
+  store.go("/chat/dm/conv-1");
+  const dmSecond = store.getSnapshot().page;
+  expect(store.getSnapshot().stack).toEqual([rootPage, dmFirst, agentProfile, dmSecond]);
+
+  emitPopTo(agentProfile);
+  expect(store.getSnapshot().page).toBe(agentProfile);
+  expect(store.getSnapshot().stack).toEqual([rootPage, dmFirst, agentProfile]);
+
+  emitPopTo(dmFirst);
+  expect(store.getSnapshot().page).toBe(dmFirst);
+  expect(store.getSnapshot().stack).toEqual([rootPage, dmFirst]);
+
+  deny();
+  h.native.sync.mockClear();
+  emitPopTo(rootPage);
+  expect(store.getSnapshot().page).toBe(dmFirst);
+  await vi.waitFor(() => expect(h.native.sync.mock.calls.at(-1)?.[0].page).toBe(dmFirst));
   cleanup();
 });
 

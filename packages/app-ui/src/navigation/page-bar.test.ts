@@ -15,22 +15,16 @@ const declaration = (title: string): PageBarDeclaration => ({
 
 function setup() {
   const sent: (PageBarState | null)[] = [];
-  const progress: (number | null)[] = [];
-  let releaseSync = () => {};
+  const calls: Array<{ pageKey?: string; state: PageBarState | null }> = [];
   const bar: PageBarCapability = {
-    sync: vi.fn(async (state: PageBarState | null) => {
+    sync: vi.fn(async (state: PageBarState | null, pageKey?: string) => {
       sent.push(state);
-      await new Promise<void>((resolve) => {
-        releaseSync = resolve;
-      });
-    }),
-    backProgress: vi.fn(async (value: number | null) => {
-      progress.push(value);
+      calls.push({ pageKey, state });
     }),
     subscribe: vi.fn(async () => () => {}),
   };
   const hub = new PageBarHub(bar, () => {});
-  return { hub, sent, progress, release: () => releaseSync() };
+  return { hub, sent, calls };
 }
 
 describe("PageBarHub", () => {
@@ -121,34 +115,68 @@ describe("PageBarHub", () => {
     expect(back).toHaveBeenCalledTimes(1);
   });
 
-  it("ends a committed swipe after the next page's bar is sent", async () => {
-    const { hub, progress, release } = setup();
-    hub.navigate({ canBack: true, page: "thread", back: () => {} });
-    hub.claim(hub.order(), { bar: declaration("Thread"), handlers: () => ({}) });
+  it("syncs each page in a native stack independently and routes pageKey events", () => {
+    const { hub, calls } = setup();
+    const onRootAction = vi.fn();
+    const onChannelAction = vi.fn();
+
+    hub.claim(hub.order(), {
+      pageKey: "p-root",
+      bar: { ...declaration("Chats"), largeTitle: true },
+      handlers: () => ({ action: onRootAction }),
+    });
+    hub.claim(hub.order(), {
+      pageKey: "p-channel",
+      bar: { ...declaration("General"), largeTitle: true },
+      handlers: () => ({ action: onChannelAction }),
+    });
+    hub.navigate({
+      canBack: true,
+      page: "p-channel",
+      stack: ["p-root", "p-channel"],
+      keptPages: ["p-root", "p-channel"],
+      back: () => {},
+    });
     hub.flush();
-    release();
-    hub.swipeProgress(0.6);
-    hub.swipeEnd("thread");
+
+    expect(
+      calls.map((c) => ({
+        pageKey: c.pageKey,
+        title: c.state?.title,
+        back: c.state?.back,
+        largeTitle: c.state?.largeTitle,
+      })),
+    ).toEqual([
+      {
+        pageKey: "p-root",
+        title: "Chats",
+        back: null,
+        largeTitle: true,
+      },
+      {
+        pageKey: "p-channel",
+        title: "General",
+        back: t("common.back"),
+        largeTitle: undefined,
+      },
+    ]);
+
+    hub.dispatch({ kind: "action", id: "compose", pageKey: "p-root" });
+    expect(onRootAction).toHaveBeenCalledWith({ kind: "action", id: "compose", pageKey: "p-root" });
+    expect(onChannelAction).not.toHaveBeenCalled();
+
+    // Leaving stack mode (e.g. unfolding Duo) clears the compact bar cleanly.
+    calls.length = 0;
+    hub.claim(1, null);
+    hub.claim(2, null);
+    hub.navigate({
+      canBack: true,
+      page: "p-channel",
+      stack: [],
+      keptPages: ["p-root", "p-channel"],
+      back: () => {},
+    });
     hub.flush();
-    await Promise.resolve();
-    expect(progress).toEqual([0.6]);
-
-    hub.navigate({ canBack: false, page: "channel", back: () => {} });
-    hub.claim(hub.order(), { bar: declaration("Channel"), handlers: () => ({}) });
-    hub.flush();
-    await Promise.resolve();
-    expect(progress).toEqual([0.6]);
-
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(progress).toEqual([0.6, null]);
-  });
-
-  it("ends a cancelled swipe at once", () => {
-    const { hub, progress } = setup();
-    hub.swipeProgress(0.3);
-    hub.swipeEnd(null);
-
-    expect(progress).toEqual([0.3, null]);
+    expect(calls).toEqual([{ pageKey: undefined, state: null }]);
   });
 });

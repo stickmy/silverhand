@@ -13,7 +13,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "upload",
     "openSocket", "sendSocket", "closeSocket", "openExternal", "appVersion",
     "navigationSync", "navigationReset",
-    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "pageBarBackProgress", "pageBarTransition", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "contextMenuAvailable", "contextMenuShow",
+    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "contextMenuAvailable", "contextMenuShow",
   ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
   @MainActor private var session: ClientSession?
@@ -327,6 +327,9 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     host.onMessageStreamEvent = { [weak self] event in
       self?.notifyListeners("messageStream", data: event)
     }
+    host.onPageBarEvent = { [weak self] event in
+      self?.notifyListeners("pageBar", data: event)
+    }
   }
 
   @objc public func messageStreamLayout(_ call: CAPPluginCall) {
@@ -344,14 +347,17 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
       }
       return StreamFrame(left: left, top: top, width: width, height: height)
     }
-    let state = MessageStreamLayoutState(key: key, frame: frame, visible: visible, underlay: call.getBool("underlay"))
+    let state = MessageStreamLayoutState(key: key, frame: frame, visible: visible)
     DispatchQueue.main.async {
-      guard let host = self.navigationHost else {
-        call.reject("Navigation host is unavailable")
-        return
+      MainActor.assumeIsolated {
+        guard let host = self.navigationHost else {
+          call.reject("Navigation host is unavailable")
+          return
+        }
+        self.bindNavigationEvents(to: host)
+        let revision = host.applyMessageStreamLayout(state)
+        call.resolve(["revision": revision])
       }
-      let revision = host.applyMessageStreamLayout(state)
-      call.resolve(["revision": revision])
     }
   }
 
@@ -447,26 +453,32 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     }
   }
   @objc public func navigationBadges(_ call: CAPPluginCall) {
-    Task { @MainActor in
-      navigationHost?.badges(call)
-      call.resolve()
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.badges(call)
+        call.resolve()
+      }
     }
   }
   @objc public func navigationSync(_ call: CAPPluginCall) {
-    Task { @MainActor in
-      guard let host = navigationHost else {
-        call.reject("Native navigation host unavailable")
-        return
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        guard let host = self.navigationHost else {
+          call.reject("Native navigation host unavailable")
+          return
+        }
+        self.bindNavigationEvents(to: host)
+        call.resolve(["tabBarHeight": host.sync(call)])
       }
-      bindNavigationEvents(to: host)
-      call.resolve(["tabBarHeight": host.sync(call)])
     }
   }
   @objc public func navigationAvatar(_ call: CAPPluginCall) {
     let image = call.getString("base64").flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init)
-    Task { @MainActor in
-      navigationHost?.setAvatar(image)
-      call.resolve()
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.setAvatar(image)
+        call.resolve()
+      }
     }
   }
   @objc public func titlebar(_ call: CAPPluginCall) {
@@ -488,14 +500,18 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
             selected: item["selected"] as? Bool ?? false, dot: item["dot"] as? Bool ?? false)
         })
     }
-    Task { @MainActor [self] in
-      if let host = navigationHost {
-        host.titlebar.state = state
-        host.titlebar.onEvent = { [weak self] event in self?.notifyListeners("titlebar", data: event) }
-        host.applyBars()
-        host.observeContentScroll()
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        if let host = self.navigationHost {
+          host.titlebar.state = state
+          host.titlebar.onEvent = { [weak self] event in
+            self?.notifyListeners("titlebar", data: event)
+          }
+          host.applyBars()
+          host.observeContentScroll()
+        }
+        call.resolve()
       }
-      call.resolve()
     }
   }
   @objc public func pageBar(_ call: CAPPluginCall) {
@@ -509,6 +525,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
         destructive: item["destructive"] as? Bool ?? false,
         primary: item["primary"] as? Bool ?? false)
     }
+    let pageKey = call.getString("pageKey")
     let state = call.getObject("state").map { state in
       PageBarState(
         title: state["title"] as? String ?? "",
@@ -539,14 +556,14 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
             items: ($0["items"] as? JSArray ?? []).compactMap(action))
         })
     }
-    Task { @MainActor [self] in
-      if let host = navigationHost {
-        host.pageBar.state = state
-        host.pageBar.onEvent = { [weak self] event in self?.notifyListeners("pageBar", data: event) }
-        host.applyBars()
-        host.observeContentScroll()
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        if let host = self.navigationHost {
+          self.bindNavigationEvents(to: host)
+          host.setPageBar(state, pageKey: pageKey)
+        }
+        call.resolve()
       }
-      call.resolve()
     }
   }
   @objc public func composerSync(_ call: CAPPluginCall) {
@@ -710,41 +727,22 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
       call.resolve()
     }
   }
-  @objc public func pageBarBackProgress(_ call: CAPPluginCall) {
-    let progress = call.getDouble("progress").map { CGFloat($0) }
-    DispatchQueue.main.async {
-      MainActor.assumeIsolated {
-        self.navigationHost?.setBackProgress(progress)
-        call.resolve()
-      }
-    }
-  }
-  @objc public func pageBarTransition(_ call: CAPPluginCall) {
-    let kind = call.getString("kind") ?? ""
-    let from = CGFloat(call.getDouble("from") ?? 0)
-    let durationMs = call.getDouble("durationMs") ?? 380
-    DispatchQueue.main.async {
-      MainActor.assumeIsolated {
-        self.navigationHost?.beginPageTransition(
-          kind: kind,
-          from: from,
-          duration: max(0, durationMs) / 1000.0
-        )
-        call.resolve()
-      }
-    }
-  }
   @objc public func titlebarEndSearch(_ call: CAPPluginCall) {
     let clear = call.getBool("clear") ?? false
-    Task { @MainActor in
-      navigationHost?.titlebar.endSearch(clear: clear)
-      call.resolve()
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.titlebar.endSearch(clear: clear)
+        call.resolve()
+      }
     }
   }
   @objc public func navigationReset(_ call: CAPPluginCall) {
-    Task { @MainActor in
-      navigationHost?.reset(session: call.getString("session") ?? "")
-      call.resolve()
+    let sessionId = call.getString("session") ?? ""
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.reset(session: sessionId)
+        call.resolve()
+      }
     }
   }
 

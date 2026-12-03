@@ -154,28 +154,38 @@ async function resolvePageBarAsync(state: PageBarState): Promise<PageBarState> {
 
 /** The compact page header, drawn as the system navigation bar. */
 export function createIOSPageBar(bridge: NativeBridge): NonNullable<ClientPlatform["pageBar"]> {
-  let version = 0;
+  const versions = new Map<string, number>();
+
+  const payload = (state: PageBarState | null, pageKey?: string) => {
+    if (pageKey !== undefined) {
+      return { pageKey, state };
+    }
+    return { state };
+  };
 
   return {
-    sync: async (state) => {
-      const current = ++version;
+    sync: async (state, pageKey) => {
+      const slot = pageKey ?? "__default__";
+      if (pageKey === undefined && !state) {
+        versions.clear();
+      }
+      const current = (versions.get(slot) ?? 0) + 1;
+      versions.set(slot, current);
       if (!state) {
-        await bridge.pageBar({ state: null });
+        await bridge.pageBar(payload(null, pageKey));
         return;
       }
       const immediate = tryResolvePageBarSync(state);
       if (immediate !== null) {
-        await bridge.pageBar({ state: immediate });
+        await bridge.pageBar(payload(immediate, pageKey));
         return;
       }
       const resolved = await resolvePageBarAsync(state);
-      // A later state may have been sent while glyphs rendered.
-      if (current === version) {
-        await bridge.pageBar({ state: resolved });
+      // A later state for this page slot may have been sent while glyphs rendered.
+      if (versions.get(slot) === current) {
+        await bridge.pageBar(payload(resolved, pageKey));
       }
     },
-    backProgress: (progress) => bridge.pageBarBackProgress({ progress }),
-    transition: (input) => bridge.pageBarTransition(input),
     subscribe: async (handler) => {
       const listener = await bridge.addListener("pageBar", handler);
       return () => {

@@ -35,7 +35,7 @@ import { useStreamCovered } from "@/lib/stream-cover-scope";
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import { useCompactLayout } from "@/navigation/layout";
-import { usePageLive, usePageOverlayKey, usePageUnder } from "@/navigation/page-stack";
+import { usePageLive, usePageOverlayKey } from "@/navigation/page-stack";
 import { getPlatform } from "@/platform";
 import { buildLocatorTargetUrl, useNavActions } from "@/router";
 import { useAppearance } from "@/features/appearance/use-appearance";
@@ -217,7 +217,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   const locale = useLocale();
   const compact = useCompactLayout();
   const pageLive = usePageLive();
-  const pageUnder = usePageUnder();
+  const ownsPageStack = Boolean(getPlatform().navigation?.ownsPageStack);
   const overlayKey = usePageOverlayKey(streamKey);
   const covered = useStreamCovered();
   const { appearance } = useAppearance();
@@ -479,8 +479,10 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
     [flashedMessageId],
   );
 
-  const visible = surfaceActive && pageLive && !covered && (compact || wideFrame !== null);
-  const underlay = compact && surfaceActive && pageUnder && !pageLive && !covered;
+  const stackMounted = pageLive || (compact && ownsPageStack);
+  const activeCovered = pageLive && covered;
+  const visible =
+    surfaceActive && stackMounted && !activeCovered && (compact || wideFrame !== null);
 
   useEffect(() => {
     const engine = createStreamSync(overlayKey, stream);
@@ -497,9 +499,8 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
       key: overlayKey,
       frame: compact ? null : wideFrame,
       visible,
-      underlay,
     });
-  }, [stream, overlayKey, compact, wideFrame, visible, underlay]);
+  }, [stream, overlayKey, compact, wideFrame, visible]);
 
   useEffect(() => {
     void appearance.theme;

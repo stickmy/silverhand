@@ -26,10 +26,11 @@ export type Driver = {
   openSection: (tab: MainTab, root?: string) => void;
   tab: MainTab;
   canBack: boolean;
-  /** The page on screen, the one Back returns to, and every page kept
-   * mounted: each Tab's stack. See `PageStack`. */
+  /** The page on screen, the one Back returns to, the active Tab's stack, and
+   * every page kept mounted across Tabs. See `PageStack`. */
   page: string;
   backPage: string | null;
+  stack?: readonly string[];
   keptPages: readonly string[];
   registerLeaveGuard: (guard: () => boolean) => () => void;
 };
@@ -66,16 +67,28 @@ export function NavigationProvider({
   const [store] = useState(() => new NavigationStore(launch.initialUrl));
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [guards] = useState(() => new Set<() => boolean>());
+  const [guardListeners] = useState(() => new Set<() => void>());
   const allowed = useCallback(() => [...guards].every((guard) => guard()), [guards]);
-  const run = useNativeNavigation(store, allowed, dark);
+  const subscribeGuards = useCallback(
+    (listener: () => void) => {
+      guardListeners.add(listener);
+      return () => {
+        guardListeners.delete(listener);
+      };
+    },
+    [guardListeners],
+  );
+  const run = useNativeNavigation(store, allowed, dark, subscribeGuards);
   const registerLeaveGuard = useCallback(
     (guard: () => boolean) => {
       guards.add(guard);
+      guardListeners.forEach((listener) => listener());
       return () => {
         guards.delete(guard);
+        guardListeners.forEach((listener) => listener());
       };
     },
-    [guards],
+    [guards, guardListeners],
   );
   const value = useMemo<Driver>(
     () => ({
@@ -94,6 +107,7 @@ export function NavigationProvider({
       canBack: snapshot.canBack,
       page: snapshot.page,
       backPage: snapshot.back?.page ?? null,
+      stack: snapshot.stack,
       keptPages: snapshot.keptPages,
       registerLeaveGuard,
     }),

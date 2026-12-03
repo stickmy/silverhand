@@ -16,22 +16,20 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
 
   var onEvent: (([String: Any]) -> Void)?
   var onTapBackground: ((CGPoint) -> Void)?
-  var canBeginEdgeBack: (() -> Bool)?
-  var onEdgeBack: ((UIPanGestureRecognizer) -> Void)?
+  var onCommitRows: (() -> Void)?
   weak var presenter: UIViewController?
 
   let key: String
   private(set) var store: MessageStreamStore
   private(set) var layoutState: MessageStreamLayoutState?
+  private(set) var hasCommittedRows = false
 
   var layoutFrame: StreamFrame? { layoutState?.frame }
   var streamVisible: Bool { layoutState?.visible ?? false }
-  var streamUnderlay: Bool { layoutState?.underlay ?? false }
 
   let collectionView: UICollectionView
   private let listLayout = StreamListLayout()
   private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
-  private let edgeBackPan = UIPanGestureRecognizer()
 
   private let topSpinner = UIActivityIndicatorView(style: .medium)
   private let loadingSpinner = UIActivityIndicatorView(style: .medium)
@@ -153,11 +151,6 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     bgTap.cancelsTouchesInView = false
     bgTap.delegate = self
     collectionView.addGestureRecognizer(bgTap)
-
-    edgeBackPan.addTarget(self, action: #selector(handleEdgeBack(_:)))
-    edgeBackPan.delegate = self
-    addGestureRecognizer(edgeBackPan)
-    collectionView.panGestureRecognizer.require(toFail: edgeBackPan)
   }
 
   deinit {
@@ -807,6 +800,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
       }
     }
     applyChrome()
+    hasCommittedRows = true
     if let rowId = pendingOptionsFocus {
       pendingOptionsFocus = nil
       focusOptionsField(rowId)
@@ -818,6 +812,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
         self.collectionView.alpha = 1
       }
     }
+    onCommitRows?()
   }
 
   // MARK: - Scrolling
@@ -938,58 +933,25 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     }
   }
 
-  // MARK: - Gestures & transitions
+  // MARK: - Gestures & visibility
 
   @objc private func handleBackgroundTap(_ gesture: UITapGestureRecognizer) {
-    guard let win = window else { return }
+    guard let win = window else {
+      return
+    }
     onTapBackground?(gesture.location(in: win))
-  }
-
-  @objc private func handleEdgeBack(_ pan: UIPanGestureRecognizer) {
-    onEdgeBack?(pan)
-  }
-
-  func gestureRecognizer(
-    _ gestureRecognizer: UIGestureRecognizer,
-    shouldReceive touch: UITouch
-  ) -> Bool {
-    if gestureRecognizer === edgeBackPan {
-      guard layoutFrame == nil,
-            streamVisible,
-            !isHidden,
-            !blocked,
-            canBeginEdgeBack?() == true
-      else {
-        return false
-      }
-      let container = superview ?? self
-      return touch.location(in: container).x <= 28
-    }
-    return true
-  }
-
-  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-    if gestureRecognizer === edgeBackPan {
-      let container = superview ?? self
-      let velocity = edgeBackPan.velocity(in: container)
-      return velocity.x > 0 && velocity.x > abs(velocity.y)
-    }
-    return super.gestureRecognizerShouldBegin(gestureRecognizer)
   }
 
   func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
   ) -> Bool {
-    if gestureRecognizer === edgeBackPan || otherGestureRecognizer === edgeBackPan {
-      return false
-    }
-    return true
+    true
   }
 
-  required init?(coder: NSCoder) { nil }
-
-  private let motion = PageOverlayMotion()
+  required init?(coder: NSCoder) {
+    nil
+  }
 
   func setBlocked(_ blocked: Bool) {
     self.blocked = blocked
@@ -1000,78 +962,8 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     updateVisibility()
   }
 
-  func clearTransitionVisuals() {
-    motion.clearVisuals(on: self)
-  }
-
-  func animateSlideIn(fromShare: CGFloat, duration: TimeInterval) {
-    guard layoutFrame == nil else {
-      return
-    }
-    if bounds.width <= 0 {
-      superview?.layoutIfNeeded()
-    }
-    let travelWidth = bounds.width > 0 ? bounds.width : (superview?.bounds.width ?? 0)
-    motion.animateSlideIn(
-      primary: self,
-      travelWidth: travelWidth,
-      fromShare: fromShare,
-      duration: duration
-    )
-  }
-
-  func animateRevealAsUnderlay(fromShare: CGFloat, duration: TimeInterval) {
-    guard layoutFrame == nil else {
-      return
-    }
-    superview?.layoutIfNeeded()
-    let screenWidth = superview?.bounds.width ?? bounds.width
-    motion.animateRevealAsUnderlay(
-      primary: self,
-      screenWidth: screenWidth,
-      fromShare: fromShare,
-      duration: duration
-    )
-  }
-
-  func setBackProgress(_ progress: CGFloat?) {
-    guard layoutFrame == nil else {
-      return
-    }
-    guard let progress else {
-      clearTransitionVisuals()
-      return
-    }
-    if streamVisible {
-      motion.applyForegroundProgress(progress, to: self, travelWidth: bounds.width)
-    } else if streamUnderlay {
-      let screenWidth = superview?.bounds.width ?? bounds.width
-      motion.applyUnderlayProgress(progress, to: self, screenWidth: screenWidth)
-    }
-  }
-
-  func animateCancelBack(fromShare: CGFloat, duration: TimeInterval) {
-    guard layoutFrame == nil else {
-      return
-    }
-    if streamVisible {
-      motion.animateCancelForeground(primary: self, duration: duration)
-    } else if streamUnderlay {
-      let screenWidth = superview?.bounds.width ?? bounds.width
-      motion.animateCancelUnderlay(
-        primary: self,
-        screenWidth: screenWidth,
-        fromShare: fromShare,
-        duration: duration
-      )
-    }
-  }
-
   private func updateVisibility() {
-    isHidden = blocked || (!streamVisible && !streamUnderlay)
+    isHidden = blocked || !streamVisible
     isUserInteractionEnabled = streamVisible
-    if !streamVisible && !streamUnderlay {
-      clearTransitionVisuals()
-    }
   }
 }

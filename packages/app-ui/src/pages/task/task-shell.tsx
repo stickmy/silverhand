@@ -36,15 +36,19 @@ export function TaskShell({
   const compact = useCompactLayout();
   const { registerLeaveGuard } = useNavigationDriver();
   const editingRef = useRef(false);
-  const setEditing = useCallback((editing: boolean) => {
-    editingRef.current = editing;
+  const [editing, setEditingState] = useState(false);
+  const setEditing = useCallback((nextEditing: boolean) => {
+    editingRef.current = nextEditing;
+    setEditingState(nextEditing);
   }, []);
   const pageTaskId = compact ? taskId : null;
 
-  useEffect(
-    () => registerLeaveGuard(() => pageTaskId === null || !editingRef.current),
-    [registerLeaveGuard, pageTaskId],
-  );
+  useEffect(() => {
+    if (!pageTaskId) {
+      return;
+    }
+    return registerLeaveGuard(() => !editingRef.current);
+  }, [registerLeaveGuard, pageTaskId, editing]);
 
   if (!mounted) return null;
 

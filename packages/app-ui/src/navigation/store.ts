@@ -72,6 +72,7 @@ export class NavigationStore {
       action: this.history.action,
       revision: this.revision,
       page: pageOf(location),
+      stack: stackOf(location).slice(-KEPT_PER_TAB),
       keptPages: MAIN_TABS.flatMap((tab) =>
         stackOf(this.histories[tab].location).slice(-KEPT_PER_TAB),
       ),
@@ -118,6 +119,18 @@ export class NavigationStore {
     else {
       const parent = parentUrl(urlOf(this.history.location));
       if (parent) this.history.replace(parent);
+    }
+  };
+  popTo = (targetPage: string) => {
+    if (this.disposed) return;
+    const currentStack = stackOf(this.history.location);
+    const targetIndex = currentStack.lastIndexOf(targetPage);
+    if (targetIndex < 0 || targetIndex === currentStack.length - 1) {
+      return;
+    }
+    const delta = targetIndex - (currentStack.length - 1);
+    if (this.history.index + delta >= 0) {
+      this.history.go(delta);
     }
   };
   traverse = (delta: number) => {

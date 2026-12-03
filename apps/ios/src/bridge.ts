@@ -56,13 +56,7 @@ export interface NativeBridge {
   titlebarEndSearch(input: { clear: boolean }): Promise<void>;
   /** A compact page's header as the native navigation bar; icons are base64
    * PNG. A null state removes it. */
-  pageBar(input: { state: PageBarState | null }): Promise<void>;
-  pageBarBackProgress(input: { progress: number | null }): Promise<void>;
-  pageBarTransition(input: {
-    kind: "push" | "back";
-    from: number;
-    durationMs: number;
-  }): Promise<void>;
+  pageBar(input: { pageKey?: string; state: PageBarState | null }): Promise<void>;
   /** The compact composer; menu and picker icons are base64 PNG. */
   composerSync(input: { state: ComposerState }): Promise<void>;
   /** Removes the composer if it shows draft `key`; without a key, whatever it shows. */
