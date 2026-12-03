@@ -325,6 +325,60 @@ describe("conversation authority read model", () => {
     expect(warmModel.primaryPaneDescriptor?.is_member).toBe(true);
     expect(warmModel.parentChannelMembership).toBe("member");
     expect(warmModel.parentMembership.gate.showComposer).toBe(true);
+
+    // Settled workspace channel lists without the row clear the stale favorite seed.
+    h.cursor = 0;
+    h.active = [];
+    const absentModel = useConversationReadModel();
+    expect(absentModel.primaryPaneDescriptor).toBeNull();
+  });
+
+  it("seeds starred direct pair only while resolving and yields to loadFailed or notFound", () => {
+    h.route.workspaceId = null;
+    h.route.channelId = "dm";
+    h.route.directConversationId = "dm";
+    h.favorites = {
+      items: [],
+      direct_pairs: [
+        {
+          favorite_key: "direct_pair:dm",
+          conversation_id: "dm",
+          counterpart: {
+            ...pair.counterpart,
+            status: "deleted",
+          },
+          starred_at: 1,
+          created_at: 1,
+          unread_count: 0,
+        },
+      ],
+      viewer_sort: { list_key: "favorites", modes: {}, entries: [] },
+    };
+
+    h.pairRows = undefined;
+    h.pairError = false;
+    const loadingModel = useConversationReadModel();
+    expect(loadingModel.parentChannelResolving).toBe(true);
+    expect(loadingModel.primaryPaneDescriptor?.id).toBe("dm");
+    expect(loadingModel.primaryPaneDescriptor?.read_only).toBe(true);
+    expect(loadingModel.parentMembership.gate.allowMutations).toBe(false);
+    expect(loadingModel.primaryPointer).toBeNull();
+
+    h.cursor = 0;
+    h.pairRows = undefined;
+    h.pairError = true;
+    const failedModel = useConversationReadModel();
+    expect(failedModel.parentChannelResolving).toBe(false);
+    expect(failedModel.directPairLoadFailed).toBe(true);
+    expect(failedModel.primaryPaneDescriptor).toBeNull();
+
+    h.cursor = 0;
+    h.pairRows = [];
+    h.pairError = false;
+    const absentModel = useConversationReadModel();
+    expect(absentModel.parentChannelResolving).toBe(false);
+    expect(absentModel.directPairNotFound).toBe(true);
+    expect(absentModel.primaryPaneDescriptor).toBeNull();
   });
 });
 

@@ -173,10 +173,40 @@ export function useConversationReadModel() {
 
   const selectedChannel = channels.find((s) => s.id === selectedChannelId) ?? null;
 
+  const cachedFavorites = useCachedFavoritesSnapshot();
+
+  const directPairDescriptor = useMemo<ConversationPaneDescriptor | null>(() => {
+    if (directPair) {
+      return directPairPaneDescriptor(directPair, presentCounterpart(directPair.counterpart).label);
+    }
+    if (!directConversationId || !directPairResolving) {
+      return null;
+    }
+    const starredPair = cachedFavorites?.direct_pairs?.find(
+      (item) => item.conversation_id === directConversationId,
+    );
+    if (!starredPair) {
+      return null;
+    }
+    return {
+      id: starredPair.conversation_id,
+      title: presentCounterpart(starredPair.counterpart).label,
+      placement_kind: "direct_pair",
+      roster_policy: "fixed",
+      closed_at: null,
+      archived_at: null,
+      workspace_id: null,
+      read_only: starredPair.counterpart.status !== "active",
+      counterpart: starredPair.counterpart,
+    };
+  }, [directPair, directConversationId, directPairResolving, cachedFavorites]);
+
   const parentMembership = useChannelMembership(
     selectedChannel,
     selectedChannelId,
-    directConversationId !== null ? { readOnly: directPair?.read_only === true } : null,
+    directConversationId !== null
+      ? { readOnly: (directPair?.read_only ?? directPairDescriptor?.read_only) === true }
+      : null,
   );
 
   const parentChannelMembership = parentMembership.membership;
@@ -225,14 +255,21 @@ export function useConversationReadModel() {
     [],
   );
 
-  const cachedFavorites = useCachedFavoritesSnapshot();
+  const workspaceChannelsResolving =
+    workspacesLoading ||
+    (workspaceResolved &&
+      (activeChannelsLoading ||
+        activeChannelsStatus === "pending" ||
+        activeChannelsFetchStatus !== "idle" ||
+        archivedChannelsStatus === "pending" ||
+        archivedChannelsFetchStatus !== "idle"));
 
   const deferredParentDescriptor = useMemo<ConversationPaneDescriptor | null>(() => {
     const authoritative = buildChannelDescriptor(deferredSelectedChannel);
     if (authoritative) {
       return authoritative;
     }
-    if (!deferredChannelId) {
+    if (directConversationId !== null || !deferredChannelId || !workspaceChannelsResolving) {
       return null;
     }
     const starred = cachedFavorites?.items.find(
@@ -244,7 +281,8 @@ export function useConversationReadModel() {
       return null;
     }
     // Seed frame-0 header identity from the already-loaded STARRED row while the
-    // collapsed parent workspace's `activeChannels` / `channelDetail` resolves.
+    // collapsed parent workspace's channel lists resolve. Once those lists settle
+    // without the channel (or fail), this seed yields to the authoritative result.
     // `is_member` is intentionally omitted so membership remains fail-closed (`unknown`).
     return {
       id: starred.entity_id,
@@ -258,36 +296,12 @@ export function useConversationReadModel() {
   }, [
     buildChannelDescriptor,
     deferredSelectedChannel,
+    directConversationId,
     deferredChannelId,
+    workspaceChannelsResolving,
     cachedFavorites,
     selectedWorkspaceId,
   ]);
-
-  const directPairDescriptor = useMemo<ConversationPaneDescriptor | null>(() => {
-    if (directPair) {
-      return directPairPaneDescriptor(directPair, presentCounterpart(directPair.counterpart).label);
-    }
-    if (!directConversationId) {
-      return null;
-    }
-    const starredPair = cachedFavorites?.direct_pairs?.find(
-      (item) => item.conversation_id === directConversationId,
-    );
-    if (!starredPair) {
-      return null;
-    }
-    return {
-      id: starredPair.conversation_id,
-      title: presentCounterpart(starredPair.counterpart).label,
-      placement_kind: "direct_pair",
-      roster_policy: "fixed",
-      closed_at: null,
-      archived_at: null,
-      workspace_id: null,
-      read_only: starredPair.counterpart.status !== "active",
-      counterpart: starredPair.counterpart,
-    };
-  }, [directPair, directConversationId, cachedFavorites]);
 
   const primaryPaneDescriptor = directPairDescriptor ?? deferredParentDescriptor;
 
