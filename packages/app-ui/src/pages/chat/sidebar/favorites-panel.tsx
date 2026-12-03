@@ -12,7 +12,13 @@ import { ChannelRowMenuItems } from "./channel-row-menu-items";
 import { useFavorites, useUnstarFavorite } from "@/features/workspaces/favorites";
 import { useAttentionModesAcrossWorkspaces } from "@/features/attention/hooks";
 import { collapsedRevealRows, type FavoritesWatchScope } from "@/features/workspaces/home-grouping";
-import { useArchiveChannel, useChannelDetail, useSetSortMode } from "@/features/workspaces/hooks";
+import {
+  useArchiveChannel,
+  useChannelDetail,
+  useJoinChannel,
+  useSetSortMode,
+} from "@/features/workspaces/hooks";
+import { deriveChannelMembership } from "@/features/channels/membership";
 import { favoriteRowBadge } from "@/features/attention/row-badges";
 import { conversationSelectionTier } from "@/pages/chat/model/rail-selection";
 import { sortModeOf } from "@/lib/viewer-sort";
@@ -268,13 +274,15 @@ function FavoriteMenuItems({
 }: FavoriteMenuProps): JSX.Element {
   const { data } = useChannelDetail(item.entity_id);
   const archive = useArchiveChannel(item.workspace_id);
+  const join = useJoinChannel(item.workspace_id);
+  const membership = deriveChannelMembership({ is_member: data?.is_member });
   const isArchived = data?.channel.archived_at != null;
   return (
     <ChannelRowMenuItems
       channelId={item.entity_id}
       title={item.title}
       rosterPolicy={item.roster_policy}
-      isMember={data?.is_member === true}
+      membership={membership}
       isArchived={isArchived}
       starred
       attention={attention}
@@ -288,6 +296,8 @@ function FavoriteMenuItems({
         })
       }
       archivePending={archive.isPending}
+      onJoin={() => join.mutate(item.entity_id)}
+      joinPending={join.isPending && join.variables === item.entity_id}
     />
   );
 }

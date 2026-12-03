@@ -537,7 +537,7 @@ function RecentChannelMenuItems(props: {
       channelId={row.id}
       title={row.title}
       rosterPolicy={row.rosterPolicy}
-      isMember
+      membership="member"
       isArchived={false}
       starred={pinned}
       attention={row.attention}

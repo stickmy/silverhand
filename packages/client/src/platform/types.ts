@@ -566,6 +566,13 @@ export interface ComposerState {
   /** The agents at work here, on a line above the composer; a tap comes back
    * as `activity`. Absent while none runs. */
   activity?: ComposerActivity;
+  /** When present, the capsule shows a primary Join button in place of text
+   *  editing (for a resolved non-member browsing a public channel); tapping
+   *  comes back as a `join` event. */
+  join?: {
+    label: string;
+    busy: boolean;
+  };
   /** The pane it belongs to, in viewport points, where panes stand side by
    * side; each pane's composer shows at once. Absent spans the screen and
    * replaces any other. `bottom` is the pane's end, up from the viewport's. */
@@ -610,6 +617,7 @@ export type ComposerEvent =
   | { kind: "add"; key: string; id: string }
   | { kind: "pick"; key: string; id: string }
   | { kind: "activity"; key: string; id: string }
+  | { kind: "join"; key: string }
   /** Files the user chose, announced before their bytes are read so their
    * cards show at once; each later arrives in `files` under its `id`, or in
    * `filesFailed`. */
@@ -802,6 +810,7 @@ export interface StreamLocatorRef {
   kind: "workspace" | "channel" | "direct_pair";
   label: string;
   clickable: boolean;
+  dimmed?: boolean;
 }
 
 export interface StreamMessageRefs {

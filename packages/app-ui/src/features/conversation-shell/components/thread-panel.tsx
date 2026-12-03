@@ -546,9 +546,11 @@ export function ThreadPanel({
           // resolving) shows NEITHER — a neutral state — so we never flash a Join
           // affordance we might revoke.
           <ChannelJoinBar
+            draftKey={`${channelId}#cluster#${rootMessageId}`}
             onJoin={() => joinChannel.mutate(channelId)}
             joining={joinChannel.isPending}
             channelTitle={parentChannelTitle}
+            disabled={closed || rootCtx.isError || !rootCtx.root}
           />
         ) : null}
       </aside>

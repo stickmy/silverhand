@@ -18,9 +18,11 @@ import {
   useArchiveChannel,
   useChannelSortState,
   useChannelsForWorkspace,
+  useJoinChannel,
   useSetSortMode,
   useStarChannel,
 } from "@/features/workspaces/hooks";
+import { deriveChannelMembership } from "@/features/channels/membership";
 import { useMessageUnreadCounts } from "@/features/channels/message-unread";
 import { useWorkspaceAttentionModes } from "@/features/attention/hooks";
 import { channelNodeBadge } from "@/features/attention/row-badges";
@@ -100,6 +102,7 @@ export function WorkspaceChannels({
   const { data: unreadData } = useMessageUnreadCounts(workspaceId, true);
   const starChannel = useStarChannel(workspaceId);
   const archiveChannel = useArchiveChannel(workspaceId);
+  const joinChannel = useJoinChannel(workspaceId);
 
   const attentionByChannel = useMemo(
     () => new Map((attentionModes?.channels ?? []).map((c) => [c.conversation_id, c])),
@@ -164,7 +167,7 @@ export function WorkspaceChannels({
           channelId={c.id}
           title={c.title}
           rosterPolicy={c.roster_policy}
-          isMember={c.is_member === true}
+          membership={deriveChannelMembership(c)}
           isArchived={isArchived}
           starred={false}
           attention={attention}
@@ -174,6 +177,8 @@ export function WorkspaceChannels({
             archiveChannel.mutate({ channelId: c.id, archived: !isArchived, workspaceId })
           }
           archivePending={archiveChannel.isPending}
+          onJoin={() => joinChannel.mutate(c.id)}
+          joinPending={joinChannel.isPending && joinChannel.variables === c.id}
         />
       ),
     };

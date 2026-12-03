@@ -1,10 +1,11 @@
-import { ArchiveIcon, CopyIcon, StarIcon, UnarchiveIcon } from "@/icons";
+import { ArchiveIcon, CopyIcon, JoinIcon, StarIcon, UnarchiveIcon } from "@/icons";
 import type { ChannelAttentionModeRowDto } from "@silverhand/shared";
 import {
   AppContextMenuItem,
   AppContextMenuSeparator,
   AppContextMenuSub,
 } from "@/components/menus/app-context-menu";
+import type { MembershipState } from "@/features/channels/membership";
 import {
   attentionIcon,
   ChannelAttentionMenuItems,
@@ -12,12 +13,23 @@ import {
 import { copyConversationName } from "../../../components/layout/sidebar-shared";
 import { t } from "@/lib/i18n";
 
+/** Only a resolved non-member of an unarchived open-roster channel sees Join;
+ *  `unknown` fails closed so loading favorites never flash a Join item. */
+export function canShowChannelRowJoin(
+  membership: MembershipState,
+  rosterPolicy: "open" | "fixed",
+  isArchived: boolean,
+  hasJoinHandler: boolean,
+): boolean {
+  return membership === "nonmember" && rosterPolicy === "open" && !isArchived && hasJoinHandler;
+}
+
 /** Sidebar placement changes star state, never channel management capabilities. */
 export function ChannelRowMenuItems({
   channelId,
   title,
   rosterPolicy,
-  isMember,
+  membership,
   isArchived,
   starred,
   attention,
@@ -25,11 +37,13 @@ export function ChannelRowMenuItems({
   onStar,
   onArchive,
   archivePending,
+  onJoin,
+  joinPending = false,
 }: {
   channelId: string;
   title: string;
   rosterPolicy: "open" | "fixed";
-  isMember: boolean;
+  membership: MembershipState;
   isArchived: boolean;
   starred: boolean;
   attention?: ChannelAttentionModeRowDto;
@@ -37,11 +51,24 @@ export function ChannelRowMenuItems({
   onStar: () => void;
   onArchive: () => void;
   archivePending: boolean;
+  onJoin?: () => void;
+  joinPending?: boolean;
 }): JSX.Element {
   const AttentionGlyph = attentionIcon(attention?.mode);
+  const isMember = membership === "member";
+  const canJoin = canShowChannelRowJoin(membership, rosterPolicy, isArchived, onJoin !== undefined);
 
   return (
     <>
+      {canJoin ? (
+        <AppContextMenuItem
+          icon={<JoinIcon className="size-3.5" />}
+          disabled={joinPending}
+          onSelect={onJoin}
+        >
+          {t("messages.joinChannel")}
+        </AppContextMenuItem>
+      ) : null}
       <AppContextMenuItem
         icon={<StarIcon className={"size-3.5" + (starred ? " fill-current" : "")} />}
         onSelect={onStar}

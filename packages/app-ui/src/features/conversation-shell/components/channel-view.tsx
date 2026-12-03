@@ -1113,9 +1113,12 @@ function ActiveChannelView({
               // composer. `unknown` (membership still resolving) shows NEITHER — a
               // neutral state — so we never flash a Join affordance we might revoke.
               <ChannelJoinBar
+                draftKey={conversation.id}
                 onJoin={() => joinChannel.mutate(conversation.id)}
                 joining={joinChannel.isPending}
                 channelTitle={conversation.title}
+                disabled={closed}
+                covered={!chatSurfaceActive}
               />
             ) : null}
 

@@ -94,4 +94,96 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertFalse(stack.navigationBar.isHidden)
     XCTAssertFalse(controller.pageBar.accessory.isHidden)
   }
+
+  func testComposerJoinCapsuleEmitsJoinAndMorphsInPlaceToCompose() throws {
+    let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let area = UILayoutGuide()
+    host.addLayoutGuide(area)
+    NSLayoutConstraint.activate([
+      area.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+      area.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+      area.topAnchor.constraint(equalTo: host.topAnchor),
+      area.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+    ])
+
+    let composer = ComposerView()
+    var events: [[String: Any]] = []
+    composer.onEvent = { event in
+      events.append(event)
+    }
+    composer.install(in: host, area: area)
+
+    let joinIdle = ComposerState(
+      key: "ch_onboarding",
+      placeholder: "",
+      enabled: true,
+      canSend: false,
+      sendLabel: "",
+      addLabel: "",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      join: ComposerJoinState(label: "Join #Onboarding", busy: false),
+      frame: nil
+    )
+    composer.apply(joinIdle)
+    host.layoutIfNeeded()
+
+    XCTAssertFalse(composer.joinButton.isHidden)
+    XCTAssertTrue(composer.joinButton.isEnabled)
+    XCTAssertEqual(composer.joinButton.accessibilityLabel, "Join #Onboarding")
+    let initialMetrics = events.last { $0["kind"] as? String == "metrics" }
+    let initialReserve = try XCTUnwrap(initialMetrics?["reserve"] as? CGFloat)
+    XCTAssertGreaterThan(initialReserve, 40)
+
+    composer.joinButton.sendActions(for: .primaryActionTriggered)
+    let joinEvents = events.filter { $0["kind"] as? String == "join" }
+    XCTAssertEqual(joinEvents.count, 1)
+    XCTAssertEqual(joinEvents.first?["key"] as? String, "ch_onboarding")
+
+    let joinBusy = ComposerState(
+      key: "ch_onboarding",
+      placeholder: "",
+      enabled: false,
+      canSend: false,
+      sendLabel: "",
+      addLabel: "",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      join: ComposerJoinState(label: "Joining…", busy: true),
+      frame: nil
+    )
+    composer.apply(joinBusy)
+    host.layoutIfNeeded()
+    XCTAssertFalse(composer.joinButton.isEnabled)
+    XCTAssertEqual(composer.joinButton.configuration?.showsActivityIndicator, true)
+    composer.joinButton.sendActions(for: .primaryActionTriggered)
+    XCTAssertEqual(events.filter { $0["kind"] as? String == "join" }.count, 1)
+
+    events.removeAll()
+    let composeMode = ComposerState(
+      key: "ch_onboarding",
+      placeholder: "Message",
+      enabled: true,
+      canSend: false,
+      sendLabel: "Send",
+      addLabel: "Add",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      join: nil,
+      frame: nil
+    )
+    composer.apply(composeMode)
+    host.layoutIfNeeded()
+
+    XCTAssertTrue(composer.joinButton.isHidden)
+    let morphedMetrics = events.last { $0["kind"] as? String == "metrics" }
+    let morphedReserve = try XCTUnwrap(morphedMetrics?["reserve"] as? CGFloat)
+    XCTAssertEqual(morphedReserve, initialReserve, accuracy: 0.5)
+  }
 }

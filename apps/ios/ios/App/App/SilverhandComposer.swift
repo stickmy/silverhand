@@ -8,6 +8,11 @@ struct ComposerMenuItem: Equatable {
   let pick: String?
 }
 
+struct ComposerJoinState: Equatable {
+  let label: String
+  let busy: Bool
+}
+
 struct ComposerState: Equatable {
   let key, placeholder: String
   let enabled, canSend: Bool
@@ -17,6 +22,8 @@ struct ComposerState: Equatable {
   let add: [ComposerMenuItem]
   let picker: ComposerPicker?
   let activity: ComposerActivity?
+  /// When non-nil, the capsule renders a primary Join button in place of text editing.
+  let join: ComposerJoinState?
   /// The pane it belongs to, in the host's points; nil spans the screen.
   let frame: ComposerFrame?
 }
@@ -77,6 +84,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private let grabber = UIView()
   private let addButton = UIButton(configuration: .plain())
   private let sendButton = UIButton(configuration: .filled())
+  private(set) var joinButton = UIButton(configuration: .filled())
   private var heightConstraint: NSLayoutConstraint?
   // Sides: the page's safe area, or the pane's frame (`placeSides`).
   private var screenSides: [NSLayoutConstraint] = []
@@ -140,6 +148,15 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     sendButton.addAction(
       UIAction { [weak self] _ in self?.send() }, for: .primaryActionTriggered)
     backdrop.contentView.addSubview(sendButton)
+
+    joinButton.isHidden = true
+    joinButton.addAction(
+      UIAction { [weak self] _ in
+        self?.triggerJoin()
+      },
+      for: .primaryActionTriggered
+    )
+    backdrop.contentView.addSubview(joinButton)
 
     let pan = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
     pan.delegate = self
@@ -248,7 +265,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
 
   func apply(_ next: ComposerState) {
     let previous = state
+    let switchedMode = (previous?.join != nil) != (next.join != nil)
     state = next
+    if switchedMode {
+      published = nil
+    }
     if previous?.frame != next.frame {
       placeSides()
       placeBottom()
@@ -256,8 +277,35 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     if previous?.key != next.key {
       textView.text = ""
       draggedHeight = nil
-      if textView.isFirstResponder { textView.resignFirstResponder() }
+      if textView.isFirstResponder {
+        textView.resignFirstResponder()
+      }
     }
+    if let join = next.join {
+      if textView.isFirstResponder {
+        textView.resignFirstResponder()
+      }
+      if isEditing {
+        isEditing = false
+        placeBottom()
+      }
+      draggedHeight = nil
+      textView.isEditable = false
+      textView.isHidden = true
+      placeholder.isHidden = true
+      addButton.isHidden = true
+      sendButton.isHidden = true
+      grabber.alpha = 0
+      styleJoin(join, enabled: next.enabled)
+      showPicker(nil)
+      showActivity(nil)
+      refresh(animated: false)
+      return
+    }
+    joinButton.isHidden = true
+    textView.isHidden = false
+    addButton.isHidden = false
+    sendButton.isHidden = false
     textView.isEditable = next.enabled
     placeholder.text = next.placeholder
     addButton.isEnabled = next.enabled
@@ -317,7 +365,9 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
     let length = (text as NSString).length
     textView.selectedRange = NSRange(location: min(max(caret, 0), length), length: 0)
-    if focus, state?.enabled == true, !textView.isFirstResponder { textView.becomeFirstResponder() }
+    if focus, state?.join == nil, state?.enabled == true, !textView.isFirstResponder {
+      textView.becomeFirstResponder()
+    }
     refresh(animated: false)
   }
 
@@ -512,6 +562,10 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       onEvent?(["kind": "metrics", "key": key, "rest": 0, "reserve": 0, "overlay": 0, "picker": 0])
     }
     state = nil
+    joinButton.isHidden = true
+    textView.isHidden = false
+    addButton.isHidden = false
+    sendButton.isHidden = false
     textView.text = ""
     draggedHeight = nil
     isEditing = false
@@ -555,14 +609,16 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private var textWidth: CGFloat { max(0, bounds.width - 32) }
 
   private func heights() -> (drawn: CGFloat, reserve: CGFloat) {
-    guard isEditing else { return (collapsedHeight, collapsedHeight) }
+    if state?.join != nil || !isEditing {
+      return (collapsedHeight, collapsedHeight)
+    }
     let auto = autoTextHeight(width: textWidth) + cardChrome
     let dragged = draggedHeight.map { min($0, maxTextHeight) + cardChrome }
     return (dragged ?? auto, auto)
   }
 
   private func refresh(animated: Bool) {
-    placeholder.isHidden = !textView.text.isEmpty
+    placeholder.isHidden = state?.join != nil || !textView.text.isEmpty
     let (drawn, _) = heights()
     guard heightConstraint?.constant != drawn || animated else {
       setNeedsLayout()
@@ -584,15 +640,31 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   override func layoutSubviews() {
     super.layoutSubviews()
     backdrop.frame = bounds
+    let inJoinMode = state?.join != nil
+    let expandedCard = !inJoinMode && isEditing
     if #available(iOS 26.0, *) {
-      backdrop.cornerConfiguration =
-        isEditing ? .uniformCorners(radius: .fixed(Self.cardRadius)) : .capsule()
+      if expandedCard {
+        backdrop.cornerConfiguration = .uniformCorners(radius: .fixed(Self.cardRadius))
+      } else {
+        backdrop.cornerConfiguration = .capsule()
+      }
     } else {
-      backdrop.layer.cornerRadius = isEditing ? Self.cardRadius : bounds.height / 2
+      backdrop.layer.cornerRadius = expandedCard ? Self.cardRadius : bounds.height / 2
       backdrop.clipsToBounds = true
     }
     let pad = Self.padding
     let side = Self.button
+    if inJoinMode {
+      joinButton.frame = CGRect(
+        x: pad,
+        y: pad,
+        width: max(0, bounds.width - pad * 2),
+        height: max(0, bounds.height - pad * 2)
+      )
+      grabber.alpha = 0
+      publishMetrics()
+      return
+    }
     let buttonsY = bounds.height - pad - side
     addButton.frame = CGRect(x: pad, y: buttonsY, width: side, height: side)
     sendButton.frame = CGRect(x: bounds.width - pad - side, y: buttonsY, width: side, height: side)
@@ -650,7 +722,12 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   // MARK: Editing
 
   @objc private func tapped(_ tap: UITapGestureRecognizer) {
-    guard state?.enabled == true, !textView.isFirstResponder else { return }
+    if state?.join != nil {
+      return
+    }
+    guard state?.enabled == true, !textView.isFirstResponder else {
+      return
+    }
     for button in [addButton, sendButton] where button.frame.contains(tap.location(in: self)) {
       return
     }
@@ -730,12 +807,83 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     sendEnabled = enabled
   }
 
+  private func triggerJoin() {
+    guard let state,
+          let join = state.join,
+          state.enabled,
+          !join.busy
+    else {
+      return
+    }
+    onEvent?([
+      "kind": "join",
+      "key": state.key,
+    ])
+  }
+
+  private func styleJoin(_ join: ComposerJoinState?, enabled: Bool) {
+    guard let join else {
+      joinButton.isHidden = true
+      return
+    }
+    joinButton.isHidden = false
+    let live = enabled && !join.busy
+    let background = (live ? UIColor.label : UIColor.tertiarySystemFill)
+      .resolvedColor(with: traitCollection)
+    let foreground = (live ? UIColor.systemBackground : UIColor.tertiaryLabel)
+      .resolvedColor(with: traitCollection)
+    let titleFont = UIFont.systemFont(
+      ofSize: UIFont.preferredFont(forTextStyle: .callout).pointSize,
+      weight: .semibold
+    )
+    var configuration = UIButton.Configuration.filled()
+    configuration.cornerStyle = .capsule
+    configuration.baseBackgroundColor = background
+    configuration.baseForegroundColor = foreground
+    configuration.attributedTitle = AttributedString(
+      join.label,
+      attributes: AttributeContainer([
+        .font: titleFont,
+        .foregroundColor: foreground,
+      ])
+    )
+    configuration.titleLineBreakMode = .byTruncatingTail
+    configuration.contentInsets = NSDirectionalEdgeInsets(
+      top: 0,
+      leading: 16,
+      bottom: 0,
+      trailing: 16
+    )
+    if join.busy {
+      configuration.showsActivityIndicator = true
+      configuration.imagePlacement = .leading
+      configuration.imagePadding = 8
+      configuration.activityIndicatorColorTransformer = UIConfigurationColorTransformer { _ in
+        foreground
+      }
+    } else {
+      let symbolConfig = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+      configuration.image = UIImage(
+        systemName: "arrow.right.circle",
+        withConfiguration: symbolConfig
+      )?.withTintColor(foreground, renderingMode: .alwaysOriginal)
+      configuration.imagePlacement = .leading
+      configuration.imagePadding = 6
+    }
+    joinButton.configuration = configuration
+    joinButton.accessibilityLabel = join.label
+    joinButton.isEnabled = live
+  }
+
   private var sendEnabled = false
 
   override func traitCollectionDidChange(_ previous: UITraitCollection?) {
     super.traitCollectionDidChange(previous)
     if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle {
       styleSend(enabled: sendEnabled)
+      if let state, state.join != nil {
+        styleJoin(state.join, enabled: state.enabled)
+      }
     }
   }
 
@@ -753,6 +901,9 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
     guard recognizer is UIPanGestureRecognizer else {
       return super.gestureRecognizerShouldBegin(recognizer)
+    }
+    if state?.join != nil {
+      return false
     }
     return isEditing && touchStart < Self.grabberZone
   }

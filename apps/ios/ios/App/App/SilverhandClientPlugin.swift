@@ -596,6 +596,15 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
           title: activity["title"] as? String ?? "", detail: activity["detail"] as? String ?? "",
           label: activity["label"] as? String ?? "", since: activity["since"] as? Double ?? 0)
       },
+      join: (state["join"] as? JSObject).flatMap { join in
+        guard let label = join["label"] as? String else {
+          return nil
+        }
+        return ComposerJoinState(
+          label: label,
+          busy: join["busy"] as? Bool ?? false
+        )
+      },
       frame: (state["frame"] as? JSObject).map {
         ComposerFrame(
           left: CGFloat($0["left"] as? Double ?? 0), width: CGFloat($0["width"] as? Double ?? 0),

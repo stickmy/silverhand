@@ -19,7 +19,7 @@ import { iconMarkup } from "@/components/layout/native-page-bar";
 import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import { useCompactLayout } from "@/navigation/layout";
 import { usePageLive } from "@/navigation/page-stack";
-import { getPlatform } from "@/platform";
+import { getOptionalPlatform } from "@/platform";
 import { agentAvatarImage } from "@/components/agent-avatar";
 import type { PickerItem } from "../model/composer-picker";
 import { avatarUrlOf, type PickerView } from "../model/composer-picker-rows";
@@ -29,7 +29,30 @@ import { t } from "@/lib/i18n";
 
 /** Whether the composer is drawn natively (iOS). */
 export function useNativeComposerPlatform(): boolean {
-  return getPlatform().composer !== undefined;
+  return getOptionalPlatform()?.composer !== undefined;
+}
+
+const activeSlotOwners = new Map<string, symbol>();
+
+export function claimNativeComposerSlot(
+  capability: NonNullable<ReturnType<typeof getOptionalPlatform>>["composer"],
+  key: string,
+  pane: HTMLElement | null,
+): () => void {
+  const token = Symbol(key);
+  activeSlotOwners.set(key, token);
+  return () => {
+    queueMicrotask(() => {
+      if (activeSlotOwners.get(key) !== token) {
+        return;
+      }
+      activeSlotOwners.delete(key);
+      clearMetrics(pane);
+      if (capability) {
+        void capability.remove(key).catch(() => {});
+      }
+    });
+  };
 }
 
 type PaneFrame = { left: number; width: number; bottom: number };
@@ -70,25 +93,30 @@ function usePaneFrame(
 const METRICS = ["rest", "reserve", "overlay", "picker"] as const;
 
 /** Sets the composer's metrics on its pane, which the page clears
- * (`--native-composer-*`, mobile.css); null clears them. Native measures from
- * the window's bottom, and the pane's end may sit above it (iPad's frame). */
+ * (`--native-composer-*`, mobile.css). Native measures from the window's
+ * bottom, and the pane's end may sit above it (iPad's frame). */
 function writeMetrics(
   host: HTMLElement | null,
-  metrics: Extract<ComposerEvent, { kind: "metrics" }> | null,
+  pane: HTMLElement | null,
+  metrics: Extract<ComposerEvent, { kind: "metrics" }>,
 ): void {
-  const pane = host?.closest<HTMLElement>("[data-panel]");
   if (!host || !pane) {
     return;
   }
   const gap = Math.max(0, window.innerHeight - host.getBoundingClientRect().bottom);
   for (const name of METRICS) {
     const property = `--native-composer-${name}`;
-    if (!metrics) {
-      pane.style.removeProperty(property);
-    } else {
-      const value = name === "picker" ? metrics[name] : Math.max(0, metrics[name] - gap);
-      pane.style.setProperty(property, `${value}px`);
-    }
+    const value = name === "picker" ? metrics[name] : Math.max(0, metrics[name] - gap);
+    pane.style.setProperty(property, `${value}px`);
+  }
+}
+
+function clearMetrics(pane: HTMLElement | null): void {
+  if (!pane) {
+    return;
+  }
+  for (const name of METRICS) {
+    pane.style.removeProperty(`--native-composer-${name}`);
   }
 }
 
@@ -171,7 +199,7 @@ export function useNativeComposer(options: NativeComposerOptions): {
   focusText: (text: string, caret: number) => void;
 } {
   const { draft, caret, picker } = options;
-  const capability = getPlatform().composer;
+  const capability = getOptionalPlatform()?.composer;
   const live = usePageLive();
   const native = useNativeComposerPlatform();
   const wanted = options.shown && live && native;
@@ -210,6 +238,8 @@ export function useNativeComposer(options: NativeComposerOptions): {
       return;
     }
     const host = options.host.current;
+    const pane = host?.closest<HTMLElement>("[data-panel]") ?? null;
+    const releaseSlot = claimNativeComposerSlot(capability, key, pane);
     // Native ids of files announced in `filesPending`, to the cards held for them.
     const reservedKeys = new Map<string, string>();
     const listening = capability.subscribe((event) => {
@@ -217,7 +247,7 @@ export function useNativeComposer(options: NativeComposerOptions): {
         return;
       }
       if (event.kind === "metrics") {
-        writeMetrics(host, event);
+        writeMetrics(host, pane, event);
       } else if (event.kind === "change") {
         shownText.current = event.text;
         latest.current.onChange(event.text, event.caret, event.composing);
@@ -254,7 +284,7 @@ export function useNativeComposer(options: NativeComposerOptions): {
             latest.current.onFailFile?.(reserved);
           }
         }
-      } else {
+      } else if (event.kind === "files") {
         const loose: File[] = [];
         for (const file of event.files) {
           const reserved = file.id === undefined ? undefined : reservedKeys.get(file.id);
@@ -273,10 +303,11 @@ export function useNativeComposer(options: NativeComposerOptions): {
       }
     });
     return () => {
-      void listening.then((remove) => remove());
-      writeMetrics(host, null);
+      void listening.then((remove) => {
+        remove();
+      });
       shownText.current = null;
-      void capability.remove(key).catch(() => {});
+      releaseSlot();
     };
   }, [capability, shown, key, options.host]);
 
@@ -305,6 +336,84 @@ export function useNativeComposer(options: NativeComposerOptions): {
       void capability.setText({ key, text, caret: nextCaret, focus: true }).catch(() => {});
     },
   };
+}
+
+export interface NativeJoinBarOptions {
+  host: RefObject<HTMLElement | null>;
+  shown: boolean;
+  draftKey: string;
+  label: string;
+  joining: boolean;
+  disabled: boolean;
+  onJoin: () => void;
+}
+
+/**
+ * Hands the non-member public-channel Join capsule to the native composer
+ * overlay for pane `draftKey`. Shares slot ownership with `useNativeComposer`
+ * so joining morphs the native capsule into the message composer in-place
+ * without dropping bottom clearance.
+ */
+export function useNativeJoinBar(options: NativeJoinBarOptions): void {
+  const capability = getOptionalPlatform()?.composer;
+  const live = usePageLive();
+  const native = useNativeComposerPlatform();
+  const wanted = options.shown && live && native && options.draftKey.length > 0;
+  const key = options.draftKey;
+  const frame = usePaneFrame(options.host, wanted);
+  const shown = wanted && frame !== undefined;
+  const state: ComposerState = {
+    key,
+    placeholder: "",
+    enabled: !options.disabled && !options.joining,
+    canSend: false,
+    sendLabel: "",
+    addLabel: "",
+    add: [],
+    accessoryHeight: 0,
+    join: {
+      label: options.label,
+      busy: options.joining,
+    },
+    frame: frame ?? undefined,
+  };
+  const latest = useRef(options);
+  latest.current = options;
+  const serialized = JSON.stringify(state);
+
+  useEffect(() => {
+    if (!shown || !capability) {
+      return;
+    }
+    const host = options.host.current;
+    const pane = host?.closest<HTMLElement>("[data-panel]") ?? null;
+    const releaseSlot = claimNativeComposerSlot(capability, key, pane);
+    const listening = capability.subscribe((event) => {
+      if (event.key !== key) {
+        return;
+      }
+      if (event.kind === "metrics") {
+        writeMetrics(host, pane, event);
+      } else if (event.kind === "join") {
+        if (!latest.current.disabled && !latest.current.joining) {
+          latest.current.onJoin();
+        }
+      }
+    });
+    return () => {
+      void listening.then((remove) => {
+        remove();
+      });
+      releaseSlot();
+    };
+  }, [capability, shown, key, options.host]);
+
+  useEffect(() => {
+    if (!shown || !capability) {
+      return;
+    }
+    void capability.sync(JSON.parse(serialized) as ComposerState).catch(() => {});
+  }, [capability, shown, serialized]);
 }
 
 function decodeFile(file: { name: string; type: string; base64: string }): File {
