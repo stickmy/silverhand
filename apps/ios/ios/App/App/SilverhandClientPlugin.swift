@@ -308,11 +308,23 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     }
   }
 
-  @MainActor private var navigationHost: SilverhandNavigationController? {
+  @MainActor var navigationHost: SilverhandNavigationController? {
+    if let webController = bridge?.viewController as? SilverhandViewController,
+      let owner = webController.ownerNavigationController
+    {
+      return owner
+    }
     var controller: UIViewController? = bridge?.viewController
     while let current = controller {
-      if let host = current as? SilverhandNavigationController { return host }
+      if let host = current as? SilverhandNavigationController {
+        return host
+      }
       controller = current.parent
+    }
+    if let windowRoot = bridge?.viewController?.view.window?.rootViewController
+      as? SilverhandNavigationController
+    {
+      return windowRoot
     }
     return nil
   }
@@ -864,6 +876,8 @@ final class PageWebView: WKWebView {
 }
 
 class SilverhandViewController: CAPBridgeViewController {
+  weak var ownerNavigationController: SilverhandNavigationController?
+
   private struct Fold: Equatable {
     let axis: String
     let start, end: CGFloat

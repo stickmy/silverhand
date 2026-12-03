@@ -78,6 +78,28 @@ export function NavigationProvider({
     },
     [guardListeners],
   );
+  useEffect(() => {
+    launch.consume();
+    store.activate();
+    const disconnect = connectAddress(
+      store,
+      {
+        read: () => window.location.hash.slice(1),
+        replace: (url) => window.history.replaceState(null, "", `#${url}`),
+        subscribe: (listener) => {
+          window.addEventListener("hashchange", listener);
+          return () => window.removeEventListener("hashchange", listener);
+        },
+      },
+      allowed,
+    );
+    return () => {
+      disconnect();
+      store.dispose();
+      window.history.replaceState(null, "", "#/chat");
+    };
+  }, [store, allowed, launch]);
+
   const run = useNativeNavigation(store, allowed, dark, subscribeGuards);
   const registerLeaveGuard = useCallback(
     (guard: () => boolean) => {
@@ -113,28 +135,6 @@ export function NavigationProvider({
     }),
     [store, run, registerLeaveGuard, snapshot],
   );
-
-  useEffect(() => {
-    launch.consume();
-    store.activate();
-    const disconnect = connectAddress(
-      store,
-      {
-        read: () => window.location.hash.slice(1),
-        replace: (url) => window.history.replaceState(null, "", `#${url}`),
-        subscribe: (listener) => {
-          window.addEventListener("hashchange", listener);
-          return () => window.removeEventListener("hashchange", listener);
-        },
-      },
-      allowed,
-    );
-    return () => {
-      disconnect();
-      store.dispose();
-      window.history.replaceState(null, "", "#/chat");
-    };
-  }, [store, allowed, launch]);
 
   const navigator = useMemo(
     () => ({

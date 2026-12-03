@@ -1,5 +1,6 @@
 import SilverhandNative
 import UIKit
+import WebKit
 import XCTest
 
 @testable import App
@@ -24,7 +25,7 @@ final class PageAccessoryTests: XCTestCase {
     let controller = SilverhandNavigationController(loadsWebContent: false)
     window.rootViewController = controller
     window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-    window.isHidden = false
+    window.makeKeyAndVisible()
     defer {
       window.isHidden = true
     }
@@ -158,7 +159,7 @@ final class PageAccessoryTests: XCTestCase {
     let controller = SilverhandNavigationController(loadsWebContent: false)
     window.rootViewController = controller
     window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-    window.isHidden = false
+    window.makeKeyAndVisible()
     defer {
       window.isHidden = true
     }
@@ -719,7 +720,7 @@ final class PageAccessoryTests: XCTestCase {
     let controller = SilverhandNavigationController(loadsWebContent: false)
     window.rootViewController = controller
     window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-    window.isHidden = false
+    window.makeKeyAndVisible()
     defer {
       window.isHidden = true
     }
@@ -758,6 +759,9 @@ final class PageAccessoryTests: XCTestCase {
     window.layoutIfNeeded()
 
     if controller.verticalBarEdge == nil {
+      if #available(iOS 18.0, *) {
+        XCTAssertFalse(controller.isTabBarHidden)
+      }
       // Inline root bar must NEVER publish expanded 2-row large-title height (~143pt).
       XCTAssertEqual(
         controller.lastPublishedBarBottom,
@@ -821,9 +825,18 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertEqual(stack.viewControllers.count, 1)
     if controller.verticalBarEdge == nil {
       XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, false)
+      if #available(iOS 18.0, *) {
+        XCTAssertFalse(controller.isTabBarHidden)
+      }
     }
     XCTAssertEqual(intents.last?["kind"] as? String, "popTo")
     XCTAssertEqual(intents.last?["target"] as? String, "p0")
+
+    let p0Slot = try XCTUnwrap(stack.topViewController as? PageSlotController)
+    // Snapshot stays in place across the native pop until JS echoes `syncNavigation`,
+    // preventing a mid-repaint flash on the home sidebar.
+    try await Task.sleep(nanoseconds: 50_000_000)
+    XCTAssertNotNil(p0Slot.webSnapshotView)
 
     controller.syncNavigation(
       NavigationSyncInput(
@@ -884,8 +897,547 @@ final class PageAccessoryTests: XCTestCase {
       XCTAssertGreaterThan(stack.navigationBar.frame.maxY, 80)
       let p2Slot = try XCTUnwrap(stack.topViewController as? PageSlotController)
       XCTAssertFalse(p2Slot.navigationItem.hidesBackButton)
-      XCTAssertNotNil(p2Slot.navigationItem.titleView)
+      let titleView = try XCTUnwrap(p2Slot.navigationItem.titleView)
+      XCTAssertTrue(titleView.isDescendant(of: stack.navigationBar))
       XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, true)
     }
+  }
+
+  func testDeferredReconcileOnPreviousTabDoesNotStealWebViewAfterTabSwitch() async throws {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    let controller = SilverhandNavigationController(loadsWebContent: false)
+    window.rootViewController = controller
+    window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+    }
+    window.layoutIfNeeded()
+
+    let makeBar = { (title: String, root: Bool) -> PageBarState in
+      PageBarState(
+        title: title,
+        subtitle: nil,
+        titleAction: nil,
+        largeTitle: root,
+        back: root ? nil : "Back",
+        actions: []
+      )
+    }
+
+    controller.setPageBar(makeBar("Chats", true), pageKey: "a0")
+    controller.setPageBar(makeBar("Thread", false), pageKey: "a2")
+    controller.setPageBar(makeBar("Activity", true), pageKey: "b0")
+
+    // 1. Mount Tab A (`chat`) root `a0`.
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-tab-race",
+        key: "k-a0",
+        page: "a0",
+        stack: ["a0"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: true,
+        dark: false
+      )
+    )
+    window.layoutIfNeeded()
+    try await Task.sleep(nanoseconds: 50_000_000)
+    let chatStack = try XCTUnwrap(controller.navigationStack(at: 0))
+    let activityStack = try XCTUnwrap(controller.navigationStack(at: 1))
+
+    // 2. Start an animated push on Tab A (`a0 -> a1` via staged readiness), then
+    // queue a second stack update (`a0 -> a1 -> a2`) while Tab A's transition is active.
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-tab-race",
+        key: "k-a1",
+        page: "a1",
+        stack: ["a0", "a1"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
+    )
+    controller.setPageBar(makeBar("Channel", false), pageKey: "a1")
+    XCTAssertNotNil(chatStack.transitionCoordinator)
+
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-tab-race",
+        key: "k-a2",
+        page: "a2",
+        stack: ["a0", "a1", "a2"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
+    )
+    XCTAssertTrue(controller.hasPendingDeferredReconcile(forTab: 0))
+
+    // 3. Before Tab A's push finishes, switch to Tab B (`activity` / `b0`).
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-tab-race",
+        key: "k-b0",
+        page: "b0",
+        stack: ["b0"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "activity",
+        blocked: false,
+        modalVersion: 0,
+        visible: true,
+        dark: false
+      )
+    )
+    XCTAssertEqual(controller.selectedIndex, 1)
+    XCTAssertEqual(controller.currentContentHostSlot?.pageId, "b0")
+
+    // 4. Let Tab A's transition completion run: Tab B must KEEP the shared content view!
+    try await Task.sleep(nanoseconds: 550_000_000)
+    try await waitForTransitions(in: chatStack)
+    try await waitForTransitions(in: activityStack)
+    window.layoutIfNeeded()
+
+    XCTAssertFalse(controller.hasPendingDeferredReconcile(forTab: 0))
+    XCTAssertEqual(controller.selectedIndex, 1)
+    XCTAssertEqual(controller.currentContentHostSlot?.pageId, "b0")
+
+    // 5. Switching back to Tab A restores JS's latest stack (`[a0, a1, a2]`) cleanly.
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-tab-race",
+        key: "k-a2",
+        page: "a2",
+        stack: ["a0", "a1", "a2"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
+    )
+    window.layoutIfNeeded()
+
+    let restoredChatSlots = try XCTUnwrap(chatStack.viewControllers as? [PageSlotController])
+    XCTAssertEqual(restoredChatSlots.map(\.pageId), ["a0", "a1", "a2"])
+    XCTAssertEqual(controller.currentContentHostSlot?.pageId, "a2")
+  }
+
+  func testCapacitorPluginBridgePreservesHomeBarsAndSecondChannelTitleCapsule() async throws {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    let controller = SilverhandNavigationController(loadsWebContent: true)
+    window.rootViewController = controller
+    window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+    }
+    window.layoutIfNeeded()
+
+    let webView = try XCTUnwrap(controller.content?.webView)
+    // Load an inert document on the Capacitor origin so Capacitor's `WKUserScript`
+    // (`window.Capacitor.nativePromise`) is active without `main.ts` racing test calls.
+    webView.stopLoading()
+    _ = webView.loadHTMLString(
+      "<!doctype html><html><body></body></html>",
+      baseURL: URL(string: "capacitor://localhost/")
+    )
+    for _ in 0..<80 {
+      let ready =
+        (try? await webView.evaluateJavaScript(
+          "typeof window.Capacitor?.nativePromise === 'function' && document.getElementById('root') === null"
+        )) as? Bool
+      if ready == true {
+        break
+      }
+      try await Task.sleep(nanoseconds: 25_000_000)
+    }
+    if controller.presentedViewController != nil {
+      controller.dismiss(animated: false)
+    }
+
+    let callPlugin = { (method: String, options: [String: Any]) async throws -> [String: Any] in
+      try await webView.callAsyncJavaScript(
+        "return await window.Capacitor.nativePromise('SilverhandClient', method, options)",
+        arguments: ["method": method, "options": options],
+        in: nil,
+        contentWorld: .page
+      ) as? [String: Any] ?? [:]
+    }
+
+    let stack = try XCTUnwrap(controller.selectedViewController as? UINavigationController)
+
+    // 1. Sync Chats root (`p0`) through the real JS Capacitor bridge.
+    _ = try await callPlugin(
+      "navigationSync",
+      [
+        "session": "s-bridge",
+        "key": "k0",
+        "page": "p0",
+        "stack": ["p0"],
+        "compact": true,
+        "leaveGuarded": false,
+        "tab": "chat",
+        "blocked": false,
+        "modalVersion": 0,
+        "visible": true,
+        "dark": false,
+      ]
+    )
+    _ = try await callPlugin(
+      "pageBar",
+      [
+        "pageKey": "p0",
+        "state": [
+          "title": "Chats",
+          "largeTitle": true,
+          "actions": [],
+        ],
+      ]
+    )
+    window.layoutIfNeeded()
+
+    XCTAssertEqual(stack.viewControllers.count, 1)
+    XCTAssertFalse(stack.isNavigationBarHidden)
+    if controller.verticalBarEdge == nil {
+      if #available(iOS 18.0, *) {
+        XCTAssertFalse(controller.isTabBarHidden)
+      }
+      XCTAssertEqual(stack.topViewController?.navigationItem.title, "Chats")
+    }
+
+    // 2. Entry #1 into Channel (`p0 -> p1`): `navigationSync` arrives BEFORE `pageBar`!
+    _ = try await callPlugin(
+      "navigationSync",
+      [
+        "session": "s-bridge",
+        "key": "k1",
+        "page": "p1",
+        "stack": ["p0", "p1"],
+        "compact": true,
+        "leaveGuarded": false,
+        "tab": "chat",
+        "blocked": false,
+        "modalVersion": 0,
+        "visible": false,
+        "dark": false,
+      ]
+    )
+    _ = try await callPlugin(
+      "pageBar",
+      [
+        "pageKey": "p1",
+        "state": [
+          "title": "general",
+          "subtitle": "#silverhand",
+          "titleAction": "Opens channel settings",
+          "titleIcon": ["glyph": ""],
+          "largeTitle": false,
+          "back": "Back",
+          "actions": [],
+        ],
+      ]
+    )
+    try await Task.sleep(nanoseconds: 80_000_000)
+    try await waitForTransitions(in: stack)
+    window.layoutIfNeeded()
+
+    XCTAssertEqual(stack.viewControllers.count, 2)
+    if controller.verticalBarEdge == nil {
+      let p1TitleView = try XCTUnwrap(stack.topViewController?.navigationItem.titleView)
+      XCTAssertTrue(p1TitleView.isDescendant(of: stack.navigationBar))
+    }
+
+    // 3. Pop back to Chats (`p1 -> p0`) and confirm `Chats` + Tab Bar remain visible.
+    _ = stack.popViewController(animated: true)
+    try await Task.sleep(nanoseconds: 80_000_000)
+    try await waitForTransitions(in: stack)
+    _ = try await callPlugin(
+      "navigationSync",
+      [
+        "session": "s-bridge",
+        "key": "k0",
+        "page": "p0",
+        "stack": ["p0"],
+        "compact": true,
+        "leaveGuarded": false,
+        "tab": "chat",
+        "blocked": false,
+        "modalVersion": 0,
+        "visible": true,
+        "dark": false,
+      ]
+    )
+    window.layoutIfNeeded()
+
+    XCTAssertEqual(stack.viewControllers.count, 1)
+    XCTAssertFalse(stack.isNavigationBarHidden)
+    if controller.verticalBarEdge == nil {
+      if #available(iOS 18.0, *) {
+        XCTAssertFalse(controller.isTabBarHidden)
+      }
+      XCTAssertEqual(stack.topViewController?.navigationItem.title, "Chats")
+    }
+
+    // 4. Entry #2 into Channel (`p0 -> p2`) using the real warm-cache order caught in LLDB:
+    //    (a) `pageBar(pageKey: "p2", nonEmpty)` arrives FIRST while stack is still `["p0"]`;
+    //    (b) `pageBar(pageKey: "p1", state: null)` + `composerRemove` run `pruneUnusedSlots()`
+    //        BEFORE `navigationSync` pushes `"p2"`;
+    //    (c) `navigationSync(stack: ["p0", "p2"])` arrives LAST with no second `pageBar("p2")`.
+    _ = try await callPlugin(
+      "pageBar",
+      [
+        "pageKey": "p2",
+        "state": [
+          "title": "general",
+          "subtitle": "#silverhand",
+          "titleAction": "Opens channel settings",
+          "titleIcon": ["glyph": ""],
+          "largeTitle": false,
+          "back": "Back",
+          "actions": [
+            [
+              [
+                "id": "search",
+                "label": "Search",
+                "icon": "magnifyingglass",
+              ],
+            ],
+          ],
+          "tabs": [
+            [
+              "id": "messages",
+              "label": "Messages",
+              "icon": "bubble.left",
+              "selected": true,
+            ],
+          ],
+        ],
+      ]
+    )
+    _ = try await callPlugin(
+      "pageBar",
+      [
+        "pageKey": "p1",
+      ]
+    )
+    _ = try await callPlugin(
+      "composerRemove",
+      [
+        "key": "p1::draft",
+      ]
+    )
+    XCTAssertFalse(controller.hasSlot(forPageId: "p1"))
+    XCTAssertTrue(controller.hasSlot(forPageId: "p2"))
+
+    _ = try await callPlugin(
+      "navigationSync",
+      [
+        "session": "s-bridge",
+        "key": "k2",
+        "page": "p2",
+        "stack": ["p0", "p2"],
+        "compact": true,
+        "leaveGuarded": false,
+        "tab": "chat",
+        "blocked": false,
+        "modalVersion": 0,
+        "visible": false,
+        "dark": false,
+      ]
+    )
+    try await Task.sleep(nanoseconds: 80_000_000)
+    try await waitForTransitions(in: stack)
+    window.layoutIfNeeded()
+
+    XCTAssertEqual(stack.viewControllers.count, 2)
+    XCTAssertFalse(stack.isNavigationBarHidden)
+    let p2Slot = try XCTUnwrap(stack.topViewController as? PageSlotController)
+    if controller.verticalBarEdge == nil {
+      let p2TitleView = try XCTUnwrap(p2Slot.navigationItem.titleView)
+      XCTAssertTrue(p2TitleView.isDescendant(of: stack.navigationBar))
+      if #available(iOS 16.0, *) {
+        XCTAssertFalse(p2Slot.navigationItem.trailingItemGroups.isEmpty)
+      }
+      XCTAssertTrue(p2Slot.pageBar.accessory.superview === p2Slot.view)
+      XCTAssertGreaterThan(p2Slot.pageBar.accessory.height, 0)
+    }
+  }
+
+  func testPreSyncedChannelBarSurvivesSlotPruneBindsTopScrollAndHoldsPopSnapshot() async throws {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    let controller = SilverhandNavigationController(loadsWebContent: false)
+    window.rootViewController = controller
+    window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+    }
+    window.layoutIfNeeded()
+
+    let stack = try XCTUnwrap(controller.selectedViewController as? UINavigationController)
+    let makePatch = { (key: String, rowIds: [String]) -> MessageStreamSync in
+      let rowsPayload = rowIds.map { id in
+        """
+        {"kind":"day_divider","id":"\(id)","label":"\(id)","v":"\(id)"}
+        """
+      }.joined(separator: ",")
+      let json = """
+      {
+        "key": "\(key)",
+        "base": 0,
+        "revision": 1,
+        "order": [\(rowIds.map { "\"\($0)\"" }.joined(separator: ","))],
+        "upserts": [\(rowsPayload)]
+      }
+      """
+      return try! JSONDecoder().decode(MessageStreamSync.self, from: Data(json.utf8))
+    }
+
+    // 1. Mount Chats root (`p0`).
+    controller.setPageBar(
+      PageBarState(
+        title: "Chats",
+        subtitle: nil,
+        titleAction: nil,
+        largeTitle: true,
+        back: nil,
+        actions: []
+      ),
+      pageKey: "p0"
+    )
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-prune-order",
+        key: "k0",
+        page: "p0",
+        stack: ["p0"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: true,
+        dark: false
+      )
+    )
+    window.layoutIfNeeded()
+    let p0Slot = controller.slot(forPageId: "p0")
+
+    // 2. Warm channel entry (`p2`): `setPageBar("p2")` arrives BEFORE `syncNavigation`,
+    // followed by `pruneUnusedSlots()` from `removeMessageStream("p1::conv")`.
+    controller.setPageBar(
+      PageBarState(
+        title: "general",
+        subtitle: "#silverhand",
+        titleAction: "Opens channel settings",
+        titleIcon: .glyph(""),
+        largeTitle: false,
+        back: "Back",
+        actions: [[BarAction(id: "search", label: "Search", icon: "magnifyingglass", selected: false, dot: false)]],
+        tabs: [
+          PageBarTab(
+            item: BarAction(id: "chat", label: "Chat", icon: "bubble.left", selected: true, dot: false),
+            closeLabel: nil
+          ),
+        ]
+      ),
+      pageKey: "p2"
+    )
+    controller.removeMessageStream(key: "p1::conv")
+    XCTAssertTrue(controller.hasSlot(forPageId: "p2"))
+
+    let streamKey = "p2::conv"
+    XCTAssertEqual(
+      controller.applyMessageStreamLayout(
+        MessageStreamLayoutState(key: streamKey, frame: nil, visible: true)
+      ),
+      0
+    )
+    XCTAssertTrue(controller.applyMessageStreamContent(makePatch(streamKey, ["m1"])))
+
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-prune-order",
+        key: "k2",
+        page: "p2",
+        stack: ["p0", "p2"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
+    )
+
+    let p2Slot = controller.slot(forPageId: "p2")
+    let streamView = try XCTUnwrap(controller.messageStreams[streamKey])
+    if #available(iOS 26.0, *) {
+      // Top scroll-edge glass is bound synchronously on `performPush` (0ms delay).
+      XCTAssertTrue(p2Slot.contentScrollView(for: .top) === streamView.collectionView)
+    }
+    try await Task.sleep(nanoseconds: 80_000_000)
+    try await waitForTransitions(in: stack)
+    window.layoutIfNeeded()
+
+    if controller.verticalBarEdge == nil {
+      let titleView = try XCTUnwrap(p2Slot.navigationItem.titleView)
+      XCTAssertTrue(titleView.isDescendant(of: stack.navigationBar))
+    }
+    XCTAssertNotNil(p0Slot.webSnapshotView)
+
+    // 3. Pop back to `p0` and echo `syncNavigation(["p0"])`: `webSnapshotView` must
+    // stay mounted past 150ms (covering WebKit's ~57ms layer commit) and clear after fade.
+    _ = stack.popViewController(animated: true)
+    try await Task.sleep(nanoseconds: 50_000_000)
+    try await waitForTransitions(in: stack)
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-prune-order",
+        key: "k0",
+        page: "p0",
+        stack: ["p0"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: true,
+        dark: false
+      )
+    )
+    try await Task.sleep(nanoseconds: 150_000_000)
+    XCTAssertNotNil(p0Slot.webSnapshotView)
+    XCTAssertEqual(p0Slot.webSnapshotView?.isUserInteractionEnabled, false)
+
+    try await Task.sleep(nanoseconds: 250_000_000)
+    XCTAssertNil(p0Slot.webSnapshotView)
   }
 }

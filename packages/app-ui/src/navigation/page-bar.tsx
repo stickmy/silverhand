@@ -98,6 +98,7 @@ export class PageBarHub {
       for (const existingKey of this.sentByPage.keys()) {
         if (!retained.has(existingKey)) {
           this.sentByPage.delete(existingKey);
+          void this.bar.sync(null, existingKey).catch(() => {});
         }
       }
       stack.forEach((pageKey, index) => {

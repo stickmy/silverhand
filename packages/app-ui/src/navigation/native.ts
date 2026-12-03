@@ -54,46 +54,50 @@ export function useNativeNavigation(
     [store],
   );
 
-  const sync = useCallback(async () => {
-    if (!native || !store.active) {
-      return;
-    }
-    const { location, tab, page, stack } = store.getSnapshot();
-    const { allowed: isAllowed, compact: isCompact, dark: isDark } = latestRef.current;
-    const result = await native
-      .sync({
-        session: store.session,
-        key: location.key,
-        page,
-        stack,
-        compact: isCompact,
-        leaveGuarded: !isAllowed(),
-        tab,
-        blocked: modalScope.blocked,
-        modalVersion: modalScope.version,
-        visible: isCompact && showsTabBar(location.pathname, location.search),
-        dark: isDark,
-      })
-      .catch(() => null);
-    if (store.active && result) {
-      document.documentElement.style.setProperty(
-        "--native-tab-bar-height",
-        `${result.tabBarHeight}px`,
-      );
-      syncedPageListeners.forEach((listener) => {
-        listener(page);
-      });
-    }
-  }, [store, native]);
+  const sync = useCallback(
+    async (isAlive?: () => boolean) => {
+      if (!native) {
+        return;
+      }
+      const { location, tab, page, stack } = store.getSnapshot();
+      const { allowed: isAllowed, compact: isCompact, dark: isDark } = latestRef.current;
+      const result = await native
+        .sync({
+          session: store.session,
+          key: location.key,
+          page,
+          stack,
+          compact: isCompact,
+          leaveGuarded: !isAllowed(),
+          tab,
+          blocked: modalScope.blocked,
+          modalVersion: modalScope.version,
+          visible: isCompact && showsTabBar(location.pathname, location.search),
+          dark: isDark,
+        })
+        .catch(() => null);
+      if ((isAlive ? isAlive() : store.active) && result) {
+        document.documentElement.style.setProperty(
+          "--native-tab-bar-height",
+          `${result.tabBarHeight}px`,
+        );
+        syncedPageListeners.forEach((listener) => {
+          listener(page);
+        });
+      }
+    },
+    [store, native],
+  );
 
   useEffect(() => {
     if (!native) {
       return;
     }
     let alive = true;
+    const checkAlive = () => alive;
     const syncIfAlive = () => {
       if (alive) {
-        void sync();
+        void sync(checkAlive);
       }
     };
     const offModal = modalScope.subscribe(syncIfAlive);
@@ -134,7 +138,11 @@ export function useNativeNavigation(
     if (!native) {
       return;
     }
-    void sync();
+    let alive = true;
+    void sync(() => alive);
+    return () => {
+      alive = false;
+    };
   }, [native, sync, compact, dark]);
 
   return run;

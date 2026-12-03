@@ -165,10 +165,22 @@ describe("PageBarHub", () => {
     expect(onRootAction).toHaveBeenCalledWith({ kind: "action", id: "compose", pageKey: "p-root" });
     expect(onChannelAction).not.toHaveBeenCalled();
 
+    // Popping `p-channel` off the stack clears its native slot bar (`sync(null, "p-channel")`).
+    calls.length = 0;
+    hub.claim(2, null);
+    hub.navigate({
+      canBack: false,
+      page: "p-root",
+      stack: ["p-root"],
+      keptPages: ["p-root"],
+      back: () => {},
+    });
+    hub.flush();
+    expect(calls).toEqual([{ pageKey: "p-channel", state: null }]);
+
     // Leaving stack mode (e.g. unfolding Duo) clears the compact bar cleanly.
     calls.length = 0;
     hub.claim(1, null);
-    hub.claim(2, null);
     hub.navigate({
       canBack: true,
       page: "p-channel",

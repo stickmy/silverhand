@@ -202,8 +202,6 @@ final class PageBar {
       return
     }
     drawn = next
-    item.titleView = nil
-    item.title = nil
     item.leftBarButtonItems = nil
     item.rightBarButtonItems = nil
     if #available(iOS 16.0, *) {
@@ -249,6 +247,8 @@ final class PageBar {
     }
 
     if vertical, #available(iOS 27.1, *) {
+      item.titleView = nil
+      item.title = nil
       item.hidesBackButton = true
       let groups = (backItem.map { [[$0]] } ?? []) + actions
       for groupItem in groups.joined() {
@@ -291,13 +291,19 @@ final class PageBar {
       item.rightBarButtonItems = trailing.flatMap { $0 }.reversed()
     }
     if state.titleAction != nil {
+      item.title = nil
       style(titleButton, for: state, alignment: .center, enabled: enabled)
       // At its own size, so the bar centres it as it does a plain title.
       titleButton.sizeToFit()
-      item.titleView = titleButton
+      if item.titleView !== titleButton {
+        item.titleView = titleButton
+      }
     } else {
+      item.titleView = nil
       item.title = state.title
-      if #available(iOS 26.0, *) { item.subtitle = state.subtitle }
+      if #available(iOS 26.0, *) {
+        item.subtitle = state.subtitle
+      }
     }
     updateTabs(state: state, vertical: false, enabled: enabled)
   }

@@ -155,6 +155,7 @@ async function resolvePageBarAsync(state: PageBarState): Promise<PageBarState> {
 /** The compact page header, drawn as the system navigation bar. */
 export function createIOSPageBar(bridge: NativeBridge): NonNullable<ClientPlatform["pageBar"]> {
   const versions = new Map<string, number>();
+  let nextVersion = 0;
 
   const payload = (state: PageBarState | null, pageKey?: string) => {
     if (pageKey !== undefined) {
@@ -169,7 +170,7 @@ export function createIOSPageBar(bridge: NativeBridge): NonNullable<ClientPlatfo
       if (pageKey === undefined && !state) {
         versions.clear();
       }
-      const current = (versions.get(slot) ?? 0) + 1;
+      const current = ++nextVersion;
       versions.set(slot, current);
       if (!state) {
         await bridge.pageBar(payload(null, pageKey));

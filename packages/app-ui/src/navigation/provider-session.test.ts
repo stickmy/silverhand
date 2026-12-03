@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ effects: [] as Array<() => void | (() => void)> }));
+const h = vi.hoisted(() => ({
+  effects: [] as Array<() => void | (() => void)>,
+  platform: {} as Record<string, unknown>,
+}));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (init: unknown) => [typeof init === "function" ? init() : init, vi.fn()],
@@ -11,11 +14,14 @@ vi.mock("react", async (original) => ({
   useSyncExternalStore: (_subscribe: unknown, get: () => unknown) => get(),
 }));
 vi.mock("./layout", () => ({ useCompactLayout: () => true }));
-vi.mock("@/platform", () => ({ getPlatform: () => ({}) }));
+vi.mock("@/platform", () => ({ getPlatform: () => h.platform }));
 import { NavigationLaunch } from "./launch";
 import { NavigationProvider } from "./provider";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  h.platform = {};
+  vi.unstubAllGlobals();
+});
 function mountWindow(hash: string) {
   const location = { hash };
   vi.stubGlobal("window", {
@@ -33,7 +39,21 @@ function mountWindow(hash: string) {
 function render(launch: NavigationLaunch) {
   h.effects = [];
   const tree = NavigationProvider({ children: null, launch });
-  return { location: tree.props.children.props.children.props.location, setup: h.effects.at(-1)! };
+  const effects = [...h.effects];
+  return {
+    driver: tree.props.value,
+    location: tree.props.children.props.children.props.location,
+    setup: () => {
+      const cleanups = effects.map((effect) => effect());
+      return () => {
+        for (const cleanup of cleanups) {
+          if (typeof cleanup === "function") {
+            cleanup();
+          }
+        }
+      };
+    },
+  };
 }
 it("new authentication cannot read the previous domain's hash before its cleanup", () => {
   const address = mountWindow("#/chat/d/private-old?settings=private-old");
@@ -78,6 +98,63 @@ it("profile setup and abandoned renders do not consume the first launch target",
   render(launch);
   const committed = render(launch);
   expect(committed.location.pathname).toBe("/chat/d/first");
-  committed.setup()!();
+  committed.setup()();
   expect(launch.initialUrl).toBe("/chat");
+});
+
+it("re-syncs native navigation after StrictMode effect cleanup and replay", async () => {
+  mountWindow("#/chat");
+  vi.stubGlobal("document", {
+    documentElement: {
+      style: {
+        setProperty: vi.fn(),
+        removeProperty: vi.fn(),
+      },
+    },
+  });
+  const events: string[] = [];
+  const syncPayloads: Array<{ session: string; visible: boolean; stack?: readonly string[] }> = [];
+  h.platform = {
+    navigation: {
+      ownsPageStack: true,
+      sync: vi.fn(
+        async (payload: { session: string; visible: boolean; stack?: readonly string[] }) => {
+          events.push("sync");
+          syncPayloads.push(payload);
+          return { tabBarHeight: 80 };
+        },
+      ),
+      reset: vi.fn(async () => {
+        events.push("reset");
+      }),
+      subscribe: vi.fn(async () => vi.fn()),
+    },
+  };
+
+  const mounted = render(new NavigationLaunch("/chat"));
+  const firstCleanup = mounted.setup();
+  await vi.waitFor(() => {
+    expect(events).toEqual(["sync"]);
+  });
+
+  // StrictMode unmounts effects (`store.dispose()` + `native.reset(session)`) and replays them in order.
+  firstCleanup();
+  expect(events).toEqual(["sync", "reset"]);
+
+  const replayCleanup = mounted.setup();
+  await vi.waitFor(() => {
+    expect(events).toEqual(["sync", "reset", "sync"]);
+  });
+  expect(syncPayloads.at(-1)?.visible).toBe(true);
+  expect(syncPayloads.at(-1)?.stack).toHaveLength(1);
+
+  mounted.driver.go("/chat/d/conv-1");
+  await vi.waitFor(() => {
+    expect(events).toEqual(["sync", "reset", "sync", "sync"]);
+  });
+  expect(syncPayloads.at(-1)?.visible).toBe(false);
+  expect(syncPayloads.at(-1)?.stack).toHaveLength(2);
+
+  replayCleanup();
+  expect(events).toEqual(["sync", "reset", "sync", "sync", "reset"]);
 });

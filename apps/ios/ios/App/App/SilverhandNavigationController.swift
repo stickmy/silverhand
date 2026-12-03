@@ -47,7 +47,10 @@ final class SilverhandNavigationController:
   UINavigationControllerDelegate,
   UIGestureRecognizerDelegate
 {
-  private static let pushStageCeilingSeconds: TimeInterval = 0.12
+  private static let pushStageCeilingSeconds: TimeInterval = 0.035
+  private static let snapshotHandoffDelaySeconds: TimeInterval = 0.22
+  private static let snapshotHandoffFadeSeconds: TimeInterval = 0.10
+  private static let nativePopSnapshotFallbackSeconds: TimeInterval = 0.50
 
   private struct StagedPush {
     let tabIndex: Int
@@ -99,7 +102,6 @@ final class SilverhandNavigationController:
   private var modalVersion = 0
   private var blocked = false
   private var requestedVisible = false
-  private var appliedTabBarHidden: Bool?
   private var isReconcilingStack = false
   private var stagedPush: StagedPush?
   private(set) var lastPublishedBarBottom: CGFloat = 0
@@ -130,6 +132,14 @@ final class SilverhandNavigationController:
     fatalError("init(coder:) is not supported")
   }
 
+  var currentContentHostSlot: PageSlotController? {
+    contentHostSlot
+  }
+
+  func hasPendingDeferredReconcile(forTab tabIndex: Int) -> Bool {
+    deferredReconcileTabs.contains(tabIndex)
+  }
+
   private var activeContentView: UIView {
     if let content {
       return content.view
@@ -139,6 +149,7 @@ final class SilverhandNavigationController:
 
   override func viewDidLoad() {
     super.viewDidLoad()
+    content?.ownerNavigationController = self
     delegate = self
     pageBar.onEvent = { [weak self] event in
       self?.onPageBarEvent?(event)
@@ -271,6 +282,10 @@ final class SilverhandNavigationController:
     return created
   }
 
+  func hasSlot(forPageId pageId: String) -> Bool {
+    existingSlot(forPageId: pageId) != nil
+  }
+
   private func existingSlot(forPageId pageId: String) -> PageSlotController? {
     guard !pageId.isEmpty else {
       return topSlot(in: selectedIndex)
@@ -314,6 +329,9 @@ final class SilverhandNavigationController:
           continue
         }
         if stagedPush?.targetSlot === candidate {
+          continue
+        }
+        if candidate.pageBar.state != nil {
           continue
         }
         if hasMountedOverlays(in: candidate) {
@@ -423,6 +441,9 @@ final class SilverhandNavigationController:
       }
     }
     applyBars()
+    if state == nil {
+      pruneUnusedSlots()
+    }
     if let updatedSlot,
       let stack = selectedViewController as? UINavigationController,
       let coordinator = stack.transitionCoordinator,
@@ -732,13 +753,11 @@ final class SilverhandNavigationController:
   }
 
   private func hideBar(_ hidden: Bool, animated: Bool) {
-    if appliedTabBarHidden == hidden {
-      return
-    }
-    appliedTabBarHidden = hidden
     if #available(iOS 18.0, *) {
-      setTabBarHidden(hidden, animated: animated)
-    } else {
+      if isTabBarHidden != hidden {
+        setTabBarHidden(hidden, animated: animated)
+      }
+    } else if tabBar.isHidden != hidden {
       tabBar.isHidden = hidden
     }
   }
@@ -803,7 +822,10 @@ final class SilverhandNavigationController:
   // MARK: - Shared Navigation Sync & Stack Reconciliation
 
   func sync(_ call: CAPPluginCall) -> CGFloat {
-    let rawStack = (call.getArray("stack") as? [String]) ?? []
+    let rawStack =
+      call.getArray("stack", String.self)
+      ?? call.getArray("stack")?.compactMap { $0 as? String }
+      ?? []
     let input = NavigationSyncInput(
       session: call.getString("session") ?? "",
       key: call.getString("key") ?? "",
@@ -940,36 +962,42 @@ final class SilverhandNavigationController:
 
     if let staged = stagedPush {
       if staged.tabIndex == tabIndex && staged.desiredIds == normalizedIds && compactLayout {
-        attachContent(to: staged.targetSlot)
         checkStagedPushReadiness()
         return
       }
       cancelStagedPush()
     }
 
+    let isSelectedTab = tabIndex == selectedIndex
     let currentSlots = (stack.viewControllers as? [PageSlotController]) ?? []
     if currentSlots.count == desiredSlots.count && zip(currentSlots, desiredSlots).allSatisfy({ $0 === $1 }) {
       recordCommittedStack(in: stack, tabIndex: tabIndex)
-      if let top = desiredSlots.last {
+      if isSelectedTab, let top = desiredSlots.last {
         attachContent(to: top)
         if top.webSnapshotView != nil {
-          top.clearWebSnapshot(afterDelay: 0.035)
+          top.clearWebSnapshot(
+            afterDelay: Self.snapshotHandoffDelaySeconds,
+            fadeDuration: Self.snapshotHandoffFadeSeconds
+          )
         }
       }
       return
     }
 
     if let coordinator = stack.transitionCoordinator {
-      scheduleDeferredReconcile(
-        forTab: tabIndex,
-        on: stack,
-        coordinator: coordinator
-      )
+      if isSelectedTab {
+        scheduleDeferredReconcile(
+          forTab: tabIndex,
+          on: stack,
+          coordinator: coordinator
+        )
+      }
       return
     }
 
     let canAnimateWithinTab =
       compactLayout
+      && isSelectedTab
       && tabIndex == previousTab
       && view.window != nil
       && !UIAccessibility.isReduceMotionEnabled
@@ -980,14 +1008,18 @@ final class SilverhandNavigationController:
       && zip(currentSlots, desiredSlots.dropLast()).allSatisfy({ $0 === $1 })
     if canAnimateWithinTab, isSinglePush, let outgoing = currentSlots.last, let incoming = desiredSlots.last {
       if contentHostSlot === outgoing && !hasVisibleScreenStream(in: outgoing) {
-        outgoing.captureWebSnapshot(from: activeContentView)
+        if outgoing.hasPendingSnapshotHandoff {
+          outgoing.cancelSnapshotCleanup()
+        } else {
+          outgoing.captureWebSnapshot(from: activeContentView)
+        }
+        restackOverlays(in: outgoing)
       }
       incoming.clearWebSnapshot()
       let bounds = navigationViewBounds(for: tabIndex)
       if bounds.width > 0 && bounds.height > 0 {
         incoming.view.frame = bounds
       }
-      attachContent(to: incoming)
       applySlotBars(incoming, stackIndex: desiredSlots.count - 1, in: stack)
       incoming.view.layoutIfNeeded()
 
@@ -1014,7 +1046,10 @@ final class SilverhandNavigationController:
         leaving.captureWebSnapshot(from: activeContentView)
       }
       attachContent(to: landing)
-      landing.clearWebSnapshot(afterDelay: 0.05)
+      landing.clearWebSnapshot(
+        afterDelay: Self.snapshotHandoffDelaySeconds,
+        fadeDuration: Self.snapshotHandoffFadeSeconds
+      )
       isReconcilingStack = true
       stack.popToViewController(landing, animated: true)
       recordCommittedStack(in: stack, tabIndex: tabIndex)
@@ -1035,7 +1070,7 @@ final class SilverhandNavigationController:
     {
       currentHost.captureWebSnapshot(from: activeContentView)
     }
-    if let targetHost = desiredSlots.last {
+    if isSelectedTab, let targetHost = desiredSlots.last {
       targetHost.clearWebSnapshot()
       attachContent(to: targetHost)
     }
@@ -1087,6 +1122,9 @@ final class SilverhandNavigationController:
         return
       }
       self.deferredReconcileTabs.remove(tabIndex)
+      guard tabIndex == self.selectedIndex else {
+        return
+      }
       let desiredIds = self.tabStackIds[tabIndex]
       let targetPage = desiredIds.last ?? self.activePageId
       self.reconcileStack(
@@ -1125,7 +1163,6 @@ final class SilverhandNavigationController:
       else {
         return
       }
-      slot.pageBar.invalidate()
       self.applyBars()
       stack.navigationBar.setNeedsLayout()
       stack.navigationBar.layoutIfNeeded()
@@ -1145,7 +1182,9 @@ final class SilverhandNavigationController:
         return
       }
       self.stagedPush = nil
-      guard let currentStack = self.navigationStack(at: staged.tabIndex) else {
+      guard staged.tabIndex == self.selectedIndex,
+        let currentStack = self.navigationStack(at: staged.tabIndex)
+      else {
         return
       }
       self.performPush(targetSlot, tabIndex: staged.tabIndex, on: currentStack)
@@ -1164,6 +1203,10 @@ final class SilverhandNavigationController:
 
   private func checkStagedPushReadiness() {
     guard let staged = stagedPush else {
+      return
+    }
+    guard staged.tabIndex == selectedIndex else {
+      cancelStagedPush()
       return
     }
     guard isSlotReadyForPush(staged.targetSlot) else {
@@ -1197,6 +1240,20 @@ final class SilverhandNavigationController:
         coordinator: coordinator
       )
       return
+    }
+    if tabIndex == selectedIndex {
+      attachContent(to: slot)
+    }
+    applySlotBars(slot, stackIndex: stack.viewControllers.count, in: stack)
+    slot.view.layoutIfNeeded()
+    if #available(iOS 26.0, *), tabIndex == selectedIndex {
+      let slotShowsTabBar: Bool
+      if compactLayout && verticalBarEdge == nil {
+        slotShowsTabBar = slot.hasRecordedTabBarVisibility ? slot.showsTabBar : false
+      } else {
+        slotShowsTabBar = visible
+      }
+      bindContentScroll(for: slot, currentTabBarVisible: slotShowsTabBar && !blocked)
     }
     isReconcilingStack = true
     stack.pushViewController(slot, animated: true)
@@ -1234,9 +1291,6 @@ final class SilverhandNavigationController:
     }
 
     attachContent(to: landedSlot)
-    if landedSlot.webSnapshotView != nil {
-      landedSlot.clearWebSnapshot(afterDelay: 0.035)
-    }
 
     let currentIds = navigationController.viewControllers.compactMap { controller -> String? in
       guard let slot = controller as? PageSlotController, !slot.pageId.isEmpty else {
@@ -1249,6 +1303,20 @@ final class SilverhandNavigationController:
       !currentIds.isEmpty
       && currentIds.count < committedIds.count
       && Array(committedIds.prefix(currentIds.count)) == currentIds
+
+    if landedSlot.webSnapshotView != nil {
+      // On a native pop, keep `webSnapshotView` covering the reattached WebView
+      // until JS commits `popTo`, echoes `syncNavigation`, and WebKit finishes
+      // committing its reparented layer tree (~60-150ms), avoiding a post-pop
+      // blank flash while allowing touches straight through (`isUserInteractionEnabled == false`).
+      let fallbackDelay: TimeInterval = isNativePop
+        ? Self.nativePopSnapshotFallbackSeconds
+        : Self.snapshotHandoffDelaySeconds
+      landedSlot.clearWebSnapshot(
+        afterDelay: fallbackDelay,
+        fadeDuration: Self.snapshotHandoffFadeSeconds
+      )
+    }
 
     if !isReconcilingStack,
       compactLayout,
@@ -1304,36 +1372,47 @@ final class SilverhandNavigationController:
     tabBarMinimizeBehavior = currentTabBarVisible ? .onScrollDown : .never
 
     let host = topSlot(in: selectedIndex)
+    if let host {
+      bindContentScroll(for: host, currentTabBarVisible: currentTabBarVisible)
+    }
     for delay in [0.05, 0.6] {
       DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
         guard let self,
           let host,
-          host === self.topSlot(in: self.selectedIndex),
-          let root = self.content?.webView?.scrollView
+          host === self.topSlot(in: self.selectedIndex)
         else {
           return
         }
-        let activeStream = self.messageStreams.values.first { stream in
-          stream.superview === host.view
-            && stream.layoutFrame == nil
-            && stream.streamVisible
-            && !stream.isHidden
-        }
-        let scroller: UIScrollView? = activeStream?.collectionView ?? self.mainScroller(in: root)
-        host.setContentScrollView(currentTabBarVisible ? scroller : nil, for: .bottom)
-
-        let slotBarState = host.effectiveBarState(fallback: self.pageBar.state)
-        let hasPageBar = self.titlebar.state == nil && slotBarState != nil
-        let clearTopEdge =
-          self.titlebar.state != nil
-          || slotBarState.map { $0.backdrop || ($0.largeTitle && $0.back == nil) } ?? false
-        host.setContentScrollView(hasPageBar ? scroller : nil, for: .top)
-        for targetView in [root, scroller].compactMap({ $0 }) {
-          targetView.topEdgeEffect.isHidden = clearTopEdge
-        }
-        host.activePageBar(fallback: self.pageBar).accessory.observe(hasPageBar ? scroller : nil)
+        self.bindContentScroll(for: host, currentTabBarVisible: currentTabBarVisible)
       }
     }
+  }
+
+  @available(iOS 26.0, *)
+  private func bindContentScroll(
+    for host: PageSlotController,
+    currentTabBarVisible: Bool
+  ) {
+    let root = content?.webView?.scrollView
+    let activeStream = messageStreams.values.first { stream in
+      stream.superview === host.view
+        && stream.layoutFrame == nil
+        && stream.streamVisible
+        && !stream.isHidden
+    }
+    let scroller: UIScrollView? = activeStream?.collectionView ?? root.flatMap(mainScroller(in:))
+    host.setContentScrollView(currentTabBarVisible ? scroller : nil, for: .bottom)
+
+    let slotBarState = host.effectiveBarState(fallback: pageBar.state)
+    let hasPageBar = titlebar.state == nil && slotBarState != nil
+    let clearTopEdge =
+      titlebar.state != nil
+      || slotBarState.map { $0.backdrop || ($0.largeTitle && $0.back == nil) } ?? false
+    host.setContentScrollView(hasPageBar ? scroller : nil, for: .top)
+    for targetView in [root, scroller].compactMap({ $0 }) {
+      targetView.topEdgeEffect.isHidden = clearTopEdge
+    }
+    host.activePageBar(fallback: pageBar).accessory.observe(hasPageBar ? scroller : nil)
   }
 
   private func mainScroller(in root: UIScrollView) -> UIScrollView? {
