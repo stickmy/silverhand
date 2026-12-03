@@ -1,6 +1,6 @@
 import { channelGateFor } from "@/features/channels/membership";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DirectPairListItem } from "@silverhand/shared";
+import type { DirectPairListItem, ListFavoritesDto } from "@silverhand/shared";
 import type { ChannelListItem, WorkspaceListItem } from "@/features/workspaces/hooks";
 import type { ConversationIdentityResolution } from "@/features/conversations/conversation-identity";
 import type { PaneJumpModel, PaneReadModel } from "./conversation-shell-models";
@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   loading: false,
   pairRows: [] as DirectPairListItem[] | undefined,
   pairError: false,
+  favorites: undefined as ListFavoritesDto | undefined,
   deferred: undefined as string | null | undefined,
   side: null as ConversationIdentityResolution | null,
   reads: vi.fn(),
@@ -86,6 +87,9 @@ vi.mock("@/router", async (original) => ({
     openTask: h.openTask,
     openThread: h.openThread,
   }),
+}));
+vi.mock("@/features/workspaces/favorites", () => ({
+  useCachedFavoritesSnapshot: () => h.favorites,
 }));
 vi.mock("@/features/workspaces/hooks", () => ({
   useWorkspaces: () => ({ data: h.workspaces }),
@@ -213,6 +217,7 @@ beforeEach(() => {
   h.loading = false;
   h.pairRows = [];
   h.pairError = false;
+  h.favorites = undefined;
   h.deferred = undefined;
   h.side = null;
   h.slots = [];
@@ -271,6 +276,56 @@ describe("conversation authority read model", () => {
       expect(model.primaryPointer).toBeNull();
     },
   );
+  it("seeds primaryPaneDescriptor from cached favorites on cold workspace switch while keeping membership fail-closed", () => {
+    h.active = [];
+    h.loading = true;
+    h.fetching = true;
+    h.route.workspaceId = "w";
+    h.route.channelId = "c-starred";
+    h.favorites = {
+      items: [
+        {
+          roster_policy: "open",
+          favorite_key: "conversation:c-starred",
+          entity_id: "c-starred",
+          workspace_id: "w",
+          title: "task 排查",
+          parent_title: "silverhand",
+          starred_at: 1,
+          created_at: 1,
+          unread_count: 0,
+          visibility: "public",
+        },
+      ],
+      viewer_sort: { list_key: "favorites", modes: {}, entries: [] },
+    };
+
+    const coldModel = useConversationReadModel();
+    expect(coldModel.primaryPaneDescriptor).toEqual({
+      id: "c-starred",
+      title: "task 排查",
+      placement_kind: "workspace",
+      roster_policy: "open",
+      closed_at: null,
+      archived_at: null,
+      workspace_id: "w",
+    });
+    expect(coldModel.parentChannelMembership).toBe("unknown");
+    expect(coldModel.parentMembership.gate.showComposer).toBe(false);
+    expect(coldModel.parentMembership.gate.showJoin).toBe(false);
+    expect(h.detail).toHaveBeenCalledWith("c-starred", true);
+
+    // Authoritative workspace channel list overrides the seed once loaded.
+    h.cursor = 0;
+    h.active = [{ ...channel("c-starred"), title: "task 排查 (synced)", is_member: true }];
+    h.loading = false;
+    h.fetching = false;
+    const warmModel = useConversationReadModel();
+    expect(warmModel.primaryPaneDescriptor?.title).toBe("task 排查 (synced)");
+    expect(warmModel.primaryPaneDescriptor?.is_member).toBe(true);
+    expect(warmModel.parentChannelMembership).toBe("member");
+    expect(warmModel.parentMembership.gate.showComposer).toBe(true);
+  });
 });
 
 describe("pane coordination", () => {

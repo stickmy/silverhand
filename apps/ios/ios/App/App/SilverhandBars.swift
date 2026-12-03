@@ -22,26 +22,167 @@ struct BarAction: Equatable {
   var primary = false
 }
 
-/// Web glyphs as template images, decoded once.
+/// Native template glyphs resolved synchronously from semantic icon names or SF Symbols.
 @MainActor
 enum BarGlyphs {
   private static var images: [String: UIImage] = [:]
 
-  /// The glyph at `size` points; the page sends it at 20.
-  static func image(_ base64: String, size: CGFloat = 20) -> UIImage? {
-    let key = "\(size):\(base64)"
-    if let cached = images[key] { return cached }
-    guard let data = Data(base64Encoded: base64), var image = UIImage(data: data, scale: 3) else {
+  private static let symbolNames: [String: String] = [
+    "hash": "number",
+    "more": "ellipsis",
+    "more-vertical": "ellipsis",
+    "search": "magnifyingglass",
+    "plus": "plus",
+    "filter": "line.3.horizontal.decrease",
+    "filters": "slider.horizontal.3",
+    "bookmark": "bookmark",
+    "bookmark-filled": "bookmark.fill",
+    "bookmark-remove": "bookmark.slash",
+    "archive": "archivebox",
+    "archive-filled": "archivebox.fill",
+    "unarchive": "tray.and.arrow.up",
+    "thread": "text.bubble",
+    "attachment": "doc.text",
+    "attach-file": "doc.badge.plus",
+    "file": "doc",
+    "document": "doc.text",
+    "chats": "ellipsis.bubble",
+    "message": "bubble.left",
+    "message-result": "bubble.left",
+    "direct-message": "bubble.left.and.bubble.right",
+    "task": "checklist",
+    "activity": "waveform.path.ecg",
+    "close": "xmark",
+    "camera": "camera",
+    "image": "photo",
+    "mention": "at",
+    "bot": "cpu",
+    "user": "person",
+    "members": "person.2",
+    "add-member": "person.badge.plus",
+    "remove-member": "person.badge.minus",
+    "profile-edit": "person.crop.circle.badge.pencil",
+    "profile-card": "person.text.rectangle",
+    "bell": "bell",
+    "bell-off": "bell.slash",
+    "bell-ring": "bell.badge",
+    "bell-plus": "bell.badge",
+    "arrow-up-right": "arrow.up.right",
+    "open-external": "arrow.up.right.square",
+    "download": "arrow.down.to.line",
+    "upload": "arrow.up.to.line",
+    "power": "power",
+    "delete": "trash",
+    "check": "checkmark",
+    "check-all": "checkmark.circle",
+    "success": "checkmark.circle",
+    "copy": "doc.on.doc",
+    "copy-markdown": "doc.on.clipboard",
+    "quote": "text.quote",
+    "quote-selection": "text.quote",
+    "select-text": "selection.pin.in.out",
+    "edit": "pencil",
+    "created-by": "pencil.line",
+    "undo": "arrow.uturn.backward",
+    "retry": "arrow.clockwise",
+    "reload": "arrow.counterclockwise",
+    "refresh": "arrow.clockwise",
+    "repeat": "repeat",
+    "share": "square.and.arrow.up",
+    "share-link": "square.and.arrow.up",
+    "save": "square.and.arrow.down",
+    "add-reaction": "face.smiling",
+    "link": "link",
+    "unlink": "link",
+    "info": "info.circle",
+    "warning": "exclamationmark.triangle",
+    "error": "exclamationmark.circle",
+    "cancelled": "nosign",
+    "failed": "xmark.circle",
+    "folder": "folder",
+    "folder-open": "folder.fill",
+    "folder-edit": "folder.badge.gearshape",
+    "settings": "gearshape",
+    "general-settings": "slider.horizontal.3",
+    "computer": "desktopcomputer",
+    "server": "server.rack",
+    "terminal": "terminal",
+    "code": "chevron.left.forwardslash.chevron.right",
+    "code-font": "chevron.left.forwardslash.chevron.right",
+    "globe": "globe",
+    "language": "character.bubble",
+    "lock": "lock",
+    "unlock": "lock.open",
+    "leave": "rectangle.portrait.and.arrow.right",
+    "join": "arrow.right.to.line",
+    "star": "star",
+    "sidebar-open": "sidebar.left",
+    "sidebar-close": "sidebar.left",
+    "clock": "clock",
+    "history": "clock.arrow.circlepath",
+    "timer": "timer",
+    "scheduled": "calendar.badge.clock",
+    "alarm": "alarm",
+    "play": "play",
+    "view": "eye",
+    "view-off": "eye.slash",
+    "sort": "arrow.up.arrow.down",
+    "layers": "square.3.layers.3d",
+    "cpu": "cpu",
+    "tool": "wrench.and.screwdriver",
+    "thinking": "brain",
+    "spawned": "leaf",
+    "waiting": "hourglass",
+    "offline": "wifi.slash",
+    "disconnected": "cable.connector.slash",
+    "expand": "arrow.up.left.and.arrow.down.right",
+    "collapse": "arrow.down.right.and.arrow.up.left",
+    "enter": "return",
+    "clear": "eraser",
+  ]
+
+  /// Resolves `identifier` synchronously at `size` points as a template image.
+  static func image(_ identifier: String, size: CGFloat = 20) -> UIImage? {
+    guard !identifier.isEmpty else {
       return nil
     }
-    if size != 20 {
-      let bounds = CGRect(x: 0, y: 0, width: size, height: size)
-      image = UIGraphicsImageRenderer(bounds: bounds).image { _ in image.draw(in: bounds) }
+    let key = "\(size):\(identifier)"
+    if let cached = images[key] {
+      return cached
     }
-    image = image.withRenderingMode(.alwaysTemplate)
-    if images.count > 96 { images.removeAll() }
+
+    let resolvedSymbol = symbolNames[identifier] ?? identifier
+    let pointSize = round(size * 0.85 * 2) / 2
+    let symbolConfig = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+    if let symbolImage = UIImage(systemName: resolvedSymbol, withConfiguration: symbolConfig) {
+      let templated = symbolImage.withRenderingMode(.alwaysTemplate)
+      cache(templated, forKey: key)
+      return templated
+    }
+
+    if identifier.count > 40,
+      let data = Data(base64Encoded: identifier),
+      var decoded = UIImage(data: data, scale: 3)
+    {
+      if size != 20 {
+        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        decoded = UIGraphicsImageRenderer(bounds: bounds).image { _ in
+          decoded.draw(in: bounds)
+        }
+      }
+      let templated = decoded.withRenderingMode(.alwaysTemplate)
+      cache(templated, forKey: key)
+      return templated
+    }
+
+    return nil
+  }
+
+  private static func cache(_ image: UIImage, forKey key: String) {
+    if images.count > 128 {
+      images.removeAll()
+    }
     images[key] = image
-    return image
   }
 
   static func item(for action: BarAction, onTap: @escaping (String) -> Void) -> UIBarButtonItem {
@@ -281,7 +422,7 @@ final class PageBar {
       }
       item.verticalBarCompressionBehavior = .prefersTabBar
       item.trailingItemGroups = BarGlyphs.groups(groups)
-      if state.titleAction != nil {
+      if state.titleAction != nil || state.titleIcon != nil {
         style(titleButton, for: state, alignment: .leading, enabled: enabled)
       }
       updateTabs(state: state, vertical: true, enabled: enabled)
@@ -315,7 +456,7 @@ final class PageBar {
     } else {
       item.rightBarButtonItems = trailing.flatMap { $0 }.reversed()
     }
-    if state.titleAction != nil {
+    if state.titleAction != nil || state.titleIcon != nil {
       item.title = nil
       style(titleButton, for: state, alignment: .center, enabled: enabled)
       // At its own size, so the bar centres it as it does a plain title.
@@ -361,11 +502,16 @@ final class PageBar {
 
   /// The strip under the bar: the view tabs, and on iPhone Duo the title.
   private func updateTabs(state: PageBarState, vertical: Bool, enabled: Bool) {
-    let duo = vertical && state.titleAction == nil
-    let button = vertical && state.titleAction != nil
+    let usesButton = state.titleAction != nil || state.titleIcon != nil
+    let duo = vertical && !usesButton
+    let button = vertical && usesButton
     accessory.update(
-      title: duo ? PageAccessory.Title(state: state) : nil, titleButton: button ? titleButton : nil,
-      tabs: state.tabs, add: state.addTabs, enabled: enabled)
+      title: duo ? PageAccessory.Title(state: state) : nil,
+      titleButton: button ? titleButton : nil,
+      tabs: state.tabs,
+      add: state.addTabs,
+      enabled: enabled
+    )
   }
 
   private static let titlePicturePoints: CGFloat = 30
@@ -429,7 +575,10 @@ final class PageBar {
     titleGlassStale = button.window == nil && state.titleIcon != nil
     button.configuration = configuration
     button.contentHorizontalAlignment = alignment == .leading ? .leading : .center
+    let isInteractive = state.titleAction != nil && enabled
     button.isEnabled = enabled
+    button.isUserInteractionEnabled = isInteractive
+    button.accessibilityTraits = isInteractive ? .button : .header
     button.accessibilityHint = state.titleAction
   }
 }

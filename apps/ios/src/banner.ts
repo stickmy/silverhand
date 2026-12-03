@@ -1,6 +1,6 @@
 import type { ClientPlatform } from "@silverhand/client";
-import { rasterizeImage, rasterizeMarkup } from "./glyph";
 import type { NativeBridge } from "./bridge";
+import { rasterizeImage } from "./glyph";
 
 const FACE_PX = 36;
 
@@ -11,7 +11,7 @@ export function createIOSBanner(bridge: NativeBridge): NonNullable<ClientPlatfor
       const icon = notice.icon
         ? "image" in notice.icon
           ? { image: await rasterizeImage(notice.icon.image, FACE_PX) }
-          : { ...notice.icon, glyph: await rasterizeMarkup(notice.icon.glyph) }
+          : notice.icon
         : undefined;
       await bridge.bannerShow({ ...notice, icon });
     },

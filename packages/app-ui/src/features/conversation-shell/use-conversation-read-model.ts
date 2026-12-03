@@ -20,6 +20,7 @@ import {
   type ChannelListItem,
   type WorkspaceListPayload,
 } from "@/features/workspaces/hooks";
+import { useCachedFavoritesSnapshot } from "@/features/workspaces/favorites";
 import { isAgentSpace } from "@/features/workspaces/workspace-ownership";
 import {
   directPairAuthorityFromQuery,
@@ -224,18 +225,69 @@ export function useConversationReadModel() {
     [],
   );
 
-  const deferredParentDescriptor = useMemo(
-    () => buildChannelDescriptor(deferredSelectedChannel),
-    [buildChannelDescriptor, deferredSelectedChannel],
-  );
+  const cachedFavorites = useCachedFavoritesSnapshot();
 
-  const directPairDescriptor = useMemo(
-    () =>
-      directPair
-        ? directPairPaneDescriptor(directPair, presentCounterpart(directPair.counterpart).label)
-        : null,
-    [directPair],
-  );
+  const deferredParentDescriptor = useMemo<ConversationPaneDescriptor | null>(() => {
+    const authoritative = buildChannelDescriptor(deferredSelectedChannel);
+    if (authoritative) {
+      return authoritative;
+    }
+    if (!deferredChannelId) {
+      return null;
+    }
+    const starred = cachedFavorites?.items.find(
+      (item) =>
+        item.entity_id === deferredChannelId &&
+        (selectedWorkspaceId === null || item.workspace_id === selectedWorkspaceId),
+    );
+    if (!starred) {
+      return null;
+    }
+    // Seed frame-0 header identity from the already-loaded STARRED row while the
+    // collapsed parent workspace's `activeChannels` / `channelDetail` resolves.
+    // `is_member` is intentionally omitted so membership remains fail-closed (`unknown`).
+    return {
+      id: starred.entity_id,
+      title: starred.title,
+      placement_kind: "workspace",
+      roster_policy: starred.roster_policy,
+      closed_at: null,
+      archived_at: null,
+      workspace_id: starred.workspace_id,
+    };
+  }, [
+    buildChannelDescriptor,
+    deferredSelectedChannel,
+    deferredChannelId,
+    cachedFavorites,
+    selectedWorkspaceId,
+  ]);
+
+  const directPairDescriptor = useMemo<ConversationPaneDescriptor | null>(() => {
+    if (directPair) {
+      return directPairPaneDescriptor(directPair, presentCounterpart(directPair.counterpart).label);
+    }
+    if (!directConversationId) {
+      return null;
+    }
+    const starredPair = cachedFavorites?.direct_pairs?.find(
+      (item) => item.conversation_id === directConversationId,
+    );
+    if (!starredPair) {
+      return null;
+    }
+    return {
+      id: starredPair.conversation_id,
+      title: presentCounterpart(starredPair.counterpart).label,
+      placement_kind: "direct_pair",
+      roster_policy: "fixed",
+      closed_at: null,
+      archived_at: null,
+      workspace_id: null,
+      read_only: starredPair.counterpart.status !== "active",
+      counterpart: starredPair.counterpart,
+    };
+  }, [directPair, directConversationId, cachedFavorites]);
 
   const primaryPaneDescriptor = directPairDescriptor ?? deferredParentDescriptor;
 

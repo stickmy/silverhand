@@ -1,5 +1,4 @@
 import { createElement, useMemo } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import type { PageBarItem } from "@silverhand/client";
 import type { IconComponent } from "@/icons";
 import { useCompactLayout } from "@/navigation/layout";
@@ -78,14 +77,7 @@ export function nativeActionGroups(
   ];
 }
 
-const glyphs = new Map<IconComponent, string>();
-
-/** An icon as SVG markup, for a native bar to draw. */
+/** Semantic icon identifier for native UIKit SF Symbols / template glyphs. */
 export function iconMarkup(icon: IconComponent): string {
-  let markup = glyphs.get(icon);
-  if (markup === undefined) {
-    markup = renderToStaticMarkup(createElement(icon, { size: 24 }));
-    glyphs.set(icon, markup);
-  }
-  return markup;
+  return icon.displayName ?? "";
 }

@@ -474,7 +474,7 @@ export interface TitlebarCapability {
   endSearch(input: { clear: boolean }): Promise<void>;
   subscribe(handler: (event: TitlebarEvent) => void): Promise<() => void>;
 }
-/** A control the native page bar draws. `icon` is SVG markup on a 24px grid, drawn as a template. */
+/** A control the native page bar draws. `icon` is a semantic icon identifier resolved natively. */
 export interface PageBarItem {
   id: string;
   label: string;
@@ -540,7 +540,7 @@ export interface PageBarCapability {
 }
 /** An item of the composer's add menu. With `pick`, native runs that system
  * picker and its files come back as a `files` event; without it the tap comes
- * back as `add`. `icon` is SVG markup on a 24px grid. */
+ * back as `add`. `icon` is a semantic icon identifier resolved natively. */
 export interface ComposerMenuItem {
   id: string;
   label: string;

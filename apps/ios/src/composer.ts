@@ -1,61 +1,94 @@
-import type { ClientPlatform } from "@silverhand/client";
-import type { ComposerPicker, ComposerPickerIcon } from "@silverhand/client";
-import { rasterizeImage, rasterizeMarkup } from "./glyph";
+import type { ClientPlatform, ComposerPicker, ComposerPickerIcon } from "@silverhand/client";
 import type { NativeBridge } from "./bridge";
+import { getCachedImagePng, rasterizeImage } from "./glyph";
 
-const pngs = new Map<string, Promise<string>>();
-
-function png(source: string, picture = false): Promise<string> {
-  const key = (picture ? "image:" : "glyph:") + source;
-  let cached = pngs.get(key);
-  if (!cached) {
-    // Pictures are object URLs that live as long as the page does.
-    if (pngs.size > 256) {
-      pngs.clear();
-    }
-    cached = picture ? rasterizeImage(source) : rasterizeMarkup(source);
-    pngs.set(key, cached);
+function resolveIconSync(icon: ComposerPickerIcon, missingUrls: Set<string>): ComposerPickerIcon {
+  if (!("image" in icon)) {
+    return icon;
   }
-  return cached;
+  const cached = getCachedImagePng(icon.image);
+  if (cached !== undefined) {
+    return { image: cached };
+  }
+  missingUrls.add(icon.image);
+  return { glyph: "user", ground: true };
 }
 
-async function iconPng(icon: ComposerPickerIcon): Promise<ComposerPickerIcon> {
-  return "image" in icon
-    ? { image: await png(icon.image, true) }
-    : { ...icon, glyph: await png(icon.glyph) };
-}
-
-async function withPngs(picker: ComposerPicker): Promise<ComposerPicker> {
-  const rows = await Promise.all(
-    picker.rows.map(async (row) => ({ ...row, icon: await iconPng(row.icon) })),
-  );
-  return { ...picker, rows };
+function resolvePickerSync(picker: ComposerPicker, missingUrls: Set<string>): ComposerPicker {
+  return {
+    ...picker,
+    rows: picker.rows.map((row) => ({
+      ...row,
+      icon: resolveIconSync(row.icon, missingUrls),
+    })),
+  };
 }
 
 /** The compact composer, drawn natively over the page. */
 export function createIOSComposer(bridge: NativeBridge): NonNullable<ClientPlatform["composer"]> {
-  // Calls reach native in order, though a state's glyphs render first: text
-  // set after a state belongs to it.
-  let queue: Promise<unknown> = Promise.resolve();
-  const run = <T>(call: () => Promise<T>): Promise<T> => {
-    const result = queue.then(call);
-    queue = result.catch(() => {});
-    return result;
-  };
+  const versions = new Map<string, number>();
+  let nextVersion = 0;
 
   return {
-    sync: (state) =>
-      run(async () => {
-        const [add, picker, faces] = await Promise.all([
-          Promise.all(state.add.map(async (item) => ({ ...item, icon: await png(item.icon) }))),
-          state.picker ? withPngs(state.picker) : undefined,
-          state.activity ? Promise.all(state.activity.faces.map(iconPng)) : undefined,
-        ]);
-        const activity = state.activity && faces ? { ...state.activity, faces } : undefined;
-        await bridge.composerSync({ state: { ...state, add, picker, activity } });
-      }),
-    remove: (key) => run(() => bridge.composerRemove({ key })),
-    setText: (input) => run(() => bridge.composerSetText(input)),
+    sync: async (state) => {
+      const current = ++nextVersion;
+      versions.set(state.key, current);
+
+      const missingUrls = new Set<string>();
+      const immediatePicker = state.picker
+        ? resolvePickerSync(state.picker, missingUrls)
+        : undefined;
+      const immediateFaces = state.activity
+        ? state.activity.faces.map((face) => resolveIconSync(face, missingUrls))
+        : undefined;
+      const immediateActivity =
+        state.activity && immediateFaces ? { ...state.activity, faces: immediateFaces } : undefined;
+
+      // Dispatch synchronously before any `await` so `ComposerView` mounts in
+      // `PageSlotController` on frame 0 before `pushViewController` begins.
+      const firstSend = bridge.composerSync({
+        state: {
+          ...state,
+          picker: immediatePicker,
+          activity: immediateActivity,
+        },
+      });
+
+      if (missingUrls.size === 0) {
+        await firstSend;
+        return;
+      }
+
+      await Promise.all([...missingUrls].map((url) => rasterizeImage(url)));
+      await firstSend;
+
+      if (versions.get(state.key) !== current) {
+        return;
+      }
+
+      const settledMissing = new Set<string>();
+      const settledPicker = state.picker
+        ? resolvePickerSync(state.picker, settledMissing)
+        : undefined;
+      const settledFaces = state.activity
+        ? state.activity.faces.map((face) => resolveIconSync(face, settledMissing))
+        : undefined;
+      const settledActivity =
+        state.activity && settledFaces ? { ...state.activity, faces: settledFaces } : undefined;
+
+      await bridge.composerSync({
+        state: {
+          ...state,
+          picker: settledPicker,
+          activity: settledActivity,
+        },
+      });
+    },
+    remove: (key) => {
+      versions.delete(key);
+      return bridge.composerRemove({ key });
+    },
+    setText: (input) => bridge.composerSetText(input),
     subscribe: async (handler) => {
       const listener = await bridge.addListener("composer", handler);
       return () => {

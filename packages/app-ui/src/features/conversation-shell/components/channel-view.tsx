@@ -695,7 +695,7 @@ function ActiveChannelView({
             ? t("conversationShell.thread")
             : undefined,
       titleAction,
-      titleIcon: titleAction ? nativeTitleIcon : undefined,
+      titleIcon: showThreadHeader ? undefined : nativeTitleIcon,
       actions: [taskActions, actions].filter((group) => group.length > 0),
       overflow:
         taskActions.length + actions.length > 1

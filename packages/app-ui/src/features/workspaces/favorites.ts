@@ -100,6 +100,12 @@ export function useFavoritesList() {
   });
 }
 
+/** Synchronously reads an already-loaded favorites snapshot without starting a query. */
+export function useCachedFavoritesSnapshot(): ListFavoritesDto | undefined {
+  const qc = useQueryClient();
+  return qc.getQueryData<ListFavoritesDto>(favoritesKey);
+}
+
 export function useStarMembership(conversationId: string | null): StarMembership {
   const { data, status } = useFavoritesList();
   if (conversationId === null) return "unknown";

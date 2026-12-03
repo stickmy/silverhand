@@ -1,41 +1,44 @@
-const GLYPH_PX = 20;
 const SCALE = 3;
-
-/** A declared glyph as a black-on-clear PNG; native tints it. */
-export function rasterizeMarkup(markup: string): Promise<string> {
-  const host = document.createElement("div");
-  host.innerHTML = markup;
-  const svg = host.querySelector("svg");
-  return svg ? rasterize(svg) : Promise.resolve("");
-}
-
-async function rasterize(svg: SVGSVGElement): Promise<string> {
-  const clone = svg.cloneNode(true) as SVGSVGElement;
-  const px = GLYPH_PX * SCALE;
-  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  clone.setAttribute("width", String(px));
-  clone.setAttribute("height", String(px));
-  clone.removeAttribute("class");
-  clone.setAttribute("style", "color:#000");
-  const source = new XMLSerializer().serializeToString(clone);
-  const image = new Image();
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
-  try {
-    await image.decode();
-  } catch {
-    return "";
-  }
-  const canvas = document.createElement("canvas");
-  canvas.width = px;
-  canvas.height = px;
-  canvas.getContext("2d")?.drawImage(image, 0, 0, px, px);
-  return canvas.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
-}
-
 const PICTURE_PX = 30;
+const MAX_CACHED_PICTURES = 256;
 
-/** A declared picture (an image URL) as a square PNG, cropped to fill. */
-export async function rasterizeImage(url: string, size = PICTURE_PX): Promise<string> {
+const settledPictures = new Map<string, string>();
+const pendingPictures = new Map<string, Promise<string>>();
+
+function pictureKey(url: string, size: number): string {
+  return `${size}:${url}`;
+}
+
+export function getCachedImagePng(url: string, size = PICTURE_PX): string | undefined {
+  return settledPictures.get(pictureKey(url, size));
+}
+
+/** A declared picture (an image URL, such as a local blob avatar) as a square PNG, cropped to fill. */
+export function rasterizeImage(url: string, size = PICTURE_PX): Promise<string> {
+  const key = pictureKey(url, size);
+  const settled = settledPictures.get(key);
+  if (settled !== undefined) {
+    return Promise.resolve(settled);
+  }
+  const existing = pendingPictures.get(key);
+  if (existing) {
+    return existing;
+  }
+  const task = decodeAndCropImage(url, size).then((png) => {
+    pendingPictures.delete(key);
+    if (png) {
+      if (settledPictures.size >= MAX_CACHED_PICTURES) {
+        settledPictures.clear();
+      }
+      settledPictures.set(key, png);
+    }
+    return png;
+  });
+  pendingPictures.set(key, task);
+  return task;
+}
+
+async function decodeAndCropImage(url: string, size: number): Promise<string> {
   const image = new Image();
   image.src = url;
   try {

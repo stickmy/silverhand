@@ -181,10 +181,11 @@ final class NetworkAcceptanceTests: XCTestCase {
         try await Task.sleep(nanoseconds: 100_000_000)
       }
       let view = try XCTUnwrap(web)
-      let tabs = try XCTUnwrap(
+      let navigationHost = try XCTUnwrap(
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap {
           $0.windows
-        }.compactMap { $0.rootViewController as? UITabBarController }.first)
+        }.compactMap { $0.rootViewController as? SilverhandNavigationController }.first)
+      let tabs = navigationHost.tabController
       func selectTab(_ index: Int) {
         _ = tabs.delegate?.tabBarController?(tabs, shouldSelect: tabs.viewControllers![index])
       }
@@ -376,16 +377,14 @@ final class NetworkAcceptanceTests: XCTestCase {
       )
       try await waitFor("location.hash.includes('settingsPage=members')")
       #if canImport(App)
-        let navigationHost = try XCTUnwrap(tabs as? SilverhandNavigationController)
         _ = try await view.evaluateJavaScript(
           "window.memberField = document.querySelector('input[placeholder=\"Search members or add someone\"]'); window.memberField.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(window.memberField, 'unfinished member search'); window.memberField.dispatchEvent(new Event('input', {bubbles:true}))"
         )
-        // Back from the native bar runs the page's own Back; the stack stays
-        // one page deep.
+        // Back from the native bar runs the page's own Back.
         func tapBack() throws {
-          let stack = try XCTUnwrap(navigationHost.selectedViewController as? UINavigationController)
-          XCTAssertEqual(stack.viewControllers.count, 1)
-          navigationHost.pageBar.onEvent?(["kind": "back"])
+          let activeTop = navigationHost.topSlot(in: navigationHost.selectedTabIndex)
+          let activeBar = activeTop?.activePageBar(fallback: navigationHost.pageBar) ?? navigationHost.pageBar
+          activeBar.onEvent?(["kind": "back"])
         }
         try await Task.sleep(nanoseconds: 350_000_000)
         try tapBack()
@@ -533,10 +532,7 @@ final class NetworkAcceptanceTests: XCTestCase {
       selectTab(0)
       #if canImport(App)
         // A modal leaves nothing beneath the page to swipe back to.
-        let modalStack = try XCTUnwrap(
-          (tabs as? SilverhandNavigationController)?.selectedViewController
-            as? UINavigationController)
-        XCTAssertEqual(modalStack.viewControllers.count, 1)
+        XCTAssertEqual(navigationHost.viewControllers.count, 1)
       #endif
       _ = try await view.evaluateJavaScript(
         "Array.from(document.querySelectorAll('[role=dialog]')).at(-1).querySelector('[data-sticker-close]').click()"
