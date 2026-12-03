@@ -995,6 +995,8 @@ export interface MessageStreamSync {
   scroll?: StreamScrollCommand;
 }
 
+export type MessageStreamLayoutAck = { revision?: number } | void;
+
 export type MessageStreamAck = { revision: number } | { resync: true };
 
 export type MessageStreamEvent =
@@ -1032,7 +1034,7 @@ export type MessageStreamEvent =
   | { kind: "codeCopied"; key: string };
 
 export interface MessageStreamCapability {
-  layout(state: MessageStreamLayout): Promise<void>;
+  layout(state: MessageStreamLayout): Promise<MessageStreamLayoutAck>;
   sync(patch: MessageStreamSync): Promise<MessageStreamAck>;
   remove(key: string): Promise<void>;
   presentTextSelection?(input: { text: string; title: string; closeLabel: string }): Promise<void>;

@@ -18,7 +18,7 @@ import {
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import { useCompactLayout } from "@/navigation/layout";
-import { usePageLive } from "@/navigation/page-stack";
+import { usePageLive, usePageOverlayKey } from "@/navigation/page-stack";
 import { getOptionalPlatform } from "@/platform";
 import { agentAvatarImage } from "@/components/agent-avatar";
 import type { PickerItem } from "../model/composer-picker";
@@ -209,7 +209,7 @@ export function useNativeComposer(options: NativeComposerOptions): {
     native,
   );
   const openAgentActivity = useOpenAgentActivity();
-  const key = options.draftKey;
+  const key = usePageOverlayKey(options.draftKey);
   const frame = usePaneFrame(options.host, wanted);
   const shown = wanted && frame !== undefined;
   const state: ComposerState = {
@@ -359,7 +359,7 @@ export function useNativeJoinBar(options: NativeJoinBarOptions): void {
   const live = usePageLive();
   const native = useNativeComposerPlatform();
   const wanted = options.shown && live && native && options.draftKey.length > 0;
-  const key = options.draftKey;
+  const key = usePageOverlayKey(options.draftKey);
   const frame = usePaneFrame(options.host, wanted);
   const shown = wanted && frame !== undefined;
   const state: ComposerState = {

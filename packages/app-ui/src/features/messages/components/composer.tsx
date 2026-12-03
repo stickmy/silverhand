@@ -16,6 +16,7 @@ import { pendingAttachmentsBlockSend } from "@/features/messages/composer-draft-
 import { onQuoteToComposer, spliceQuoteIntoDraft } from "@/features/messages/quote-to-composer";
 import { onMentionInComposer } from "@/features/messages/mention-to-composer";
 import { useEventCallback } from "@/hooks/use-event-callback";
+import { usePageLive } from "@/navigation/page-stack";
 import { useComposerDirectory } from "../hooks/use-composer-directory";
 import { useComposerDraft } from "../hooks/use-composer-draft";
 import { useNativeComposer, useNativeComposerPlatform } from "../hooks/use-native-composer";
@@ -83,6 +84,7 @@ export function Composer({
   // Every send and attach path gates on one flag; only the placeholder tells
   // the reasons apart.
   const disabled = disabledProp || archived || readOnly;
+  const pageLive = usePageLive();
   const sources = useComposerDirectory(directory, conversationId);
   const composer = useComposerDraft({
     conversationId,
@@ -218,7 +220,7 @@ export function Composer({
   }, [trigger, dismissedPos]);
 
   useEffect(() => {
-    if (disabled) {
+    if (disabled || !pageLive) {
       return;
     }
     return onQuoteToComposer(draftKey, (text) => {
@@ -227,15 +229,15 @@ export function Composer({
       const next = spliceQuoteIntoDraft(current, pos, text);
       applyEdit(next.text, next.caret);
     });
-  }, [draftKey, disabled]);
+  }, [draftKey, disabled, pageLive]);
 
   const insertMention = useEventCallback((handle: string) => insertAtCaret(`@${handle} `, /\S$/));
   useEffect(() => {
-    if (disabled) {
+    if (disabled || !pageLive) {
       return;
     }
     return onMentionInComposer(draftKey, insertMention);
-  }, [draftKey, disabled, insertMention]);
+  }, [draftKey, disabled, pageLive, insertMention]);
 
   /** Applies an edit made outside typing, then puts focus and the caret back
    *  after React writes the value (a selection set before that is lost). */

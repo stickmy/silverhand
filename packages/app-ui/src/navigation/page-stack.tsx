@@ -33,6 +33,7 @@ import { useLocale } from "@/lib/i18n";
 const PageLive = createContext(true);
 const PageSettled = createContext(true);
 const PageUnder = createContext(false);
+const PageInstanceKey = createContext<string | null>(null);
 
 /** Whether this subtree is the page on screen. A kept page stays mounted, so
  * its effects keep running: `PageStack` cuts off only its navigation, leave
@@ -54,6 +55,26 @@ export function usePageSettled(): boolean {
  * off by an interactive edge swipe on compact layouts. */
 export function usePageUnder(): boolean {
   return useContext(PageUnder);
+}
+
+/** Stable mount-lifetime identity of the enclosing `PageStack` frame, or `null`
+ * outside `PageStack`. */
+export function usePageInstanceKey(): string | null {
+  return useContext(PageInstanceKey);
+}
+
+/** Scopes a pane-level native overlay key (`streamKey` / `draftKey`) to its
+ * enclosing `PageStack` frame so duplicate conversations on a navigation stack
+ * (or across kept Tab stacks) own independent native UIKit views. */
+export function scopePageOverlayKey(pageInstanceKey: string | null, paneKey: string): string {
+  if (!pageInstanceKey || !paneKey) {
+    return paneKey;
+  }
+  return `${pageInstanceKey}::${paneKey}`;
+}
+
+export function usePageOverlayKey(paneKey: string): string {
+  return scopePageOverlayKey(usePageInstanceKey(), paneKey);
 }
 
 type Kept = { location: Location; element: ReactNode };
@@ -389,12 +410,14 @@ export function PageStack({ children }: { children: ReactNode }) {
       onTouchStart={compact ? beginSwipe : undefined}
     >
       {entries.map(([id, entry]) => {
+        const instanceKey = compact ? (keys.current.alias.get(id) ?? id) : id;
         const live = !compact || id === page;
         const settled = live && !moving && !dragging;
         return (
           <PageFrame
-            key={compact ? (keys.current.alias.get(id) ?? id) : id}
+            key={instanceKey}
             id={id}
+            instanceKey={instanceKey}
             frames={frames.current}
             location={live ? location : entry.location}
             navigationType={live ? navigationType : ("POP" as NavigationType)}
@@ -515,6 +538,7 @@ function finishCancelledSwipe(
 
 const PageFrame = memo(function PageFrame({
   id,
+  instanceKey,
   frames,
   location,
   navigationType,
@@ -527,6 +551,7 @@ const PageFrame = memo(function PageFrame({
   children,
 }: {
   id: string;
+  instanceKey: string;
   frames: Map<string, HTMLDivElement>;
   location: Location;
   navigationType: NavigationType;
@@ -582,7 +607,9 @@ const PageFrame = memo(function PageFrame({
           <PageLive.Provider value={live}>
             <PageSettled.Provider value={settled}>
               <PageUnder.Provider value={under}>
-                <LocationContext.Provider value={value}>{children}</LocationContext.Provider>
+                <PageInstanceKey.Provider value={instanceKey}>
+                  <LocationContext.Provider value={value}>{children}</LocationContext.Provider>
+                </PageInstanceKey.Provider>
               </PageUnder.Provider>
             </PageSettled.Provider>
           </PageLive.Provider>

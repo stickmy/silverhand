@@ -579,7 +579,9 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
         guard let self, let host, host === self.page(self.selectedIndex),
           let root = self.content.webView?.scrollView
         else { return }
-        let activeStream = self.messageStreams.values.first { $0.layoutFrame == nil && !$0.isHidden }
+        let activeStream = self.messageStreams.values.first {
+          $0.layoutFrame == nil && $0.streamVisible && !$0.isHidden
+        }
         let scroller: UIScrollView? = activeStream?.collectionView ?? self.mainScroller(in: root)
         host.setContentScrollView(self.visible ? scroller : nil, for: .bottom)
         // A declared header's bar dissolves the page's content as it scrolls
@@ -810,7 +812,8 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
   /// streams stay alive in `messageStreams` while hidden beneath pushed pages
   /// (e.g. Channel under Thread) so returning preserves exact scroll state;
   /// only `removeMessageStream(key:)` destroys them on React unmount.
-  func applyMessageStreamLayout(_ state: MessageStreamLayoutState) {
+  @discardableResult
+  func applyMessageStreamLayout(_ state: MessageStreamLayoutState) -> Int {
     let existing = messageStreams[state.key]
     let wasVisible = existing?.streamVisible ?? false
     let stream = existing ?? makeMessageStream(key: state.key)
@@ -858,6 +861,7 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
         observeContentScroll()
       }
     }
+    return stream.store.revision
   }
 
   /// Content lane. Returns false when native cannot apply the delta (its

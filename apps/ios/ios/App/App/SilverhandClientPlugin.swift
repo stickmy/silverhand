@@ -350,8 +350,8 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
         call.reject("Navigation host is unavailable")
         return
       }
-      host.applyMessageStreamLayout(state)
-      call.resolve()
+      let revision = host.applyMessageStreamLayout(state)
+      call.resolve(["revision": revision])
     }
   }
 

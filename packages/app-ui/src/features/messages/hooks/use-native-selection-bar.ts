@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { SelectionBarState } from "@silverhand/client";
 import { useCompactLayout } from "@/navigation/layout";
-import { usePageLive } from "@/navigation/page-stack";
+import { usePageLive, usePageOverlayKey } from "@/navigation/page-stack";
 import { getPlatform } from "@/platform";
 import { t } from "@/lib/i18n";
 
@@ -29,7 +29,8 @@ export function useNativeSelectionBar(options: NativeSelectionBarOptions): boole
   const live = usePageLive();
   const native = compact && capability !== undefined;
   const shown = native && live && options.active;
-  const { key, count } = options;
+  const key = usePageOverlayKey(options.key);
+  const { count } = options;
   const latest = useRef(options);
   latest.current = options;
 

@@ -35,7 +35,7 @@ import { useStreamCovered } from "@/lib/stream-cover-scope";
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import { useCompactLayout } from "@/navigation/layout";
-import { usePageLive, usePageUnder } from "@/navigation/page-stack";
+import { usePageLive, usePageOverlayKey, usePageUnder } from "@/navigation/page-stack";
 import { getPlatform } from "@/platform";
 import { buildLocatorTargetUrl, useNavActions } from "@/router";
 import { useAppearance } from "@/features/appearance/use-appearance";
@@ -218,6 +218,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   const compact = useCompactLayout();
   const pageLive = usePageLive();
   const pageUnder = usePageUnder();
+  const overlayKey = usePageOverlayKey(streamKey);
   const covered = useStreamCovered();
   const { appearance } = useAppearance();
   const layoutMode = useMessageLayoutMode();
@@ -482,23 +483,23 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   const underlay = compact && surfaceActive && pageUnder && !pageLive && !covered;
 
   useEffect(() => {
-    const engine = createStreamSync(streamKey, stream);
+    const engine = createStreamSync(overlayKey, stream);
     syncRef.current = engine;
     appliedAnchorKeyRef.current = null;
     return () => {
       engine.dispose();
       syncRef.current = null;
     };
-  }, [stream, streamKey]);
+  }, [stream, overlayKey]);
 
   useEffect(() => {
     syncRef.current?.setLayout({
-      key: streamKey,
+      key: overlayKey,
       frame: compact ? null : wideFrame,
       visible,
       underlay,
     });
-  }, [stream, streamKey, compact, wideFrame, visible, underlay]);
+  }, [stream, overlayKey, compact, wideFrame, visible, underlay]);
 
   useEffect(() => {
     void appearance.theme;
@@ -506,7 +507,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
     let scrollCommand = pendingScroll ?? undefined;
     if (
       !scrollCommand &&
-      appliedAnchorKeyRef.current !== streamKey &&
+      appliedAnchorKeyRef.current !== overlayKey &&
       !isLoading &&
       items.length > 0
     ) {
@@ -523,7 +524,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
       }
     }
     if (scrollCommand) {
-      appliedAnchorKeyRef.current = streamKey;
+      appliedAnchorKeyRef.current = overlayKey;
     }
 
     const chrome: MessageStreamChrome = {
@@ -560,7 +561,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
     }
   }, [
     stream,
-    streamKey,
+    overlayKey,
     leadingMessage,
     rows,
     items.length,
@@ -659,7 +660,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   // Route events coming back from native UICollectionView.
   const handleEvent = useCallback(
     async (event: MessageStreamEvent) => {
-      if (event.key !== streamKey) {
+      if (event.key !== overlayKey) {
         return;
       }
       switch (event.kind) {
@@ -834,6 +835,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
       }
     },
     [
+      overlayKey,
       streamKey,
       channelId,
       onLoadEarlier,
@@ -891,5 +893,5 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   }, [stream]);
 
   // Native UICollectionView overlays this measured slot; keep the Web slot empty.
-  return <div aria-hidden data-native-message-stream={streamKey} className="h-full w-full" />;
+  return <div aria-hidden data-native-message-stream={overlayKey} className="h-full w-full" />;
 }

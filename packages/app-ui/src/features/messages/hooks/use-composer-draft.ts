@@ -26,6 +26,7 @@ import {
 } from "@/features/messages/composer-draft-cache";
 import { canResolveShorthandNow, type ComposerMentionSource } from "../model/composer-picker";
 import { MAX_ATTACHMENTS } from "../model/oversize-paste";
+import { usePageLive } from "@/navigation/page-stack";
 import { t } from "@/lib/i18n";
 import { ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
@@ -95,6 +96,7 @@ export function useComposerDraft({
 }: ComposerDraftOptions): ComposerDraft {
   // Network calls still target `conversationId`; only the draft is keyed apart.
   const draftKey = threadRootId ? `${conversationId}#cluster#${threadRootId}` : conversationId;
+  const pageLive = usePageLive();
   const [initialDraft] = useState(() => readComposerDraft(draftKey));
   const [draft, setDraftState] = useState(initialDraft?.text ?? "");
   const [caret, setCaretState] = useState(initialDraft?.caret ?? 0);
@@ -106,6 +108,9 @@ export function useComposerDraft({
   const caretRef = useRef(caret);
   const pendingRef = useRef<PendingAttachment[]>(pending);
   const retrySendRef = useRef<LogicalSend | undefined>(initialDraft?.sendAttempt);
+  const pageLiveRef = useRef(pageLive);
+  pageLiveRef.current = pageLive;
+  const wasPageLiveRef = useRef(pageLive);
   // Bumped by every edit, so a late failure never restores over a new message.
   const editGenerationRef = useRef(0);
   const mountedRef = useRef(true);
@@ -159,11 +164,41 @@ export function useComposerDraft({
     });
   }, [draftKey]);
 
+  // When a kept stack page returns to the foreground, reconcile any draft edits
+  // made in another pushed page for the same `draftKey` while this page was buried.
+  useEffect(() => {
+    const becameLive = !wasPageLiveRef.current && pageLive;
+    wasPageLiveRef.current = pageLive;
+    if (!becameLive || submittingSnapshotRef.current) {
+      return;
+    }
+    const cached = readComposerDraft(draftKey);
+    const nextText = cached?.text ?? "";
+    const nextCaret = cached?.caret ?? 0;
+    const nextPending = cached?.pending ?? [];
+    retrySendRef.current = cached?.sendAttempt;
+    if (draftRef.current !== nextText) {
+      draftRef.current = nextText;
+      setDraftState(nextText);
+    }
+    if (caretRef.current !== nextCaret) {
+      caretRef.current = nextCaret;
+      setCaretState(nextCaret);
+    }
+    pendingRef.current = nextPending;
+    setPendingState(nextPending);
+  }, [pageLive, draftKey]);
+
   // While a send is in flight and untouched, the submitted snapshot is the
   // draft to keep: if it fails after unmount, the author still gets it back.
+  // A buried non-live stack frame without an in-flight send skips writing so
+  // simultaneous stack teardown never overwrites a newer foreground draft.
   useEffect(() => {
     return () => {
       const submitting = submittingSnapshotRef.current;
+      if (!pageLiveRef.current && !submitting) {
+        return;
+      }
       const snapshot =
         submitting && editGenerationRef.current === submitting.editGeneration
           ? submitting.snapshot

@@ -1,3 +1,4 @@
+import SilverhandNative
 import UIKit
 import XCTest
 
@@ -440,5 +441,83 @@ final class PageAccessoryTests: XCTestCase {
 
     XCTAssertTrue(composer.joinButton.isHidden)
     XCTAssertEqual(composer.bounds.width, fullWidth, accuracy: 0.5)
+  }
+
+  func testDuplicateConversationStackFramesPreserveUnderlyingStreamOnBack() throws {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    let navigation = SilverhandNavigationController()
+    window.rootViewController = navigation
+    window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+    window.isHidden = false
+    defer {
+      window.isHidden = true
+    }
+    window.layoutIfNeeded()
+
+    let makePatch = { (key: String, rowIds: [String]) -> MessageStreamSync in
+      let rowsPayload = rowIds.map { id in
+        """
+        {"kind":"day_divider","id":"\(id)","label":"\(id)","v":"\(id)"}
+        """
+      }.joined(separator: ",")
+      let json = """
+      {
+        "key": "\(key)",
+        "base": 0,
+        "revision": 1,
+        "order": [\(rowIds.map { "\"\($0)\"" }.joined(separator: ","))],
+        "upserts": [\(rowsPayload)]
+      }
+      """
+      return try! JSONDecoder().decode(MessageStreamSync.self, from: Data(json.utf8))
+    }
+
+    // 1. DM #1 mounts on page p1
+    let firstKey = "p1::conv-1"
+    XCTAssertEqual(
+      navigation.applyMessageStreamLayout(
+        MessageStreamLayoutState(key: firstKey, frame: nil, visible: true, underlay: false)
+      ),
+      0
+    )
+    XCTAssertTrue(navigation.applyMessageStreamContent(makePatch(firstKey, ["m1"])))
+
+    // 2. Push Agent Profile -> DM #1 hides in stack
+    XCTAssertEqual(
+      navigation.applyMessageStreamLayout(
+        MessageStreamLayoutState(key: firstKey, frame: nil, visible: false, underlay: false)
+      ),
+      1
+    )
+
+    // 3. Push DM #2 from Agent Profile -> mounts on page p3
+    let secondKey = "p3::conv-1"
+    XCTAssertEqual(
+      navigation.applyMessageStreamLayout(
+        MessageStreamLayoutState(key: secondKey, frame: nil, visible: true, underlay: false)
+      ),
+      0
+    )
+    XCTAssertTrue(navigation.applyMessageStreamContent(makePatch(secondKey, ["m1", "m2"])))
+    XCTAssertEqual(navigation.messageStreams.count, 2)
+    XCTAssertTrue(navigation.messageStreams[firstKey]?.isHidden == true)
+    XCTAssertTrue(navigation.messageStreams[secondKey]?.isHidden == false)
+
+    // 4. First Back (DM #2 -> Agent Profile) unmounts only p3::conv-1
+    navigation.removeMessageStream(key: secondKey)
+    XCTAssertNil(navigation.messageStreams[secondKey])
+    XCTAssertNotNil(navigation.messageStreams[firstKey])
+    XCTAssertEqual(navigation.messageStreams[firstKey]?.store.order, ["m1"])
+
+    // 5. Second Back (Agent Profile -> DM #1) restores p1::conv-1 with intact revision and rows
+    let restoredRevision = navigation.applyMessageStreamLayout(
+      MessageStreamLayoutState(key: firstKey, frame: nil, visible: true, underlay: false)
+    )
+    XCTAssertEqual(restoredRevision, 1)
+    XCTAssertEqual(navigation.messageStreams[firstKey]?.isHidden, false)
+    XCTAssertEqual(navigation.messageStreams[firstKey]?.store.order, ["m1"])
   }
 }

@@ -10,6 +10,7 @@ import type {
   MessageStreamEvent,
   MessageStreamAck,
   MessageStreamLayout,
+  MessageStreamLayoutAck,
   ContextMenu,
   ContextMenuChoice,
   TitlebarEvent,
@@ -67,7 +68,7 @@ export interface NativeBridge {
   /** Removes the composer if it shows draft `key`; without a key, whatever it shows. */
   composerRemove(input: { key?: string }): Promise<void>;
   /** Incremental sync for one native message stream pane. */
-  messageStreamLayout(input: MessageStreamLayout): Promise<void>;
+  messageStreamLayout(input: MessageStreamLayout): Promise<MessageStreamLayoutAck>;
   messageStreamSync(input: { json: string }): Promise<MessageStreamAck>;
   /** Removes the native message stream for pane `key`. */
   messageStreamRemove(input: { key?: string }): Promise<void>;

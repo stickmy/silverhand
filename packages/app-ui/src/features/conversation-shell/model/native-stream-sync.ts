@@ -17,6 +17,7 @@ export function createStreamSync(key: string, stream: MessageStreamCapability) {
   let order: string[] = [];
   let versions = new Map<string, string>();
   let chromeSignature = "";
+  let committed: Content | undefined;
   let latest: Content | undefined;
   let scroll: StreamScrollCommand | undefined;
   let layout: MessageStreamLayout | undefined;
@@ -29,7 +30,19 @@ export function createStreamSync(key: string, stream: MessageStreamCapability) {
   async function sendLayout(state: MessageStreamLayout) {
     clearTimeout(layoutRetry);
     try {
-      await stream.layout(state);
+      const ack = await stream.layout(state);
+      if (
+        !disposed &&
+        !running &&
+        ack &&
+        typeof ack.revision === "number" &&
+        base > 0 &&
+        ack.revision !== base
+      ) {
+        resetBaseline();
+        latest ??= committed;
+        void flush();
+      }
     } catch {
       if (!disposed && state === layout) {
         layoutRetry = setTimeout(() => void sendLayout(state), 1000);
@@ -124,6 +137,7 @@ export function createStreamSync(key: string, stream: MessageStreamCapability) {
       void sendLayout(state);
     },
     update(content: Content, command?: StreamScrollCommand) {
+      committed = content;
       latest = content;
       if (command) {
         scroll = command;

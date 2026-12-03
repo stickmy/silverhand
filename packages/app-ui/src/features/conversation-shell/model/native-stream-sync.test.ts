@@ -108,4 +108,50 @@ describe("native stream acknowledgments", () => {
       vi.useRealTimers();
     }
   });
+
+  it("re-hydrates a full snapshot when setLayout observes native lost the acknowledged revision while idle", async () => {
+    const patches: MessageStreamSync[] = [];
+    let nativeRevision = 0;
+    const bridge: MessageStreamCapability = {
+      layout: vi.fn(async () => ({ revision: nativeRevision })),
+      remove: vi.fn(async () => {}),
+      subscribe: vi.fn(async () => () => {}),
+      sync: async (patch) => {
+        patches.push(patch);
+        nativeRevision = patch.revision;
+        return { revision: patch.revision };
+      },
+    };
+
+    const engine = createStreamSync("p1::conv-1", bridge);
+    try {
+      engine.update({ chrome, rows: [row("m1"), row("m2")] });
+      await Promise.resolve();
+      expect(patches).toHaveLength(1);
+      expect(nativeRevision).toBe(1);
+
+      // Matching native revision on layout change sends no redundant snapshot.
+      engine.setLayout({ key: "p1::conv-1", frame: null, visible: false, underlay: false });
+      await Promise.resolve();
+      expect(patches).toHaveLength(1);
+
+      // Simulate native recreating an empty MessageStreamView (revision reset to 0) while idle.
+      nativeRevision = 0;
+      engine.setLayout({ key: "p1::conv-1", frame: null, visible: true, underlay: false });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(patches).toHaveLength(2);
+      expect(patches[1]).toMatchObject({
+        key: "p1::conv-1",
+        base: 0,
+        revision: 1,
+        chrome,
+        order: ["m1", "m2"],
+        upserts: [row("m1"), row("m2")],
+      });
+    } finally {
+      engine.dispose();
+    }
+  });
 });
