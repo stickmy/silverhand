@@ -1,5 +1,5 @@
 import { modalScope } from "@/lib/modal-scope";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { getPlatform } from "@/platform";
 import { useCompactLayout } from "./layout";
 import { showsTabBar } from "./presentation";
@@ -28,57 +28,81 @@ export function useNativeNavigation(
 ) {
   const native = getPlatform().navigation;
   const compact = useCompactLayout();
+  const latestRef = useRef({
+    allowed,
+    compact,
+    dark,
+  });
+  latestRef.current = {
+    allowed,
+    compact,
+    dark,
+  };
+
   const run = useCallback(
     (commit: () => void, nativeIntent = false) => {
-      if (nativeIntent && modalScope.blocked) return false;
-      if (!store.active || !allowed()) return false;
+      if (nativeIntent && modalScope.blocked) {
+        return false;
+      }
+      if (!store.active || !latestRef.current.allowed()) {
+        return false;
+      }
       const before = store.getSnapshot();
       commit();
       return store.getSnapshot() !== before;
     },
-    [store, allowed],
+    [store],
   );
 
+  const sync = useCallback(async () => {
+    if (!native || !store.active) {
+      return;
+    }
+    const { location, tab, page, stack } = store.getSnapshot();
+    const { allowed: isAllowed, compact: isCompact, dark: isDark } = latestRef.current;
+    const result = await native
+      .sync({
+        session: store.session,
+        key: location.key,
+        page,
+        stack,
+        compact: isCompact,
+        leaveGuarded: !isAllowed(),
+        tab,
+        blocked: modalScope.blocked,
+        modalVersion: modalScope.version,
+        visible: isCompact && showsTabBar(location.pathname, location.search),
+        dark: isDark,
+      })
+      .catch(() => null);
+    if (store.active && result) {
+      document.documentElement.style.setProperty(
+        "--native-tab-bar-height",
+        `${result.tabBarHeight}px`,
+      );
+      syncedPageListeners.forEach((listener) => {
+        listener(page);
+      });
+    }
+  }, [store, native]);
+
   useEffect(() => {
-    if (!native) return;
+    if (!native) {
+      return;
+    }
     let alive = true;
-    const sync = async () => {
-      const { location, tab, page, stack } = store.getSnapshot();
-      const result = await native
-        .sync({
-          session: store.session,
-          key: location.key,
-          page,
-          stack,
-          compact,
-          leaveGuarded: !allowed(),
-          tab,
-          blocked: modalScope.blocked,
-          modalVersion: modalScope.version,
-          visible: compact && showsTabBar(location.pathname, location.search),
-          dark,
-        })
-        .catch(() => null);
-      if (alive && result) {
-        document.documentElement.style.setProperty(
-          "--native-tab-bar-height",
-          `${result.tabBarHeight}px`,
-        );
-        syncedPageListeners.forEach((listener) => listener(page));
+    const syncIfAlive = () => {
+      if (alive) {
+        void sync();
       }
     };
-    void sync();
-    const offModal = modalScope.subscribe(() => {
-      void sync();
-    });
-    const offGuards = subscribeGuards?.(() => {
-      void sync();
-    });
-    const off = store.subscribe(() => {
-      void sync();
-    });
+    const offModal = modalScope.subscribe(syncIfAlive);
+    const offGuards = subscribeGuards?.(syncIfAlive);
+    const off = store.subscribe(syncIfAlive);
     const listening = native.subscribe((intent) => {
-      if (!alive || intent.session !== store.session) return;
+      if (!alive || intent.session !== store.session) {
+        return;
+      }
       let accepted = false;
       if (intent.modalVersion === modalScope.version) {
         if (intent.kind === "tab" && MAIN_TABS.includes(intent.target as MainTab)) {
@@ -90,7 +114,7 @@ export function useNativeNavigation(
       // Native has already moved its selection or popped its stack; a refused
       // intent changes no history, so sync puts native's state back.
       if (!accepted) {
-        void sync();
+        syncIfAlive();
       }
     });
     return () => {
@@ -98,10 +122,20 @@ export function useNativeNavigation(
       off();
       offGuards?.();
       offModal();
-      void listening.then((remove) => remove());
+      void listening.then((remove) => {
+        remove();
+      });
       void native.reset(store.session);
       document.documentElement.style.removeProperty("--native-tab-bar-height");
     };
-  }, [store, native, run, allowed, subscribeGuards, compact, dark]);
+  }, [store, native, run, sync, subscribeGuards]);
+
+  useEffect(() => {
+    if (!native) {
+      return;
+    }
+    void sync();
+  }, [native, sync, compact, dark]);
+
   return run;
 }

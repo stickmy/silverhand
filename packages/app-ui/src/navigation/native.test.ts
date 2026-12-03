@@ -2,19 +2,23 @@ import { modalScope } from "@/lib/modal-scope";
 import { afterEach, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   effects: [] as Array<() => void | (() => void)>,
+  ref: undefined as { current: any } | undefined,
+  compact: true,
   native: undefined as any,
 }));
 vi.mock("react", () => ({
   useEffect: (fn: () => void) => h.effects.push(fn),
   useCallback: (fn: unknown) => fn,
+  useRef: (initial: unknown) => (h.ref ??= { current: initial }),
 }));
-vi.mock("./layout", () => ({ useCompactLayout: () => true }));
+vi.mock("./layout", () => ({ useCompactLayout: () => h.compact }));
 vi.mock("@/platform", () => ({ getPlatform: () => ({ navigation: h.native }) }));
 import { useNativeNavigation } from "./native";
 import { NavigationStore } from "./store";
 import { showsTabBar } from "./presentation";
 afterEach(() => {
   h.effects = [];
+  h.ref = undefined;
   vi.unstubAllGlobals();
 });
 function setup() {
@@ -30,10 +34,18 @@ function setup() {
   vi.stubGlobal("document", {
     documentElement: { style: { setProperty: vi.fn(), removeProperty: vi.fn() } },
   });
+  h.compact = true;
   const store = new NavigationStore("/chat");
   let allowed = true;
   const run = useNativeNavigation(store, () => allowed, false);
-  const cleanup = h.effects[0]!()!;
+  const cleanups = h.effects.map((effect) => effect());
+  const cleanup = () => {
+    for (const fn of cleanups) {
+      if (typeof fn === "function") {
+        fn();
+      }
+    }
+  };
   return {
     store,
     run,
@@ -178,4 +190,39 @@ it("resets native and drops the tab bar height when the session ends", () => {
   expect(document.documentElement.style.removeProperty).toHaveBeenCalledWith(
     "--native-tab-bar-height",
   );
+});
+
+it("re-syncs compact and dark changes without resetting native session slots", async () => {
+  vi.stubGlobal("document", {
+    documentElement: { style: { setProperty: vi.fn(), removeProperty: vi.fn() } },
+  });
+  h.native = {
+    sync: vi.fn(async () => ({ tabBarHeight: 80 })),
+    reset: vi.fn(async () => {}),
+    subscribe: vi.fn(async () => vi.fn()),
+  };
+  const store = new NavigationStore("/chat");
+  h.compact = true;
+  useNativeNavigation(store, () => true, false);
+  const firstCleanups = h.effects.map((fn) => fn());
+  await vi.waitFor(() => expect(h.native.sync).toHaveBeenCalledTimes(1));
+  expect(h.native.sync.mock.calls.at(-1)?.[0]).toMatchObject({ compact: true, dark: false });
+
+  // Simulate width/theme change: only the second effect `[native, sync, compact, dark]` re-runs.
+  h.effects = [];
+  h.compact = false;
+  useNativeNavigation(store, () => true, true);
+  if (typeof firstCleanups[1] === "function") {
+    firstCleanups[1]();
+  }
+  const secondEffect = h.effects[1]!;
+  secondEffect();
+  await vi.waitFor(() => expect(h.native.sync).toHaveBeenCalledTimes(2));
+  expect(h.native.reset).not.toHaveBeenCalled();
+  expect(h.native.sync.mock.calls.at(-1)?.[0]).toMatchObject({ compact: false, dark: true });
+
+  if (typeof firstCleanups[0] === "function") {
+    firstCleanups[0]();
+  }
+  expect(h.native.reset).toHaveBeenCalledExactlyOnceWith(store.session);
 });

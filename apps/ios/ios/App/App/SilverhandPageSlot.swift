@@ -27,6 +27,7 @@ final class PageSlotController: UIViewController {
   let pageBar: PageBar
   var showsTabBar = false
   var hasRecordedTabBarVisibility = false
+  var hasSyncedPageBar = false
   private(set) var webSnapshotView: UIView?
   private var snapshotCleanupItem: DispatchWorkItem?
   var onDidLayout: ((PageSlotController) -> Void)?
@@ -37,6 +38,7 @@ final class PageSlotController: UIViewController {
     self.pageBar = PageBar(pageKey: scopedKey)
     super.init(nibName: nil, bundle: nil)
     navigationItem.backButtonDisplayMode = .minimal
+    navigationItem.largeTitleDisplayMode = .never
   }
 
   required init?(coder: NSCoder) {
@@ -85,13 +87,13 @@ final class PageSlotController: UIViewController {
   func captureWebSnapshot(from webContainerView: UIView) {
     snapshotCleanupItem?.cancel()
     snapshotCleanupItem = nil
-    guard webContainerView.bounds.width > 0, webContainerView.bounds.height > 0 else {
+    guard webContainerView.window != nil,
+      webContainerView.bounds.width > 0,
+      webContainerView.bounds.height > 0
+    else {
       return
     }
-    let renderedSnapshot =
-      webContainerView.snapshotView(afterScreenUpdates: false)
-      ?? webContainerView.snapshotView(afterScreenUpdates: true)
-    guard let snapshot = renderedSnapshot else {
+    guard let snapshot = webContainerView.snapshotView(afterScreenUpdates: false) else {
       return
     }
     webSnapshotView?.removeFromSuperview()

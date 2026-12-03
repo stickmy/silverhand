@@ -6,12 +6,22 @@ import XCTest
 
 @MainActor
 final class PageAccessoryTests: XCTestCase {
-  func testPushedSlotUsesSystemBackAndDisablesInteractivePopWhenLeaveGuarded() throws {
+  private func waitForTransitions(in stack: UINavigationController) async throws {
+    let deadline = Date().addingTimeInterval(3.0)
+    while Date() < deadline {
+      if stack.transitionCoordinator == nil {
+        return
+      }
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+  }
+
+  func testPushedSlotUsesSystemBackAndDisablesInteractivePopWhenLeaveGuarded() async throws {
     let scene = try XCTUnwrap(
       UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
     )
     let window = UIWindow(windowScene: scene)
-    let controller = SilverhandNavigationController()
+    let controller = SilverhandNavigationController(loadsWebContent: false)
     window.rootViewController = controller
     window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
     window.isHidden = false
@@ -60,6 +70,8 @@ final class PageAccessoryTests: XCTestCase {
       )
     )
     window.layoutIfNeeded()
+    CATransaction.flush()
+    try await Task.sleep(nanoseconds: 100_000_000)
 
     XCTAssertEqual(stack.viewControllers.count, 1)
     let rootSlot = try XCTUnwrap(stack.viewControllers.first as? PageSlotController)
@@ -93,11 +105,12 @@ final class PageAccessoryTests: XCTestCase {
       XCTAssertTrue(channelSlot.hidesBottomBarWhenPushed)
       XCTAssertFalse(channelSlot.navigationItem.hidesBackButton)
       XCTAssertNil(channelSlot.navigationItem.leftBarButtonItems)
+      XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, true)
     } else {
       XCTAssertFalse(channelSlot.hidesBottomBarWhenPushed)
       XCTAssertTrue(channelSlot.navigationItem.hidesBackButton)
+      XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, false)
     }
-    XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, true)
     XCTAssertTrue(channelSlot.pageBar.accessory.superview === channelSlot.view)
     XCTAssertNotNil(rootSlot.webSnapshotView)
 
@@ -142,7 +155,7 @@ final class PageAccessoryTests: XCTestCase {
       UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
     )
     let window = UIWindow(windowScene: scene)
-    let controller = SilverhandNavigationController()
+    let controller = SilverhandNavigationController(loadsWebContent: false)
     window.rootViewController = controller
     window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
     window.isHidden = false
@@ -499,7 +512,7 @@ final class PageAccessoryTests: XCTestCase {
       UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
     )
     let window = UIWindow(windowScene: scene)
-    let navigation = SilverhandNavigationController()
+    let navigation = SilverhandNavigationController(loadsWebContent: false)
     window.rootViewController = navigation
     window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
     window.isHidden = false
@@ -578,7 +591,8 @@ final class PageAccessoryTests: XCTestCase {
       )
     )
 
-    try await Task.sleep(nanoseconds: 50_000_000)
+    try await Task.sleep(nanoseconds: 80_000_000)
+    try await waitForTransitions(in: stack)
 
     // 1. Push DM #1 (p1) — keeps stream + composer mounted inside slot(p1)
     let firstStreamKey = "p1::conv-1"
@@ -611,7 +625,8 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(navigation.messageStreams[firstStreamKey]?.superview === p1Slot.view)
     XCTAssertTrue(navigation.composers[firstDraftKey]?.superview === p1Slot.view)
 
-    try await Task.sleep(nanoseconds: 50_000_000)
+    try await Task.sleep(nanoseconds: 160_000_000)
+    try await waitForTransitions(in: stack)
 
     // 2. Push Agent Profile (p2, Web page) — DM #1 stream & composer stay live in slot(p1)!
     navigation.setPageBar(makeBar("Agent", false), pageKey: "p2")
@@ -630,6 +645,10 @@ final class PageAccessoryTests: XCTestCase {
         dark: false
       )
     )
+    try await Task.sleep(nanoseconds: 80_000_000)
+    try await waitForTransitions(in: stack)
+    CATransaction.flush()
+    try await Task.sleep(nanoseconds: 100_000_000)
     let p2Slot = navigation.slot(forPageId: "p2")
     XCTAssertEqual(navigation.messageStreams[firstStreamKey]?.isHidden, false)
     XCTAssertNotNil(navigation.composers[firstDraftKey])
@@ -661,7 +680,8 @@ final class PageAccessoryTests: XCTestCase {
         dark: false
       )
     )
-    try await Task.sleep(nanoseconds: 50_000_000)
+    try await Task.sleep(nanoseconds: 160_000_000)
+    try await waitForTransitions(in: stack)
     let p3Slot = navigation.slot(forPageId: "p3")
     XCTAssertEqual(stack.viewControllers.count, 4)
     XCTAssertEqual(navigation.messageStreams.count, 2)
@@ -670,22 +690,202 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(navigation.composers[secondDraftKey]?.superview === p3Slot.view)
     XCTAssertNotNil(p2Slot.webSnapshotView)
 
-    // 4. Simulate native UINavigationController pop p3 -> p2
-    stack.setViewControllers([navigation.slot(forPageId: "p0"), p1Slot, p2Slot], animated: false)
-    navigation.navigationController(stack, didShow: p2Slot, animated: false)
+    // 4. Real animated UIKit pop p3 -> p2
+    _ = stack.popViewController(animated: true)
+    try await Task.sleep(nanoseconds: 50_000_000)
+    try await waitForTransitions(in: stack)
     XCTAssertEqual(intents.last?["kind"] as? String, "popTo")
     XCTAssertEqual(intents.last?["target"] as? String, "p2")
     navigation.removeMessageStream(key: secondStreamKey)
     navigation.removeComposer(key: secondDraftKey)
 
-    // 5. Simulate native UINavigationController pop p2 -> p1: DM #1 is immediately ready!
-    stack.setViewControllers([navigation.slot(forPageId: "p0"), p1Slot], animated: false)
-    navigation.navigationController(stack, didShow: p1Slot, animated: false)
+    // 5. Real animated UIKit pop p2 -> p1: DM #1 is immediately ready!
+    _ = stack.popViewController(animated: true)
+    try await Task.sleep(nanoseconds: 50_000_000)
+    try await waitForTransitions(in: stack)
     XCTAssertEqual(intents.last?["kind"] as? String, "popTo")
     XCTAssertEqual(intents.last?["target"] as? String, "p1")
     XCTAssertEqual(navigation.messageStreams[firstStreamKey]?.isHidden, false)
     XCTAssertEqual(navigation.messageStreams[firstStreamKey]?.store.revision, 1)
     XCTAssertEqual(navigation.messageStreams[firstStreamKey]?.store.order, ["m1"])
     XCTAssertNotNil(navigation.composers[firstDraftKey])
+  }
+
+  func testAnimatedPushPopReenterKeepsInlineHomeClearanceAndNavigationBar() async throws {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    let controller = SilverhandNavigationController(loadsWebContent: false)
+    window.rootViewController = controller
+    window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+    window.isHidden = false
+    defer {
+      window.isHidden = true
+    }
+    window.layoutIfNeeded()
+
+    let stack = try XCTUnwrap(controller.selectedViewController as? UINavigationController)
+    let nativePopDelegate = stack.interactivePopGestureRecognizer?.delegate
+
+    // 1. Cold launch on Chats root (p0): navigationSync arrives BEFORE setPageBar("p0").
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-anim",
+        key: "k0",
+        page: "p0",
+        stack: ["p0"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: true,
+        dark: false
+      )
+    )
+    controller.setPageBar(
+      PageBarState(
+        title: "Chats",
+        subtitle: nil,
+        titleAction: nil,
+        largeTitle: true,
+        back: nil,
+        actions: []
+      ),
+      pageKey: "p0"
+    )
+    window.layoutIfNeeded()
+
+    if controller.verticalBarEdge == nil {
+      // Inline root bar must NEVER publish expanded 2-row large-title height (~143pt).
+      XCTAssertEqual(
+        controller.lastPublishedBarBottom,
+        stack.navigationBar.frame.maxY,
+        accuracy: 1.0
+      )
+      XCTAssertLessThan(controller.lastPublishedBarBottom, 118)
+    }
+
+    // 2. Animated push Chats (p0) -> Channel (p1)
+    controller.setPageBar(
+      PageBarState(
+        title: "general",
+        subtitle: "#silverhand",
+        titleAction: "Opens channel settings",
+        titleIcon: .glyph(""),
+        largeTitle: false,
+        back: "Back",
+        actions: []
+      ),
+      pageKey: "p1"
+    )
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-anim",
+        key: "k1",
+        page: "p1",
+        stack: ["p0", "p1"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
+    )
+    try await Task.sleep(nanoseconds: 550_000_000)
+    window.layoutIfNeeded()
+
+    XCTAssertEqual(stack.viewControllers.count, 2)
+    XCTAssertFalse(stack.isNavigationBarHidden)
+    XCTAssertFalse(stack.navigationBar.isHidden)
+    // Native UIKit _UINavigationInteractiveTransition delegate must stay intact!
+    XCTAssertTrue(stack.interactivePopGestureRecognizer?.delegate === nativePopDelegate)
+
+    // 3. Real animated pop: p1 -> p0.
+    // Verify `popGesture` starts enabled on `p1`, and settles disabled on `p0`.
+    if controller.verticalBarEdge == nil {
+      XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, true)
+    }
+    var intents: [[String: Any]] = []
+    controller.onIntent = { intent in
+      intents.append(intent)
+    }
+    _ = stack.popViewController(animated: true)
+    try await Task.sleep(nanoseconds: 50_000_000)
+    try await waitForTransitions(in: stack)
+    window.layoutIfNeeded()
+
+    XCTAssertEqual(stack.viewControllers.count, 1)
+    if controller.verticalBarEdge == nil {
+      XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, false)
+    }
+    XCTAssertEqual(intents.last?["kind"] as? String, "popTo")
+    XCTAssertEqual(intents.last?["target"] as? String, "p0")
+
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-anim",
+        key: "k0",
+        page: "p0",
+        stack: ["p0"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: true,
+        dark: false
+      )
+    )
+
+    // 4. Re-enter Channel (p0 -> p2), even when setPageBar("p2") arrives AFTER
+    // the 120ms staged push ceiling (mid-push while transitionCoordinator != nil)!
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-anim",
+        key: "k2",
+        page: "p2",
+        stack: ["p0", "p2"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
+    )
+    try await Task.sleep(nanoseconds: 160_000_000)
+    controller.setPageBar(
+      PageBarState(
+        title: "general",
+        subtitle: "#silverhand",
+        titleAction: "Opens channel settings",
+        titleIcon: .glyph(""),
+        largeTitle: false,
+        back: "Back",
+        actions: []
+      ),
+      pageKey: "p2"
+    )
+    try await Task.sleep(nanoseconds: 50_000_000)
+    try await waitForTransitions(in: stack)
+    window.layoutIfNeeded()
+
+    XCTAssertEqual(stack.viewControllers.count, 2)
+    XCTAssertFalse(stack.isNavigationBarHidden)
+    XCTAssertFalse(stack.navigationBar.isHidden)
+    XCTAssertEqual(stack.navigationBar.alpha, 1.0, accuracy: 0.01)
+    if controller.verticalBarEdge == nil {
+      XCTAssertGreaterThan(stack.navigationBar.frame.height, 36)
+      XCTAssertGreaterThan(stack.navigationBar.frame.maxY, 80)
+      let p2Slot = try XCTUnwrap(stack.topViewController as? PageSlotController)
+      XCTAssertFalse(p2Slot.navigationItem.hidesBackButton)
+      XCTAssertNotNil(p2Slot.navigationItem.titleView)
+      XCTAssertEqual(stack.interactivePopGestureRecognizer?.isEnabled, true)
+    }
   }
 }
