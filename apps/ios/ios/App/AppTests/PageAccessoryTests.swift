@@ -93,6 +93,84 @@ final class PageAccessoryTests: XCTestCase {
     window.layoutIfNeeded()
     XCTAssertFalse(stack.navigationBar.isHidden)
     XCTAssertFalse(controller.pageBar.accessory.isHidden)
+
+    // Swiping back from a page with accessory tabs slides the accessory horizontally
+    // with the leaving page while fading the shared navigation bar in place.
+    CATransaction.flush()
+    try await Task.sleep(nanoseconds: 80_000_000)
+    let viewsBeforeSwipe = Set(controller.view.subviews.map(ObjectIdentifier.init))
+    controller.setBackProgress(0.4)
+    let swipeSnapshots = controller.view.subviews.filter {
+      !viewsBeforeSwipe.contains(ObjectIdentifier($0))
+    }
+    XCTAssertEqual(swipeSnapshots.count, 2)
+    let expectedSlideX = controller.view.bounds.width * 0.4
+    XCTAssertTrue(
+      swipeSnapshots.contains { abs($0.transform.tx - expectedSlideX) < 0.5 && abs($0.alpha - 1) < 0.01 }
+    )
+    XCTAssertTrue(
+      swipeSnapshots.contains { abs($0.transform.tx) < 0.5 && abs($0.alpha - 0.6) < 0.01 }
+    )
+    controller.setBackProgress(nil)
+  }
+
+  func testOptimisticSwipeCommitAbsorbsJsConfirmationAndRollsBackOnDecline() throws {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    let controller = SilverhandNavigationController()
+    window.rootViewController = controller
+    window.isHidden = false
+    defer {
+      window.isHidden = true
+    }
+    window.layoutIfNeeded()
+
+    let composerState = ComposerState(
+      key: "dm_leo",
+      placeholder: "Message",
+      enabled: true,
+      canSend: false,
+      sendLabel: "Send",
+      addLabel: "Add",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      join: nil,
+      frame: nil
+    )
+    controller.showComposer(composerState)
+    window.layoutIfNeeded()
+    let composer = try XCTUnwrap(controller.composers["dm_leo"])
+    XCTAssertFalse(composer.isHidden)
+
+    // Declined optimistic commit (`setBackProgress(nil)` before JS confirms) restores live overlays.
+    controller.setBackProgress(0.35)
+    controller.beginPageTransition(
+      kind: "back",
+      from: 0.35,
+      duration: 0.25,
+      optimisticSwipeCommit: true
+    )
+    XCTAssertTrue(composer.isHidden)
+    controller.setBackProgress(nil)
+    XCTAssertFalse(composer.isHidden)
+    XCTAssertEqual(composer.transform, .identity)
+
+    // Confirmed optimistic commit absorbs follow-up JS `beginPageTransition` without cancelling.
+    controller.setBackProgress(0.4)
+    controller.beginPageTransition(
+      kind: "back",
+      from: 0.4,
+      duration: 0.25,
+      optimisticSwipeCommit: true
+    )
+    XCTAssertTrue(composer.isHidden)
+    controller.beginPageTransition(kind: "back", from: 0.4, duration: 0.25)
+    controller.setBackProgress(nil)
+    XCTAssertTrue(composer.isHidden)
   }
 
   func testComposerJoinCapsuleEmitsJoinAndMorphsInPlaceToCompose() throws {

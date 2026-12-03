@@ -70,8 +70,27 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
   private var barEdge: NSDirectionalRectEdge?
   private var visible: Bool { requestedVisible || verticalBarEdge != nil }
   private var appliedBars: AppliedBars?
-  /// The bars as an edge swipe found them, fading with the finger.
-  private var swiping: [UIView] = []
+  /// Snapshots of the leaving page's chrome during an interactive edge swipe:
+  /// the shared navigation bar fades in place while the page's own accessory
+  /// tab strip slides horizontally with the leaving page.
+  private struct SwipeBarSnapshots {
+    var navigationBar: UIView?
+    var accessory: UIView?
+
+    var isEmpty: Bool {
+      navigationBar == nil && accessory == nil
+    }
+
+    mutating func removeAll() {
+      navigationBar?.removeFromSuperview()
+      accessory?.removeFromSuperview()
+      navigationBar = nil
+      accessory = nil
+    }
+  }
+
+  private var swiping = SwipeBarSnapshots()
+  private var swipeBarsHidden = false
   private var currentBackProgress: CGFloat?
   private var cancelSwipeAnimator: UIViewPropertyAnimator?
   /// Active compact PageStack push/back transition coordinating native streams and composers.
@@ -83,9 +102,11 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     let startTime: CFTimeInterval
     let outgoingStreamKeys: Set<String>
     let outgoingComposerKeys: Set<String>
+    var isOptimisticSwipeCommit = false
     var animatedIncomingStreamKeys: Set<String> = []
     var animatedIncomingComposerKeys: Set<String> = []
     var overlay: UIView?
+    var accessoryOverlay: UIView?
     var animator: UIViewPropertyAnimator?
   }
   private var transitionSeq = 0
@@ -239,11 +260,15 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     } == true && !UIAccessibility.isReduceMotionEnabled
     appliedBars = next
     defer { publishBarMetrics(in: stack) }
-    // The old bars stay as images and fade out over the new ones. Glass bars
-    // ignore their own alpha, so only images fade out reliably.
-    let leaving = fade ? (swiping.isEmpty ? images(of: stack) : swiping) : []
-    if !fade { endSwipe() }
-    swiping = []
+    // The old bars stay as images: the shared navigation bar cross-fades in
+    // place, while the leaving page's accessory strip slides off with it.
+    let leaving = fade ? (swiping.isEmpty ? snapshotBars(of: stack) : swiping) : SwipeBarSnapshots()
+    if !fade {
+      endSwipe()
+    } else {
+      swipeBarsHidden = false
+    }
+    swiping = SwipeBarSnapshots()
     draw(next.bars, on: host)
     applyChromeStyle()
     // A web modal's backdrop cannot cover native chrome, so the bars leave
@@ -251,54 +276,105 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
     stack.setNavigationBarHidden(next.bars == .none || blocked, animated: false)
     stack.navigationBar.isHidden = stack.isNavigationBarHidden
     place(next.bars, in: host, stack: stack)
-    guard fade else { return }
+    guard fade else {
+      return
+    }
     pageBar.accessory.setSwipeHidden(false)
+    let isBackTransition = activeTransition?.kind == "back"
+    let transitionDuration = activeTransition.map { max(0.12, $0.duration) } ?? 0.25
     let arriving: [UIView] = [stack.navigationBar]
-    for view in arriving { view.layer.opacity = 0 }
-    UIView.animate(withDuration: 0.25, delay: 0, options: [.allowUserInteraction]) {
-      for view in arriving { view.layer.opacity = 1 }
-      for image in leaving { image.alpha = 0 }
+    for arrivingView in arriving {
+      arrivingView.layer.opacity = 0
+    }
+    if let accessoryImage = leaving.accessory {
+      let slideWidth = view.bounds.width
+      let accessoryAnimator = UIViewPropertyAnimator(
+        duration: transitionDuration,
+        controlPoint1: CGPoint(x: 0.32, y: 0.72),
+        controlPoint2: CGPoint(x: 0, y: 1)
+      )
+      accessoryAnimator.addAnimations {
+        if isBackTransition {
+          accessoryImage.transform = CGAffineTransform(translationX: slideWidth, y: 0)
+        } else {
+          accessoryImage.alpha = 0
+        }
+      }
+      accessoryAnimator.addCompletion { _ in
+        accessoryImage.removeFromSuperview()
+      }
+      accessoryAnimator.startAnimation()
+    }
+    UIView.animate(
+      withDuration: min(0.25, transitionDuration),
+      delay: 0,
+      options: [.allowUserInteraction]
+    ) {
+      for arrivingView in arriving {
+        arrivingView.layer.opacity = 1
+      }
+      leaving.navigationBar?.alpha = 0
     } completion: { _ in
-      for view in arriving { view.layer.opacity = 1 }
-      for image in leaving { image.removeFromSuperview() }
+      for arrivingView in arriving {
+        arrivingView.layer.opacity = 1
+      }
+      leaving.navigationBar?.removeFromSuperview()
     }
   }
 
-  /// An edge swipe carries the page `progress` of the way off: the bars fade
-  /// with it, as an image over the bars, which hide while it lasts. Null ends
-  /// the swipe with the bars back as they were.
+  /// An edge swipe carries the page `progress` of the way off: the navigation
+  /// bar fades in place while the page's accessory tabs slide with the page.
+  /// Null ends the swipe with the bars back as they were.
   func setBackProgress(_ progress: CGFloat?) {
-    guard let stack = selectedViewController as? UINavigationController else { return }
+    guard let stack = selectedViewController as? UINavigationController else {
+      return
+    }
     currentBackProgress = progress
     if progress != nil {
       cancelSwipeAnimator?.stopAnimation(true)
       cancelSwipeAnimator = nil
+    } else if activeTransition?.isOptimisticSwipeCommit == true {
+      // A leave guard in JS declined Back after native optimistically began sliding.
+      cancelPageTransition()
     }
     if progress != nil || activeTransition == nil {
-      for composer in composers.values { composer.setBackProgress(progress) }
-      for stream in messageStreams.values { stream.setBackProgress(progress) }
+      for composer in composers.values {
+        composer.setBackProgress(progress)
+      }
+      for stream in messageStreams.values {
+        stream.setBackProgress(progress)
+      }
       selectionBar.setBackProgress(progress)
     }
     guard let progress else {
       endSwipe()
       return
     }
-    if swiping.isEmpty {
-      swiping = images(of: stack)
-      guard !swiping.isEmpty else { return }
+    if swiping.isEmpty && !swipeBarsHidden {
+      swiping = snapshotBars(of: stack)
+      guard !swiping.isEmpty else {
+        return
+      }
       // Hide, never fade: glass bar buttons whose layer opacity returns
       // from 0 can come back without their backdrop (the same failure the
       // page tabs had). Hiding the bar view leaves the controller's own
       // hidden state, and so every page's layout, untouched.
+      swipeBarsHidden = true
       stack.navigationBar.isHidden = true
       pageBar.accessory.setSwipeHidden(true)
     }
-    for image in swiping { image.alpha = 1 - min(1, max(0, progress)) }
+    let clamped = min(1, max(0, progress))
+    let slideX = view.bounds.width * clamped
+    swiping.navigationBar?.alpha = 1 - clamped
+    swiping.accessory?.transform = CGAffineTransform(translationX: slideX, y: 0)
   }
 
-  private func handleStreamEdgeBack(_ pan: UIPanGestureRecognizer, stream: MessageStreamView) {
-    let width = max(1, stream.bounds.width)
-    let share = min(1, max(0, pan.translation(in: stream).x / width))
+  func handleStreamEdgeBack(_ pan: UIPanGestureRecognizer, stream: MessageStreamView) {
+    // Measure translation and velocity in the stationary host view rather than
+    // `stream`, whose own `transform` moves every frame with `setBackProgress`.
+    let container = stream.superview ?? view!
+    let width = max(1, stream.bounds.width > 0 ? stream.bounds.width : container.bounds.width)
+    let share = min(1, max(0, pan.translation(in: container).x / width))
 
     switch pan.state {
     case .began:
@@ -306,23 +382,47 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
       cancelSwipeAnimator = nil
       editingComposer?.endEditing()
       setBackProgress(share)
-      pageBar.onEvent?(["kind": "swipeProgress", "progress": Double(share)])
+      pageBar.onEvent?([
+        "kind": "swipeProgress",
+        "progress": Double(share),
+      ])
 
     case .changed:
       setBackProgress(share)
-      pageBar.onEvent?(["kind": "swipeProgress", "progress": Double(share)])
+      pageBar.onEvent?([
+        "kind": "swipeProgress",
+        "progress": Double(share),
+      ])
 
     case .ended, .cancelled, .failed:
-      let velocityX = pan.velocity(in: stream).x
+      let velocityX = pan.velocity(in: container).x
       let commit = pan.state == .ended && (share > 0.5 || (velocityX > 300 && share > 0.05))
       if commit {
         setBackProgress(share)
-        pageBar.onEvent?(["kind": "swipeEnd", "commit": true, "progress": Double(share)])
+        let commitDuration =
+          UIAccessibility.isReduceMotionEnabled ? 0 : 0.38 * max(0.3, Double(1 - share))
+        if commitDuration > 0 {
+          beginPageTransition(
+            kind: "back",
+            from: share,
+            duration: commitDuration,
+            optimisticSwipeCommit: true
+          )
+        }
+        pageBar.onEvent?([
+          "kind": "swipeEnd",
+          "commit": true,
+          "progress": Double(share),
+        ])
         return
       }
 
       let duration = UIAccessibility.isReduceMotionEnabled ? 0 : 0.38 * max(0.3, Double(share))
-      pageBar.onEvent?(["kind": "swipeEnd", "commit": false, "progress": Double(share)])
+      pageBar.onEvent?([
+        "kind": "swipeEnd",
+        "commit": false,
+        "progress": Double(share),
+      ])
       guard duration > 0, share > 0 else {
         setBackProgress(nil)
         return
@@ -340,12 +440,17 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
         controlPoint2: CGPoint(x: 0, y: 1)
       )
       animator.addAnimations { [weak self] in
-        guard let self else { return }
+        guard let self else {
+          return
+        }
         self.selectionBar.transform = .identity
-        for image in self.swiping { image.alpha = 1 }
+        self.swiping.navigationBar?.alpha = 1
+        self.swiping.accessory?.transform = .identity
       }
       animator.addCompletion { [weak self] position in
-        guard let self else { return }
+        guard let self else {
+          return
+        }
         self.cancelSwipeAnimator = nil
         if position == .end {
           self.setBackProgress(nil)
@@ -361,7 +466,23 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
 
   /// Synchronizes native compact `MessageStreamView` and `ComposerView` overlays
   /// with the web `PageStack` 380ms cubic-bezier `(0.32, 0.72, 0, 1)` slide.
-  func beginPageTransition(kind: String, from: CGFloat, duration: TimeInterval) {
+  func beginPageTransition(
+    kind: String,
+    from: CGFloat,
+    duration: TimeInterval,
+    optimisticSwipeCommit: Bool = false
+  ) {
+    if !optimisticSwipeCommit,
+       kind == "back",
+       var running = activeTransition,
+       running.isOptimisticSwipeCommit,
+       running.kind == "back"
+    {
+      running.isOptimisticSwipeCommit = false
+      activeTransition = running
+      return
+    }
+
     cancelPageTransition()
     cancelSwipeAnimator?.stopAnimation(true)
     cancelSwipeAnimator = nil
@@ -370,18 +491,34 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
           duration > 0,
           kind == "push" || kind == "back",
           let host = page(selectedIndex)
-    else { return }
+    else {
+      return
+    }
 
     let hostBounds = host.view.bounds
     let width = hostBounds.width
     let height = hostBounds.height
-    guard width > 0, height > 0 else { return }
+    guard width > 0, height > 0 else {
+      return
+    }
 
     let outgoingStreams = messageStreams.filter { _, stream in
       stream.layoutFrame == nil && stream.streamVisible && !stream.isHidden && stream.window != nil
     }
     let outgoingComposers = composers.filter { _, composer in
       composer.state?.frame == nil && !composer.isHidden && composer.window != nil
+    }
+    let underlayStreams: [String: MessageStreamView]
+    if kind == "back" {
+      underlayStreams = messageStreams.filter { _, stream in
+        stream.layoutFrame == nil
+          && !stream.streamVisible
+          && stream.streamUnderlay
+          && !stream.isHidden
+          && stream.window != nil
+      }
+    } else {
+      underlayStreams = [:]
     }
 
     transitionSeq += 1
@@ -393,11 +530,25 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
       duration: duration,
       startTime: CACurrentMediaTime(),
       outgoingStreamKeys: Set(outgoingStreams.keys),
-      outgoingComposerKeys: Set(outgoingComposers.keys)
+      outgoingComposerKeys: Set(outgoingComposers.keys),
+      isOptimisticSwipeCommit: optimisticSwipeCommit
     )
 
-    if !outgoingStreams.isEmpty || !outgoingComposers.isEmpty {
-      let clampedFrom = transition.from
+    let clampedFrom = transition.from
+    for (underlayKey, underlayStream) in underlayStreams {
+      transition.animatedIncomingStreamKeys.insert(underlayKey)
+      underlayStream.animateRevealAsUnderlay(fromShare: clampedFrom, duration: duration)
+    }
+
+    let accessorySlideSnapshot: UIView?
+    if kind == "back", let existingAccessory = swiping.accessory {
+      swiping.accessory = nil
+      accessorySlideSnapshot = existingAccessory
+    } else {
+      accessorySlideSnapshot = nil
+    }
+
+    if !outgoingStreams.isEmpty || !outgoingComposers.isEmpty || accessorySlideSnapshot != nil {
       if kind == "push" {
         let clipContainer = UIView(frame: hostBounds)
         clipContainer.clipsToBounds = true
@@ -478,10 +629,14 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
 
         outgoingWrap.transform = CGAffineTransform(translationX: width * clampedFrom, y: 0)
         host.view.insertSubview(outgoingWrap, aboveSubview: content.view)
+        for underlayStream in underlayStreams.values where underlayStream.superview === host.view {
+          host.view.insertSubview(outgoingWrap, aboveSubview: underlayStream)
+        }
         if pageBar.accessory.superview === host.view {
           host.view.bringSubviewToFront(pageBar.accessory)
         }
 
+        let slideEndX = view.bounds.width
         let animator = UIViewPropertyAnimator(
           duration: duration,
           controlPoint1: CGPoint(x: 0.32, y: 0.72),
@@ -489,14 +644,17 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
         )
         animator.addAnimations {
           outgoingWrap.transform = CGAffineTransform(translationX: width, y: 0)
+          accessorySlideSnapshot?.transform = CGAffineTransform(translationX: slideEndX, y: 0)
         }
         animator.addCompletion { [weak self] _ in
           outgoingWrap.removeFromSuperview()
+          accessorySlideSnapshot?.removeFromSuperview()
           if self?.activeTransition?.id == id {
             self?.activeTransition = nil
           }
         }
         transition.overlay = outgoingWrap
+        transition.accessoryOverlay = accessorySlideSnapshot
         transition.animator = animator
         activeTransition = transition
         animator.startAnimation()
@@ -515,40 +673,58 @@ final class SilverhandNavigationController: UITabBarController, UITabBarControll
   }
 
   private func cancelPageTransition() {
-    guard let current = activeTransition else { return }
+    guard let current = activeTransition else {
+      return
+    }
     activeTransition = nil
     current.animator?.stopAnimation(true)
     current.overlay?.removeFromSuperview()
+    current.accessoryOverlay?.removeFromSuperview()
     for stream in messageStreams.values {
       stream.clearTransitionVisuals()
       stream.refreshVisibility()
     }
     for composer in composers.values {
       composer.clearTransitionVisuals()
+      if composer.state != nil {
+        composer.setBlocked(blocked)
+      }
     }
   }
 
   private func endSwipe() {
-    guard !swiping.isEmpty, let stack = selectedViewController as? UINavigationController else {
+    guard !swiping.isEmpty || swipeBarsHidden,
+          let stack = selectedViewController as? UINavigationController
+    else {
       return
     }
-    for image in swiping { image.removeFromSuperview() }
-    swiping = []
+    swiping.removeAll()
+    swipeBarsHidden = false
     stack.navigationBar.isHidden = stack.isNavigationBarHidden
     pageBar.accessory.setSwipeHidden(false)
   }
 
-  /// Images of the bars on screen, laid over them in the controller's view.
-  private func images(of stack: UINavigationController) -> [UIView] {
-    let shown = [stack.isNavigationBarHidden ? nil : stack.navigationBar as UIView,
-      pageBar.accessory.window == nil ? nil : pageBar.accessory as UIView].compactMap { $0 }
-    return shown.compactMap { bar in
-      guard let image = bar.snapshotView(afterScreenUpdates: false) else { return nil }
-      image.frame = bar.convert(bar.bounds, to: view)
-      image.isUserInteractionEnabled = false
-      view.insertSubview(image, belowSubview: tabBar)
-      return image
+  /// Snapshots the visible navigation bar and accessory strip into `view`.
+  private func snapshotBars(of stack: UINavigationController) -> SwipeBarSnapshots {
+    var snapshots = SwipeBarSnapshots()
+    if !stack.isNavigationBarHidden,
+       let navImage = stack.navigationBar.snapshotView(afterScreenUpdates: false)
+    {
+      navImage.frame = stack.navigationBar.convert(stack.navigationBar.bounds, to: view)
+      navImage.isUserInteractionEnabled = false
+      view.insertSubview(navImage, belowSubview: tabBar)
+      snapshots.navigationBar = navImage
     }
+    if pageBar.accessory.window != nil,
+       !pageBar.accessory.isHidden,
+       let accessoryImage = pageBar.accessory.snapshotView(afterScreenUpdates: false)
+    {
+      accessoryImage.frame = pageBar.accessory.convert(pageBar.accessory.bounds, to: view)
+      accessoryImage.isUserInteractionEnabled = false
+      view.insertSubview(accessoryImage, belowSubview: tabBar)
+      snapshots.accessory = accessoryImage
+    }
+    return snapshots
   }
 
   private static func isTabRoot(_ bars: Bars) -> Bool {

@@ -949,24 +949,29 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     onEdgeBack?(pan)
   }
 
-  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch)
-    -> Bool
-  {
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldReceive touch: UITouch
+  ) -> Bool {
     if gestureRecognizer === edgeBackPan {
       guard layoutFrame == nil,
-        streamVisible,
-        !isHidden,
-        !blocked,
-        canBeginEdgeBack?() == true
-      else { return false }
-      return touch.location(in: self).x <= 28
+            streamVisible,
+            !isHidden,
+            !blocked,
+            canBeginEdgeBack?() == true
+      else {
+        return false
+      }
+      let container = superview ?? self
+      return touch.location(in: container).x <= 28
     }
     return true
   }
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     if gestureRecognizer === edgeBackPan {
-      let velocity = edgeBackPan.velocity(in: self)
+      let container = superview ?? self
+      let velocity = edgeBackPan.velocity(in: container)
       return velocity.x > 0 && velocity.x > abs(velocity.y)
     }
     return super.gestureRecognizerShouldBegin(gestureRecognizer)

@@ -39,4 +39,21 @@ describe("iOS page bar", () => {
     await bar.sync(null);
     expect(pageBar).toHaveBeenLastCalledWith({ state: null });
   });
+
+  it("dispatches warm cached glyphs synchronously in the same turn without microtask lag", async () => {
+    const pageBar = vi.fn(async () => {});
+    const bar = createIOSPageBar({ pageBar } as unknown as NativeBridge);
+
+    // Warm the cache on first render.
+    await bar.sync(state("warm-seed"));
+    pageBar.mockClear();
+
+    // Subsequent sync using cached glyphs must invoke `bridge.pageBar` before any `await`.
+    const pending = bar.sync(state("Chats"));
+    expect(pageBar).toHaveBeenCalledTimes(1);
+    const immediate = (pageBar.mock.calls[0] as unknown as [{ state: PageBarState }])[0].state;
+    expect(immediate.title).toBe("Chats");
+    expect(immediate.actions[0]?.[0]?.icon).toBe("png:find");
+    await pending;
+  });
 });

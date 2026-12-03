@@ -91,9 +91,13 @@ export function PageStack({ children }: { children: ReactNode }) {
   const kept = useRef(new Map<string, Kept>());
   const frames = useRef(new Map<string, HTMLDivElement>());
   const keys = useRef({ compact, regular: page, alias: new Map<string, string>() });
-  const [shown, setShown] = useState({ page, backPage });
-  const [transition, setTransition] = useState<Transition | null>(null);
+  const committedShown = useRef({ page, backPage });
+  const runningTransition = useRef<(Transition & { id: number }) | null>(null);
+  const runningMoves = useRef<Animation[]>([]);
+  const nextTransitionId = useRef(0);
+  const [, bumpTransition] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const draggingRef = useRef(false);
   const progress = useRef(0);
   const cancelMoves = useRef<Animation[]>([]);
   const barSwipe = usePageBarSwipe();
@@ -111,23 +115,23 @@ export function PageStack({ children }: { children: ReactNode }) {
 
   // A push lands on a page whose parent was on screen; a back on the parent
   // of the page that was. Anything else (a Tab, a replace) shows at once.
-  let moving = transition;
-  if (page !== shown.page) {
-    const kind = backPage === shown.page ? "push" : shown.backPage === page ? "back" : null;
+  // Computed purely during render without `setState`, avoiding a synchronous
+  // second render pass on the critical swipe-release path while remaining
+  // idempotent under React StrictMode.
+  const previousShown = committedShown.current;
+  let moving: Transition | null = runningTransition.current;
+  if (page !== previousShown.page) {
+    const kind =
+      backPage === previousShown.page ? "push" : previousShown.backPage === page ? "back" : null;
     moving =
-      compact && kind && kept.current.has(shown.page)
+      compact && kind && kept.current.has(previousShown.page) && !reducedMotion()
         ? {
             kind,
-            top: kind === "push" ? page : shown.page,
-            under: kind === "push" ? shown.page : page,
+            top: kind === "push" ? page : previousShown.page,
+            under: kind === "push" ? previousShown.page : page,
             from: kind === "back" ? progress.current : 0,
           }
         : null;
-    progress.current = 0;
-    setShown({ page, backPage });
-    setTransition(moving);
-  } else if (backPage !== shown.backPage) {
-    setShown({ page, backPage });
   }
 
   const pages = kept.current;
@@ -143,22 +147,74 @@ export function PageStack({ children }: { children: ReactNode }) {
     : [[keys.current.regular, { location, element: children }]];
 
   useLayoutEffect(() => {
-    if (!transition) {
+    const previous = committedShown.current;
+    if (page === previous.page) {
+      if (backPage !== previous.backPage) {
+        committedShown.current = { page, backPage };
+      }
       return;
     }
 
-    const top = frames.current.get(transition.top);
-    const under = frames.current.get(transition.under);
-    if (!top || !under || reducedMotion()) {
-      setTransition(null);
+    for (const move of runningMoves.current) {
+      move.cancel();
+    }
+    runningMoves.current = [];
+
+    const kind = backPage === previous.page ? "push" : previous.backPage === page ? "back" : null;
+    const nextMoving: Transition | null =
+      compact && kind && kept.current.has(previous.page) && !reducedMotion()
+        ? {
+            kind,
+            top: kind === "push" ? page : previous.page,
+            under: kind === "push" ? previous.page : page,
+            from: kind === "back" ? progress.current : 0,
+          }
+        : null;
+
+    committedShown.current = { page, backPage };
+    progress.current = 0;
+
+    if (!nextMoving) {
+      const oldTop = frames.current.get(previous.page);
+      const nextTop = frames.current.get(page);
+      if (oldTop) {
+        oldTop.style.transform = "";
+      }
+      if (nextTop) {
+        nextTop.style.transform = "";
+      }
+      runningTransition.current = null;
       return;
     }
 
-    const enter = transition.kind === "push";
-    const from = enter ? 1 : transition.from;
+    const top = frames.current.get(nextMoving.top);
+    const under = frames.current.get(nextMoving.under);
+    if (!top || !under) {
+      if (top) {
+        top.style.transform = "";
+      }
+      if (under) {
+        under.style.transform = "";
+      }
+      runningTransition.current = null;
+      bumpTransition((n) => n + 1);
+      return;
+    }
+
+    const id = ++nextTransitionId.current;
+    runningTransition.current = { ...nextMoving, id };
+
+    const enter = nextMoving.kind === "push";
+    const from = enter ? 1 : nextMoving.from;
     const to = enter ? 0 : 1;
     const duration = DURATION * Math.max(0.3, Math.abs(to - from));
-    barSwipe?.transition(transition.kind, enter ? 0 : transition.from, duration);
+    barSwipe?.transition(nextMoving.kind, enter ? 0 : nextMoving.from, duration);
+
+    // Clear inline drag transforms in the same layout pass right as WAAPI
+    // takes over, preventing any intermediate snapped frame.
+    top.style.transform = "";
+    under.style.transform = "";
+
     // The last frame holds until the commit that ends the transition, which
     // hides the page that left in the same paint.
     const options = { duration, easing: EASING, fill: "forwards" as const };
@@ -166,14 +222,27 @@ export function PageStack({ children }: { children: ReactNode }) {
       top.animate([{ transform: slide(from) }, { transform: slide(to) }], options),
       under.animate([{ transform: beneath(from) }, { transform: beneath(to) }], options),
     ];
+    runningMoves.current = moves;
     void moves[0]!.finished.then(
-      () => setTransition(null),
+      () => {
+        if (runningTransition.current?.id === id) {
+          runningTransition.current = null;
+          runningMoves.current = [];
+          bumpTransition((n) => n + 1);
+        }
+      },
       () => {},
     );
+  }, [page, backPage, compact, barSwipe]);
+
+  useLayoutEffect(() => {
     return () => {
-      for (const move of moves) move.cancel();
+      for (const move of runningMoves.current) {
+        move.cancel();
+      }
+      runningMoves.current = [];
     };
-  }, [transition, barSwipe]);
+  }, []);
 
   // Back by edge swipe: the page follows the finger over the page beneath,
   // and Back runs once the finger lets go far or fast enough.
@@ -187,7 +256,7 @@ export function PageStack({ children }: { children: ReactNode }) {
         !touch ||
         event.touches.length > 1 ||
         touch.clientX > EDGE ||
-        transition ||
+        runningTransition.current ||
         modalScope.blocked ||
         !top ||
         !under
@@ -205,12 +274,13 @@ export function PageStack({ children }: { children: ReactNode }) {
       const place = (share: number) => {
         progress.current = share;
         barSwipe?.swipeProgress(share);
+        under.style.visibility = "visible";
+        top.style.zIndex = "1";
         top.style.transform = slide(share);
         under.style.transform = beneath(share);
       };
-      const release = () => {
-        top.style.transform = "";
-        under.style.transform = "";
+      const stopDragging = () => {
+        draggingRef.current = false;
         setDragging(false);
       };
 
@@ -225,6 +295,7 @@ export function PageStack({ children }: { children: ReactNode }) {
             end();
             return;
           }
+          draggingRef.current = true;
           setDragging(true);
         }
         e.preventDefault();
@@ -242,22 +313,42 @@ export function PageStack({ children }: { children: ReactNode }) {
         // A finger that stopped before letting go is not flicking.
         const flick = performance.now() - last.t < 100 && velocity > 0.3;
         const commit = share > 0.5 || (flick && share > 0.05);
-        release();
         if (commit && driver.back()) {
+          stopDragging();
           barSwipe?.swipeEnd(page);
           return;
         }
+        top.style.transform = "";
+        under.style.transform = "";
         progress.current = 0;
         barSwipe?.swipeEnd(null);
-        const options = { duration: DURATION * Math.max(0.3, share), easing: EASING };
-        top.animate([{ transform: slide(share) }, { transform: slide(0) }], options);
-        under.animate([{ transform: beneath(share) }, { transform: beneath(0) }], options);
+        if (!reducedMotion() && share > 0) {
+          const options = { duration: DURATION * Math.max(0.3, share), easing: EASING };
+          const moves = [
+            top.animate([{ transform: slide(share) }, { transform: slide(0) }], options),
+            under.animate([{ transform: beneath(share) }, { transform: beneath(0) }], options),
+          ];
+          cancelMoves.current = moves;
+          void moves[0]!.finished.then(
+            () => {
+              if (cancelMoves.current === moves) {
+                cancelMoves.current = [];
+                stopDragging();
+              }
+            },
+            () => {},
+          );
+          return;
+        }
+        under.style.visibility = "hidden";
+        top.style.zIndex = "";
+        stopDragging();
       };
       window.addEventListener("touchmove", move, { passive: false });
       window.addEventListener("touchend", end);
       window.addEventListener("touchcancel", end);
     },
-    [compact, page, backPage, transition, driver, barSwipe],
+    [compact, page, backPage, driver, barSwipe],
   );
 
   // Native overlays (such as MessageStreamView) cover WKWebView and intercept
@@ -275,39 +366,61 @@ export function PageStack({ children }: { children: ReactNode }) {
       cancelMoves.current = [];
     };
 
+    const stopDragging = () => {
+      draggingRef.current = false;
+      setDragging(false);
+    };
+
     barSwipe.setSwipeHandler({
       onProgress: (share) => {
         const top = frames.current.get(page);
         const under = backPage ? frames.current.get(backPage) : undefined;
-        if (transition || modalScope.blocked || !top || !under) {
+        if (runningTransition.current || modalScope.blocked || !top || !under) {
           return;
         }
         cancelPending();
-        const clamped = Math.min(1, Math.max(0, share));
+        const clamped = Math.min(1, maxZero(share));
         progress.current = clamped;
+        // Reveal and transform `under` synchronously on the DOM before React
+        // commits `dragging`, avoiding a blank first swipe frame.
+        under.style.visibility = "visible";
+        top.style.zIndex = "1";
         top.style.transform = slide(clamped);
         under.style.transform = beneath(clamped);
-        setDragging(true);
+        if (!draggingRef.current) {
+          draggingRef.current = true;
+          setDragging(true);
+        }
       },
       onEnd: (commit, share) => {
         const top = frames.current.get(page);
         const under = backPage ? frames.current.get(backPage) : undefined;
-        const clamped = Math.min(1, Math.max(0, share));
+        const clamped = Math.min(1, maxZero(share));
         cancelPending();
         progress.current = clamped;
+
+        // Keep `top` and `under` at `clamped` while `driver.back()` commits;
+        // `useLayoutEffect` clears the inline transform in the same frame that
+        // WAAPI starts, preventing a 1-frame snapback to x = 0.
+        if (top && under && commit) {
+          under.style.visibility = "visible";
+          top.style.zIndex = "1";
+          top.style.transform = slide(clamped);
+          under.style.transform = beneath(clamped);
+        }
+
+        if (commit && driver.back()) {
+          stopDragging();
+          barSwipe.swipeEnd(page);
+          return;
+        }
+
         if (top) {
           top.style.transform = "";
         }
         if (under) {
           under.style.transform = "";
         }
-
-        if (commit && driver.back()) {
-          setDragging(false);
-          barSwipe.swipeEnd(page);
-          return;
-        }
-
         progress.current = 0;
         if (commit) {
           // A leave guard declined Back after native thought it committed.
@@ -324,7 +437,7 @@ export function PageStack({ children }: { children: ReactNode }) {
             () => {
               if (cancelMoves.current === moves) {
                 cancelMoves.current = [];
-                setDragging(false);
+                stopDragging();
               }
             },
             () => {},
@@ -332,7 +445,13 @@ export function PageStack({ children }: { children: ReactNode }) {
           return;
         }
 
-        setDragging(false);
+        if (under) {
+          under.style.visibility = "hidden";
+        }
+        if (top) {
+          top.style.zIndex = "";
+        }
+        stopDragging();
       },
     });
 
@@ -340,7 +459,7 @@ export function PageStack({ children }: { children: ReactNode }) {
       cancelPending();
       barSwipe.setSwipeHandler(null);
     };
-  }, [compact, page, backPage, transition, driver, barSwipe]);
+  }, [compact, page, backPage, driver, barSwipe]);
 
   // One keyed list in both widths, so the page on screen keeps its instance
   // when the width class changes. Map order is creation order, so a kept page
@@ -386,6 +505,7 @@ export function unmountedPages(
   return [...mounted].filter((id) => id !== page && id !== leaving && !keptPages.includes(id));
 }
 
+const maxZero = (value: number) => Math.max(0, value);
 const slide = (share: number) => `translateX(${share * 100}%)`;
 const beneath = (share: number) => `translateX(${(share - 1) * PARALLAX * 100}%)`;
 const reducedMotion = () =>
