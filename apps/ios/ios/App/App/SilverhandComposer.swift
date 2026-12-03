@@ -66,6 +66,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private static let padding: CGFloat = 8
   /// From the screen's or the pane's sides, and from a pane's end.
   private static let inset: CGFloat = 12
+  private static let joinMinHeight: CGFloat = 44
+  private static let joinMinWidth: CGFloat = 136
+  private static let joinVerticalPadding: CGFloat = 20
+  private static let joinHorizontalInset: CGFloat = 24
+  private static let joinSpinnerAllowance: CGFloat = 28
   private static let cardTop: CGFloat = 16
   private static let cardRadius: CGFloat = 26
   private static let grabberZone: CGFloat = 28
@@ -88,7 +93,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private var heightConstraint: NSLayoutConstraint?
   // Sides: the page's safe area, or the pane's frame (`placeSides`).
   private var screenSides: [NSLayoutConstraint] = []
+  private var screenJoinSides: [NSLayoutConstraint] = []
+  private var screenJoinWidth: NSLayoutConstraint?
   private var paneSides: (leading: NSLayoutConstraint, width: NSLayoutConstraint)?
+  private var idleJoinWidth: CGFloat?
+  private var morphGeneration = 0
   // Bottom (`placeBottom`): never below rest (`restCap`); above the keyboard
   // while it follows it, else at rest. Beside other panes' composers only
   // the one editing follows the keyboard.
@@ -150,6 +159,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     backdrop.contentView.addSubview(sendButton)
 
     joinButton.isHidden = true
+    joinButton.alpha = 0
     joinButton.configurationUpdateHandler = { [weak self] button in
       guard let self,
             let state = self.state,
@@ -200,9 +210,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     // Hidden, the guide sits at the bottom edge rather than the safe area, so
     // the composer's own cap below decides its resting place.
     if #available(iOS 17.0, *) { guide.usesBottomSafeArea = false }
-    // Leaving a superview drops only the constraints to it; the height is
-    // the composer's own and would otherwise pile up, one per install.
+    // Leaving a superview drops only the constraints to it; self-owned size
+    // constraints would otherwise pile up, one per install.
     heightConstraint?.isActive = false
+    screenJoinWidth?.isActive = false
+    paneSides?.width.isActive = false
     let height = heightAnchor.constraint(equalToConstant: collapsedHeight)
     let pull = bottomAnchor.constraint(equalTo: guide.topAnchor, constant: -Self.padding)
     pull.priority = .defaultHigh
@@ -210,6 +222,15 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     screenSides = [
       leftAnchor.constraint(equalTo: area.leftAnchor, constant: Self.inset),
       rightAnchor.constraint(equalTo: area.rightAnchor, constant: -Self.inset),
+    ]
+    let joinWidth = widthAnchor.constraint(equalToConstant: Self.joinMinWidth)
+    joinWidth.priority = .defaultHigh
+    screenJoinWidth = joinWidth
+    screenJoinSides = [
+      centerXAnchor.constraint(equalTo: area.centerXAnchor),
+      leftAnchor.constraint(greaterThanOrEqualTo: area.leftAnchor, constant: Self.inset),
+      rightAnchor.constraint(lessThanOrEqualTo: area.rightAnchor, constant: -Self.inset),
+      joinWidth,
     ]
     paneSides = (
       leadingAnchor.constraint(equalTo: host.leadingAnchor),
@@ -250,16 +271,35 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   }
 
   private func placeSides() {
-    guard let paneSides else { return }
+    guard let paneSides else {
+      return
+    }
     if let frame = state?.frame {
       NSLayoutConstraint.deactivate(screenSides)
-      paneSides.leading.constant = frame.left + Self.inset
-      paneSides.width.constant = max(0, frame.width - Self.inset * 2)
+      NSLayoutConstraint.deactivate(screenJoinSides)
+      let availableWidth = max(0, frame.width - Self.inset * 2)
+      if let join = state?.join {
+        let pillWidth = min(availableWidth, targetJoinWidth(for: join))
+        paneSides.leading.constant = frame.left + (frame.width - pillWidth) / 2
+        paneSides.width.constant = pillWidth
+      } else {
+        paneSides.leading.constant = frame.left + Self.inset
+        paneSides.width.constant = availableWidth
+      }
       NSLayoutConstraint.activate([paneSides.leading, paneSides.width])
+      superview?.setNeedsLayout()
+      return
+    }
+    NSLayoutConstraint.deactivate([paneSides.leading, paneSides.width])
+    if let join = state?.join {
+      NSLayoutConstraint.deactivate(screenSides)
+      screenJoinWidth?.constant = targetJoinWidth(for: join)
+      NSLayoutConstraint.activate(screenJoinSides)
     } else {
-      NSLayoutConstraint.deactivate([paneSides.leading, paneSides.width])
+      NSLayoutConstraint.deactivate(screenJoinSides)
       NSLayoutConstraint.activate(screenSides)
     }
+    superview?.setNeedsLayout()
   }
 
   private func placeBottom() {
@@ -267,30 +307,40 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     restCap?.constant = -restInset
     let follows = state?.frame == nil || isEditing
     restBottom?.isActive = !follows
-    if follows { NSLayoutConstraint.activate(keyboardBottom) } else {
+    if follows {
+      NSLayoutConstraint.activate(keyboardBottom)
+    } else {
       NSLayoutConstraint.deactivate(keyboardBottom)
     }
+    superview?.setNeedsLayout()
   }
 
   func apply(_ next: ComposerState) {
     let previous = state
+    let switchedKey = previous?.key != next.key
     let switchedMode = (previous?.join != nil) != (next.join != nil)
+    let shouldAnimateMorph =
+      previous != nil
+      && !switchedKey
+      && switchedMode
+      && window != nil
+      && !UIAccessibility.isReduceMotionEnabled
     state = next
-    if switchedMode {
-      published = nil
-      updateBackdropInteractivity(inJoinMode: next.join != nil)
-    }
-    if previous?.frame != next.frame {
-      placeSides()
-      placeBottom()
-    }
-    if previous?.key != next.key {
+    if switchedKey {
+      idleJoinWidth = nil
       textView.text = ""
       draggedHeight = nil
       if textView.isFirstResponder {
         textView.resignFirstResponder()
       }
     }
+    if switchedMode {
+      published = nil
+    }
+    if previous?.frame != next.frame {
+      placeBottom()
+    }
+
     if let join = next.join {
       if textView.isFirstResponder {
         textView.resignFirstResponder()
@@ -301,31 +351,149 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       }
       draggedHeight = nil
       textView.isEditable = false
-      textView.isHidden = true
-      placeholder.isHidden = true
-      addButton.isHidden = true
-      sendButton.isHidden = true
       grabber.alpha = 0
+
+      if shouldAnimateMorph {
+        morphGeneration += 1
+        let generation = morphGeneration
+        UIView.performWithoutAnimation {
+          self.styleJoin(join, enabled: next.enabled)
+          self.joinButton.alpha = 0
+          self.joinButton.isHidden = false
+          self.superview?.layoutIfNeeded()
+        }
+        placeSides()
+        heightConstraint?.constant = heights().drawn
+        showPicker(nil)
+        showActivity(nil)
+        UIView.animate(
+          withDuration: 0.38,
+          delay: 0,
+          usingSpringWithDamping: 0.86,
+          initialSpringVelocity: 0,
+          options: [.allowUserInteraction, .beginFromCurrentState]
+        ) {
+          self.updateBackdropInteractivity(inJoinMode: true)
+          self.superview?.layoutIfNeeded()
+          self.joinButton.alpha = 1
+          self.textView.alpha = 0
+          self.placeholder.alpha = 0
+          self.addButton.alpha = 0
+          self.sendButton.alpha = 0
+        } completion: { _ in
+          guard self.morphGeneration == generation, self.state?.join != nil else {
+            return
+          }
+          self.textView.isHidden = true
+          self.placeholder.isHidden = true
+          self.addButton.isHidden = true
+          self.sendButton.isHidden = true
+        }
+        return
+      }
+
+      if switchedMode || previous == nil {
+        morphGeneration += 1
+        updateBackdropInteractivity(inJoinMode: true)
+        joinButton.alpha = 1
+        joinButton.isHidden = false
+        textView.alpha = 0
+        textView.isHidden = true
+        placeholder.alpha = 0
+        placeholder.isHidden = true
+        addButton.alpha = 0
+        addButton.isHidden = true
+        sendButton.alpha = 0
+        sendButton.isHidden = true
+      }
       styleJoin(join, enabled: next.enabled)
+      placeSides()
       showPicker(nil)
       showActivity(nil)
       refresh(animated: false)
       return
     }
-    joinButton.isHidden = true
-    textView.isHidden = false
-    addButton.isHidden = false
-    sendButton.isHidden = false
+
+    idleJoinWidth = nil
+    let camera = UIImagePickerController.isSourceTypeAvailable(.camera)
+    let menuChildren = next.add
+      .filter { $0.pick != "camera" || camera }
+      .map { item in
+        UIAction(title: item.label, image: BarGlyphs.image(item.icon, size: 18)) { [weak self] _ in
+          self?.choose(item)
+        }
+      }
+
+    if shouldAnimateMorph {
+      morphGeneration += 1
+      let generation = morphGeneration
+      UIView.performWithoutAnimation {
+        self.textView.isEditable = next.enabled
+        self.placeholder.text = next.placeholder
+        self.placeholder.isHidden = !self.textView.text.isEmpty
+        self.addButton.isEnabled = next.enabled
+        self.addButton.accessibilityLabel = next.addLabel
+        self.addButton.menu = UIMenu(children: menuChildren)
+        self.sendButton.accessibilityLabel = next.sendLabel
+        self.styleSend(enabled: next.enabled && next.canSend)
+        self.textView.alpha = 0
+        self.textView.isHidden = false
+        self.placeholder.alpha = 0
+        self.addButton.alpha = 0
+        self.addButton.isHidden = false
+        self.sendButton.alpha = 0
+        self.sendButton.isHidden = false
+        self.joinButton.isHidden = false
+        self.superview?.layoutIfNeeded()
+      }
+      placeSides()
+      heightConstraint?.constant = heights().drawn
+      showPicker(next.picker)
+      showActivity(next.picker == nil ? next.activity : nil)
+      UIView.animate(
+        withDuration: 0.38,
+        delay: 0,
+        usingSpringWithDamping: 0.86,
+        initialSpringVelocity: 0,
+        options: [.allowUserInteraction, .beginFromCurrentState]
+      ) {
+        self.updateBackdropInteractivity(inJoinMode: false)
+        self.superview?.layoutIfNeeded()
+        self.joinButton.alpha = 0
+        self.textView.alpha = 1
+        self.placeholder.alpha = 1
+        self.addButton.alpha = 1
+        self.sendButton.alpha = 1
+      } completion: { _ in
+        guard self.morphGeneration == generation, self.state?.join == nil else {
+          return
+        }
+        self.joinButton.isHidden = true
+      }
+      return
+    }
+
+    if switchedMode || previous == nil {
+      morphGeneration += 1
+      updateBackdropInteractivity(inJoinMode: false)
+      joinButton.alpha = 0
+      joinButton.isHidden = true
+      textView.alpha = 1
+      textView.isHidden = false
+      placeholder.alpha = 1
+      addButton.alpha = 1
+      addButton.isHidden = false
+      sendButton.alpha = 1
+      sendButton.isHidden = false
+    }
+    if switchedMode || previous?.frame != next.frame {
+      placeSides()
+    }
     textView.isEditable = next.enabled
     placeholder.text = next.placeholder
     addButton.isEnabled = next.enabled
     addButton.accessibilityLabel = next.addLabel
-    let camera = UIImagePickerController.isSourceTypeAvailable(.camera)
-    addButton.menu = UIMenu(children: next.add.filter { $0.pick != "camera" || camera }.map { item in
-      UIAction(title: item.label, image: BarGlyphs.image(item.icon, size: 18)) { [weak self] _ in
-        self?.choose(item)
-      }
-    })
+    addButton.menu = UIMenu(children: menuChildren)
     sendButton.accessibilityLabel = next.sendLabel
     styleSend(enabled: next.enabled && next.canSend)
     showPicker(next.picker)
@@ -572,10 +740,17 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       onEvent?(["kind": "metrics", "key": key, "rest": 0, "reserve": 0, "overlay": 0, "picker": 0])
     }
     state = nil
+    morphGeneration += 1
+    idleJoinWidth = nil
     updateBackdropInteractivity(inJoinMode: false)
+    joinButton.alpha = 0
     joinButton.isHidden = true
+    textView.alpha = 1
     textView.isHidden = false
+    placeholder.alpha = 1
+    addButton.alpha = 1
     addButton.isHidden = false
+    sendButton.alpha = 1
     sendButton.isHidden = false
     textView.text = ""
     draggedHeight = nil
@@ -598,8 +773,15 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   // MARK: Layout
 
   private var font: UIFont { textView.font ?? .preferredFont(forTextStyle: .body) }
+  private var joinTitleFont: UIFont {
+    let pointSize = UIFont.preferredFont(forTextStyle: .callout).pointSize
+    return UIFont.systemFont(ofSize: pointSize, weight: .semibold)
+  }
   private var lineBox: CGFloat { ceil(font.lineHeight) + 16 }
   private var collapsedHeight: CGFloat { max(Self.button, lineBox) + Self.padding * 2 }
+  private var joinHeight: CGFloat {
+    max(Self.joinMinHeight, ceil(joinTitleFont.lineHeight) + Self.joinVerticalPadding)
+  }
   private var cardChrome: CGFloat { Self.cardTop + Self.padding * 2 + Self.button }
 
   /// The text's height in the card when it follows its lines.
@@ -620,7 +802,10 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private var textWidth: CGFloat { max(0, bounds.width - 32) }
 
   private func heights() -> (drawn: CGFloat, reserve: CGFloat) {
-    if state?.join != nil || !isEditing {
+    if state?.join != nil {
+      return (joinHeight, joinHeight)
+    }
+    if !isEditing {
       return (collapsedHeight, collapsedHeight)
     }
     let auto = autoTextHeight(width: textWidth) + cardChrome
@@ -663,32 +848,42 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       backdrop.layer.cornerRadius = expandedCard ? Self.cardRadius : bounds.height / 2
       backdrop.clipsToBounds = true
     }
+    joinButton.frame = bounds
     let pad = Self.padding
     let side = Self.button
-    if inJoinMode {
-      joinButton.frame = bounds
-      grabber.alpha = 0
-      publishMetrics()
-      return
+    let buttonsY: CGFloat
+    if expandedCard {
+      buttonsY = bounds.height - pad - side
+    } else {
+      buttonsY = (bounds.height - side) / 2
     }
-    let buttonsY = bounds.height - pad - side
     addButton.frame = CGRect(x: pad, y: buttonsY, width: side, height: side)
     sendButton.frame = CGRect(x: bounds.width - pad - side, y: buttonsY, width: side, height: side)
-    if isEditing {
+    if expandedCard {
       textView.frame = CGRect(
-        x: 16, y: Self.cardTop, width: textWidth, height: max(0, buttonsY - pad - Self.cardTop))
+        x: 16,
+        y: Self.cardTop,
+        width: textWidth,
+        height: max(0, buttonsY - pad - Self.cardTop)
+      )
       grabber.frame = CGRect(x: (bounds.width - 36) / 2, y: 6, width: 36, height: 5)
     } else {
       let x = pad + side + pad
       textView.frame = CGRect(
-        x: x, y: (bounds.height - lineBox) / 2, width: max(0, bounds.width - x * 2),
-        height: lineBox)
+        x: x,
+        y: (bounds.height - lineBox) / 2,
+        width: max(0, bounds.width - x * 2),
+        height: lineBox
+      )
     }
     textView.isScrollEnabled = true
-    grabber.alpha = isEditing ? 1 : 0
+    grabber.alpha = expandedCard ? 1 : 0
     placeholder.frame = CGRect(
-      x: textView.frame.minX, y: textView.frame.minY + 8, width: textView.frame.width,
-      height: ceil(font.lineHeight))
+      x: textView.frame.minX,
+      y: textView.frame.minY + 8,
+      width: textView.frame.width,
+      height: ceil(font.lineHeight)
+    )
     publishMetrics()
   }
 
@@ -704,9 +899,12 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   /// Tells the page where the composer's top is; the host calls this after
   /// each layout pass, as the keyboard moves the composer without resizing it.
   func publishMetrics() {
-    guard let host = superview, let key = state?.key else { return }
+    guard let host = superview, let key = state?.key else {
+      return
+    }
     let bottom = host.bounds.maxY - frame.maxY
-    let rest = restInset + collapsedHeight
+    let restingHeight = state?.join != nil ? joinHeight : collapsedHeight
+    let rest = restInset + restingHeight
     // The activity line stays while agents run, so the page clears it as it
     // clears the composer; the picker is passing and covers the page instead.
     let lasting = activityShown && state?.picker == nil ? listSpace : 0
@@ -835,6 +1033,28 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
   }
 
+  private func targetJoinWidth(for join: ComposerJoinState) -> CGFloat {
+    let measured = preferredJoinWidth(for: join)
+    if join.busy {
+      return max(measured, idleJoinWidth ?? measured)
+    }
+    idleJoinWidth = measured
+    return measured
+  }
+
+  private func preferredJoinWidth(for join: ComposerJoinState) -> CGFloat {
+    let titleFont = joinTitleFont
+    let labelWidth = ceil(
+      (join.label as NSString).size(withAttributes: [.font: titleFont]).width
+    )
+    let indicatorSpace: CGFloat = join.busy ? Self.joinSpinnerAllowance : 0
+    let naturalWidth = labelWidth + Self.joinHorizontalInset * 2 + indicatorSpace
+    let fittedWidth = ceil(
+      joinButton.sizeThatFits(CGSize(width: 10_000, height: joinHeight)).width
+    )
+    return max(Self.joinMinWidth, max(naturalWidth, fittedWidth) + 2)
+  }
+
   private func styleJoin(_ join: ComposerJoinState?, enabled: Bool) {
     guard let join else {
       joinButton.isHidden = true
@@ -860,10 +1080,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     } else {
       foreground = baseForeground
     }
-    let titleFont = UIFont.systemFont(
-      ofSize: UIFont.preferredFont(forTextStyle: .callout).pointSize,
-      weight: .semibold
-    )
+    let titleFont = joinTitleFont
     var background = UIBackgroundConfiguration.clear()
     background.backgroundColor = .clear
     var configuration = UIButton.Configuration.plain()
@@ -880,9 +1097,9 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     configuration.titleLineBreakMode = .byTruncatingTail
     configuration.contentInsets = NSDirectionalEdgeInsets(
       top: 0,
-      leading: 20,
+      leading: Self.joinHorizontalInset,
       bottom: 0,
-      trailing: 20
+      trailing: Self.joinHorizontalInset
     )
     if join.busy {
       configuration.showsActivityIndicator = true
@@ -907,8 +1124,13 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
     if appearanceChanged || sizeCategoryChanged {
       styleSend(enabled: sendEnabled)
-      if let state, state.join != nil {
-        styleJoin(state.join, enabled: state.enabled)
+      if let state, let join = state.join {
+        if sizeCategoryChanged {
+          idleJoinWidth = nil
+        }
+        styleJoin(join, enabled: state.enabled)
+        placeSides()
+        refresh(animated: false)
       }
     }
   }

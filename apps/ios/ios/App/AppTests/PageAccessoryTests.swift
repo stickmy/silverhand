@@ -134,6 +134,12 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(composer.joinButton.isEnabled)
     XCTAssertEqual(composer.joinButton.accessibilityLabel, "Join #Onboarding")
     XCTAssertEqual(composer.joinButton.frame, composer.bounds)
+    XCTAssertEqual(composer.bounds.height, 44, accuracy: 0.5)
+    XCTAssertEqual(composer.frame.midX, host.bounds.midX, accuracy: 0.5)
+    XCTAssertGreaterThanOrEqual(composer.bounds.width, 136)
+    XCTAssertLessThan(composer.bounds.width, 260)
+    let idleJoinWidth = composer.bounds.width
+
     XCTAssertEqual(composer.joinButton.configuration?.background.backgroundColor, .clear)
     XCTAssertNil(composer.joinButton.configuration?.image)
     if #available(iOS 26.0, *) {
@@ -143,7 +149,9 @@ final class PageAccessoryTests: XCTestCase {
     }
     let initialMetrics = events.last { $0["kind"] as? String == "metrics" }
     let initialReserve = try XCTUnwrap(initialMetrics?["reserve"] as? CGFloat)
-    XCTAssertGreaterThan(initialReserve, 40)
+    let initialRest = try XCTUnwrap(initialMetrics?["rest"] as? CGFloat)
+    XCTAssertEqual(initialRest, initialReserve, accuracy: 0.5)
+    XCTAssertGreaterThan(initialReserve, 44)
 
     composer.joinButton.sendActions(for: .primaryActionTriggered)
     let joinEvents = events.filter { $0["kind"] as? String == "join" }
@@ -168,6 +176,8 @@ final class PageAccessoryTests: XCTestCase {
     host.layoutIfNeeded()
     XCTAssertFalse(composer.joinButton.isEnabled)
     XCTAssertEqual(composer.joinButton.configuration?.showsActivityIndicator, true)
+    XCTAssertEqual(composer.bounds.width, idleJoinWidth, accuracy: 0.5)
+    XCTAssertEqual(composer.frame.midX, host.bounds.midX, accuracy: 0.5)
     composer.joinButton.sendActions(for: .primaryActionTriggered)
     XCTAssertEqual(events.filter { $0["kind"] as? String == "join" }.count, 1)
 
@@ -190,6 +200,9 @@ final class PageAccessoryTests: XCTestCase {
     host.layoutIfNeeded()
 
     XCTAssertTrue(composer.joinButton.isHidden)
+    XCTAssertEqual(composer.frame.minX, 12, accuracy: 0.5)
+    XCTAssertEqual(composer.bounds.width, 390 - 24, accuracy: 0.5)
+    XCTAssertGreaterThan(composer.bounds.height, 50)
     if #available(iOS 26.0, *) {
       let backdrop = try XCTUnwrap(composer.subviews.first as? UIVisualEffectView)
       let glass = try XCTUnwrap(backdrop.effect as? UIGlassEffect)
@@ -197,6 +210,157 @@ final class PageAccessoryTests: XCTestCase {
     }
     let morphedMetrics = events.last { $0["kind"] as? String == "metrics" }
     let morphedReserve = try XCTUnwrap(morphedMetrics?["reserve"] as? CGFloat)
-    XCTAssertEqual(morphedReserve, initialReserve, accuracy: 0.5)
+    let morphedRest = try XCTUnwrap(morphedMetrics?["rest"] as? CGFloat)
+    XCTAssertEqual(morphedRest, morphedReserve, accuracy: 0.5)
+    XCTAssertEqual(
+      morphedReserve - initialReserve,
+      composer.bounds.height - 44,
+      accuracy: 0.5
+    )
+
+    // Long channel titles clamp cleanly inside the screen's 12pt side insets.
+    let longJoin = ComposerState(
+      key: "ch_long",
+      placeholder: "",
+      enabled: true,
+      canSend: false,
+      sendLabel: "",
+      addLabel: "",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      join: ComposerJoinState(
+        label: "Join #ios-native-message-stream-dogfooding-announcements",
+        busy: false
+      ),
+      frame: nil
+    )
+    composer.apply(longJoin)
+    host.layoutIfNeeded()
+    XCTAssertEqual(composer.frame.minX, 12, accuracy: 0.5)
+    XCTAssertEqual(composer.bounds.width, 390 - 24, accuracy: 0.5)
+    XCTAssertEqual(composer.bounds.height, 44, accuracy: 0.5)
+
+    // Multi-pane frames center the compact Join pill over the pane and expand across it on join.
+    let paneFrame = ComposerFrame(left: 320, width: 480, bottom: 16)
+    let paneJoin = ComposerState(
+      key: "ch_pane",
+      placeholder: "",
+      enabled: true,
+      canSend: false,
+      sendLabel: "",
+      addLabel: "",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      join: ComposerJoinState(label: "Join #design", busy: false),
+      frame: paneFrame
+    )
+    composer.apply(paneJoin)
+    host.layoutIfNeeded()
+    XCTAssertEqual(composer.frame.midX, 320 + 240, accuracy: 0.5)
+    XCTAssertLessThan(composer.bounds.width, 240)
+    XCTAssertEqual(composer.bounds.height, 44, accuracy: 0.5)
+
+    let paneCompose = ComposerState(
+      key: "ch_pane",
+      placeholder: "Message #design",
+      enabled: true,
+      canSend: false,
+      sendLabel: "Send",
+      addLabel: "Add",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      join: nil,
+      frame: paneFrame
+    )
+    composer.apply(paneCompose)
+    host.layoutIfNeeded()
+    XCTAssertEqual(composer.frame.minX, 320 + 12, accuracy: 0.5)
+    XCTAssertEqual(composer.bounds.width, 480 - 24, accuracy: 0.5)
+  }
+
+  func testComposerWindowedJoinToComposeSpringMorph() async throws {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    let root = UIViewController()
+    window.rootViewController = root
+    window.isHidden = false
+    defer {
+      window.isHidden = true
+    }
+    window.layoutIfNeeded()
+
+    let host = root.view!
+    let composer = ComposerView()
+    composer.install(in: host, area: host.safeAreaLayoutGuide)
+
+    let joinState = ComposerState(
+      key: "ch_live",
+      placeholder: "",
+      enabled: true,
+      canSend: false,
+      sendLabel: "",
+      addLabel: "",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      join: ComposerJoinState(label: "Join #Onboarding", busy: false),
+      frame: nil
+    )
+    composer.apply(joinState)
+    host.layoutIfNeeded()
+
+    let joinWidth = composer.bounds.width
+    XCTAssertEqual(composer.bounds.height, 44, accuracy: 0.5)
+    XCTAssertLessThan(joinWidth, host.bounds.width - 80)
+
+    let composeState = ComposerState(
+      key: "ch_live",
+      placeholder: "Message",
+      enabled: true,
+      canSend: false,
+      sendLabel: "Send",
+      addLabel: "Add",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      join: nil,
+      frame: nil
+    )
+    composer.apply(composeState)
+
+    let fullWidth = host.safeAreaLayoutGuide.layoutFrame.width - 24
+    XCTAssertEqual(composer.bounds.width, fullWidth, accuracy: 0.5)
+    XCTAssertGreaterThan(composer.bounds.height, 50)
+
+    // Follow-up sync mid-morph must not snap crossfading state or corrupt bounds.
+    let followUpCompose = ComposerState(
+      key: "ch_live",
+      placeholder: "Message #Onboarding",
+      enabled: true,
+      canSend: true,
+      sendLabel: "Send",
+      addLabel: "Add",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      join: nil,
+      frame: nil
+    )
+    composer.apply(followUpCompose)
+    try await Task.sleep(nanoseconds: 450_000_000)
+
+    XCTAssertTrue(composer.joinButton.isHidden)
+    XCTAssertEqual(composer.bounds.width, fullWidth, accuracy: 0.5)
   }
 }
