@@ -260,9 +260,7 @@ export function useConversationReadModel() {
     (workspaceResolved &&
       (activeChannelsLoading ||
         activeChannelsStatus === "pending" ||
-        activeChannelsFetchStatus !== "idle" ||
-        archivedChannelsStatus === "pending" ||
-        archivedChannelsFetchStatus !== "idle"));
+        archivedChannelsStatus === "pending"));
 
   const deferredParentDescriptor = useMemo<ConversationPaneDescriptor | null>(() => {
     const authoritative = buildChannelDescriptor(deferredSelectedChannel);

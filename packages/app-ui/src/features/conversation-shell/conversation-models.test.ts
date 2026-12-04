@@ -331,6 +331,12 @@ describe("conversation authority read model", () => {
     h.active = [];
     const absentModel = useConversationReadModel();
     expect(absentModel.primaryPaneDescriptor).toBeNull();
+
+    // A background refetch of a settled list does not bring the seed back.
+    h.cursor = 0;
+    h.fetching = true;
+    const refetchModel = useConversationReadModel();
+    expect(refetchModel.primaryPaneDescriptor).toBeNull();
   });
 
   it("seeds starred direct pair only while resolving and yields to loadFailed or notFound", () => {
