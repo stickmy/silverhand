@@ -121,7 +121,7 @@ export function MessageRowContent({
           rather than leaving an empty band above the body. Same
           render-only-when-present shape as the bottom adornment row below. */}
         {author || authorModel || timestamp ? (
-          <header className="mb-1 flex min-w-0 items-center gap-2 text-xs">
+          <header data-message-header className="mb-1 flex min-w-0 items-center gap-2 text-xs">
             {author || authorModel ? (
               <span className="inline-flex min-w-0 items-center gap-1.5">
                 {author}

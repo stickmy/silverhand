@@ -28,7 +28,7 @@ To build a Linux x86_64 binary from macOS or Linux using Docker, run:
 ./scripts/build-rust-linux.sh
 ```
 
-The executable and its checksum are written to `.cache/linux-server/<timestamp>-<commit>/`. The script also checks glibc compatibility and runs a startup smoke test. See [rust/BUILDING.md](rust/BUILDING.md) for details.
+The executable and its checksum are written to `.cache/linux-server/<timestamp>-<commit>/`. The script also checks glibc compatibility and runs a startup smoke test.
 
 To build natively on the target machine instead, run this from the repository root:
 
@@ -69,7 +69,7 @@ SILVERHAND_ALLOWED_ORIGINS=https://silverhand.example.com
 | `SILVERHAND_DISABLE_SIGNUP`     | Optional. `1` closes public signup.                                                   |
 | `SILVERHAND_MIGRATE`            | `1` allows an existing database to be upgraded on start. See [Upgrading](#upgrading). |
 
-Use absolute paths. The full reference is in [docs/server-env-config.md](docs/server-env-config.md).
+Use absolute paths; `rust/crates/backend-app/src/lib.rs` defines the complete startup configuration contract.
 
 ## 3. Run as a service
 

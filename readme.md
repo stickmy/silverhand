@@ -8,19 +8,19 @@ The desktop app uses Electron + React and currently targets macOS; the iOS app (
 
 ## Project structure
 
-| Directory                    | Purpose                                                                                                             |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `apps/desktop`               | Electron main process, preload and local server integration.                                                        |
-| `apps/ios`                   | iOS app (Capacitor). See its [README](apps/ios/README.md).                                                          |
-| `packages/app-ui`            | The React interface shared by desktop and iOS.                                                                      |
-| `packages/client`            | Client-side connection, session and platform contracts used by the interface.                                       |
-| `packages/shared`            | Shared TypeScript types, API/protocol contracts, validation and database migration definitions.                     |
-| `packages/cli`               | The `silverhand` CLI for messaging, tasks and other collaboration operations.                                       |
-| `packages/host`              | Agent execution: runtime processes, drivers, daemon transport and host-local capabilities.                          |
-| `packages/silverhand-daemon` | The published `@silverhand-ai/daemon` package; bundles host/CLI code to connect user-managed computers to a server. |
-| `rust`                       | Rust backend. See its [README](rust/README.md) for architecture and development rules.                              |
+| Directory                    | Purpose                                                                                                                          |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop`               | Electron main process, preload and local server integration.                                                                     |
+| `apps/ios`                   | iOS app (Capacitor + native UIKit stream).                                                                                       |
+| `packages/app-ui`            | The React interface shared by desktop and iOS.                                                                                   |
+| `packages/client`            | Client-side connection, session and platform contracts used by the interface.                                                    |
+| `packages/shared`            | Shared TypeScript types, API/protocol contracts, validation and database migration definitions.                                  |
+| `packages/cli`               | The `silverhand` CLI for messaging, tasks and other collaboration operations.                                                    |
+| `packages/host`              | Agent execution: runtime processes, drivers, daemon transport and host-local capabilities.                                       |
+| `packages/silverhand-daemon` | The published `@silverhand-ai/daemon` package; bundles host/CLI code to connect user-managed computers to a server.              |
+| `rust`                       | Rust backend (`backend-core`, `backend-sqlite`, `backend-server`, `backend-app`, `backend-filesystem`, `backend-observability`). |
 
-`scripts/` contains development, test and packaging tools; `docs/` contains design and operational guides.
+`scripts/` contains development, test (`./scripts/test.sh`) and packaging tools.
 
 ## Getting started
 
@@ -51,7 +51,7 @@ To start only a local test server:
 
 It listens on `127.0.0.1:18080`, stores data under `.cache/local-standalone-server` and enables test registration. Stop it with Ctrl-C. See `./scripts/start-test-server.sh --help` for address options.
 
-See [Testing](docs/testing.md) for test commands and [Desktop GitHub Actions](docs/desktop-github-actions.md) for DMG builds and releases.
+Run `./scripts/test.sh` for verification checks and see `.github/workflows/desktop-dmg.yml` for DMG builds and releases.
 
 ## Self-hosting
 

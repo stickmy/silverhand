@@ -394,10 +394,11 @@ fn sqlite_adapter_uses_owned_transactions_and_has_no_network_or_process_io() {
                 .iter()
                 .map(|seg| seg.ident.to_string())
                 .collect();
-            if segments
-                .windows(2)
-                .any(|pair| pair == ["tokio", "net"] || pair == ["tokio", "process"] || pair == ["std", "process"])
-            {
+            if segments.windows(2).any(|pair| {
+                pair == ["tokio", "net"]
+                    || pair == ["tokio", "process"]
+                    || pair == ["std", "process"]
+            }) {
                 self.forbidden_paths.insert(segments.join("::"));
             }
             syn::visit::visit_path(self, path);
@@ -570,7 +571,11 @@ fn backend_server_write_faces_use_object_only_admission() {
             {
                 for generic in &args.args {
                     if let syn::GenericArgument::Type(syn::Type::Path(tp)) = generic
-                        && tp.path.segments.last().is_some_and(|seg| seg.ident == "Value")
+                        && tp
+                            .path
+                            .segments
+                            .last()
+                            .is_some_and(|seg| seg.ident == "Value")
                     {
                         self.raw_value_slice_calls += 1;
                     }
@@ -638,6 +643,7 @@ fn prometheus_metrics_use_literal_names_and_bounded_label_keys() {
 
     #[derive(Default)]
     struct MetricsMacroVisitor {
+        emitted_names: Vec<String>,
         violations: Vec<String>,
     }
 
@@ -666,6 +672,8 @@ fn prometheus_metrics_use_literal_names_and_bounded_label_keys() {
                             self.violations.push(format!(
                                 "metric name must start with silverhand_, got {name:?}"
                             ));
+                        } else {
+                            self.emitted_names.push(name);
                         }
                         for key in keys {
                             if !ALLOWED_LABELS.contains(&key.as_str()) {
@@ -685,6 +693,8 @@ fn prometheus_metrics_use_literal_names_and_bounded_label_keys() {
         }
     }
 
+    let observability_registry =
+        read(&rust_root().join("crates/backend-app/src/foundation/observability/mod.rs"));
     let mut all_violations = Vec::new();
     for crate_name in workspace_crates() {
         let src_dir = rust_root().join("crates").join(&crate_name).join("src");
@@ -699,6 +709,14 @@ fn prometheus_metrics_use_literal_names_and_bounded_label_keys() {
             let parsed = parse_rs_file_or_include_expr(&read(&path), &path);
             let mut visitor = MetricsMacroVisitor::default();
             visit_non_test_source(&parsed, &mut visitor);
+            for name in visitor.emitted_names {
+                let quoted = format!("\"{name}\"");
+                if !observability_registry.contains(&quoted) {
+                    all_violations.push(format!(
+                        "{rel}: emitted metric {name:?} is not registered in crates/backend-app/src/foundation/observability/mod.rs"
+                    ));
+                }
+            }
             for violation in visitor.violations {
                 all_violations.push(format!("{rel}: {violation}"));
             }

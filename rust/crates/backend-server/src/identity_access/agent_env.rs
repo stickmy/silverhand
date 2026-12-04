@@ -29,7 +29,10 @@ use silverhand_backend_core::{
     },
 };
 
-use crate::foundation::{error, wire_admission, wire_admission::ValidatedJson};
+use crate::foundation::{
+    error, wire_admission,
+    wire_admission::{ValidatedJson, ValidatedJsonRejection},
+};
 
 pub const AGENT_ENV_PATH: &str = "/api/agents/{id}/env";
 
@@ -172,12 +175,22 @@ async fn replace_env<R, S>(
     State(state): State<EnvState<R, S>>,
     Extension(viewer): Extension<UserId>,
     Path(agent_id): Path<String>,
-    ValidatedJson(raw): ValidatedJson<ReplaceEnvRequest>,
+    payload: Result<ValidatedJson<ReplaceEnvRequest>, ValidatedJsonRejection>,
 ) -> Response
 where
     R: AgentDetailReadModel + Send + Sync,
     S: AgentEnvStore + Send + Sync,
 {
+    let agent = match authorize_owner(&state.reads, viewer, agent_id).await {
+        Ok(agent) => agent,
+        Err(response) => return *response,
+    };
+
+    let ValidatedJson(raw) = match payload {
+        Ok(validated) => validated,
+        Err(rejection) => return rejection.into_response(),
+    };
+
     let vars: Vec<AgentEnvVar> = raw
         .env_vars
         .into_iter()
@@ -189,11 +202,6 @@ where
     if validate_agent_env_vars(&vars).is_err() {
         return wire_admission::invalid_input();
     }
-
-    let agent = match authorize_owner(&state.reads, viewer, agent_id).await {
-        Ok(agent) => agent,
-        Err(response) => return *response,
-    };
 
     match state.store.replace_agent_env(&agent, &vars).await {
         Ok(AgentEnvWriteOutcome::NoSuchAgent) => not_found(),
@@ -453,5 +461,32 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn stranger_gets_404_and_teammate_gets_403_even_on_invalid_or_non_object_payloads() {
+        let facts = AgentDetailFacts::from_source(
+            agent("a1"),
+            user("owner-1"),
+            [],
+            [user("teammate-1")],
+            MaterializationStatus::Active,
+            projection(),
+        );
+        let app = router(FakeReads(Some(facts)), FakeStore::default());
+
+        let invalid_semantic = json!({ "env_vars": [{ "name": "BAD-NAME", "value": "1" }] });
+        let top_level_array = json!([]);
+
+        for bad_body in [invalid_semantic, top_level_array] {
+            let (st_stranger, body_stranger) =
+                call(app.clone(), "PUT", "stranger", Some(bad_body.clone())).await;
+            assert_eq!(st_stranger, StatusCode::NOT_FOUND);
+            assert_eq!(body_stranger, json!({ "error": "agent not found" }));
+
+            let (st_team, body_team) = call(app.clone(), "PUT", "teammate-1", Some(bad_body)).await;
+            assert_eq!(st_team, StatusCode::FORBIDDEN);
+            assert_eq!(body_team, json!({ "error": "forbidden" }));
+        }
     }
 }

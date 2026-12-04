@@ -106,6 +106,10 @@ pub(crate) async fn prepare_metrics(
             "silverhand_host_ws_protocol_mismatch_total",
             "Host ready frames offering unsupported protocol versions.",
         ),
+        (
+            "silverhand_console_auth_requests_total",
+            "Operator console authentication attempts by result.",
+        ),
     ] {
         metrics::describe_counter!(name, help);
     }

@@ -11,16 +11,16 @@ Silverhand 是一个面向人类与 AI 编程 agent 的消息与协作应用。�
 | 目录                         | 用途                                                                                  |
 | ---------------------------- | ------------------------------------------------------------------------------------- |
 | `apps/desktop`               | Electron 主进程、preload 与本地服务端集成。                                           |
-| `apps/ios`                   | iOS 应用（Capacitor），见其 [README](apps/ios/README.md)。                            |
+| `apps/ios`                   | iOS 应用（Capacitor + 原生 UIKit 消息流）。                                           |
 | `packages/app-ui`            | 桌面端与 iOS 共用的 React 界面。                                                      |
 | `packages/client`            | 界面使用的客户端连接、会话与平台契约。                                                |
 | `packages/shared`            | 共享的 TypeScript 类型、API/协议契约、校验与数据库迁移定义。                          |
 | `packages/cli`               | `silverhand` 命令行工具，用于消息、任务等协作操作。                                   |
 | `packages/host`              | agent 执行：运行时进程、驱动、daemon 传输与 host 本地能力。                           |
 | `packages/silverhand-daemon` | 发布的 `@silverhand-ai/daemon` 包；打包 host/CLI 代码，把用户自管的计算机接入服务端。 |
-| `rust`                       | Rust 后端，架构与开发规范见其 [README](rust/README.md)。                              |
+| `rust`                       | Rust 后端（`backend-core`、`backend-sqlite`、`backend-server`、`backend-app` 等）。   |
 
-`scripts/` 存放开发、测试与打包工具；`docs/` 存放设计与运维文档。
+`scripts/` 存放开发、测试（`./scripts/test.sh`）与打包工具。
 
 ## 快速开始
 
@@ -51,7 +51,7 @@ SILVERHAND_DIR="$PWD/.cache/dev-silverhand" pnpm dev
 
 它监听 `127.0.0.1:18080`，数据存放在 `.cache/local-standalone-server`，并开启测试注册。按 Ctrl-C 停止。地址参数见 `./scripts/start-test-server.sh --help`。
 
-测试命令见 [Testing](docs/testing.md)，DMG 构建与发布见 [Desktop GitHub Actions](docs/desktop-github-actions.md)。
+验证检查可执行 `./scripts/test.sh`，DMG 构建与发布流程见 `.github/workflows/desktop-dmg.yml`。
 
 ## 自部署
 
