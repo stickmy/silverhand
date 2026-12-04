@@ -51,10 +51,15 @@ fi
 # pnpm blocks postinstall scripts by default, so the Electron binary
 # (downloaded by node_modules/electron/install.js) is missing on first install.
 ELECTRON_PKG_DIR="$(node -p "require('path').dirname(require.resolve('electron/package.json', { paths: ['$ROOT_DIR/apps/desktop'] }))" 2>/dev/null || true)"
-if [[ -n "$ELECTRON_PKG_DIR" ]] && [[ ! -e "$ELECTRON_PKG_DIR/dist/Electron.app" ]] \
-   && [[ ! -e "$ELECTRON_PKG_DIR/dist/electron" ]] \
-   && [[ ! -e "$ELECTRON_PKG_DIR/dist/electron.exe" ]]; then
-  echo "[dev] downloading Electron binary (one-time)"
+if [[ -n "$ELECTRON_PKG_DIR" ]] && {
+  [[ ! -f "$ELECTRON_PKG_DIR/path.txt" ]] || [[ ! -f "$ELECTRON_PKG_DIR/dist/version" ]] || {
+    [[ ! -e "$ELECTRON_PKG_DIR/dist/Electron.app" ]] \
+      && [[ ! -e "$ELECTRON_PKG_DIR/dist/electron" ]] \
+      && [[ ! -e "$ELECTRON_PKG_DIR/dist/electron.exe" ]];
+  };
+}; then
+  echo "[dev] downloading or repairing Electron binary"
+  rm -rf "$ELECTRON_PKG_DIR/dist" "$ELECTRON_PKG_DIR/path.txt"
   ( cd "$ELECTRON_PKG_DIR" && node install.js )
 fi
 

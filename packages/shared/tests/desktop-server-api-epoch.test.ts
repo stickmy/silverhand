@@ -95,41 +95,69 @@ describe('desktop-server-api-epoch contract root', () => {
     expect(UpgradeRequiredBodySchema.parse(body)).toEqual(body);
   });
 
-  it('runbook exists and every build entry runs the fail-loud reminder', () => {
-    const runbook = 'docs/desktop-server-api-epoch.md';
-    expect(existsSync(join(REPO_ROOT, runbook))).toBe(true);
-    const artifactRoot = join(REPO_ROOT, '.cache', 'test-artifacts', 'epoch-reminder');
+  it('executable wire-epoch step gate validates lockstep and tag step delta in package.sh', () => {
+    const scriptRel = 'scripts/check-wire-epoch-step.mjs';
+    expect(existsSync(join(REPO_ROOT, scriptRel))).toBe(true);
+    const artifactRoot = join(REPO_ROOT, '.cache', 'test-artifacts', 'epoch-step-gate');
     mkdirSync(artifactRoot, { recursive: true });
     const root = mkdtempSync(join(artifactRoot, 'case-'));
     try {
-      mkdirSync(join(root, 'scripts'));
-      mkdirSync(join(root, 'docs'));
-      copyFileSync(
-        join(REPO_ROOT, 'scripts/epoch-runbook-reminder.mjs'),
-        join(root, 'scripts/epoch-runbook-reminder.mjs'),
-      );
-      writeFileSync(join(root, runbook), 'Release policy fixture');
+      mkdirSync(join(root, 'scripts'), { recursive: true });
+      mkdirSync(join(root, 'packages/shared/src'), { recursive: true });
+      copyFileSync(join(REPO_ROOT, scriptRel), join(root, scriptRel));
+
+      const writeAdmissions = (desktopApi: number, minClient = desktopApi, host = 12) => {
+        writeFileSync(
+          join(root, 'packages/shared/src/backend-admission.json'),
+          JSON.stringify({
+            desktopApi,
+            desktopMinClient: minClient,
+            desktopMinServer: desktopApi,
+          }),
+        );
+        writeFileSync(
+          join(root, 'packages/shared/src/daemon-admission.json'),
+          JSON.stringify({ hostProtocolVersion: host, outboundProtocolVersion: 11 }),
+        );
+      };
+      const git = (...args: string[]) =>
+        spawnSync('git', args, { cwd: root, encoding: 'utf8', timeout: 5_000 });
       const run = () =>
-        spawnSync(process.execPath, ['scripts/epoch-runbook-reminder.mjs'], {
+        spawnSync(process.execPath, [scriptRel, root], {
           cwd: root,
           encoding: 'utf8',
           timeout: 5_000,
         });
-      const present = run();
-      expect(present.error).toBeUndefined();
-      expect(present.status, present.stderr).toBe(0);
-      expect(present.stdout).toContain(runbook);
-      rmSync(join(root, runbook));
-      const missing = run();
-      expect(missing.error).toBeUndefined();
-      expect(missing.status).toBe(1);
-      expect(missing.stderr).toContain(runbook);
+
+      git('init');
+      git('config', 'user.email', 'test@example.com');
+      git('config', 'user.name', 'Test');
+      writeAdmissions(4);
+      git('add', '.');
+      git('commit', '-m', 'baseline');
+      git('tag', 'desktop-v0.5.4');
+
+      // Delta 0 and +1 pass.
+      expect(run().status).toBe(0);
+      writeAdmissions(5);
+      expect(run().status).toBe(0);
+
+      // Delta +2 within one unreleased generation fails closed.
+      writeAdmissions(6);
+      const jumped = run();
+      expect(jumped.status).toBe(1);
+      expect(jumped.stderr).toContain('delta=2');
+
+      // Broken Plan-A lockstep fails closed.
+      writeAdmissions(5, 4);
+      const skewed = run();
+      expect(skewed.status).toBe(1);
+      expect(skewed.stderr).toContain('Plan-A lockstep violated');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-    // The Desktop packaging entry invokes it.
     expect(readFileSync(join(REPO_ROOT, 'scripts/package.sh'), 'utf8')).toContain(
-      'epoch-runbook-reminder.mjs',
+      'check-wire-epoch-step.mjs',
     );
   });
 });

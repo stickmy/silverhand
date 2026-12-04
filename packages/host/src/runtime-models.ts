@@ -39,8 +39,10 @@ function modelIds(value: unknown, select: (row: Frame) => unknown[]): string[] {
   return [...new Set(ids)].slice(0, 5000);
 }
 
+type ProbedRuntimeKind = Exclude<RuntimeKind, 'qoder' | 'cursor' | 'gemini'>;
+
 /** No prompt is sent: these requests read runtime metadata only. */
-function protocol(kind: RuntimeKind, version: string | null, cwd: string, home: string) {
+function protocol(kind: ProbedRuntimeKind, version: string | null, cwd: string, home: string) {
   let serial = 1;
   let pending = 1;
   let page = 0;
@@ -131,43 +133,69 @@ function protocol(kind: RuntimeKind, version: string | null, cwd: string, home: 
     },
   };
   const major = Number(version?.match(/^(\d+)\./u)?.[1]);
-  const args =
-    kind === 'claude'
-      ? [
-          '-p',
-          '--no-session-persistence',
-          '--input-format',
-          'stream-json',
-          '--output-format',
-          'stream-json',
-          '--verbose',
-          '--settings',
-          '{"disableAllHooks":true}',
-          '--strict-mcp-config',
-          '--mcp-config',
-          '{"mcpServers":{}}',
-        ]
-      : kind === 'codex'
-        ? ['app-server']
-        : kind === 'grok'
-          ? ['agent', '--no-leader', 'stdio']
-          : kind === 'pi'
-            ? ['--mode', 'rpc', '--no-session', '--no-extensions', '--no-skills']
-            : kind === 'antigravity'
-              ? ['acp']
-              : ['models', ...(major >= 2 ? ['--standalone'] : [])];
-  const first =
-    kind === 'claude'
-      ? {
-          type: 'control_request',
-          request_id: 'silverhand-models',
-          request: { subtype: 'list_models' },
-        }
-      : kind === 'pi'
-        ? { id: 'silverhand-models', type: 'get_available_models' }
-        : kind === 'opencode'
-          ? null
-          : initialize;
+  let args: string[];
+  switch (kind) {
+    case 'claude':
+      args = [
+        '-p',
+        '--no-session-persistence',
+        '--input-format',
+        'stream-json',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--settings',
+        '{"disableAllHooks":true}',
+        '--strict-mcp-config',
+        '--mcp-config',
+        '{"mcpServers":{}}',
+      ];
+      break;
+    case 'codex':
+      args = ['app-server'];
+      break;
+    case 'grok':
+      args = ['agent', '--no-leader', 'stdio'];
+      break;
+    case 'pi':
+      args = ['--mode', 'rpc', '--no-session', '--no-extensions', '--no-skills'];
+      break;
+    case 'antigravity':
+      args = ['acp'];
+      break;
+    case 'opencode':
+      args = ['models', ...(major >= 2 ? ['--standalone'] : [])];
+      break;
+    default: {
+      const exhaustive: never = kind;
+      throw new Error(`Unhandled runtime model probe kind: ${String(exhaustive)}`);
+    }
+  }
+  let first: Frame | null;
+  switch (kind) {
+    case 'claude':
+      first = {
+        type: 'control_request',
+        request_id: 'silverhand-models',
+        request: { subtype: 'list_models' },
+      };
+      break;
+    case 'pi':
+      first = { id: 'silverhand-models', type: 'get_available_models' };
+      break;
+    case 'opencode':
+      first = null;
+      break;
+    case 'codex':
+    case 'grok':
+    case 'antigravity':
+      first = initialize;
+      break;
+    default: {
+      const exhaustive: never = kind;
+      throw new Error(`Unhandled runtime model probe handshake: ${String(exhaustive)}`);
+    }
+  }
   // Antigravity reports thinking levels only for the selected model, so the probe
   // session visits each model; its native session files are removed afterwards.
   let agySession: string | undefined;

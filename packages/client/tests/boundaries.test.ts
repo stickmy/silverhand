@@ -64,4 +64,56 @@ describe("shared client package boundaries", () => {
       ),
     ).toEqual([]);
   });
+
+  it("client stays framework-agnostic without React or TanStack dependencies", () => {
+    const root = join(repo, "packages", "client", "src");
+    const offenders: string[] = [];
+    for (const file of files(root)) {
+      const source = readFileSync(file, "utf8");
+      if (/from\s+["'](?:react|react-dom|@tanstack\/)/.test(source)) {
+        offenders.push(file);
+      }
+    }
+    expect(offenders).toEqual([]);
+    const manifest = JSON.parse(
+      readFileSync(join(repo, "packages", "client", "package.json"), "utf8"),
+    );
+    const deps = [
+      ...Object.keys(manifest.dependencies ?? {}),
+      ...Object.keys(manifest.peerDependencies ?? {}),
+    ];
+    expect(deps.filter((name) => /^(?:react|react-dom|@tanstack\/)/.test(name))).toEqual([]);
+  });
+
+  it("apps/ios never imports Electron, Node builtins, or local daemon/host packages", () => {
+    const root = join(repo, "apps", "ios", "src");
+    const offenders: string[] = [];
+    for (const file of files(root)) {
+      const ast = ts.createSourceFile(
+        file,
+        readFileSync(file, "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      function walk(node: ts.Node): void {
+        if (
+          (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+          node.moduleSpecifier &&
+          ts.isStringLiteral(node.moduleSpecifier)
+        ) {
+          const name = node.moduleSpecifier.text;
+          if (
+            name.startsWith("node:") ||
+            builtins.has(name) ||
+            /^(electron|@silverhand\/(desktop|host|silverhand-daemon))($|\/)/.test(name)
+          ) {
+            offenders.push(`${file}: ${name}`);
+          }
+        }
+        ts.forEachChild(node, walk);
+      }
+      walk(ast);
+    }
+    expect(offenders).toEqual([]);
+  });
 });

@@ -16,6 +16,10 @@ edition = "2024"
 rust-version = "1.99"
 publish = false
 
+[workspace.lints.clippy]
+await_holding_invalid_type = "deny"
+await_holding_lock = "deny"
+
 [workspace.dependencies]
 metrics = "=0.24.6"
 metrics-exporter-prometheus = { version = "=0.18.3", default-features = false }

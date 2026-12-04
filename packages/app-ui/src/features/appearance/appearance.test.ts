@@ -114,10 +114,6 @@ describe("applyAppearanceOverrides", () => {
 
 describe("theme markdown token cascade contract", () => {
   const globalCss = readFileSync(new URL("../../styles/global.css", import.meta.url), "utf8");
-  const studioLightCss = readFileSync(
-    new URL("../../styles/themes/studio-light.css", import.meta.url),
-    "utf8",
-  );
   const posterCss = readFileSync(
     new URL("../../styles/themes/poster.css", import.meta.url),
     "utf8",
@@ -126,12 +122,15 @@ describe("theme markdown token cascade contract", () => {
     new URL("../../styles/themes/poster-components.css", import.meta.url),
     "utf8",
   );
-  const slackDarkCss = readFileSync(
-    new URL("../../styles/themes/slack-dark.css", import.meta.url),
-    "utf8",
+
+  const overrideThemes = THEME_IDS.filter((id) => id !== "poster").map(
+    (id) =>
+      [
+        id,
+        readFileSync(new URL(`../../styles/themes/${id}.css`, import.meta.url), "utf8"),
+      ] as const,
   );
-  const irisCss = readFileSync(new URL("../../styles/themes/iris.css", import.meta.url), "utf8");
-  const glassCss = readFileSync(new URL("../../styles/themes/glass.css", import.meta.url), "utf8");
+  const softCss = readFileSync(new URL("../../styles/themes/soft.css", import.meta.url), "utf8");
 
   // Cascade STRUCTURE guards: the whole no-leak model rests on the default
   // theme owning `:root` and being imported before any override theme. If
@@ -144,8 +143,8 @@ describe("theme markdown token cascade contract", () => {
     );
     const posterIdx = order.indexOf("poster.css");
     expect(posterIdx).toBeGreaterThanOrEqual(0);
-    for (const override of ["studio-light.css", "slack-dark.css", "iris.css", "glass.css"]) {
-      expect(order.indexOf(override)).toBeGreaterThan(posterIdx);
+    for (const [id] of overrideThemes) {
+      expect(order.indexOf(`${id}.css`), `${id}.css import order`).toBeGreaterThan(posterIdx);
     }
   });
 
@@ -154,10 +153,26 @@ describe("theme markdown token cascade contract", () => {
     // block. Match the selector pair structurally so this guard doesn't itself
     // relock the exact newline/spacing formatting.
     expect(posterCss).toMatch(/:root\s*,\s*\[data-theme=['"]poster['"]\]/);
-    expect(studioLightCss).not.toContain(":root");
-    expect(slackDarkCss).not.toContain(":root");
-    expect(irisCss).not.toContain(":root");
-    expect(glassCss).not.toContain(":root");
+    for (const [id, css] of overrideThemes) {
+      expect(css, `${id}.css must not declare :root`).not.toContain(":root");
+    }
+  });
+
+  it("keeps theme selectors free of aria-label copy couplings and locks --border-focus out of component layers", () => {
+    const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const [id, css] of [["poster", posterCss], ...overrideThemes] as const) {
+      expect(stripComments(css), `${id}.css must not couple to aria-label`).not.toMatch(
+        /\[aria-(?:label|description)\b/,
+      );
+    }
+    for (const [layerName, css] of [
+      ["poster-components.css", posterComponentsCss],
+      ["soft.css", softCss],
+    ] as const) {
+      expect(stripComments(css), `${layerName} must not reassign --border-focus`).not.toMatch(
+        /--border-focus\s*:/,
+      );
+    }
   });
 
   // Component-layer root-ownership guard (restored, #task:788 failure path).
@@ -247,12 +262,7 @@ describe("theme markdown token cascade contract", () => {
     // pass vacuously. The real set is ~130 tokens.
     expect(required.length).toBeGreaterThan(100);
 
-    for (const [name, css] of [
-      ["studio-light", studioLightCss],
-      ["slack-dark", slackDarkCss],
-      ["iris", irisCss],
-      ["glass", glassCss],
-    ] as const) {
+    for (const [name, css] of overrideThemes) {
       const declared = declaredTokens(css);
       const missing = required.filter((t) => !declared.has(t));
       expect(missing, `${name} is missing promoted token(s)`).toEqual([]);

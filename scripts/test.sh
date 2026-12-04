@@ -14,6 +14,10 @@ case "${1:-}" in
 esac
 if [[ "$scope" == all ]]; then
   pnpm lint
+  node scripts/generate-rust-migrations.mjs --check
+  node rust/tools/verify-scaffold.mjs
+  node scripts/check-wire-epoch-step.mjs
+  node --test scripts/lint/*.test.mjs
 elif [[ "$scope" == app-ui ]]; then
   pnpm lint:frontend
 fi

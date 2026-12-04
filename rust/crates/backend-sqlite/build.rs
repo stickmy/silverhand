@@ -2,6 +2,14 @@ use sha2::{Digest, Sha256};
 use std::{env, fs, path::PathBuf};
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=LIBSQLITE3_FLAGS");
+    let sqlite_flags = env::var("LIBSQLITE3_FLAGS").unwrap_or_default();
+    assert!(
+        sqlite_flags
+            .split_whitespace()
+            .any(|flag| flag == "-USQLITE_ENABLE_MEMORY_MANAGEMENT"),
+        "LIBSQLITE3_FLAGS must include -USQLITE_ENABLE_MEMORY_MANAGEMENT; run cargo from repo root or rust/ so .cargo/config.toml applies"
+    );
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../..");
     let projection = root.join("packages/shared/src/db/rust-migrations.generated.json");
     println!("cargo:rerun-if-changed={}", projection.display());

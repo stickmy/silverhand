@@ -1,6 +1,7 @@
 import parser from '@typescript-eslint/parser';
 import stylistic from '@stylistic/eslint-plugin';
 import hooks from 'eslint-plugin-react-hooks';
+import ingestorBoundary from './scripts/lint/ingestor-boundary.mjs';
 import stableHookDefault from './scripts/lint/stable-hook-default.mjs';
 
 export default [
@@ -37,11 +38,17 @@ export default [
     linterOptions: { reportUnusedDisableDirectives: 'off' },
     plugins: {
       'react-hooks': hooks,
-      silverhand: { rules: { 'stable-hook-default': stableHookDefault } },
+      silverhand: {
+        rules: {
+          'ingestor-boundary': ingestorBoundary,
+          'stable-hook-default': stableHookDefault,
+        },
+      },
     },
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
+      'silverhand/ingestor-boundary': 'error',
       'silverhand/stable-hook-default': 'error',
     },
   },

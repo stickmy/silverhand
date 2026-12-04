@@ -4,7 +4,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Architecture scan, not a behavior test. Imports point one way:
-// pages → features → shared layers (see readme.md).
+// pages → features → shared layers.
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const SHARED_LAYERS = ["components", "hooks", "lib", "navigation", "icons"];
@@ -74,5 +74,21 @@ describe("import direction", () => {
       /from\s+["']sonner["']/,
     );
     expect(direct).toEqual(["lib/toast.ts"]);
+  });
+
+  it("uses lowercase kebab-case file names across app-ui/src", () => {
+    const allFiles = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        const path = join(dir, name);
+        return statSync(path).isDirectory() ? allFiles(path) : [path];
+      });
+    const kebabPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9-]+)*\.[a-z]+$/;
+    const violations = allFiles(ROOT)
+      .map(rel)
+      .filter((path) => {
+        const base = path.split("/").at(-1)!;
+        return !kebabPattern.test(base);
+      });
+    expect(violations).toEqual([]);
   });
 });

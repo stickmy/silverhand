@@ -56,6 +56,11 @@ jobs:
           run_install: false
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Check frontend lint, types and wire epoch step
+        run: |
+          pnpm lint:frontend
+          pnpm typecheck
+          node scripts/check-wire-epoch-step.mjs
       - name: Install embedded Rust toolchain
         if: matrix.variant == 'embedded'
         run: |

@@ -1,0 +1,4 @@
+await-holding-invalid-types = [
+  { path = "tracing::span::Entered", reason = "never hold an entered tracing span guard across .await; use tracing::Instrument" },
+  { path = "tracing::span::EnteredSpan", reason = "never hold an entered tracing span guard across .await; use tracing::Instrument" },
+]

@@ -326,4 +326,12 @@ describe("iOS platform", () => {
     expect(config).not.toMatch(/server\s*:|allowNavigation|allowMixedContent/);
     expect(plist).not.toMatch(/NSAllowsArbitraryLoads|NSExceptionAllowsInsecureHTTPLoads/);
   });
+
+  it("keeps hot UIKit message cells free of markdown parsing or layout computation", () => {
+    const cells = readFileSync(
+      new URL("../ios/App/App/SilverhandMessageCells.swift", import.meta.url),
+      "utf8",
+    );
+    expect(cells).not.toMatch(/\b(?:MessageMarkdownEngine|RowLayoutEngine)\b/);
+  });
 });

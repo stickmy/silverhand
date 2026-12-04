@@ -6,6 +6,9 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "silverhand-backend"
 path = "src/main.rs"
@@ -28,7 +31,6 @@ silverhand-backend-core.workspace = true
 silverhand-backend-filesystem.workspace = true
 silverhand-backend-server.workspace = true
 silverhand-backend-sqlite.workspace = true
-sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -42,6 +44,7 @@ syn.workspace = true
 proc-macro2 = { version = "1", features = ["span-locations"] }
 
 [dev-dependencies]
+sqlx.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true
 tokio-tungstenite.workspace = true

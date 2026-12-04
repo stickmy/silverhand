@@ -315,3 +315,414 @@ fn root_compatibility_facades_are_forbidden() {
         );
     }
 }
+
+fn collect_non_test_rs_files(directory: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(directory).expect("read source directory") {
+        let path = entry.expect("source entry").path();
+        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        if path.is_dir() {
+            if name == "tests" {
+                continue;
+            }
+            collect_non_test_rs_files(&path, out);
+        } else if path.extension().and_then(|value| value.to_str()) == Some("rs")
+            && name != "tests.rs"
+            && !name.ends_with("_tests.rs")
+        {
+            out.push(path);
+        }
+    }
+}
+
+fn visit_non_test_source<'ast, V: syn::visit::Visit<'ast>>(
+    parsed: &'ast Result<syn::File, syn::Expr>,
+    visitor: &mut V,
+) {
+    match parsed {
+        Ok(file) => visit_non_test_items(file, visitor),
+        Err(expr) => visitor.visit_expr(expr),
+    }
+}
+
+fn parse_rs_file_or_include_expr(source: &str, path: &Path) -> Result<syn::File, syn::Expr> {
+    if let Ok(file) = syn::parse_file(source) {
+        return Ok(file);
+    }
+    syn::parse_str::<syn::Expr>(source)
+        .map(Err)
+        .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()))
+}
+
+fn visit_non_test_items<'ast, V: syn::visit::Visit<'ast>>(file: &'ast syn::File, visitor: &mut V) {
+    for item in &file.items {
+        if item_attrs(item).iter().any(is_cfg_test) {
+            continue;
+        }
+        if let syn::Item::Mod(item_mod) = item
+            && let Some((_, inner_items)) = &item_mod.content
+        {
+            for inner in inner_items {
+                if !item_attrs(inner).iter().any(is_cfg_test) {
+                    visitor.visit_item(inner);
+                }
+            }
+            continue;
+        }
+        visitor.visit_item(item);
+    }
+}
+
+#[test]
+fn sqlite_adapter_uses_owned_transactions_and_has_no_network_or_process_io() {
+    let sqlite_src = rust_root().join("crates/backend-sqlite/src");
+    let mut files = Vec::new();
+    collect_non_test_rs_files(&sqlite_src, &mut files);
+    files.sort();
+
+    #[derive(Default)]
+    struct SqliteBoundaryVisitor {
+        forbidden_paths: BTreeSet<String>,
+        manual_tx_calls: Vec<String>,
+    }
+
+    impl<'ast> syn::visit::Visit<'ast> for SqliteBoundaryVisitor {
+        fn visit_path(&mut self, path: &'ast syn::Path) {
+            let segments: Vec<String> = path
+                .segments
+                .iter()
+                .map(|seg| seg.ident.to_string())
+                .collect();
+            if segments
+                .windows(2)
+                .any(|pair| pair == ["tokio", "net"] || pair == ["tokio", "process"] || pair == ["std", "process"])
+            {
+                self.forbidden_paths.insert(segments.join("::"));
+            }
+            syn::visit::visit_path(self, path);
+        }
+
+        fn visit_expr_method_call(&mut self, node: &'ast syn::ExprMethodCall) {
+            if node.method == "execute"
+                && let Some(first_arg) = node.args.first()
+            {
+                let rendered = match first_arg {
+                    syn::Expr::Lit(syn::ExprLit {
+                        lit: syn::Lit::Str(lit),
+                        ..
+                    }) => Some(lit.value()),
+                    syn::Expr::Path(expr_path) => expr_path
+                        .path
+                        .segments
+                        .last()
+                        .map(|seg| seg.ident.to_string()),
+                    _ => None,
+                };
+                if let Some(token) = rendered {
+                    let upper = token.trim().to_ascii_uppercase();
+                    let is_manual_root_tx = token == "ROOT_WRITE_BEGIN"
+                        || upper == "BEGIN"
+                        || upper.starts_with("BEGIN ")
+                        || upper == "COMMIT"
+                        || upper == "ROLLBACK";
+                    if is_manual_root_tx {
+                        self.manual_tx_calls.push(token);
+                    }
+                }
+            }
+            syn::visit::visit_expr_method_call(self, node);
+        }
+    }
+
+    let dedicated_conn_allowlist: BTreeSet<&str> = BTreeSet::from([
+        "foundation/database_startup.rs",
+        "foundation/write_probe.rs",
+    ]);
+
+    let mut io_violations = Vec::new();
+    let mut manual_tx_violations = Vec::new();
+
+    for path in files {
+        let rel = path
+            .strip_prefix(&sqlite_src)
+            .expect("sqlite relative path")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let parsed = syn::parse_file(&read(&path)).expect("parse sqlite source");
+        let mut visitor = SqliteBoundaryVisitor::default();
+        visit_non_test_items(&parsed, &mut visitor);
+
+        for forbidden in visitor.forbidden_paths {
+            io_violations.push(format!("{rel}: {forbidden}"));
+        }
+        if !dedicated_conn_allowlist.contains(rel.as_str()) {
+            for call in visitor.manual_tx_calls {
+                manual_tx_violations.push(format!("{rel}: .execute({call})"));
+            }
+        }
+    }
+
+    assert_eq!(
+        io_violations,
+        Vec::<String>::new(),
+        "backend-sqlite must never perform network or subprocess I/O"
+    );
+    assert_eq!(
+        manual_tx_violations,
+        Vec::<String>::new(),
+        "pooled SQLite adapters must use drop-safe sqlx::Transaction (begin / begin_with), never manual .execute(BEGIN/COMMIT)"
+    );
+}
+
+#[test]
+fn server_crates_never_spawn_subprocesses_outside_runtime_detector() {
+    #[derive(Default)]
+    struct SubprocessVisitor {
+        hits: BTreeSet<String>,
+    }
+
+    impl<'ast> syn::visit::Visit<'ast> for SubprocessVisitor {
+        fn visit_path(&mut self, path: &'ast syn::Path) {
+            let segments: Vec<String> = path
+                .segments
+                .iter()
+                .map(|seg| seg.ident.to_string())
+                .collect();
+            if segments
+                .windows(2)
+                .any(|pair| pair == ["process", "Command"])
+            {
+                self.hits.insert(segments.join("::"));
+            }
+            syn::visit::visit_path(self, path);
+        }
+    }
+
+    let mut violations = Vec::new();
+    for crate_name in workspace_crates() {
+        let src_dir = rust_root().join("crates").join(&crate_name).join("src");
+        let mut files = Vec::new();
+        collect_non_test_rs_files(&src_dir, &mut files);
+        for path in files {
+            let rel = path
+                .strip_prefix(&rust_root())
+                .expect("workspace relative")
+                .to_string_lossy()
+                .replace('\\', "/");
+            if rel.starts_with("crates/backend-filesystem/src/host_runtime/runtime_detection/") {
+                continue;
+            }
+            let parsed = parse_rs_file_or_include_expr(&read(&path), &path);
+            let mut visitor = SubprocessVisitor::default();
+            visit_non_test_source(&parsed, &mut visitor);
+            for hit in visitor.hits {
+                violations.push(format!("{rel}: {hit}"));
+            }
+        }
+    }
+    violations.sort();
+    assert_eq!(
+        violations,
+        Vec::<String>::new(),
+        "control-plane server crates must never spawn subprocesses outside runtime_detection"
+    );
+}
+
+#[test]
+fn backend_server_write_faces_use_object_only_admission() {
+    let server_src = rust_root().join("crates/backend-server/src");
+    let mut files = Vec::new();
+    collect_non_test_rs_files(&server_src, &mut files);
+    files.sort();
+
+    #[derive(Default)]
+    struct WireAdmissionVisitor {
+        bare_json_params: Vec<String>,
+        raw_value_slice_calls: usize,
+    }
+
+    impl<'ast> syn::visit::Visit<'ast> for WireAdmissionVisitor {
+        fn visit_fn_arg(&mut self, arg: &'ast syn::FnArg) {
+            if let syn::FnArg::Typed(pat_type) = arg
+                && let syn::Type::Path(type_path) = &*pat_type.ty
+                && let Some(last) = type_path.path.segments.last()
+                && last.ident == "Json"
+            {
+                self.bare_json_params.push(
+                    type_path
+                        .path
+                        .segments
+                        .iter()
+                        .map(|s| s.ident.to_string())
+                        .collect::<Vec<_>>()
+                        .join("::"),
+                );
+            }
+            syn::visit::visit_fn_arg(self, arg);
+        }
+
+        fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+            if let syn::Expr::Path(expr_path) = &*call.func
+                && let Some(last) = expr_path.path.segments.last()
+                && last.ident == "from_slice"
+                && let syn::PathArguments::AngleBracketed(args) = &last.arguments
+            {
+                for generic in &args.args {
+                    if let syn::GenericArgument::Type(syn::Type::Path(tp)) = generic
+                        && tp.path.segments.last().is_some_and(|seg| seg.ident == "Value")
+                    {
+                        self.raw_value_slice_calls += 1;
+                    }
+                }
+            }
+            syn::visit::visit_expr_call(self, call);
+        }
+    }
+
+    let mut bare_json_violations = Vec::new();
+    let mut raw_value_sites = BTreeSet::new();
+
+    for path in files {
+        let rel = path
+            .strip_prefix(&server_src)
+            .expect("server relative")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let parsed = syn::parse_file(&read(&path)).expect("parse server source");
+        let mut visitor = WireAdmissionVisitor::default();
+        visit_non_test_items(&parsed, &mut visitor);
+
+        if rel != "foundation/wire_admission.rs" && !visitor.bare_json_params.is_empty() {
+            bare_json_violations.push(format!("{rel}: {:?}", visitor.bare_json_params));
+        }
+        if visitor.raw_value_slice_calls > 0 {
+            raw_value_sites.insert(rel);
+        }
+    }
+
+    assert_eq!(
+        bare_json_violations,
+        Vec::<String>::new(),
+        "route handlers must use ValidatedJson<T> / ObjectOnly<T>, never bare axum::Json<T>"
+    );
+    assert_eq!(
+        raw_value_sites,
+        BTreeSet::from([
+            "conversation_messaging/messaging/collaboration/runtime_control/mod.rs".to_owned(),
+            "foundation/cli_invoke_observer.rs".to_owned(),
+        ]),
+        "closed-schema write routes must not introduce new serde_json::from_slice::<Value> parsers"
+    );
+}
+
+#[test]
+fn prometheus_metrics_use_literal_names_and_bounded_label_keys() {
+    const ALLOWED_LABELS: &[&str] = &[
+        "actual_version",
+        "code",
+        "command",
+        "method",
+        "operation",
+        "outcome",
+        "protocol_version",
+        "query_name",
+        "reason",
+        "result",
+        "route",
+        "stage",
+        "state",
+        "status_class",
+        "supported_version",
+    ];
+
+    #[derive(Default)]
+    struct MetricsMacroVisitor {
+        violations: Vec<String>,
+    }
+
+    impl<'ast> syn::visit::Visit<'ast> for MetricsMacroVisitor {
+        fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+            let last = mac.path.segments.last().map(|seg| seg.ident.to_string());
+            if matches!(last.as_deref(), Some("counter" | "histogram" | "gauge")) {
+                let parsed = mac.parse_body_with(|input: syn::parse::ParseStream<'_>| {
+                    let metric_name: syn::LitStr = input.parse()?;
+                    let mut keys = Vec::new();
+                    while !input.is_empty() {
+                        input.parse::<syn::Token![,]>()?;
+                        if input.is_empty() {
+                            break;
+                        }
+                        let key: syn::LitStr = input.parse()?;
+                        input.parse::<syn::Token![=>]>()?;
+                        let _value: syn::Expr = input.parse()?;
+                        keys.push(key.value());
+                    }
+                    Ok((metric_name.value(), keys))
+                });
+                match parsed {
+                    Ok((name, keys)) => {
+                        if !name.starts_with("silverhand_") {
+                            self.violations.push(format!(
+                                "metric name must start with silverhand_, got {name:?}"
+                            ));
+                        }
+                        for key in keys {
+                            if !ALLOWED_LABELS.contains(&key.as_str()) {
+                                self.violations
+                                    .push(format!("disallowed metric label key {key:?}"));
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        self.violations.push(format!(
+                            "metrics macro must use literal metric and label names: {err}"
+                        ));
+                    }
+                }
+            }
+            syn::visit::visit_macro(self, mac);
+        }
+    }
+
+    let mut all_violations = Vec::new();
+    for crate_name in workspace_crates() {
+        let src_dir = rust_root().join("crates").join(&crate_name).join("src");
+        let mut files = Vec::new();
+        collect_non_test_rs_files(&src_dir, &mut files);
+        for path in files {
+            let rel = path
+                .strip_prefix(&rust_root())
+                .expect("workspace relative")
+                .to_string_lossy()
+                .replace('\\', "/");
+            let parsed = parse_rs_file_or_include_expr(&read(&path), &path);
+            let mut visitor = MetricsMacroVisitor::default();
+            visit_non_test_source(&parsed, &mut visitor);
+            for violation in visitor.violations {
+                all_violations.push(format!("{rel}: {violation}"));
+            }
+        }
+    }
+    assert_eq!(
+        all_violations,
+        Vec::<String>::new(),
+        "Prometheus metrics must use static silverhand_* names and bounded low-cardinality label keys"
+    );
+}
+
+#[test]
+fn operator_console_html_persists_no_token_to_web_storage() {
+    let html_path = rust_root().join("crates/backend-app/src/foundation/operator-console.html");
+    let html = read(&html_path);
+    for forbidden in [
+        "localStorage.setItem",
+        "sessionStorage.setItem",
+        "document.cookie",
+    ] {
+        assert!(
+            !html.contains(forbidden),
+            "operator-console.html must keep tokens in memory only, found {forbidden}"
+        );
+    }
+}
