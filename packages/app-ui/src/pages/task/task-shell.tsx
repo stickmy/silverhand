@@ -35,19 +35,14 @@ export function TaskShell({
   const taskId = task?.surface === "dialog" ? task.id : null;
   const compact = useCompactLayout();
   const { registerLeaveGuard } = useNavigationDriver();
-  const editingRef = useRef(false);
-  const [editing, setEditingState] = useState(false);
-  const setEditing = useCallback((nextEditing: boolean) => {
-    editingRef.current = nextEditing;
-    setEditingState(nextEditing);
-  }, []);
+  const [editing, setEditing] = useState(false);
   const pageTaskId = compact ? taskId : null;
 
   useEffect(() => {
-    if (!pageTaskId) {
+    if (!pageTaskId || !editing) {
       return;
     }
-    return registerLeaveGuard(() => !editingRef.current);
+    return registerLeaveGuard(() => false);
   }, [registerLeaveGuard, pageTaskId, editing]);
 
   if (!mounted) return null;

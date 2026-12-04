@@ -5,6 +5,11 @@ import { createDrawnIcon } from "./icon";
 // `<circle>`, opened with clip paths: Chrome's GPU rasteriser antialiases
 // curved `<path>` strokes coarsely, while native shapes stay smooth. Where a
 // clip cuts a stroke, a zero-length `h0` path restores the round cap.
+//
+// Winding order invariant: iOS `CoreSVG` / `actool` ignores `clip-rule="evenodd"`
+// and evaluates compound `<clipPath>` / `<path>` geometry with the `nonzero` rule.
+// Keep cutout subpaths wound opposite to their enclosing outer contour so web
+// browsers and compiled iOS asset glyphs produce identical silhouettes.
 
 /** A lidded box with a handle slot. */
 export const ArchiveIcon = createDrawnIcon("archive", ({ id }) => (

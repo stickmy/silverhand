@@ -15,6 +15,11 @@ import { t } from "@/lib/i18n";
 
 export const MAX_DRAFTS = 10;
 
+/** Composite draft/stream key for a reply cluster inside a channel. */
+export function threadDraftKey(channelId: string, rootMessageId: string): string {
+  return `${channelId}#cluster#${rootMessageId}`;
+}
+
 export type CachedPendingAttachment = {
   key: string;
   filename: string;
@@ -238,7 +243,7 @@ export function startComposerDraftAttachmentUpload(input: {
   label?: string;
   /** Channel id used to build the upload network path, when it differs
    *  from `conversationId` (the draft identity key). Reply-cluster drafts
-   *  key the draft by a composite `${channelId}#cluster#${rootId}` so they
+   *  key the draft via {@link threadDraftKey} so they
    *  don't collide with the channel's main draft, but their attachments
    *  must still POST to the real channel. Defaults to `conversationId`. */
   uploadChannelId?: string;

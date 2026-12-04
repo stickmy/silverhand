@@ -60,16 +60,6 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private(set) var state: ComposerState?
   /// Where the page's bars end; a card dragged to its tallest stays below them.
   var topLimit: CGFloat = 0
-  /// Window bottom safe-area inset supplied when installing into an unattached slot view before push.
-  var fallbackBottomSafeArea: CGFloat = 0 {
-    didSet {
-      guard fallbackBottomSafeArea != oldValue else {
-        return
-      }
-      placeBottom()
-      publishMetrics()
-    }
-  }
 
   private static let autoLines: CGFloat = 6
   private static let button: CGFloat = 36
@@ -108,11 +98,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private var paneSides: (leading: NSLayoutConstraint, width: NSLayoutConstraint)?
   private var idleJoinWidth: CGFloat?
   private var morphGeneration = 0
-  // Bottom (`placeBottom`): never below rest (`restCap`); above the keyboard
-  // while it follows it, else at rest. Beside other panes' composers only
-  // the one editing follows the keyboard.
+  // Bottom (`placeBottom`): capped by the live safe area (`safeAreaCap`) and
+  // pane/host bottom (`restCap`); above the keyboard while it follows it, else
+  // pulled down to rest. Beside other panes' composers only the one editing
+  // follows the keyboard.
   private var restCap: NSLayoutConstraint?
-  private var safeAreaCap: NSLayoutConstraint?
   private var restBottom: NSLayoutConstraint?
   private var keyboardBottom: [NSLayoutConstraint] = []
   private(set) var isEditing = false
@@ -262,14 +252,12 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     rest.priority = .defaultHigh
     restBottom = rest
     restCap?.isActive = false
-    safeAreaCap?.isActive = false
-    let cap = bottomAnchor.constraint(lessThanOrEqualTo: host.bottomAnchor)
+    let cap = bottomAnchor.constraint(lessThanOrEqualTo: host.bottomAnchor, constant: -Self.padding)
     let safeCap = bottomAnchor.constraint(
       lessThanOrEqualTo: host.safeAreaLayoutGuide.bottomAnchor,
       constant: Self.homeOverlap
     )
     restCap = cap
-    safeAreaCap = safeCap
     NSLayoutConstraint.activate([cap, safeCap, height])
     placeSides()
     placeBottom()
@@ -310,7 +298,6 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     paneSides?.width.isActive = false
     paneSides = nil
     restCap = nil
-    safeAreaCap = nil
     restBottom = nil
     keyboardBottom = []
   }
@@ -351,8 +338,13 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     guard superview != nil else {
       return
     }
-    restBottom?.constant = -restInset
-    restCap?.constant = -restInset
+    let bottomEdgeInset: CGFloat
+    if let frame = state?.frame, frame.bottom > 0 {
+      bottomEdgeInset = max(Self.padding, frame.bottom + Self.inset)
+    } else {
+      bottomEdgeInset = Self.padding
+    }
+    restCap?.constant = -bottomEdgeInset
     let follows = state?.frame == nil || isEditing
     restBottom?.isActive = !follows
     if follows {
@@ -834,33 +826,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     publishMetrics()
   }
 
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    guard window != nil, superview != nil else {
-      return
-    }
-    placeBottom()
-    publishMetrics()
-  }
-
-  override func safeAreaInsetsDidChange() {
-    super.safeAreaInsetsDidChange()
-    guard superview != nil else {
-      return
-    }
-    placeBottom()
-    publishMetrics()
-  }
-
-  /// The composer's distance up from the window's bottom with the keyboard
-  /// down; in a pane that ends above the window (iPad's frame), as far in
-  /// from the pane's end as from its sides.
+  /// The composer's distance up from the host's bottom with the keyboard down;
+  /// in a pane that ends above the window (iPad's frame), as far in from the
+  /// pane's end as from its sides.
   private var restInset: CGFloat {
-    let superviewSafeBottom = superview?.safeAreaInsets.bottom ?? 0
-    let windowSafeBottom = (superview?.window ?? window)?.safeAreaInsets.bottom ?? 0
-    let effectiveSafeBottom =
-      superviewSafeBottom > 0 ? superviewSafeBottom : max(windowSafeBottom, fallbackBottomSafeArea)
-    let home = max(Self.padding, effectiveSafeBottom - Self.homeOverlap)
+    let home = max(Self.padding, (superview?.safeAreaInsets.bottom ?? 0) - Self.homeOverlap)
     guard let frame = state?.frame, frame.bottom > 0 else { return home }
     return max(home, frame.bottom + Self.inset)
   }

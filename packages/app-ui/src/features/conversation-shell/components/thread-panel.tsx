@@ -4,6 +4,7 @@ import { ArrowUpRightIcon, BellIcon, BellOffIcon, SearchIcon, ThreadIcon } from 
 import { useSearchHotkey } from "@/features/search/use-search-hotkey";
 import type { SearchScope } from "@/features/search/search-scope";
 import { Composer } from "@/features/messages/components/composer";
+import { threadDraftKey } from "@/features/messages/composer-draft-cache";
 import { SelectionQuoteToolbar } from "@/features/messages/components/selection-quote-toolbar";
 import { ChannelJoinBar } from "@/features/messages/components/channel-join-bar";
 import { MessageRowsSkeleton } from "@/features/conversation-shell/components/conversation-view-skeleton";
@@ -483,7 +484,7 @@ export function ThreadPanel({
               key={rootMessageId}
               channelId={channelId}
               workspaceId={workspaceId}
-              streamKey={`${channelId}#cluster#${rootMessageId}`}
+              streamKey={threadDraftKey(channelId, rootMessageId)}
               onLocateOffWindow={locateOffWindow}
               messages={replyMessages}
               leadingMessage={rootCtx.root ?? null}
@@ -527,12 +528,12 @@ export function ThreadPanel({
 
         <SelectionQuoteToolbar
           boundaryRef={listRef}
-          draftKey={`${channelId}#cluster#${rootMessageId}`}
+          draftKey={threadDraftKey(channelId, rootMessageId)}
         />
 
         {gate.showComposer ? (
           <Composer
-            key={`${channelId}#cluster#${rootMessageId}`}
+            key={threadDraftKey(channelId, rootMessageId)}
             conversationId={channelId}
             directory={directory}
             threadRootId={rootMessageId}
@@ -546,7 +547,7 @@ export function ThreadPanel({
           // resolving) shows NEITHER — a neutral state — so we never flash a Join
           // affordance we might revoke.
           <ChannelJoinBar
-            draftKey={`${channelId}#cluster#${rootMessageId}`}
+            draftKey={threadDraftKey(channelId, rootMessageId)}
             onJoin={() => joinChannel.mutate(channelId)}
             joining={joinChannel.isPending}
             channelTitle={parentChannelTitle}

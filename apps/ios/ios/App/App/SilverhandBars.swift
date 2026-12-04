@@ -14,7 +14,7 @@ struct BarAction: Equatable {
   let id, label: String
   /// Spoken in place of `label`; nil uses `label`.
   var accessibilityLabel: String? = nil
-  /// PNG of the web control's glyph; drawn as a template so it takes the bar's ink.
+  /// Asset glyph identifier in `Assets.xcassets/Glyphs`; drawn as a template so it takes the bar's ink.
   let icon: String
   let selected, dot: Bool
   var destructive = false
@@ -37,44 +37,20 @@ enum BarGlyphs {
       return cached
     }
 
-    if var assetImage = UIImage(named: "Glyphs/\(identifier)") {
-      if assetImage.size != CGSize(width: size, height: size) {
-        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
-        let format = UIGraphicsImageRendererFormat.preferred()
-        format.opaque = false
-        assetImage = UIGraphicsImageRenderer(size: bounds.size, format: format).image { _ in
-          assetImage.draw(in: bounds)
-        }
+    guard var assetImage = UIImage(named: "Glyphs/\(identifier)") else {
+      return nil
+    }
+    if assetImage.size != CGSize(width: size, height: size) {
+      let bounds = CGRect(x: 0, y: 0, width: size, height: size)
+      let format = UIGraphicsImageRendererFormat.preferred()
+      format.opaque = false
+      assetImage = UIGraphicsImageRenderer(size: bounds.size, format: format).image { _ in
+        assetImage.draw(in: bounds)
       }
-      let templated = assetImage.withRenderingMode(.alwaysTemplate)
-      cache(templated, forKey: key)
-      return templated
     }
-
-    let pointSize = round(size * 0.72 * 2) / 2
-    let symbolConfig = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
-    if let symbolImage = UIImage(systemName: identifier, withConfiguration: symbolConfig) {
-      let templated = symbolImage.withRenderingMode(.alwaysTemplate)
-      cache(templated, forKey: key)
-      return templated
-    }
-
-    if identifier.count > 40,
-      let data = Data(base64Encoded: identifier),
-      var decoded = UIImage(data: data, scale: 3)
-    {
-      if size != 20 {
-        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
-        decoded = UIGraphicsImageRenderer(bounds: bounds).image { _ in
-          decoded.draw(in: bounds)
-        }
-      }
-      let templated = decoded.withRenderingMode(.alwaysTemplate)
-      cache(templated, forKey: key)
-      return templated
-    }
-
-    return nil
+    let templated = assetImage.withRenderingMode(.alwaysTemplate)
+    cache(templated, forKey: key)
+    return templated
   }
 
   private static func cache(_ image: UIImage, forKey key: String) {

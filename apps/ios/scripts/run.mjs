@@ -55,7 +55,7 @@ export function runOptions(args, env = {}) {
   const rawTeam = mode === "device" ? (values.team ?? env.DEVELOPMENT_TEAM?.trim()) : undefined;
   const team = rawTeam || undefined;
   if (team !== undefined && !TEAM_ID_PATTERN.test(team)) {
-    throw new Error("--team must be a 10-character Apple Team ID (for example G6R45TZYFC).");
+    throw new Error("--team must be a 10-character Apple Team ID (for example ABCDE12345).");
   }
 
   const explicitBundleId = values["bundle-id"] ?? env.PRODUCT_BUNDLE_IDENTIFIER?.trim();
@@ -84,16 +84,12 @@ export function runOptions(args, env = {}) {
 }
 
 function isPhysicalDeviceReachable(device) {
-  const connState = device.properties?.connection?.state;
-  const tunnelState = device.connectionProperties?.tunnelState;
-  const transport =
-    device.properties?.connection?.transportType ?? device.connectionProperties?.transportType;
+  const connection = device.connectionProperties;
+  const tunnelState = connection?.tunnelState;
+  const transport = connection?.transportType;
 
-  if (connState === "unavailable" || tunnelState === "unavailable") {
+  if (tunnelState === "unavailable") {
     return false;
-  }
-  if (connState === "connected" || connState === "available") {
-    return true;
   }
   if (tunnelState === "connected" || tunnelState === "connecting") {
     return true;
@@ -119,12 +115,12 @@ export function selectPhysicalDevice(devicectlJson, query) {
   const physicalDevices = [];
 
   for (const entry of rawDevices) {
-    const hardware = entry.properties?.hardware ?? entry.hardwareProperties;
+    const hardware = entry.hardwareProperties;
     if (hardware?.platform !== "iOS" || hardware?.reality !== "physical") {
       continue;
     }
-    const connection = entry.properties?.connection ?? entry.connectionProperties;
-    const state = entry.properties?.state ?? entry.deviceProperties;
+    const connection = entry.connectionProperties;
+    const state = entry.deviceProperties;
     const udid = hardware.udid ?? entry.identifier;
     if (!udid) {
       continue;

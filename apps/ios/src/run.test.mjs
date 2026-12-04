@@ -15,7 +15,7 @@ import {
 
 describe("runOptions", () => {
   it("parses simulator defaults and ignores ambient DEVELOPMENT_TEAM", () => {
-    expect(runOptions(["sim"], { DEVELOPMENT_TEAM: "G6R45TZYFC" })).toEqual({
+    expect(runOptions(["sim"], { DEVELOPMENT_TEAM: "ABCDE12345" })).toEqual({
       help: false,
       mode: "sim",
       id: undefined,
@@ -52,7 +52,7 @@ describe("runOptions", () => {
     expect(() => runOptions([])).toThrow('Specify target mode: "sim" or "device"');
     expect(() => runOptions(["sim", "extra"])).toThrow('Specify target mode: "sim" or "device"');
     expect(() => runOptions(["sim", "--configuration", "Beta"])).toThrow("--configuration");
-    expect(() => runOptions(["sim", "--team", "G6R45TZYFC"])).toThrow("--team only applies");
+    expect(() => runOptions(["sim", "--team", "ABCDE12345"])).toThrow("--team only applies");
     expect(() => runOptions(["device", "--team", "bad-team"])).toThrow(
       "10-character Apple Team ID",
     );
@@ -69,42 +69,40 @@ describe("selectPhysicalDevice", () => {
       devices: [
         {
           identifier: "SIM-UUID",
-          properties: {
-            connection: { pairingState: "paired", state: "disconnected" },
-            hardware: {
-              platform: "iOS",
-              reality: "simulated",
-              udid: "SIM-UDID",
-              marketingName: "iPhone 18 Pro",
-            },
-            state: { name: "iPhone 18 Pro" },
+          connectionProperties: { pairingState: "paired", tunnelState: "disconnected" },
+          hardwareProperties: {
+            platform: "iOS",
+            reality: "simulated",
+            udid: "SIM-UDID",
+            marketingName: "iPhone 18 Pro",
           },
+          deviceProperties: { name: "iPhone 18 Pro" },
         },
         {
           identifier: "OFFLINE-CORE-ID",
-          properties: {
-            connection: { pairingState: "paired", state: "unavailable" },
-            hardware: {
-              platform: "iOS",
-              reality: "physical",
-              udid: "00008101-OFFLINE",
-              marketingName: "iPhone 12 Pro",
-            },
-            state: { name: "Old iPhone" },
+          connectionProperties: { pairingState: "paired", tunnelState: "unavailable" },
+          hardwareProperties: {
+            platform: "iOS",
+            reality: "physical",
+            udid: "00008101-OFFLINE",
+            marketingName: "iPhone 12 Pro",
           },
+          deviceProperties: { name: "Old iPhone" },
         },
         {
           identifier: "CONNECTED-CORE-ID",
-          properties: {
-            connection: { pairingState: "paired", state: "connected", transportType: "wired" },
-            hardware: {
-              platform: "iOS",
-              reality: "physical",
-              udid: "00008150-ONLINE",
-              marketingName: "iPhone 17 Pro Max",
-            },
-            state: { name: "粘九日" },
+          connectionProperties: {
+            pairingState: "paired",
+            tunnelState: "connected",
+            transportType: "wired",
           },
+          hardwareProperties: {
+            platform: "iOS",
+            reality: "physical",
+            udid: "00008150-ONLINE",
+            marketingName: "iPhone 17 Pro Max",
+          },
+          deviceProperties: { name: "粘九日" },
         },
       ],
     },

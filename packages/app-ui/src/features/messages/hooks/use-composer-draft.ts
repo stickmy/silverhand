@@ -19,6 +19,7 @@ import {
   removeComposerDraftAttachment,
   startComposerDraftAttachmentUpload,
   subscribeComposerDraft,
+  threadDraftKey,
   upsertComposerDraftAttachment,
   writeComposerDraft,
   type CachedPendingAttachment,
@@ -95,7 +96,7 @@ export function useComposerDraft({
   refetchMentionResolver,
 }: ComposerDraftOptions): ComposerDraft {
   // Network calls still target `conversationId`; only the draft is keyed apart.
-  const draftKey = threadRootId ? `${conversationId}#cluster#${threadRootId}` : conversationId;
+  const draftKey = threadRootId ? threadDraftKey(conversationId, threadRootId) : conversationId;
   const pageLive = usePageLive();
   const [initialDraft] = useState(() => readComposerDraft(draftKey));
   const [draft, setDraftState] = useState(initialDraft?.text ?? "");
