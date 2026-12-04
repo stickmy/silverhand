@@ -461,6 +461,24 @@ function discoverSimulator(query) {
   return selectSimulator(JSON.parse(stdout), query);
 }
 
+function resolveSimulatorHostApp() {
+  const probe = spawnSync("xcode-select", ["-p"], { encoding: "utf8" });
+  const developerDir = probe.status === 0 ? probe.stdout.trim() : "";
+  if (developerDir) {
+    const candidates = [
+      resolve(developerDir, "Applications/Simulator.app"),
+      resolve(developerDir, "../Applications/Simulator.app"),
+      resolve(developerDir, "../Applications/DeviceHub.app"),
+    ];
+    for (const candidate of candidates) {
+      if (existsSync(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return "Simulator";
+}
+
 function main() {
   const options = runOptions(process.argv.slice(2), process.env);
   if (options.help) {
@@ -528,7 +546,13 @@ function main() {
       runCommand("xcrun", ["simctl", "bootstatus", target.udid, "-b"]);
     }
     if (!options.noLaunch) {
-      runCommand("open", ["-a", "Simulator", "--args", "-CurrentDeviceUDID", target.udid]);
+      runCommand("open", [
+        "-a",
+        resolveSimulatorHostApp(),
+        "--args",
+        "-CurrentDeviceUDID",
+        target.udid,
+      ]);
     }
     runCommand("xcrun", ["simctl", "install", target.udid, appPath]);
     if (!options.noLaunch) {
