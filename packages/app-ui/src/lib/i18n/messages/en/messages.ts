@@ -3,6 +3,7 @@ export const messages = {
   deleted: "deleted",
   joinChannel: "Join channel",
   joining: "Joining…",
+  joinFailed: "Couldn't join the channel. Try again.",
   collapseRunDetails: "Collapse run details",
   thisConversationIsArchived: "This conversation is archived",
   thisConversationIsClosed: "This conversation is closed",

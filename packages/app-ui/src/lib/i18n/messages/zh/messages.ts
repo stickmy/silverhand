@@ -6,6 +6,7 @@ export const messages: Translation<typeof en> = {
   deleted: "已删除",
   joinChannel: "加入频道",
   joining: "正在加入…",
+  joinFailed: "无法加入频道，请重试。",
   collapseRunDetails: "收起运行详情",
   thisConversationIsArchived: "这个对话已归档",
   thisConversationIsClosed: "这个对话已关闭",

@@ -49,7 +49,8 @@ export function setChannelStarredOptimistic(
  * workspace channel list so the joined channel's `is_member` converges to true
  * (the server also fires `workspace_channels_changed`, subscribed by
  * `useChannelsForWorkspace`; invalidating here just avoids the round-trip wait).
- * On failure the caches are untouched → the viewer stays a nonmember.
+ * On failure the caches are untouched → the viewer stays a nonmember, and a
+ * toast reports it (the join control just returns to idle).
  */
 export function useJoinChannel(workspaceId: string | null) {
   const qc = useQueryClient();
@@ -71,6 +72,9 @@ export function useJoinChannel(workspaceId: string | null) {
         void qc.invalidateQueries({ queryKey: channelsKey(workspaceId) });
       }
     },
+    onError: () => {
+      toast.error(t("messages.joinFailed"));
+    },
   });
 }
 
@@ -81,8 +85,8 @@ export function useJoinChannel(workspaceId: string | null) {
  * the loaded list (a deep-link to a channel the workspace list hasn't fetched)
  * is left untouched — there is nothing to converge. Referentially stable when
  * nothing changes (already a member, or id absent), so an idempotent retry
- * writes no new cache object. Failure has NO handler and therefore never calls
- * this — a failed join leaves every carrier as `nonmember`.
+ * writes no new cache object. Failure never calls this — a failed join leaves
+ * every carrier as `nonmember`.
  */
 export function applyChannelJoinToList(
   payload: ChannelListPayload | undefined,

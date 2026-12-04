@@ -32,7 +32,7 @@ export function ChannelJoinBar({
     host: nativeHostRef,
     shown: native && !covered && Boolean(draftKey),
     draftKey: draftKey ?? "",
-    label: displayLabel,
+    label,
     joining,
     disabled,
     onJoin,
