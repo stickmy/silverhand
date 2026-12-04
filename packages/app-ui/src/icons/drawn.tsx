@@ -24,7 +24,7 @@ export const ArchiveFilledIcon = createDrawnIcon("archive-filled", () => (
     <rect x="1.25" y="2" width="21.5" height="6" rx="2.25" />
     <path
       fillRule="evenodd"
-      d="M3 9.75H21V17.5A4.5 4.5 0 0 1 16.5 22H7.5A4.5 4.5 0 0 1 3 17.5ZM9.7 13H14.3A1.2 1.2 0 0 1 14.3 15.4H9.7A1.2 1.2 0 0 1 9.7 13Z"
+      d="M3 9.75H21V17.5A4.5 4.5 0 0 1 16.5 22H7.5A4.5 4.5 0 0 1 3 17.5ZM9.7 15.4H14.3A1.2 1.2 0 0 0 14.3 13H9.7A1.2 1.2 0 0 0 9.7 15.4Z"
     />
   </g>
 ));
@@ -45,7 +45,7 @@ export const UnarchiveIcon = createDrawnIcon("unarchive", ({ id }) => (
 export const SpinnerIcon = createDrawnIcon("spinner", ({ id }) => (
   <>
     <clipPath id={`${id}gap`}>
-      <path d="M-1 -1H25V25H-1ZM12 12L12 -1L25 -1L25 12Z" clipRule="evenodd" />
+      <path d="M-1 -1H25V25H-1ZM12 12L25 12L25 -1L12 -1Z" clipRule="evenodd" />
     </clipPath>
     <circle cx="12" cy="12" r="9" clipPath={`url(#${id}gap)`} />
     <path d="M12 3h0M21 12h0" />
@@ -63,7 +63,7 @@ export const ProgressIcon = createDrawnIcon("progress", () => (
 const Bubble = ({ id }: { id: string }) => (
   <>
     <clipPath id={`${id}tail`}>
-      <path d="M-1 -1H25V25H-1ZM12 12L6.82 31.32L-3.32 24.86Z" clipRule="evenodd" />
+      <path d="M-1 -1H25V25H-1ZM12 12L-3.32 24.86L6.82 31.32Z" clipRule="evenodd" />
     </clipPath>
     <circle cx="12" cy="12" r="9" clipPath={`url(#${id}tail)`} />
     <path d="M5.11 17.79L3.5 20.5L9.67 20.69" />

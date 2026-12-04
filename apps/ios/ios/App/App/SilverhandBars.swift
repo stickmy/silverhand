@@ -22,124 +22,10 @@ struct BarAction: Equatable {
   var primary = false
 }
 
-/// Native template glyphs resolved synchronously from semantic icon names or SF Symbols.
+/// Native vector template glyphs compiled from `packages/app-ui/src/icons` into `Assets.xcassets/Glyphs`.
 @MainActor
 enum BarGlyphs {
   private static var images: [String: UIImage] = [:]
-
-  private static let symbolNames: [String: String] = [
-    "hash": "number",
-    "more": "ellipsis",
-    "more-vertical": "ellipsis",
-    "search": "magnifyingglass",
-    "plus": "plus",
-    "filter": "line.3.horizontal.decrease",
-    "filters": "slider.horizontal.3",
-    "bookmark": "bookmark",
-    "bookmark-filled": "bookmark.fill",
-    "bookmark-remove": "bookmark.slash",
-    "archive": "archivebox",
-    "archive-filled": "archivebox.fill",
-    "unarchive": "tray.and.arrow.up",
-    "thread": "text.bubble",
-    "attachment": "doc.text",
-    "attach-file": "doc.badge.plus",
-    "file": "doc",
-    "document": "doc.text",
-    "chats": "ellipsis.bubble",
-    "message": "bubble.left",
-    "message-result": "bubble.left",
-    "direct-message": "bubble.left.and.bubble.right",
-    "task": "checklist",
-    "activity": "waveform.path.ecg",
-    "close": "xmark",
-    "camera": "camera",
-    "image": "photo",
-    "mention": "at",
-    "bot": "cpu",
-    "user": "person",
-    "members": "person.2",
-    "add-member": "person.badge.plus",
-    "remove-member": "person.badge.minus",
-    "profile-edit": "person.crop.circle.badge.pencil",
-    "profile-card": "person.text.rectangle",
-    "bell": "bell",
-    "bell-off": "bell.slash",
-    "bell-ring": "bell.badge",
-    "bell-plus": "bell.badge",
-    "arrow-up-right": "arrow.up.right",
-    "open-external": "arrow.up.right.square",
-    "download": "arrow.down.to.line",
-    "upload": "arrow.up.to.line",
-    "power": "power",
-    "delete": "trash",
-    "check": "checkmark",
-    "check-all": "checkmark.circle",
-    "success": "checkmark.circle",
-    "copy": "doc.on.doc",
-    "copy-markdown": "doc.on.clipboard",
-    "quote": "text.quote",
-    "quote-selection": "text.quote",
-    "select-text": "selection.pin.in.out",
-    "edit": "pencil",
-    "created-by": "pencil.line",
-    "undo": "arrow.uturn.backward",
-    "retry": "arrow.clockwise",
-    "reload": "arrow.counterclockwise",
-    "refresh": "arrow.clockwise",
-    "repeat": "repeat",
-    "share": "square.and.arrow.up",
-    "share-link": "square.and.arrow.up",
-    "save": "square.and.arrow.down",
-    "add-reaction": "face.smiling",
-    "link": "link",
-    "unlink": "link",
-    "info": "info.circle",
-    "warning": "exclamationmark.triangle",
-    "error": "exclamationmark.circle",
-    "cancelled": "nosign",
-    "failed": "xmark.circle",
-    "folder": "folder",
-    "folder-open": "folder.fill",
-    "folder-edit": "folder.badge.gearshape",
-    "settings": "gearshape",
-    "general-settings": "slider.horizontal.3",
-    "computer": "desktopcomputer",
-    "server": "server.rack",
-    "terminal": "terminal",
-    "code": "chevron.left.forwardslash.chevron.right",
-    "code-font": "chevron.left.forwardslash.chevron.right",
-    "globe": "globe",
-    "language": "character.bubble",
-    "lock": "lock",
-    "unlock": "lock.open",
-    "leave": "rectangle.portrait.and.arrow.right",
-    "join": "arrow.right.to.line",
-    "star": "star",
-    "sidebar-open": "sidebar.left",
-    "sidebar-close": "sidebar.left",
-    "clock": "clock",
-    "history": "clock.arrow.circlepath",
-    "timer": "timer",
-    "scheduled": "calendar.badge.clock",
-    "alarm": "alarm",
-    "play": "play",
-    "view": "eye",
-    "view-off": "eye.slash",
-    "sort": "arrow.up.arrow.down",
-    "layers": "square.3.layers.3d",
-    "cpu": "cpu",
-    "tool": "wrench.and.screwdriver",
-    "thinking": "brain",
-    "spawned": "leaf",
-    "waiting": "hourglass",
-    "offline": "wifi.slash",
-    "disconnected": "cable.connector.slash",
-    "expand": "arrow.up.left.and.arrow.down.right",
-    "collapse": "arrow.down.right.and.arrow.up.left",
-    "enter": "return",
-    "clear": "eraser",
-  ]
 
   /// Resolves `identifier` synchronously at `size` points as a template image.
   static func image(_ identifier: String, size: CGFloat = 20) -> UIImage? {
@@ -151,10 +37,23 @@ enum BarGlyphs {
       return cached
     }
 
-    let resolvedSymbol = symbolNames[identifier] ?? identifier
-    let pointSize = round(size * 0.85 * 2) / 2
+    if var assetImage = UIImage(named: "Glyphs/\(identifier)") {
+      if assetImage.size != CGSize(width: size, height: size) {
+        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.opaque = false
+        assetImage = UIGraphicsImageRenderer(size: bounds.size, format: format).image { _ in
+          assetImage.draw(in: bounds)
+        }
+      }
+      let templated = assetImage.withRenderingMode(.alwaysTemplate)
+      cache(templated, forKey: key)
+      return templated
+    }
+
+    let pointSize = round(size * 0.72 * 2) / 2
     let symbolConfig = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
-    if let symbolImage = UIImage(systemName: resolvedSymbol, withConfiguration: symbolConfig) {
+    if let symbolImage = UIImage(systemName: identifier, withConfiguration: symbolConfig) {
       let templated = symbolImage.withRenderingMode(.alwaysTemplate)
       cache(templated, forKey: key)
       return templated

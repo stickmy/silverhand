@@ -1563,9 +1563,22 @@ final class PageAccessoryTests: XCTestCase {
     let p1Slot = controller.slot(forPageId: "p1")
     let composer = try XCTUnwrap(controller.composers[draftKey])
     XCTAssertTrue(composer.superview === p1Slot.view)
+    XCTAssertEqual(BarGlyphs.image("search")?.size, CGSize(width: 20, height: 20))
+    XCTAssertEqual(BarGlyphs.image("bookmark")?.size, CGSize(width: 20, height: 20))
+    XCTAssertEqual(BarGlyphs.image("archive")?.size, CGSize(width: 20, height: 20))
+    XCTAssertEqual(BarGlyphs.image("chats", size: 16)?.size, CGSize(width: 16, height: 16))
+    XCTAssertEqual(BarGlyphs.image("task", size: 16)?.size, CGSize(width: 16, height: 16))
     XCTAssertNotNil(BarGlyphs.image("hash"))
     XCTAssertNotNil(BarGlyphs.image("more"))
     XCTAssertNotNil(BarGlyphs.image("attach-file"))
+
+    p1Slot.view.layoutIfNeeded()
+    let expectedBottomInset = max(8, window.safeAreaInsets.bottom - 10)
+    XCTAssertEqual(
+      p1Slot.view.bounds.maxY - composer.frame.maxY,
+      expectedBottomInset,
+      accuracy: 0.5
+    )
 
     if controller.verticalBarEdge == nil {
       // Frame 0: titleView is ALREADY mounted before any sleep, and Tab Bar never triggers `setTabBarHidden`.
@@ -1611,5 +1624,11 @@ final class PageAccessoryTests: XCTestCase {
     }
 
     try await waitForTransitions(in: controller.activePushNavigationController)
+    p1Slot.view.layoutIfNeeded()
+    XCTAssertEqual(
+      p1Slot.view.bounds.maxY - composer.frame.maxY,
+      expectedBottomInset,
+      accuracy: 0.5
+    )
   }
 }

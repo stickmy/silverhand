@@ -462,7 +462,9 @@ final class SilverhandNavigationController:
     }
     applyBars()
     trackPageArea()
+    let bottomSafeArea = view.window?.safeAreaInsets.bottom ?? view.safeAreaInsets.bottom
     for composer in composers.values {
+      composer.fallbackBottomSafeArea = bottomSafeArea
       composer.publishMetrics()
     }
   }
@@ -1836,6 +1838,7 @@ final class SilverhandNavigationController:
 
     let composer = composers[state.key] ?? makeComposer()
     composers[state.key] = composer
+    composer.fallbackBottomSafeArea = view.window?.safeAreaInsets.bottom ?? view.safeAreaInsets.bottom
     if let targetSlot = slotForOverlayKey(state.key) {
       let bounds = slotContainerBounds(for: selectedTabIndex)
       if targetSlot.view.bounds.width <= 0 && bounds.width > 0 && bounds.height > 0 {

@@ -60,6 +60,16 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private(set) var state: ComposerState?
   /// Where the page's bars end; a card dragged to its tallest stays below them.
   var topLimit: CGFloat = 0
+  /// Window bottom safe-area inset supplied when installing into an unattached slot view before push.
+  var fallbackBottomSafeArea: CGFloat = 0 {
+    didSet {
+      guard fallbackBottomSafeArea != oldValue else {
+        return
+      }
+      placeBottom()
+      publishMetrics()
+    }
+  }
 
   private static let autoLines: CGFloat = 6
   private static let button: CGFloat = 36
@@ -102,6 +112,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   // while it follows it, else at rest. Beside other panes' composers only
   // the one editing follows the keyboard.
   private var restCap: NSLayoutConstraint?
+  private var safeAreaCap: NSLayoutConstraint?
   private var restBottom: NSLayoutConstraint?
   private var keyboardBottom: [NSLayoutConstraint] = []
   private(set) var isEditing = false
@@ -250,9 +261,15 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     rest.priority = .defaultHigh
     restBottom = rest
     restCap?.isActive = false
+    safeAreaCap?.isActive = false
     let cap = bottomAnchor.constraint(lessThanOrEqualTo: host.bottomAnchor)
+    let safeCap = bottomAnchor.constraint(
+      lessThanOrEqualTo: host.safeAreaLayoutGuide.bottomAnchor,
+      constant: Self.homeOverlap
+    )
     restCap = cap
-    NSLayoutConstraint.activate([cap, height])
+    safeAreaCap = safeCap
+    NSLayoutConstraint.activate([cap, safeCap, height])
     placeSides()
     placeBottom()
 
@@ -801,11 +818,27 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     publishMetrics()
   }
 
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    placeBottom()
+    publishMetrics()
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    placeBottom()
+    publishMetrics()
+  }
+
   /// The composer's distance up from the window's bottom with the keyboard
   /// down; in a pane that ends above the window (iPad's frame), as far in
   /// from the pane's end as from its sides.
   private var restInset: CGFloat {
-    let home = max(Self.padding, (superview?.safeAreaInsets.bottom ?? 0) - Self.homeOverlap)
+    let superviewSafeBottom = superview?.safeAreaInsets.bottom ?? 0
+    let windowSafeBottom = (superview?.window ?? window)?.safeAreaInsets.bottom ?? 0
+    let effectiveSafeBottom =
+      superviewSafeBottom > 0 ? superviewSafeBottom : max(windowSafeBottom, fallbackBottomSafeArea)
+    let home = max(Self.padding, effectiveSafeBottom - Self.homeOverlap)
     guard let frame = state?.frame, frame.bottom > 0 else { return home }
     return max(home, frame.bottom + Self.inset)
   }

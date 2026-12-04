@@ -77,7 +77,7 @@ export function nativeActionGroups(
   ];
 }
 
-/** Semantic icon identifier for native UIKit SF Symbols / template glyphs. */
+/** Canonical glyph name compiled into the native vector asset catalog. */
 export function iconMarkup(icon: IconComponent): string {
   return icon.displayName ?? "";
 }
