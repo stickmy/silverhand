@@ -3,8 +3,7 @@
    against one definite box; only the parts' end alignment differs, and each
    is listed once below. A shrink-to-fit column made every percentage inside
    it cyclic, which is what kept breaking one part at a time. */
-[data-message-column][data-align="end"]
-  :is([data-message-header], [data-attachment-list], [data-reaction-row]) {
+[data-message-column][data-align="end"] :is([data-attachment-list], [data-reaction-row]) {
   justify-content: flex-end;
 }
 
