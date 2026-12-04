@@ -1630,5 +1630,34 @@ final class PageAccessoryTests: XCTestCase {
       expectedBottomInset,
       accuracy: 0.5
     )
+
+    // Switching from Chat tab to Tasks tab unmounts the composer from the windowed slot without crashing,
+    // and switching back re-mounts it at the same safe-area inset.
+    controller.removeComposer(key: draftKey)
+    XCTAssertNil(controller.composers[draftKey])
+
+    controller.showComposer(
+      ComposerState(
+        key: draftKey,
+        placeholder: "Message #task 排查",
+        enabled: true,
+        canSend: false,
+        sendLabel: "Send",
+        addLabel: "Add",
+        accessoryHeight: 0,
+        add: [],
+        picker: nil,
+        activity: nil,
+        join: nil,
+        frame: nil
+      )
+    )
+    p1Slot.view.layoutIfNeeded()
+    let restoredComposer = try XCTUnwrap(controller.composers[draftKey])
+    XCTAssertEqual(
+      p1Slot.view.bounds.maxY - restoredComposer.frame.maxY,
+      expectedBottomInset,
+      accuracy: 0.5
+    )
   }
 }

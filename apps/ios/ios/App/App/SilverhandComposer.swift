@@ -218,6 +218,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       return
     }
     if superview != nil {
+      clearHostConstraints()
       picker.removeFromSuperview()
       activity.removeFromSuperview()
       removeFromSuperview()
@@ -303,8 +304,19 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     host.bringSubviewToFront(activity)
   }
 
+  private func clearHostConstraints() {
+    screenSides = []
+    screenJoinSides = []
+    paneSides?.width.isActive = false
+    paneSides = nil
+    restCap = nil
+    safeAreaCap = nil
+    restBottom = nil
+    keyboardBottom = []
+  }
+
   private func placeSides() {
-    guard let paneSides else {
+    guard superview != nil, let paneSides else {
       return
     }
     if let frame = state?.frame {
@@ -336,6 +348,9 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   }
 
   private func placeBottom() {
+    guard superview != nil else {
+      return
+    }
     restBottom?.constant = -restInset
     restCap?.constant = -restInset
     let follows = state?.frame == nil || isEditing
@@ -697,6 +712,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     activity.apply(nil)
     activityShown = false
     activity.removeFromSuperview()
+    clearHostConstraints()
     removeFromSuperview()
     published = nil
   }
@@ -820,12 +836,18 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    guard window != nil, superview != nil else {
+      return
+    }
     placeBottom()
     publishMetrics()
   }
 
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
+    guard superview != nil else {
+      return
+    }
     placeBottom()
     publishMetrics()
   }
