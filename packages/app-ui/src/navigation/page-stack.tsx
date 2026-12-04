@@ -3,7 +3,6 @@ import {
   memo,
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -21,7 +20,6 @@ import { modalScope } from "@/lib/modal-scope";
 import { useLocale } from "@/lib/i18n";
 import { getOptionalPlatform } from "@/platform";
 import { useCompactLayout } from "./layout";
-import { onNativeSyncedPage } from "./native";
 import {
   PageInstanceKey,
   scopePageOverlayKey,
@@ -66,8 +64,6 @@ const EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const PARALLAX = 0.3;
 /** A touch starting this close to the left edge can begin Back. */
 const EDGE = 24;
-/** Safety ceiling for releasing a staged outgoing page cover if native sync is delayed. */
-const NATIVE_STAGE_COVER_TIMEOUT_MS = 60;
 
 /**
  * Compact pages are pushed: the pages beneath stay mounted and hidden, so Back
@@ -75,9 +71,8 @@ const NATIVE_STAGE_COVER_TIMEOUT_MS = 60;
  * its stack the same way. When native `ownsPageStack` is false (Web/Desktop),
  * `PageStack` animates push, Back, and edge-swipe transforms itself. When
  * native `ownsPageStack` is true (iOS `UINavigationController`), UIKit owns
- * the view-controller stack and transitions while `PageStack` preserves the
- * kept React trees and holds the outgoing DOM page briefly on push until UIKit
- * snapshots it before detaching the shared WebView.
+ * the authoritative stack, snapshots outgoing Web pages before pushing or
+ * popping, and releases snapshots causally on `didCommitPage`.
  *
  * A page off screen is inert and receives a driver that cannot navigate or
  * hold a leave guard. App-level logic runs once, outside, for the page on
@@ -106,7 +101,6 @@ export function PageStack({ children }: { children: ReactNode }) {
   const draggingRef = useRef(false);
   const progress = useRef(0);
   const cancelMoves = useRef<Animation[]>([]);
-  const stagedCoverRef = useRef<{ cover: string; forPage: string } | null>(null);
 
   // The instance on screen keeps its React key when the width class changes.
   if (compact !== keys.current.compact) {
@@ -120,24 +114,6 @@ export function PageStack({ children }: { children: ReactNode }) {
   }
 
   const previousShown = committedShown.current;
-  if (!nativeStack) {
-    stagedCoverRef.current = null;
-  } else if (page !== previousShown.page) {
-    if (backPage === previousShown.page && kept.current.has(previousShown.page)) {
-      stagedCoverRef.current = {
-        cover: previousShown.page,
-        forPage: page,
-      };
-    } else {
-      stagedCoverRef.current = null;
-    }
-  } else if (stagedCoverRef.current && stagedCoverRef.current.forPage !== page) {
-    stagedCoverRef.current = null;
-  }
-
-  const stagedCoverPage =
-    nativeStack && stagedCoverRef.current?.forPage === page ? stagedCoverRef.current.cover : null;
-
   const moving: Transition | null = nativeStack
     ? null
     : page !== previousShown.page
@@ -162,28 +138,6 @@ export function PageStack({ children }: { children: ReactNode }) {
   const entries: [string, Kept][] = compact
     ? [...pages]
     : [[keys.current.regular, { location, element: children }]];
-
-  useEffect(() => {
-    if (!stagedCoverPage) {
-      return;
-    }
-    const releaseCover = () => {
-      if (stagedCoverRef.current?.forPage === page) {
-        stagedCoverRef.current = null;
-        bumpTransition((n) => n + 1);
-      }
-    };
-    const unsubscribe = onNativeSyncedPage((syncedPage) => {
-      if (syncedPage === page) {
-        releaseCover();
-      }
-    });
-    const timer = window.setTimeout(releaseCover, NATIVE_STAGE_COVER_TIMEOUT_MS);
-    return () => {
-      unsubscribe();
-      window.clearTimeout(timer);
-    };
-  }, [stagedCoverPage, page]);
 
   useLayoutEffect(() => {
     const previous = committedShown.current;
@@ -375,10 +329,9 @@ export function PageStack({ children }: { children: ReactNode }) {
         const reactKey = compact ? (keys.current.alias.get(id) ?? id) : id;
         const overlayPageId = compact ? id : page;
         const live = !compact || id === page;
-        const settled = live && !moving && !dragging && stagedCoverPage === null;
-        const isStagedCover = id === stagedCoverPage;
-        const shown = live || isStagedCover || id === shownPair?.top || id === shownPair?.under;
-        const raised = isStagedCover || id === shownPair?.top;
+        const settled = live && !moving && !dragging;
+        const shown = live || id === shownPair?.top || id === shownPair?.under;
+        const raised = id === shownPair?.top;
         return (
           <PageFrame
             key={reactKey}

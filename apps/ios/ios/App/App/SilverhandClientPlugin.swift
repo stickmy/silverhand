@@ -12,7 +12,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "passwordRecovery", "logout", "request",
     "upload",
     "openSocket", "sendSocket", "closeSocket", "openExternal", "appVersion",
-    "navigationSync", "navigationReset",
+    "navigationCommand", "navigationDidCommitPage", "navigationReset",
     "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "contextMenuAvailable", "contextMenuShow",
   ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
@@ -330,8 +330,8 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
   }
 
   @MainActor private func bindNavigationEvents(to host: SilverhandNavigationController) {
-    host.onIntent = { [weak self] intent in
-      self?.notifyListeners("navigation", data: intent)
+    host.onNavigationEvent = { [weak self] event in
+      self?.notifyListeners("navigation", data: event)
     }
     host.onComposerEvent = { [weak self] event in
       self?.notifyListeners("composer", data: event)
@@ -472,7 +472,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
       }
     }
   }
-  @objc public func navigationSync(_ call: CAPPluginCall) {
+  @objc public func navigationCommand(_ call: CAPPluginCall) {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         guard let host = self.navigationHost else {
@@ -480,7 +480,22 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
           return
         }
         self.bindNavigationEvents(to: host)
-        call.resolve(["tabBarHeight": host.sync(call)])
+        if let snapshot = host.command(call) {
+          call.resolve(["snapshot": snapshot])
+        } else {
+          call.resolve([:])
+        }
+      }
+    }
+  }
+  @objc public func navigationDidCommitPage(_ call: CAPPluginCall) {
+    let session = call.getString("session") ?? ""
+    let revision = call.getInt("revision") ?? 0
+    let pageId = call.getString("pageId") ?? ""
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.didCommitPage(session: session, revision: revision, pageId: pageId)
+        call.resolve()
       }
     }
   }

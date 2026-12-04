@@ -1,64 +1,231 @@
 import { modalScope } from "@/lib/modal-scope";
+import type {
+  NativeNavigationCommand,
+  NativeNavigationEvent,
+  NativeNavigationSnapshot,
+  NavigationCapability,
+  NavigationTab,
+} from "@silverhand/client";
 import { afterEach, expect, it, vi } from "vitest";
+
 const h = vi.hoisted(() => ({
   effects: [] as Array<() => void | (() => void)>,
   ref: undefined as { current: any } | undefined,
   compact: true,
-  native: undefined as any,
+  native: undefined as NavigationCapability | undefined,
+  rafCallbacks: [] as Array<() => void>,
 }));
+
 vi.mock("react", () => ({
-  useEffect: (fn: () => void) => h.effects.push(fn),
+  useEffect: (fn: () => void | (() => void)) => h.effects.push(fn),
   useCallback: (fn: unknown) => fn,
   useRef: (initial: unknown) => (h.ref ??= { current: initial }),
 }));
 vi.mock("./layout", () => ({ useCompactLayout: () => h.compact }));
-vi.mock("@/platform", () => ({ getPlatform: () => ({ navigation: h.native }) }));
+vi.mock("@/platform", () => ({
+  getOptionalPlatform: () => (h.native ? { navigation: h.native } : undefined),
+}));
+
 import { useNativeNavigation } from "./native";
-import { NavigationStore } from "./store";
+import { NativeNavigationMirror } from "./native-mirror";
 import { showsTabBar } from "./presentation";
+import { NavigationStore } from "./store";
+
 afterEach(() => {
   h.effects = [];
   h.ref = undefined;
+  h.native = undefined;
+  h.rafCallbacks = [];
   vi.unstubAllGlobals();
 });
-function setup() {
-  let handler: (intent: any) => void = () => {};
-  h.native = {
-    sync: vi.fn(async () => ({ tabBarHeight: 80 })),
-    reset: vi.fn(async () => {}),
+
+function createMockNativeModel() {
+  let session = "";
+  let revision = 0;
+  let activeTab: NavigationTab = "chat";
+  const stacks: Record<NavigationTab, Array<{ id: string; url: string }>> = {
+    chat: [],
+    activity: [],
+    tasks: [],
+    me: [],
+  };
+  let nextPageNum = 1;
+  let listener: (event: NativeNavigationEvent) => void = () => {};
+  const commands: NativeNavigationCommand[] = [];
+  const commits: Array<{ session: string; revision: number; pageId: string }> = [];
+
+  const snapshot = (): NativeNavigationSnapshot => {
+    const stack = stacks[activeTab];
+    return {
+      session,
+      revision,
+      tab: activeTab,
+      activePageId: stack[stack.length - 1]?.id ?? "",
+      stack: stack.map((entry) => ({ ...entry })),
+      keptPageIds: (["chat", "activity", "tasks", "me"] as const).flatMap((t) =>
+        stacks[t].map((entry) => entry.id),
+      ),
+      canBack: stack.length > 1,
+      tabBarHeight: 80,
+    };
+  };
+
+  const native: NavigationCapability = {
+    ownsPageStack: true,
+    command: vi.fn(async (cmd: NativeNavigationCommand) => {
+      commands.push(cmd);
+      if (cmd.kind === "bootstrap") {
+        session = cmd.session;
+        activeTab = cmd.tab;
+        for (const t of ["chat", "activity", "tasks", "me"] as const) {
+          stacks[t] = [
+            t === cmd.tab
+              ? { id: cmd.initialPageId, url: cmd.initialUrl }
+              : { id: `root-${t}`, url: `/${t}` },
+          ];
+        }
+        revision += 1;
+        return snapshot();
+      }
+      if (cmd.session !== session) {
+        return snapshot();
+      }
+      if (cmd.kind === "push") {
+        if (stacks[activeTab].at(-1)?.url !== cmd.url) {
+          stacks[activeTab].push({ id: `p-${nextPageNum++}`, url: cmd.url });
+          revision += 1;
+        }
+      } else if (cmd.kind === "replace") {
+        const stack = stacks[activeTab];
+        if (stack.length > 1 && stack[stack.length - 2]?.url === cmd.url) {
+          stack.pop();
+          revision += 1;
+        } else if (stack.length > 0 && stack[stack.length - 1]!.url !== cmd.url) {
+          stack[stack.length - 1]!.url = cmd.url;
+          revision += 1;
+        }
+      } else if (cmd.kind === "pop") {
+        const stack = stacks[activeTab];
+        if (stack.length > 1) {
+          stack.splice(Math.max(1, stack.length - (cmd.count ?? 1)));
+          revision += 1;
+        } else if (cmd.fallbackUrl && stack[0]?.url !== cmd.fallbackUrl) {
+          stack[0]!.url = cmd.fallbackUrl;
+          revision += 1;
+        }
+      } else if (cmd.kind === "selectTab") {
+        if (activeTab !== cmd.tab) {
+          activeTab = cmd.tab;
+          revision += 1;
+        } else if (stacks[activeTab].length > 1) {
+          stacks[activeTab] = [stacks[activeTab][0]!];
+          revision += 1;
+        }
+      } else if (cmd.kind === "openSection") {
+        activeTab = cmd.tab;
+        if (stacks[activeTab].at(-1)?.url !== cmd.url) {
+          stacks[activeTab].push({ id: `p-${nextPageNum++}`, url: cmd.url });
+        }
+        revision += 1;
+      } else if (cmd.kind === "external") {
+        if (cmd.tab) activeTab = cmd.tab;
+        if (stacks[activeTab].at(-1)?.url !== cmd.url) {
+          stacks[activeTab].push({ id: `p-${nextPageNum++}`, url: cmd.url });
+        }
+        revision += 1;
+      }
+      return snapshot();
+    }),
+    didCommitPage: vi.fn(async (input) => {
+      commits.push(input);
+    }),
+    badges: vi.fn(async () => {}),
+    avatar: vi.fn(async () => {}),
+    reset: vi.fn(async (expected: string) => {
+      if (expected === session) {
+        session = "";
+        revision = 0;
+      }
+    }),
     subscribe: vi.fn(async (fn) => {
-      handler = fn;
+      listener = fn;
       return vi.fn();
     }),
   };
+
+  return {
+    native,
+    commands,
+    commits,
+    nativePopTo: (targetPageId: string) => {
+      const stack = stacks[activeTab];
+      const idx = stack.findIndex((entry) => entry.id === targetPageId);
+      if (idx >= 0 && idx < stack.length - 1) {
+        stacks[activeTab] = stack.slice(0, idx + 1);
+        revision += 1;
+        listener({ kind: "snapshot", snapshot: snapshot() });
+      }
+    },
+    nativeSelectTab: (tab: NavigationTab) => {
+      activeTab = tab;
+      revision += 1;
+      listener({ kind: "snapshot", snapshot: snapshot() });
+    },
+    emitBackBlocked: () => {
+      listener({
+        kind: "backBlocked",
+        session,
+        pageId: stacks[activeTab].at(-1)?.id ?? "",
+      });
+    },
+  };
+}
+
+function setupNative(initialUrl = "/chat") {
+  const host = createMockNativeModel();
+  h.native = host.native;
   vi.stubGlobal("document", {
     documentElement: { style: { setProperty: vi.fn(), removeProperty: vi.fn() } },
   });
+  vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
+    h.rafCallbacks.push(cb);
+    return h.rafCallbacks.length;
+  });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
   h.compact = true;
-  const store = new NavigationStore("/chat");
+  const mirror = new NativeNavigationMirror(initialUrl, host.native);
   let allowed = true;
-  const run = useNativeNavigation(store, () => allowed, false);
+  const guardCalls = vi.fn(() => allowed);
+  const run = useNativeNavigation(mirror, guardCalls, false, undefined, mirror.getSnapshot());
   const cleanups = h.effects.map((effect) => effect());
+  const flushFrames = () => {
+    while (h.rafCallbacks.length > 0) {
+      const batch = h.rafCallbacks.splice(0);
+      for (const cb of batch) cb();
+    }
+  };
   const cleanup = () => {
     for (const fn of cleanups) {
-      if (typeof fn === "function") {
-        fn();
-      }
+      if (typeof fn === "function") fn();
     }
   };
   return {
-    store,
+    mirror,
+    host,
     run,
+    guardCalls,
+    flushFrames,
     cleanup,
     deny: () => {
       allowed = false;
     },
-    emit: (target: string, modalVersion = modalScope.version) =>
-      handler({ session: store.session, modalVersion, kind: "tab", target }),
-    emitPopTo: (target: string, modalVersion = modalScope.version) =>
-      handler({ session: store.session, modalVersion, kind: "popTo", target }),
+    allow: () => {
+      allowed = true;
+    },
   };
 }
+
 it("hides global navigation in details, retains workspace and filtered task roots", () => {
   expect(showsTabBar("/chat/w/workspace")).toBe(true);
   expect(showsTabBar("/me")).toBe(true);
@@ -67,162 +234,151 @@ it("hides global navigation in details, retains workspace and filtered task root
   expect(showsTabBar("/tasks", "?pane=task.t")).toBe(false);
 });
 
-it("commits at once, and not at all while a leave guard holds", () => {
-  const { store, run, deny, cleanup } = setup();
+it("enforces leave guards locally for Web/Desktop NavigationStore", () => {
+  const store = new NavigationStore("/chat");
+  let allowed = true;
+  const run = useNativeNavigation(store, () => allowed, false);
   expect(run(() => store.go("/chat/d/c"))).toBe(true);
   expect(store.getSnapshot().location.pathname).toBe("/chat/d/c");
-  deny();
+  allowed = false;
   expect(run(store.back)).toBe(false);
   expect(store.getSnapshot().location.pathname).toBe("/chat/d/c");
-  cleanup();
 });
 
-it("syncs the entry and stack on screen on every change", async () => {
-  const { store, cleanup } = setup();
-  const rootPage = store.getSnapshot().page;
-  store.go("/chat/d/c");
-  const detailSnap = store.getSnapshot();
-  await vi.waitFor(() =>
-    expect(h.native.sync.mock.calls.at(-1)[0]).toEqual({
-      session: store.session,
-      key: detailSnap.location.key,
-      page: detailSnap.page,
-      stack: [rootPage, detailSnap.page],
-      compact: true,
-      leaveGuarded: false,
-      tab: "chat",
-      blocked: false,
-      modalVersion: modalScope.version,
-      visible: false,
-      dark: false,
-    }),
-  );
-  store.back();
-  await vi.waitFor(() => expect(h.native.sync.mock.calls.at(-1)[0].visible).toBe(true));
-  cleanup();
-});
+it("dispatches explicit commands to native and mirrors authoritative snapshots", async () => {
+  const { mirror, host, run, deny, cleanup } = setupNative("/chat");
+  await vi.waitFor(() => expect(mirror.getSnapshot().revision).toBe(1));
+  expect(host.commands[0]).toMatchObject({
+    kind: "bootstrap",
+    session: mirror.session,
+    initialUrl: "/chat",
+    tab: "chat",
+    showsTabBar: true,
+    compact: true,
+    leaveGuarded: false,
+    blocked: false,
+    dark: false,
+  });
 
-it("pops to a stacked page from native popTo intent, and restores native when refused", async () => {
-  const { store, emitPopTo, deny, cleanup } = setup();
-  const rootPage = store.getSnapshot().page;
-  store.go("/chat/dm/conv-1");
-  const dmFirst = store.getSnapshot().page;
-  store.go("/chat/dm/conv-1?pane=agent:a1");
-  const agentProfile = store.getSnapshot().page;
-  store.go("/chat/dm/conv-1");
-  const dmSecond = store.getSnapshot().page;
-  expect(store.getSnapshot().stack).toEqual([rootPage, dmFirst, agentProfile, dmSecond]);
-
-  emitPopTo(agentProfile);
-  expect(store.getSnapshot().page).toBe(agentProfile);
-  expect(store.getSnapshot().stack).toEqual([rootPage, dmFirst, agentProfile]);
-
-  emitPopTo(dmFirst);
-  expect(store.getSnapshot().page).toBe(dmFirst);
-  expect(store.getSnapshot().stack).toEqual([rootPage, dmFirst]);
+  expect(run(() => mirror.go("/chat/d/c"))).toBe(true);
+  await vi.waitFor(() => expect(mirror.getSnapshot().location.pathname).toBe("/chat/d/c"));
+  expect(mirror.getSnapshot().stack).toHaveLength(2);
+  expect(mirror.getSnapshot().canBack).toBe(true);
+  expect(host.commands.at(-1)).toEqual({
+    kind: "push",
+    session: mirror.session,
+    url: "/chat/d/c",
+    showsTabBar: false,
+  });
 
   deny();
-  h.native.sync.mockClear();
-  emitPopTo(rootPage);
-  expect(store.getSnapshot().page).toBe(dmFirst);
-  await vi.waitFor(() => expect(h.native.sync.mock.calls.at(-1)?.[0].page).toBe(dmFirst));
+  expect(run(mirror.back)).toBe(false);
+  expect(mirror.getSnapshot().location.pathname).toBe("/chat/d/c");
+
   cleanup();
 });
 
-it("selects a tab from native, unless a modal is open or has changed since", () => {
-  const { store, emit, cleanup } = setup();
-  emit("tasks");
-  expect(store.getSnapshot().tab).toBe("tasks");
-  const close = modalScope.acquire();
-  emit("activity");
-  expect(store.getSnapshot().tab).toBe("tasks");
-  const version = modalScope.version;
-  close();
-  emit("activity", version);
-  expect(store.getSnapshot().tab).toBe("tasks");
-  emit("nowhere");
-  expect(store.getSnapshot().tab).toBe("tasks");
-  emit("activity");
-  expect(store.getSnapshot().tab).toBe("activity");
+it("applies native-driven pops and tab switches directly from native snapshot events", async () => {
+  const { mirror, host, cleanup } = setupNative("/chat");
+  await vi.waitFor(() => expect(mirror.getSnapshot().revision).toBe(1));
+  const rootPage = mirror.getSnapshot().page;
+
+  mirror.go("/chat/dm/conv-1");
+  await vi.waitFor(() => expect(mirror.getSnapshot().stack).toHaveLength(2));
+  const dmPage = mirror.getSnapshot().page;
+
+  mirror.go("/chat/dm/conv-1?pane=agent:a1");
+  await vi.waitFor(() => expect(mirror.getSnapshot().stack).toHaveLength(3));
+
+  host.nativePopTo(dmPage);
+  expect(mirror.getSnapshot().page).toBe(dmPage);
+  expect(mirror.getSnapshot().stack).toEqual([rootPage, dmPage]);
+
+  host.nativeSelectTab("tasks");
+  expect(mirror.getSnapshot().tab).toBe("tasks");
+  expect(mirror.getSnapshot().location.pathname).toBe("/tasks");
+
   cleanup();
 });
 
-it("puts native's tab back when the page refuses the selection", async () => {
-  const { store, emit, deny, cleanup } = setup();
-  await vi.waitFor(() => expect(h.native.sync).toHaveBeenCalled());
+it("triggers Web leave guard callback when native reports backBlocked", async () => {
+  const { mirror, host, guardCalls, deny, cleanup } = setupNative("/chat");
+  await vi.waitFor(() => expect(mirror.getSnapshot().revision).toBe(1));
   deny();
-  h.native.sync.mockClear();
-  emit("tasks");
-  expect(store.getSnapshot().tab).toBe("chat");
-  await vi.waitFor(() => expect(h.native.sync.mock.calls.at(-1)?.[0].tab).toBe("chat"));
+  guardCalls.mockClear();
+  host.emitBackBlocked();
+  expect(guardCalls).toHaveBeenCalledOnce();
   cleanup();
 });
 
-it("reports a modal to native, and allows a modal's own navigation", async () => {
-  const { store, run, cleanup } = setup();
+it("reports modal blocking state via updateState without mutating stacks", async () => {
+  const { mirror, host, cleanup } = setupNative("/chat");
+  await vi.waitFor(() => expect(mirror.getSnapshot().revision).toBe(1));
   const close = modalScope.acquire();
-  expect(h.native.sync.mock.calls.at(-1)[0].blocked).toBe(true);
-  expect(run(() => store.go("/tasks?task=created"))).toBe(true);
-  expect(store.getSnapshot().location.search).toBe("?task=created");
+  expect(host.commands.at(-1)).toMatchObject({
+    kind: "updateState",
+    blocked: true,
+  });
   close();
-  expect(h.native.sync.mock.calls.at(-1)[0].blocked).toBe(false);
+  expect(host.commands.at(-1)).toMatchObject({
+    kind: "updateState",
+    blocked: false,
+  });
   cleanup();
 });
 
-it("pages pushed from Me keep Me selected, and a Me tab intent restores its stack", async () => {
-  const { store, cleanup } = setup();
-  store.selectTab("me");
-  for (const path of ["/members", "/computers", "/settings"]) {
-    store.go(path);
-    await vi.waitFor(() => expect(h.native.sync.mock.calls.at(-1)[0].visible).toBe(false));
-    expect(h.native.sync.mock.calls.at(-1)[0].tab).toBe("me");
-    store.back();
-    expect(store.getSnapshot().location.pathname).toBe("/me");
-    await vi.waitFor(() => expect(h.native.sync.mock.calls.at(-1)[0].visible).toBe(true));
-  }
+it("confirms painted revisions causally via didCommitPage after two animation frames", async () => {
+  const { mirror, host, flushFrames, cleanup } = setupNative("/chat");
+  await vi.waitFor(() => expect(mirror.getSnapshot().revision).toBe(1));
+
+  // Re-run effects with committed revision 1.
+  h.effects = [];
+  useNativeNavigation(mirror, () => true, false, undefined, mirror.getSnapshot());
+  const commitCleanup = h.effects[2]!();
+  expect(host.commits).toHaveLength(0);
+
+  // First rAF schedules second rAF; didCommitPage fires after paint settles.
+  const firstBatch = h.rafCallbacks.splice(0);
+  for (const cb of firstBatch) cb();
+  expect(host.commits).toHaveLength(0);
+
+  flushFrames();
+  expect(host.commits).toEqual([
+    {
+      session: mirror.session,
+      revision: 1,
+      pageId: mirror.getSnapshot().page,
+    },
+  ]);
+
+  if (typeof commitCleanup === "function") commitCleanup();
   cleanup();
 });
 
-it("resets native and drops the tab bar height when the session ends", () => {
-  const { store, cleanup } = setup();
+it("resets native and clears tab bar height when session ends", async () => {
+  const { mirror, host, cleanup } = setupNative("/chat");
+  await vi.waitFor(() => expect(mirror.getSnapshot().revision).toBe(1));
   cleanup();
-  expect(h.native.reset).toHaveBeenCalledWith(store.session);
+  expect(host.native.reset).toHaveBeenCalledWith(mirror.session);
   expect(document.documentElement.style.removeProperty).toHaveBeenCalledWith(
     "--native-tab-bar-height",
   );
 });
 
-it("re-syncs compact and dark changes without resetting native session slots", async () => {
-  vi.stubGlobal("document", {
-    documentElement: { style: { setProperty: vi.fn(), removeProperty: vi.fn() } },
-  });
-  h.native = {
-    sync: vi.fn(async () => ({ tabBarHeight: 80 })),
-    reset: vi.fn(async () => {}),
-    subscribe: vi.fn(async () => vi.fn()),
-  };
-  const store = new NavigationStore("/chat");
-  h.compact = true;
-  useNativeNavigation(store, () => true, false);
-  const firstCleanups = h.effects.map((fn) => fn());
-  await vi.waitFor(() => expect(h.native.sync).toHaveBeenCalledTimes(1));
-  expect(h.native.sync.mock.calls.at(-1)?.[0]).toMatchObject({ compact: true, dark: false });
+it("updates compact and dark chrome state without resetting the native session", async () => {
+  const { mirror, host, cleanup } = setupNative("/chat");
+  await vi.waitFor(() => expect(mirror.getSnapshot().revision).toBe(1));
 
-  // Simulate width/theme change: only the second effect `[native, sync, compact, dark]` re-runs.
   h.effects = [];
   h.compact = false;
-  useNativeNavigation(store, () => true, true);
-  if (typeof firstCleanups[1] === "function") {
-    firstCleanups[1]();
-  }
-  const secondEffect = h.effects[1]!;
-  secondEffect();
-  await vi.waitFor(() => expect(h.native.sync).toHaveBeenCalledTimes(2));
-  expect(h.native.reset).not.toHaveBeenCalled();
-  expect(h.native.sync.mock.calls.at(-1)?.[0]).toMatchObject({ compact: false, dark: true });
+  useNativeNavigation(mirror, () => true, true, undefined, mirror.getSnapshot());
+  h.effects[1]!();
 
-  if (typeof firstCleanups[0] === "function") {
-    firstCleanups[0]();
-  }
-  expect(h.native.reset).toHaveBeenCalledExactlyOnceWith(store.session);
+  expect(host.native.reset).not.toHaveBeenCalled();
+  expect(host.commands.at(-1)).toMatchObject({
+    kind: "updateState",
+    compact: false,
+    dark: true,
+  });
+  cleanup();
 });

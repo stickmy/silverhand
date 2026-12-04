@@ -13,14 +13,12 @@ enum PageSlotKey {
   }
 }
 
-/// One page entry inside a Tab's `UINavigationController` stack.
+/// One page slot inside native iOS's authoritative `UINavigationController` stack (Option C).
 ///
-/// Each pushed compact page gets its own `PageSlotController` so UIKit owns
-/// full-page push, pop, interactive left-edge back, `UINavigationBar` item
-/// morphing, and `hidesBottomBarWhenPushed` horizontal Tab Bar transitions.
-/// Native `MessageStreamView`, `ComposerView`, and `PageAccessory` instances
-/// belonging to `pageId` live directly inside `view`, while Web-rendered pages
-/// retain a static `webSnapshotView` while buried underneath deeper slots.
+/// Each pushed page gets its own `PageSlotController` hosting any native overlays
+/// (`MessageStreamView`, `ComposerView`, `SelectionBarView`, `PageAccessory`) scoped to
+/// `pageId`. Web-rendered pages hold a static `webSnapshotView` while buried underneath
+/// deeper slots, cleared causally when Web confirms `didCommitPage`.
 @MainActor
 final class PageSlotController: UIViewController {
   let pageId: String
@@ -30,7 +28,6 @@ final class PageSlotController: UIViewController {
   var hasSyncedPageBar = false
   var lastBoundWebScroller = false
   private(set) var webSnapshotView: UIView?
-  private var snapshotCleanupItem: DispatchWorkItem?
   var onDidLayout: ((PageSlotController) -> Void)?
 
   init(pageId: String) {
@@ -44,10 +41,6 @@ final class PageSlotController: UIViewController {
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) is not supported")
-  }
-
-  deinit {
-    snapshotCleanupItem?.cancel()
   }
 
   override func viewDidLoad() {
@@ -85,22 +78,7 @@ final class PageSlotController: UIViewController {
     return bar.accessory.height
   }
 
-  var hasPendingSnapshotHandoff: Bool {
-    webSnapshotView != nil && snapshotCleanupItem != nil
-  }
-
-  func cancelSnapshotCleanup() {
-    snapshotCleanupItem?.cancel()
-    snapshotCleanupItem = nil
-    if let webSnapshotView {
-      webSnapshotView.layer.removeAllAnimations()
-      webSnapshotView.alpha = 1
-    }
-  }
-
   func captureWebSnapshot(from webContainerView: UIView) {
-    snapshotCleanupItem?.cancel()
-    snapshotCleanupItem = nil
     guard webContainerView.window != nil,
       webContainerView.bounds.width > 0,
       webContainerView.bounds.height > 0
@@ -125,51 +103,28 @@ final class PageSlotController: UIViewController {
     webSnapshotView = snapshot
   }
 
-  func clearWebSnapshot(
-    afterDelay delay: TimeInterval = 0,
-    fadeDuration: TimeInterval = 0
-  ) {
-    snapshotCleanupItem?.cancel()
-    snapshotCleanupItem = nil
+  func clearWebSnapshot(animated: Bool = false) {
     guard let currentSnapshot = webSnapshotView else {
       return
     }
-    let finishRemoval = { [weak self, weak currentSnapshot] in
-      guard let currentSnapshot else {
-        return
+    if !animated {
+      currentSnapshot.removeFromSuperview()
+      if webSnapshotView === currentSnapshot {
+        webSnapshotView = nil
       }
-      if fadeDuration <= 0 {
-        currentSnapshot.removeFromSuperview()
-        if self?.webSnapshotView === currentSnapshot {
-          self?.webSnapshotView = nil
-        }
-        return
-      }
-      UIView.animate(
-        withDuration: fadeDuration,
-        delay: 0,
-        options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction]
-      ) {
-        currentSnapshot.alpha = 0
-      } completion: { [weak self] _ in
-        currentSnapshot.removeFromSuperview()
-        if self?.webSnapshotView === currentSnapshot {
-          self?.webSnapshotView = nil
-        }
-      }
-    }
-    if delay <= 0 {
-      finishRemoval()
       return
     }
-    let item = DispatchWorkItem { [weak self] in
-      guard let self else {
-        return
+    UIView.animate(
+      withDuration: 0.10,
+      delay: 0,
+      options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction]
+    ) {
+      currentSnapshot.alpha = 0
+    } completion: { [weak self] _ in
+      currentSnapshot.removeFromSuperview()
+      if self?.webSnapshotView === currentSnapshot {
+        self?.webSnapshotView = nil
       }
-      self.snapshotCleanupItem = nil
-      finishRemoval()
     }
-    snapshotCleanupItem = item
-    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
   }
 }

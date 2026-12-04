@@ -25,7 +25,10 @@ vi.mock("react", async (original) => ({
   useSyncExternalStore: (_subscribe: unknown, get: () => unknown) => get(),
 }));
 vi.mock("./layout", () => ({ useCompactLayout: () => true }));
-vi.mock("@/platform", () => ({ getPlatform: () => h.platform }));
+vi.mock("@/platform", () => ({
+  getPlatform: () => h.platform,
+  getOptionalPlatform: () => h.platform,
+}));
 import { NavigationLaunch } from "./launch";
 import { NavigationProvider } from "./provider";
 
@@ -115,7 +118,7 @@ it("profile setup and abandoned renders do not consume the first launch target",
   expect(launch.initialUrl).toBe("/chat");
 });
 
-it("re-syncs native navigation after StrictMode effect cleanup and replay", async () => {
+it("re-bootstraps native navigation after StrictMode effect cleanup and replay", async () => {
   mountWindow("#/chat");
   vi.stubGlobal("document", {
     documentElement: {
@@ -126,19 +129,72 @@ it("re-syncs native navigation after StrictMode effect cleanup and replay", asyn
     },
   });
   const events: string[] = [];
-  const syncPayloads: Array<{ session: string; visible: boolean; stack?: readonly string[] }> = [];
+  let revision = 0;
+  let rootPageId = "";
+  const commands: Array<{ kind: string; session: string; url?: string; showsTabBar?: boolean }> =
+    [];
   h.platform = {
     navigation: {
       ownsPageStack: true,
-      sync: vi.fn(
-        async (payload: { session: string; visible: boolean; stack?: readonly string[] }) => {
-          events.push("sync");
-          syncPayloads.push(payload);
-          return { tabBarHeight: 80 };
+      command: vi.fn(
+        async (payload: {
+          kind: string;
+          session: string;
+          initialUrl?: string;
+          initialPageId?: string;
+          url?: string;
+          showsTabBar?: boolean;
+        }) => {
+          events.push(payload.kind);
+          commands.push(payload);
+          if (payload.kind === "bootstrap") {
+            rootPageId = payload.initialPageId ?? "root";
+            revision = 1;
+            return {
+              session: payload.session,
+              revision,
+              tab: "chat",
+              activePageId: rootPageId,
+              stack: [{ id: rootPageId, url: payload.initialUrl ?? "/chat" }],
+              keptPageIds: [rootPageId],
+              canBack: false,
+              tabBarHeight: 80,
+            };
+          }
+          if (payload.kind === "push") {
+            revision += 1;
+            return {
+              session: payload.session,
+              revision,
+              tab: "chat",
+              activePageId: "detail-1",
+              stack: [
+                { id: rootPageId, url: "/chat" },
+                { id: "detail-1", url: payload.url ?? "/chat/d/conv-1" },
+              ],
+              keptPageIds: [rootPageId, "detail-1"],
+              canBack: true,
+              tabBarHeight: 0,
+            };
+          }
+          return {
+            session: payload.session,
+            revision,
+            tab: "chat",
+            activePageId: rootPageId,
+            stack: [{ id: rootPageId, url: "/chat" }],
+            keptPageIds: [rootPageId],
+            canBack: false,
+            tabBarHeight: 80,
+          };
         },
       ),
+      didCommitPage: vi.fn(async () => {}),
+      badges: vi.fn(async () => {}),
+      avatar: vi.fn(async () => {}),
       reset: vi.fn(async () => {
         events.push("reset");
+        revision = 0;
       }),
       subscribe: vi.fn(async () => vi.fn()),
     },
@@ -150,36 +206,33 @@ it("re-syncs native navigation after StrictMode effect cleanup and replay", asyn
   const mounted = render(launch);
   const firstCleanup = mounted.setup();
   await vi.waitFor(() => {
-    expect(events).toEqual(["sync"]);
+    expect(events[0]).toBe("bootstrap");
   });
 
   // StrictMode unmounts effects (`store.dispose()` + `native.reset(session)`) and replays them in order.
   firstCleanup();
-  expect(events).toEqual(["sync", "reset"]);
+  expect(events.at(-1)).toBe("reset");
 
   const replayCleanup = mounted.setup();
   await vi.waitFor(() => {
-    expect(events).toEqual(["sync", "reset", "sync"]);
+    expect(events.filter((e) => e === "bootstrap")).toHaveLength(2);
   });
-  expect(syncPayloads.at(-1)?.visible).toBe(true);
-  expect(syncPayloads.at(-1)?.stack).toHaveLength(1);
 
-  // `driver.go` does NOT fire `navigation.sync` prematurely inside `store.subscribe`
-  // before child `<PageBarHost>` commits; it fires on `NavigationProvider`'s commit effect.
+  // `driver.go` sends an explicit `push` command and updates from native's returned snapshot.
   mounted.driver.go("/chat/d/conv-1");
-  expect(events).toEqual(["sync", "reset", "sync"]);
-  h.cursor = 0;
-  h.effects = [];
-  NavigationProvider({ children: null, launch });
-  events.push("child-pageBar-effect");
-  const commitEffect = h.effects.at(-1)!;
-  commitEffect();
   await vi.waitFor(() => {
-    expect(events).toEqual(["sync", "reset", "sync", "child-pageBar-effect", "sync"]);
+    expect(commands.at(-1)).toMatchObject({
+      kind: "push",
+      url: "/chat/d/conv-1",
+      showsTabBar: false,
+    });
   });
-  expect(syncPayloads.at(-1)?.visible).toBe(false);
-  expect(syncPayloads.at(-1)?.stack).toHaveLength(2);
+
+  h.cursor = 0;
+  const afterPush = render(launch);
+  expect(afterPush.location.pathname).toBe("/chat/d/conv-1");
+  expect(afterPush.driver.stack).toHaveLength(2);
 
   replayCleanup();
-  expect(events).toEqual(["sync", "reset", "sync", "child-pageBar-effect", "sync", "reset"]);
+  expect(events.at(-1)).toBe("reset");
 });

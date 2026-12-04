@@ -28,8 +28,9 @@ import type {
   ClientAuthResult,
   PasswordRecoveryCall,
   PasswordRecoveryResult,
-  NativeNavigationState,
-  NativeNavigationIntent,
+  NativeNavigationCommand,
+  NativeNavigationEvent,
+  NativeNavigationSnapshot,
 } from "@silverhand/client";
 
 export interface NativeSocketEvent {
@@ -45,7 +46,14 @@ export interface NativeBridge {
     activity?: boolean;
     tasks?: boolean;
   }): Promise<void>;
-  navigationSync(state: NativeNavigationState): Promise<{ tabBarHeight: number }>;
+  navigationCommand(
+    command: NativeNavigationCommand,
+  ): Promise<{ snapshot?: NativeNavigationSnapshot }>;
+  navigationDidCommitPage(input: {
+    session: string;
+    revision: number;
+    pageId: string;
+  }): Promise<void>;
   navigationReset(input: { session: string }): Promise<void>;
   navigationAvatar(input: { base64?: string }): Promise<void>;
   /** The language the page resolved; native tabs and sheets follow it. */
@@ -54,10 +62,10 @@ export interface NativeBridge {
   /** The wide layout's native titlebar; a null state removes it. */
   titlebar(input: { state: TitlebarState | null }): Promise<void>;
   titlebarEndSearch(input: { clear: boolean }): Promise<void>;
-  /** A compact page's header as the native navigation bar; icons are base64
-   * PNG. A null state removes it. */
+  /** A compact page's header as the native navigation bar; icons are semantic
+   * glyph identifiers resolved natively. A null state removes it. */
   pageBar(input: { pageKey?: string; state: PageBarState | null }): Promise<void>;
-  /** The compact composer; menu and picker icons are base64 PNG. */
+  /** The compact composer; menu icons are semantic glyph identifiers resolved natively. */
   composerSync(input: { state: ComposerState }): Promise<void>;
   /** Removes the composer if it shows draft `key`; without a key, whatever it shows. */
   composerRemove(input: { key?: string }): Promise<void>;
@@ -84,7 +92,7 @@ export interface NativeBridge {
   selectionBarSync(input: { state: SelectionBarState }): Promise<void>;
   /** Removes the selection bar if it shows pane `key`. */
   selectionBarRemove(input: { key: string }): Promise<void>;
-  /** A notice over the bars; the icon is base64 PNG. */
+  /** A notice over the bars; glyph icons are asset identifiers. */
   bannerShow(input: BannerNotice): Promise<void>;
   toastShow(input: ToastNotice): Promise<void>;
   toastDismiss(input: { id?: string }): Promise<void>;
@@ -96,7 +104,7 @@ export interface NativeBridge {
   }): Promise<void>;
   addListener(
     event: "navigation",
-    handler: (intent: NativeNavigationIntent) => void,
+    handler: (event: NativeNavigationEvent) => void,
   ): Promise<PluginListenerHandle>;
   getProfile(): Promise<{ server_url: string; updated_at: number } | { server_url: null }>;
   saveProfile(input: {

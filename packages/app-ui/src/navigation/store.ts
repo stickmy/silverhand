@@ -1,10 +1,38 @@
 import {
+  Action,
   createMemoryHistory,
   parsePath,
   type Location,
   type MemoryHistory,
 } from "@remix-run/router";
 import { MAIN_TABS, mainTab, parentUrl, type MainTab } from "./history";
+
+export interface NavigationSnapshot {
+  tab: MainTab;
+  location: Location;
+  action: Action;
+  revision: number;
+  page: string;
+  stack: readonly string[];
+  keptPages: readonly string[];
+  back?: { key: string; url: string; page: string };
+  canBack: boolean;
+}
+
+export interface NavigationBacking {
+  readonly session: string;
+  readonly active: boolean;
+  getSnapshot: () => NavigationSnapshot;
+  subscribe: (listener: () => void) => () => void;
+  go: (url: string, options?: { replace?: boolean }) => void;
+  back: () => boolean;
+  traverse: (delta: number) => void;
+  selectTab: (tab: MainTab) => void;
+  openSection: (tab: MainTab, root?: string) => void;
+  external: (url: string) => void;
+  activate: () => void;
+  dispose: () => void;
+}
 
 const urlOf = (location: Location) => location.pathname + location.search;
 
@@ -24,7 +52,7 @@ const stackOf = (location: Location) => [...(stateOf(location).pages ?? []), pag
 const KEPT_PER_TAB = 8;
 
 /** Library histories own the entries; the Router and address bar project the active entry. */
-export class NavigationStore {
+export class NavigationStore implements NavigationBacking {
   readonly session = crypto.randomUUID();
 
   get active() {
@@ -63,7 +91,7 @@ export class NavigationStore {
     return this.histories[this.tab];
   }
 
-  private read() {
+  private read(): NavigationSnapshot {
     const location = this.history.location;
     const fallback = parentUrl(urlOf(location));
     return {
@@ -113,13 +141,15 @@ export class NavigationStore {
         parent: { key: current.key, url: urlOf(current), page: pageOf(current) },
       } satisfies EntryState);
   };
-  back = () => {
-    if (this.disposed) return;
+  back = (): boolean => {
+    if (this.disposed) return false;
+    const before = this.snapshot;
     if (this.history.index > 0) this.history.go(-1);
     else {
       const parent = parentUrl(urlOf(this.history.location));
       if (parent) this.history.replace(parent);
     }
+    return this.snapshot !== before;
   };
   popTo = (targetPage: string) => {
     if (this.disposed) return;

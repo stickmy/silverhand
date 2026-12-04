@@ -1,34 +1,31 @@
 import { modalScope } from "@/lib/modal-scope";
 import { useCallback, useEffect, useRef } from "react";
-import { getPlatform } from "@/platform";
+import { getOptionalPlatform } from "@/platform";
 import { useCompactLayout } from "./layout";
-import { showsTabBar } from "./presentation";
-import type { NavigationStore } from "./store";
-import { MAIN_TABS, type MainTab } from "./history";
-
-const syncedPageListeners = new Set<(page: string) => void>();
-
-export function onNativeSyncedPage(listener: (page: string) => void): () => void {
-  syncedPageListeners.add(listener);
-  return () => {
-    syncedPageListeners.delete(listener);
-  };
-}
+import { NativeNavigationMirror, type NativeChromeState } from "./native-mirror";
+import type { NavigationBacking, NavigationSnapshot } from "./store";
 
 /**
- * Native presentation follows history; it never holds navigation state of its
- * own. Each change sends the entry and active Tab stack on screen, and native
- * reconciles its tab bar and `UINavigationController` stack with it.
+ * Bridges React navigation with native iOS's Option C navigation controller.
+ *
+ * When `store` is a `NativeNavigationMirror` (`platform.navigation.ownsPageStack`),
+ * native owns the per-Tab page stacks and broadcasts authoritative snapshots;
+ * this hook synchronizes chrome/guard state, forwards native-pushed snapshots
+ * and `backBlocked` notices, and confirms painted revisions causally via
+ * `didCommitPage` after two animation frames (zero wall-clock timers).
+ *
+ * On Web/Desktop (`NavigationStore`), this hook simply enforces leave guards
+ * around local history mutations with zero bridge overhead.
  */
 export function useNativeNavigation(
-  store: NavigationStore,
+  store: NavigationBacking,
   allowed: () => boolean,
   dark: boolean,
   subscribeGuards?: (listener: () => void) => () => void,
-  syncOnStoreChange = true,
-  committedRevision?: number,
+  snapshot?: NavigationSnapshot,
 ) {
-  const native = getPlatform().navigation;
+  const native = getOptionalPlatform()?.navigation;
+  const mirror = store instanceof NativeNavigationMirror ? store : null;
   const compact = useCompactLayout();
   const latestRef = useRef({
     allowed,
@@ -41,115 +38,129 @@ export function useNativeNavigation(
     dark,
   };
 
+  const readChromeState = useCallback((): NativeChromeState => {
+    const { allowed: isAllowed, compact: isCompact, dark: isDark } = latestRef.current;
+    return {
+      compact: isCompact,
+      leaveGuarded: !isAllowed(),
+      blocked: modalScope.blocked,
+      modalVersion: modalScope.version,
+      dark: isDark,
+    };
+  }, []);
+
   const run = useCallback(
-    (commit: () => void, nativeIntent = false) => {
-      if (nativeIntent && modalScope.blocked) {
-        return false;
-      }
+    (commit: () => boolean | void) => {
       if (!store.active || !latestRef.current.allowed()) {
         return false;
       }
+      if (mirror) {
+        const result = commit();
+        return result !== false;
+      }
       const before = store.getSnapshot();
-      commit();
+      const result = commit();
+      if (typeof result === "boolean") {
+        return result;
+      }
       return store.getSnapshot() !== before;
     },
-    [store],
-  );
-
-  const sync = useCallback(
-    async (isAlive?: () => boolean) => {
-      if (!native) {
-        return;
-      }
-      const { location, tab, page, stack } = store.getSnapshot();
-      const { allowed: isAllowed, compact: isCompact, dark: isDark } = latestRef.current;
-      const result = await native
-        .sync({
-          session: store.session,
-          key: location.key,
-          page,
-          stack,
-          compact: isCompact,
-          leaveGuarded: !isAllowed(),
-          tab,
-          blocked: modalScope.blocked,
-          modalVersion: modalScope.version,
-          visible: isCompact && showsTabBar(location.pathname, location.search),
-          dark: isDark,
-        })
-        .catch(() => null);
-      if ((isAlive ? isAlive() : store.active) && result) {
-        document.documentElement.style.setProperty(
-          "--native-tab-bar-height",
-          `${result.tabBarHeight}px`,
-        );
-        syncedPageListeners.forEach((listener) => {
-          listener(page);
-        });
-      }
-    },
-    [store, native],
+    [store, mirror],
   );
 
   useEffect(() => {
-    if (!native) {
+    if (!native || !mirror) {
       return;
     }
     let alive = true;
-    const checkAlive = () => alive;
-    const syncIfAlive = () => {
+    const syncChrome = () => {
       if (alive) {
-        void sync(checkAlive);
+        mirror.updateState(readChromeState());
       }
     };
-    const offModal = modalScope.subscribe(syncIfAlive);
-    const offGuards = subscribeGuards?.(syncIfAlive);
-    // When driven by `NavigationProvider` (`syncOnStoreChange === false`),
-    // route changes sync from the commit `useEffect` below AFTER child
-    // `<PageBarHost>` / `<NativeMessageStream>` effects have already flushed
-    // their bar and overlay declarations for the new page.
-    const off = syncOnStoreChange ? store.subscribe(syncIfAlive) : () => {};
-    const listening = native.subscribe((intent) => {
-      if (!alive || intent.session !== store.session) {
+
+    mirror.bootstrap(readChromeState());
+
+    const offModal = modalScope.subscribe(syncChrome);
+    const offGuards = subscribeGuards?.(syncChrome);
+    const listening = native.subscribe((event) => {
+      if (!alive) {
         return;
       }
-      let accepted = false;
-      if (intent.modalVersion === modalScope.version) {
-        if (intent.kind === "tab" && MAIN_TABS.includes(intent.target as MainTab)) {
-          accepted = run(() => store.selectTab(intent.target as MainTab), true);
-        } else if (intent.kind === "popTo" && intent.target) {
-          accepted = run(() => store.popTo(intent.target), true);
+      if (event.kind === "snapshot") {
+        if (event.snapshot.session !== mirror.session) {
+          return;
         }
+        mirror.applySnapshot(event.snapshot);
+        return;
       }
-      // Native has already moved its selection or popped its stack; a refused
-      // intent changes no history, so sync puts native's state back.
-      if (!accepted) {
-        syncIfAlive();
+      if (event.kind === "backBlocked" && event.session === mirror.session) {
+        latestRef.current.allowed();
       }
     });
+
     return () => {
       alive = false;
-      off();
       offGuards?.();
       offModal();
       void listening.then((remove) => {
         remove();
       });
-      void native.reset(store.session);
+      void native.reset(mirror.session);
       document.documentElement.style.removeProperty("--native-tab-bar-height");
     };
-  }, [store, native, run, sync, subscribeGuards, syncOnStoreChange]);
+  }, [mirror, native, readChromeState, subscribeGuards]);
 
   useEffect(() => {
-    if (!native) {
+    if (!native || !mirror) {
       return;
     }
-    let alive = true;
-    void sync(() => alive);
-    return () => {
-      alive = false;
+    mirror.updateState(readChromeState());
+  }, [mirror, native, readChromeState, compact, dark]);
+
+  const revision = snapshot?.revision ?? store.getSnapshot().revision;
+  const pageId = snapshot?.page ?? store.getSnapshot().page;
+
+  useEffect(() => {
+    if (!native || !mirror || revision <= 0) {
+      return;
+    }
+    let cancelled = false;
+    let secondFrame = 0;
+    const confirmCommit = () => {
+      if (cancelled) {
+        return;
+      }
+      void native
+        .didCommitPage({
+          session: mirror.session,
+          revision,
+          pageId,
+        })
+        .catch(() => {});
     };
-  }, [native, sync, compact, dark, committedRevision]);
+
+    if (typeof requestAnimationFrame !== "function") {
+      confirmCommit();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const firstFrame = requestAnimationFrame(() => {
+      if (cancelled) {
+        return;
+      }
+      secondFrame = requestAnimationFrame(confirmCommit);
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(firstFrame);
+      if (secondFrame) {
+        cancelAnimationFrame(secondFrame);
+      }
+    };
+  }, [mirror, native, revision, pageId]);
 
   return run;
 }

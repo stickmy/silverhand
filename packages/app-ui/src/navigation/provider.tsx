@@ -1,4 +1,6 @@
+import { getOptionalPlatform } from "@/platform";
 import { useNativeNavigation } from "./native";
+import { NativeNavigationMirror } from "./native-mirror";
 import { ViewMemoryProvider } from "./view-memory";
 import {
   createContext,
@@ -14,7 +16,7 @@ import {
 import { Router, createPath, type Location, type To } from "react-router-dom";
 import { connectAddress } from "./address";
 import type { NavigationLaunch } from "./launch";
-import { NavigationStore } from "./store";
+import { NavigationStore, type NavigationBacking } from "./store";
 import type { MainTab } from "./history";
 
 export type Driver = {
@@ -64,7 +66,12 @@ export function NavigationProvider({
   /** The theme is dark; native chrome follows it. */
   dark?: boolean;
 }) {
-  const [store] = useState(() => new NavigationStore(launch.initialUrl));
+  const [store] = useState<NavigationBacking>(() => {
+    const native = getOptionalPlatform()?.navigation;
+    return native?.ownsPageStack
+      ? new NativeNavigationMirror(launch.initialUrl, native)
+      : new NavigationStore(launch.initialUrl);
+  });
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [guards] = useState(() => new Set<() => boolean>());
   const [guardListeners] = useState(() => new Set<() => void>());
@@ -100,7 +107,7 @@ export function NavigationProvider({
     };
   }, [store, allowed, launch]);
 
-  const run = useNativeNavigation(store, allowed, dark, subscribeGuards, false, snapshot.revision);
+  const run = useNativeNavigation(store, allowed, dark, subscribeGuards, snapshot);
   const registerLeaveGuard = useCallback(
     (guard: () => boolean) => {
       guards.add(guard);

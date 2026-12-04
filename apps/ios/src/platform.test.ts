@@ -8,7 +8,17 @@ import type { NativeBridge } from "./bridge";
 function harness() {
   const native = {
     navigationBadges: vi.fn(async () => {}),
-    navigationSync: vi.fn(async () => ({ tabBarHeight: 0 })),
+    navigationCommand: vi.fn(async () => ({
+      session: "s",
+      revision: 1,
+      tab: "chat" as const,
+      activePageId: "p1",
+      stack: [{ id: "p1", url: "/chat" }],
+      keptPageIds: ["p1"],
+      canBack: false,
+      tabBarHeight: 0,
+    })),
+    navigationDidCommitPage: vi.fn(async () => {}),
     navigationReset: vi.fn(async () => {}),
     navigationAvatar: vi.fn(async () => {}),
     setLocale: vi.fn(async () => {}),
@@ -106,37 +116,37 @@ describe("iOS platform", () => {
     expect(await platform.files.saveAttachment(input)).toEqual({ ok: false, reason: "Disk full" });
   });
 
-  it("orders native presentation commands and continues after a failed sync", async () => {
+  it("orders native navigation commands and continues after a failed command", async () => {
     const { native, platform } = harness();
-    let rejectSync!: (error: Error) => void;
-    native.navigationSync.mockImplementationOnce(
+    let rejectCommand!: (error: Error) => void;
+    native.navigationCommand.mockImplementationOnce(
       () =>
-        new Promise<{ tabBarHeight: number }>((_, reject) => {
-          rejectSync = reject;
+        new Promise((_, reject) => {
+          rejectCommand = reject;
         }),
     );
     const navigation = platform.navigation!;
     expect(navigation.ownsPageStack).toBe(true);
-    const sync = navigation.sync({
+    const cmd = navigation.command({
+      kind: "bootstrap",
       session: "s",
-      key: "entry",
-      page: "p1",
-      stack: ["p1"],
+      initialUrl: "/chat",
+      initialPageId: "p1",
+      tab: "chat",
+      showsTabBar: true,
       compact: true,
       leaveGuarded: false,
-      tab: "chat",
       blocked: false,
       modalVersion: 0,
-      visible: true,
       dark: false,
     });
-    const failed = expect(sync).rejects.toThrow("host unavailable");
+    const failed = expect(cmd).rejects.toThrow("host unavailable");
     const reset = navigation.reset("s");
     await Promise.resolve();
-    expect(native.navigationSync).toHaveBeenCalledOnce();
+    expect(native.navigationCommand).toHaveBeenCalledOnce();
     expect(native.navigationReset).not.toHaveBeenCalled();
 
-    rejectSync(new Error("host unavailable"));
+    rejectCommand(new Error("host unavailable"));
     await failed;
     await reset;
     expect(native.navigationReset).toHaveBeenCalledExactlyOnceWith({ session: "s" });

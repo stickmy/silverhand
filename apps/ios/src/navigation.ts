@@ -1,7 +1,7 @@
 import type { ClientPlatform } from "@silverhand/client";
 import type { NativeBridge } from "./bridge";
 
-/** Serializes native presentation commands without owning navigation state. */
+/** Serializes navigation commands to the native iOS stack authority (Option C). */
 export function createIOSNavigation(
   bridge: NativeBridge,
 ): NonNullable<ClientPlatform["navigation"]> {
@@ -15,7 +15,12 @@ export function createIOSNavigation(
   return {
     ownsPageStack: true,
     badges: (input) => navigationCall(() => bridge.navigationBadges(input)),
-    sync: (state) => navigationCall(() => bridge.navigationSync(state)),
+    command: (cmd) =>
+      navigationCall(async () => {
+        const result = await bridge.navigationCommand(cmd);
+        return result?.snapshot ?? null;
+      }),
+    didCommitPage: (input) => navigationCall(() => bridge.navigationDidCommitPage(input)),
     reset: (session) => navigationCall(() => bridge.navigationReset({ session })),
     avatar: (base64) => navigationCall(() => bridge.navigationAvatar({ base64 })),
     subscribe: async (handler) => {

@@ -1,4 +1,4 @@
-import type { NavigationStore } from "./store";
+import type { NavigationBacking } from "./store";
 
 export interface AddressPort {
   read(): string;
@@ -8,7 +8,11 @@ export interface AddressPort {
 /** External hash edits (including browser traversal) are navigation intents.
  * Internal navigation only replaces the URL projection, never appends a second
  * browser stack. replaceState does not emit hashchange, so it cannot feed back. */
-export function connectAddress(store: NavigationStore, port: AddressPort, allowed: () => boolean) {
+export function connectAddress(
+  store: NavigationBacking,
+  port: AddressPort,
+  allowed: () => boolean,
+) {
   const project = () => {
     const { pathname, search } = store.getSnapshot().location;
     port.replace(pathname + search);

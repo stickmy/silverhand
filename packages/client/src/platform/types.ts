@@ -170,7 +170,7 @@ export interface AppUpdateCapability {
   onShowDialog(handler: () => void): () => void;
 }
 
-/** One action in a native context menu; `icon` is SVG markup on a 24px grid. */
+/** One action in a native context menu; `icon` is a compiled glyph identifier. */
 export interface ContextMenuItem {
   id: string;
   label: string;
@@ -407,35 +407,106 @@ export interface ClientPlatform {
   getAppVersion?(): Promise<string>;
 }
 
-/** Optional native presentation. Navigation history, the page stack and its
- * transitions remain owned by the shared UI; native draws the tab bar and
- * reports tab selection. */
-export interface NativeNavigationState {
-  blocked: boolean;
-  modalVersion: number;
-  session: string;
-  key: string;
-  page: string;
-  stack: readonly string[];
-  compact: boolean;
-  leaveGuarded: boolean;
-  tab: "chat" | "activity" | "tasks" | "me";
-  visible: boolean;
-  /** The theme is dark, so native chrome and the status bar take the dark appearance. */
-  dark: boolean;
+/** Native-owned single-stack navigation contract (Option C on iOS).
+ *  Native `UINavigationController` owns the per-Tab page stacks, transitions,
+ *  and monotonic `revision`; the shared UI sends explicit commands and mirrors
+ *  the authoritative snapshot native returns or broadcasts. */
+export type NavigationTab = "chat" | "activity" | "tasks" | "me";
+
+export interface NativeNavigationEntry {
+  id: string;
+  url: string;
 }
-export type NativeNavigationIntent =
+
+export interface NativeNavigationSnapshot {
+  session: string;
+  revision: number;
+  tab: NavigationTab;
+  activePageId: string;
+  /** Active Tab's full stack (root .. top), authoritative from native. */
+  stack: readonly NativeNavigationEntry[];
+  /** All page IDs alive across all Tabs (for Web PageStack kept-page lifecycle). */
+  keptPageIds: readonly string[];
+  /** Whether the active Tab has a parent page to pop to (`stack.length > 1`). */
+  canBack: boolean;
+  /** Bottom tab bar height in the compact horizontal layout, or `0` otherwise. */
+  tabBarHeight: number;
+}
+
+export type NativeNavigationCommand =
   | {
-      modalVersion: number;
+      kind: "bootstrap";
       session: string;
-      kind: "tab";
-      target: string;
+      initialUrl: string;
+      initialPageId: string;
+      tab: NavigationTab;
+      showsTabBar: boolean;
+      compact: boolean;
+      leaveGuarded: boolean;
+      blocked: boolean;
+      modalVersion: number;
+      dark: boolean;
     }
   | {
-      modalVersion: number;
+      kind: "push";
       session: string;
-      kind: "popTo";
-      target: string;
+      url: string;
+      showsTabBar: boolean;
+    }
+  | {
+      kind: "replace";
+      session: string;
+      url: string;
+      showsTabBar: boolean;
+    }
+  | {
+      kind: "pop";
+      session: string;
+      count?: number;
+      fallbackUrl?: string;
+      fallbackShowsTabBar?: boolean;
+    }
+  | {
+      kind: "selectTab";
+      session: string;
+      tab: NavigationTab;
+      rootUrl: string;
+      rootShowsTabBar: boolean;
+    }
+  | {
+      kind: "openSection";
+      session: string;
+      tab: NavigationTab;
+      url: string;
+      showsTabBar: boolean;
+    }
+  | {
+      kind: "external";
+      session: string;
+      tab?: NavigationTab;
+      url: string;
+      showsTabBar: boolean;
+    }
+  | {
+      kind: "updateState";
+      session: string;
+      compact: boolean;
+      leaveGuarded: boolean;
+      blocked: boolean;
+      modalVersion: number;
+      dark: boolean;
+      showsTabBar: boolean;
+    };
+
+export type NativeNavigationEvent =
+  | {
+      kind: "snapshot";
+      snapshot: NativeNavigationSnapshot;
+    }
+  | {
+      kind: "backBlocked";
+      session: string;
+      pageId: string;
     };
 /**
  * Native bars render what the shared UI declares and report taps back as
@@ -502,8 +573,8 @@ export interface PageBarState {
   subtitle?: string;
   /** What tapping the title does, as its accessibility hint; null when it is not a button. */
   titleAction: string | null;
-  /** The identity a tappable title wears: a glyph (SVG markup, drawn as a
-   * template) or a picture (an image URL, drawn as it is). */
+  /** The identity a tappable title wears: a glyph (semantic icon identifier, drawn
+   * as a template) or a picture (an image URL, drawn as it is). */
   titleIcon?: { glyph: string } | { image: string };
   /** The page paints its own backdrop under the bar, which shows through
    * in place of the system's edge fade. */
@@ -594,8 +665,8 @@ export interface ComposerActivity {
   since: number;
   label: string;
 }
-/** A candidate's face: a picture drawn as it is, or a glyph (SVG markup on a
- * 24px grid) native tints, on a square ground when `ground`. */
+/** A candidate's face: a picture drawn as it is, or a compiled glyph identifier
+ * native tints, on a square ground when `ground`. */
 export type ComposerPickerIcon = { image: string } | { glyph: string; ground?: boolean };
 export interface ComposerPickerRow {
   id: string;
@@ -683,7 +754,7 @@ export interface BannerNotice {
   /** Set after the title, quieter. */
   subtitle?: string;
   body?: string;
-  /** `image` is an image URL; `glyph` is SVG markup on a 24px grid. */
+  /** `image` is an image URL; `glyph` is a compiled glyph identifier. */
   icon?: ComposerPickerIcon;
 }
 export type BannerEvent = { kind: "open"; id: string };
@@ -712,7 +783,7 @@ export interface ToastCapability {
   subscribe(handler: (event: ToastEvent) => void): Promise<() => void>;
 }
 export interface NavigationCapability {
-  /** True when native `UINavigationController` owns compact page-stack push/pop/swipe animations. */
+  /** True when native `UINavigationController` owns the page stack (Option C). */
   ownsPageStack?: boolean;
   badges(input: {
     session: string;
@@ -720,13 +791,16 @@ export interface NavigationCapability {
     activity?: boolean;
     tasks?: boolean;
   }): Promise<void>;
-  /** Draws the tab bar for the entry on screen; resolves with the bar's
-   * height in the compact layout, which pages showing it scroll clear of. */
-  sync(state: NativeNavigationState): Promise<{ tabBarHeight: number }>;
+  /** Executes a navigation or chrome-state command on the native stack authority
+   *  and resolves with the updated authoritative snapshot. */
+  command(input: NativeNavigationCommand): Promise<NativeNavigationSnapshot | null>;
+  /** Causal signal from Web confirming `pageId` at `revision` has painted in WebKit,
+   *  releasing any pending Web snapshot handoff and binding scroll edge effects. */
+  didCommitPage(input: { session: string; revision: number; pageId: string }): Promise<void>;
   /** The viewer's avatar for the Me tab, as base64 image bytes; absent clears it. */
   avatar(base64?: string): Promise<void>;
   reset(session: string): Promise<void>;
-  subscribe(handler: (intent: NativeNavigationIntent) => void): Promise<() => void>;
+  subscribe(handler: (event: NativeNavigationEvent) => void): Promise<() => void>;
 }
 
 /** Native message stream contract (compact + wide multi-pane). Web owns all data,
