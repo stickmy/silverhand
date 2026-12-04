@@ -3,6 +3,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_DIR"
 if [[ "${1:-}" == --help ]]; then
   echo "Usage: $0 [bind-ip (default 127.0.0.1)] [port (default 18080)]"
   echo "Data persists only under <repo>/.cache/local-standalone-server. Ctrl-C stops the server."

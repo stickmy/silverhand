@@ -16,7 +16,7 @@ function readJson(relPath) {
 }
 
 function latestSemverTag(prefix) {
-  const res = spawnSync('git', ['tag', '--list', `${prefix}*`], {
+  const res = spawnSync('git', ['tag', '--merged', 'HEAD', '--list', `${prefix}*`], {
     cwd: repoRoot,
     encoding: 'utf8',
     timeout: 5_000,
