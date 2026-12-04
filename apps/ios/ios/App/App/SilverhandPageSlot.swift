@@ -28,6 +28,7 @@ final class PageSlotController: UIViewController {
   var showsTabBar = false
   var hasRecordedTabBarVisibility = false
   var hasSyncedPageBar = false
+  var lastBoundWebScroller = false
   private(set) var webSnapshotView: UIView?
   private var snapshotCleanupItem: DispatchWorkItem?
   var onDidLayout: ((PageSlotController) -> Void)?

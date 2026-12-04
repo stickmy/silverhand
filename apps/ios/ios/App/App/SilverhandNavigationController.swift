@@ -100,6 +100,10 @@ final class SilverhandNavigationController:
   private var committedStackIds: [[String]] = Array(repeating: [], count: 4)
   private var deferredReconcileTabs = Set<Int>()
   private var pendingTransitionBarRefresh = false
+  private var pendingNativePopPageId: String?
+  private var pendingNativePopFallback: DispatchWorkItem?
+  private weak var outgoingPopWebScroller: UIScrollView?
+  private var scrollObserveGeneration: UInt64 = 0
   private var session = ""
   private var entryKey = ""
   private var activePageId = ""
@@ -129,7 +133,7 @@ final class SilverhandNavigationController:
       self.standaloneContentView = nil
     } else {
       self.content = nil
-      let placeholder = UIView()
+      let placeholder = UIScrollView()
       placeholder.backgroundColor = .systemBackground
       self.standaloneContentView = placeholder
     }
@@ -158,6 +162,10 @@ final class SilverhandNavigationController:
 
   var currentContentHostSlot: PageSlotController? {
     contentHostSlot
+  }
+
+  var webRootScrollView: UIScrollView? {
+    content?.webView?.scrollView ?? (standaloneContentView as? UIScrollView)
   }
 
   func hasPendingDeferredReconcile(forTab tabIndex: Int) -> Bool {
@@ -951,6 +959,7 @@ final class SilverhandNavigationController:
     applyBadges()
 
     let previousTab = syncedTab
+    clearPendingNativePop()
     entryKey = input.key
     activePageId = input.page
     compactLayout = input.compact
@@ -1181,6 +1190,7 @@ final class SilverhandNavigationController:
       desiredOuter.count == currentOuter.count + 1
       && zip(currentOuter, desiredOuter.dropLast()).allSatisfy({ $0 === $1 })
     if canAnimateWithinTab, isSinglePush, let incoming = detailSlots.last {
+      outgoingPopWebScroller = nil
       let outgoing = (currentOuter.last as? PageSlotController) ?? rootSlot
       if contentHostSlot === outgoing && !hasVisibleScreenStream(in: outgoing) {
         if outgoing.hasPendingSnapshotHandoff {
@@ -1223,6 +1233,7 @@ final class SilverhandNavigationController:
       && desiredOuter.count < currentOuter.count
       && zip(currentOuter.prefix(desiredOuter.count), desiredOuter).allSatisfy({ $0 === $1 })
     if canAnimateWithinTab, isAncestorPop, let landingController = desiredOuter.last {
+      outgoingPopWebScroller = currentWebMainScroller()
       let leaving = currentOuter.last as? PageSlotController
       let landingVisual = (landingController as? PageSlotController) ?? rootSlot
       if let leaving,
@@ -1321,6 +1332,7 @@ final class SilverhandNavigationController:
       let outgoing = currentChildSlots.last,
       let incoming = fullStackSlots.last
     {
+      outgoingPopWebScroller = nil
       if contentHostSlot === outgoing && !hasVisibleScreenStream(in: outgoing) {
         outgoing.captureWebSnapshot(from: activeContentView)
         restackOverlays(in: outgoing)
@@ -1345,6 +1357,7 @@ final class SilverhandNavigationController:
       let leaving = currentChildSlots.last,
       let landing = fullStackSlots.last
     {
+      outgoingPopWebScroller = currentWebMainScroller()
       if contentHostSlot === leaving && !hasVisibleScreenStream(in: leaving) {
         leaving.captureWebSnapshot(from: activeContentView)
       }
@@ -1487,6 +1500,10 @@ final class SilverhandNavigationController:
       activePageId = landedSlot.pageId
       tabStackIds[selectedTabIndex] = currentIds
       if !session.isEmpty {
+        outgoingPopWebScroller = currentWebMainScroller()
+        if content?.webView != nil || !(webRootScrollView?.subviews.isEmpty ?? true) {
+          armPendingNativePop(to: landedSlot.pageId)
+        }
         onIntent?([
           "session": session,
           "modalVersion": modalVersion,
@@ -1500,6 +1517,38 @@ final class SilverhandNavigationController:
     applyBars()
     pruneUnusedSlots()
     observeContentScroll()
+  }
+
+  private func armPendingNativePop(to pageId: String) {
+    pendingNativePopFallback?.cancel()
+    pendingNativePopPageId = pageId
+    let fallback = DispatchWorkItem { [weak self] in
+      guard let self, self.pendingNativePopPageId == pageId else {
+        return
+      }
+      self.pendingNativePopPageId = nil
+      self.pendingNativePopFallback = nil
+      self.outgoingPopWebScroller = nil
+      self.observeContentScroll()
+    }
+    pendingNativePopFallback = fallback
+    DispatchQueue.main.asyncAfter(
+      deadline: .now() + Self.nativePopSnapshotFallbackSeconds,
+      execute: fallback
+    )
+  }
+
+  private func clearPendingNativePop() {
+    pendingNativePopFallback?.cancel()
+    pendingNativePopFallback = nil
+    pendingNativePopPageId = nil
+  }
+
+  private func currentWebMainScroller() -> UIScrollView? {
+    guard let root = webRootScrollView else {
+      return nil
+    }
+    return mainScroller(in: root)
   }
 
   // MARK: - Duo Vertical Bar & Scroll Edge Observation
@@ -1536,7 +1585,12 @@ final class SilverhandNavigationController:
       currentTabBarVisible = visible && !blocked
     }
     tabController.tabBarMinimizeBehavior = currentTabBarVisible ? .onScrollDown : .never
+    guard pendingNativePopPageId == nil else {
+      return
+    }
 
+    scrollObserveGeneration &+= 1
+    let generation = scrollObserveGeneration
     let host = topSlot(in: selectedTabIndex)
     if let host {
       bindContentScroll(
@@ -1545,9 +1599,11 @@ final class SilverhandNavigationController:
         currentTabBarVisible: currentTabBarVisible
       )
     }
-    for delay in [0.05, 0.6] {
+    for delay in [0.02, 0.05, 0.12, 0.35, 0.6] {
       DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
         guard let self,
+          self.scrollObserveGeneration == generation,
+          self.pendingNativePopPageId == nil,
           let host,
           host === self.topSlot(in: self.selectedTabIndex)
         else {
@@ -1569,14 +1625,27 @@ final class SilverhandNavigationController:
     isAtTabRoot: Bool,
     currentTabBarVisible: Bool
   ) {
-    let root = content?.webView?.scrollView
+    let root = webRootScrollView
     let activeStream = messageStreams.values.first { stream in
       stream.superview === host.view
         && stream.layoutFrame == nil
         && stream.streamVisible
         && !stream.isHidden
     }
-    let scroller: UIScrollView? = activeStream?.collectionView ?? root.flatMap(mainScroller(in:))
+    let webScroller = root.flatMap(mainScroller(in:))
+    if activeStream == nil {
+      if let outgoing = outgoingPopWebScroller, webScroller === outgoing {
+        return
+      }
+      outgoingPopWebScroller = nil
+      if webScroller == nil && host.lastBoundWebScroller && host.webSnapshotView != nil {
+        return
+      }
+      host.lastBoundWebScroller = webScroller != nil
+    } else {
+      outgoingPopWebScroller = nil
+    }
+    let scroller: UIScrollView? = activeStream?.collectionView ?? webScroller
 
     let slotBarState = host.effectiveBarState(fallback: pageBar.state)
     let hasPageBar = titlebar.state == nil && slotBarState != nil
@@ -1585,9 +1654,10 @@ final class SilverhandNavigationController:
       || slotBarState.map { $0.backdrop || ($0.largeTitle && $0.back == nil) } ?? false
 
     if isAtTabRoot {
+      host.setContentScrollView(nil, for: .top)
+      host.setContentScrollView(nil, for: .bottom)
       tabController.setContentScrollView(hasPageBar ? scroller : nil, for: .top)
       tabController.setContentScrollView(currentTabBarVisible ? scroller : nil, for: .bottom)
-      host.setContentScrollView(currentTabBarVisible ? scroller : nil, for: .bottom)
     } else {
       host.setContentScrollView(hasPageBar ? scroller : nil, for: .top)
       host.setContentScrollView(currentTabBarVisible ? scroller : nil, for: .bottom)
@@ -1604,6 +1674,9 @@ final class SilverhandNavigationController:
     var bestArea: CGFloat = 0
     var stack: [UIView] = root.subviews
     while let next = stack.popLast() {
+      guard !next.isHidden, next.alpha > 0.01 else {
+        continue
+      }
       stack.append(contentsOf: next.subviews)
       guard let scroller = next as? UIScrollView,
         scroller.window != nil,
@@ -1718,6 +1791,7 @@ final class SilverhandNavigationController:
       bootstrapSlots[index].showsTabBar = false
       bootstrapSlots[index].hasRecordedTabBarVisibility = false
       bootstrapSlots[index].hasSyncedPageBar = false
+      bootstrapSlots[index].lastBoundWebScroller = false
       bootstrapSlots[index].clearWebSnapshot()
       if let childStack = childNavigationStack(at: index) {
         UIView.performWithoutAnimation {
@@ -1735,6 +1809,9 @@ final class SilverhandNavigationController:
     }
     deferredReconcileTabs.removeAll()
     pendingTransitionBarRefresh = false
+    clearPendingNativePop()
+    outgoingPopWebScroller = nil
+    scrollObserveGeneration &+= 1
     if let first = bootstrapSlots.first {
       attachContent(to: first)
     }

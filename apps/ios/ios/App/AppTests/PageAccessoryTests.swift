@@ -1660,4 +1660,277 @@ final class PageAccessoryTests: XCTestCase {
       accuracy: 0.5
     )
   }
+
+  func testPopFromSavedAndArchivedPreservesChatsTitleScaleWithoutFlash() async throws {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    let controller = SilverhandNavigationController(loadsWebContent: false)
+    window.rootViewController = controller
+    window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+    }
+    window.layoutIfNeeded()
+
+    let webRoot = try XCTUnwrap(controller.webRootScrollView)
+
+    func chatsTitleFontPointSizes() -> [CGFloat] {
+      func collect(_ layer: CALayer, inheritedAlpha: CGFloat) -> [CGFloat] {
+        let pres = layer.presentation() ?? layer
+        let effectiveAlpha = inheritedAlpha * CGFloat(pres.opacity)
+        guard !pres.isHidden, effectiveAlpha > 0.01 else {
+          return []
+        }
+        var found: [CGFloat] = []
+        if let label = layer.delegate as? UILabel, label.text == "Chats" {
+          found.append(label.font.pointSize)
+        }
+        for sublayer in layer.sublayers ?? [] {
+          found.append(contentsOf: collect(sublayer, inheritedAlpha: effectiveAlpha))
+        }
+        return found
+      }
+      return collect(controller.navigationBar.layer, inheritedAlpha: 1.0)
+    }
+
+    func makeWebChildScroller(frame: CGRect, contentHeight: CGFloat, offsetY: CGFloat) -> UIScrollView {
+      let scroller = UIScrollView(frame: frame)
+      scroller.contentSize = CGSize(width: frame.width, height: contentHeight)
+      scroller.contentOffset = CGPoint(x: 0, y: offsetY)
+      return scroller
+    }
+
+    let chatsBar = PageBarState(
+      title: "Chats",
+      subtitle: nil,
+      titleAction: nil,
+      largeTitle: true,
+      back: nil,
+      actions: [
+        [
+          BarAction(id: "search", label: "Search", icon: "SearchIcon", selected: false, dot: false, primary: true),
+          BarAction(id: "saved", label: "Saved", icon: "BookmarkIcon", selected: false, dot: false, primary: true),
+          BarAction(id: "archived", label: "Archived", icon: "ArchiveIcon", selected: false, dot: false, primary: true),
+        ]
+      ]
+    )
+
+    let chatsScroller1 = makeWebChildScroller(
+      frame: CGRect(x: 0, y: 116, width: 402, height: 758),
+      contentHeight: 2200,
+      offsetY: 0
+    )
+    webRoot.addSubview(chatsScroller1)
+
+    controller.setPageBar(chatsBar, pageKey: "p0")
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-chats-pop-flash",
+        key: "k0",
+        page: "p0",
+        stack: ["p0"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: true,
+        dark: false
+      )
+    )
+    window.layoutIfNeeded()
+    let stack = controller.activePushNavigationController
+
+    guard controller.verticalBarEdge == nil else {
+      XCTAssertEqual(controller.topSlot(in: 0)?.pageId, "p0")
+      return
+    }
+
+    XCTAssertEqual(chatsTitleFontPointSizes().first ?? 0, 34.0, accuracy: 0.5)
+
+    // Direction 1: Unscrolled Chats (34pt) -> scrolled Saved -> Native Pop -> must stay 34pt on every sample.
+    let savedBar = PageBarState(
+      title: "Saved",
+      subtitle: nil,
+      titleAction: nil,
+      largeTitle: false,
+      back: "Back",
+      actions: []
+    )
+    controller.setPageBar(savedBar, pageKey: "p1")
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-chats-pop-flash",
+        key: "k1",
+        page: "p1",
+        stack: ["p0", "p1"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
+    )
+    try await Task.sleep(nanoseconds: 80_000_000)
+    try await waitForTransitions(in: stack)
+
+    chatsScroller1.removeFromSuperview()
+    let savedScroller = makeWebChildScroller(
+      frame: CGRect(x: 0, y: 0, width: 402, height: 874),
+      contentHeight: 2400,
+      offsetY: 220
+    )
+    webRoot.addSubview(savedScroller)
+    controller.observeContentScroll()
+    window.layoutIfNeeded()
+
+    var chatsScroller2: UIScrollView?
+    controller.onIntent = { [weak controller] intent in
+      guard intent["kind"] as? String == "popTo",
+        intent["target"] as? String == "p0"
+      else {
+        return
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+        controller?.setPageBar(nil, pageKey: "p1")
+        controller?.syncNavigation(
+          NavigationSyncInput(
+            session: "s-chats-pop-flash",
+            key: "k0",
+            page: "p0",
+            stack: ["p0"],
+            compact: true,
+            leaveGuarded: false,
+            tab: "chat",
+            blocked: false,
+            modalVersion: 0,
+            visible: true,
+            dark: false
+          )
+        )
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) {
+        savedScroller.removeFromSuperview()
+        let restored = makeWebChildScroller(
+          frame: CGRect(x: 0, y: 116, width: 402, height: 758),
+          contentHeight: 2200,
+          offsetY: 0
+        )
+        webRoot.addSubview(restored)
+        chatsScroller2 = restored
+      }
+    }
+
+    _ = stack.popViewController(animated: true)
+    var unscrolledSamples: [CGFloat] = []
+    for _ in 0...34 {
+      let sizes = chatsTitleFontPointSizes()
+      unscrolledSamples.append(contentsOf: sizes)
+      for size in sizes {
+        XCTAssertEqual(
+          size,
+          34.0,
+          accuracy: 0.5,
+          "Unscrolled Chats title must not collapse or zoom-flash when popping scrolled Saved"
+        )
+      }
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    XCTAssertFalse(unscrolledSamples.isEmpty)
+
+    // Direction 2: Scrolled Chats (17pt) -> empty Archived -> Native Pop -> must stay 17pt on every sample.
+    let activeChatsScroller = try XCTUnwrap(chatsScroller2)
+    activeChatsScroller.setContentOffset(CGPoint(x: 0, y: 180), animated: false)
+    controller.observeContentScroll()
+    window.layoutIfNeeded()
+    try await Task.sleep(nanoseconds: 80_000_000)
+    XCTAssertEqual(chatsTitleFontPointSizes().first ?? 0, 17.0, accuracy: 0.5)
+
+    let archivedBar = PageBarState(
+      title: "Archived",
+      subtitle: nil,
+      titleAction: nil,
+      largeTitle: false,
+      back: "Back",
+      actions: []
+    )
+    controller.setPageBar(archivedBar, pageKey: "p2")
+    controller.syncNavigation(
+      NavigationSyncInput(
+        session: "s-chats-pop-flash",
+        key: "k2",
+        page: "p2",
+        stack: ["p0", "p2"],
+        compact: true,
+        leaveGuarded: false,
+        tab: "chat",
+        blocked: false,
+        modalVersion: 0,
+        visible: false,
+        dark: false
+      )
+    )
+    try await Task.sleep(nanoseconds: 80_000_000)
+    try await waitForTransitions(in: stack)
+
+    activeChatsScroller.removeFromSuperview()
+    controller.observeContentScroll()
+    window.layoutIfNeeded()
+
+    controller.onIntent = { [weak controller] intent in
+      guard intent["kind"] as? String == "popTo",
+        intent["target"] as? String == "p0"
+      else {
+        return
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+        controller?.setPageBar(nil, pageKey: "p2")
+        controller?.syncNavigation(
+          NavigationSyncInput(
+            session: "s-chats-pop-flash",
+            key: "k0",
+            page: "p0",
+            stack: ["p0"],
+            compact: true,
+            leaveGuarded: false,
+            tab: "chat",
+            blocked: false,
+            modalVersion: 0,
+            visible: true,
+            dark: false
+          )
+        )
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) {
+        let restored = makeWebChildScroller(
+          frame: CGRect(x: 0, y: 116, width: 402, height: 758),
+          contentHeight: 2200,
+          offsetY: 180
+        )
+        webRoot.addSubview(restored)
+      }
+    }
+
+    _ = stack.popViewController(animated: true)
+    var scrolledSamples: [CGFloat] = []
+    for _ in 0...34 {
+      let sizes = chatsTitleFontPointSizes()
+      scrolledSamples.append(contentsOf: sizes)
+      for size in sizes {
+        XCTAssertEqual(
+          size,
+          17.0,
+          accuracy: 0.5,
+          "Scrolled Chats title must not zoom-flash to 34pt when popping Archived"
+        )
+      }
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    XCTAssertFalse(scrolledSamples.isEmpty)
+  }
 }

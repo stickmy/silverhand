@@ -26,7 +26,8 @@ export function parentUrl(url: string): string | null {
     query.delete(key);
     return rest();
   }
-  if (path !== "/chat" && path.startsWith("/chat/")) return "/chat";
+  if (path !== "/chat" && !/^\/chat\/w\/[^/]+$/.test(path) && path.startsWith("/chat/"))
+    return "/chat";
   if (path !== "/activity" && path.startsWith("/activity/")) return "/activity";
   if (path !== "/members" && path.startsWith("/members/")) return "/members";
   if (["/members", "/computers", "/settings"].includes(path)) return "/me";
