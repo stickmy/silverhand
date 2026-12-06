@@ -23,6 +23,10 @@ struct ChatListPreview: Decodable, Hashable {
   let thread: Bool
 }
 
+struct ChatListFrame: Decodable, Equatable {
+  let left, top, width, height: Double
+}
+
 struct ChatListRow: Decodable, Hashable {
   let id, title: String
   let subtitle: String?
@@ -30,9 +34,14 @@ struct ChatListRow: Decodable, Hashable {
   let time: String?
   let badge: ChatListBadge?
   let muted, pinned: Bool
+  let selected: Bool?
+  let menu: Bool?
   let glyph: String?
   let avatar: ChatListAvatar?
   let marker: String?
+
+  var isSelectedRow: Bool { selected == true }
+  var allowsMenu: Bool { menu ?? true }
 }
 
 struct ChatListAction: Decodable, Hashable {
@@ -66,6 +75,20 @@ struct ChatListFilter: Decodable, Hashable {
   let selected: Bool
 }
 
+struct ChatListFilterMenuItem: Decodable, Hashable {
+  let id: String
+  let label: String
+  let icon: String
+  let selected: Bool
+  let count: String?
+}
+
+struct ChatListFilterMenu: Decodable, Hashable {
+  let label: String
+  let active: Bool
+  let items: [ChatListFilterMenuItem]
+}
+
 struct ChatListCopy: Decodable, Hashable {
   let unread, muted, starred, thread, loading: String
 }
@@ -73,14 +96,19 @@ struct ChatListCopy: Decodable, Hashable {
 struct ChatListState: Decodable, Equatable {
   let key: String
   let visible: Bool
+  let frame: ChatListFrame?
   let style: String
   let filters: [ChatListFilter]
+  let filterMenu: ChatListFilterMenu?
+  let footerAction: ChatListAction?
   let sections: [ChatListSection]
   let loading: Bool
   let background: String?
   let copy: ChatListCopy
 
   var recent: Bool { style == "recent" }
+  var framed: Bool { frame != nil }
+  var hasFilterBar: Bool { !filters.isEmpty || filterMenu != nil }
 }
 
 enum ChatListItem: Hashable {
@@ -107,6 +135,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private var activeMenuSession: DeferredContextMenuSession?
 
   var listVisible: Bool { state?.visible ?? false }
+  var layoutFrame: ChatListFrame? { state?.frame }
 
   private static let headerKind = UICollectionView.elementKindSectionHeader
   private static let loadingSection = "\u{1}loading"
@@ -115,9 +144,23 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private var rows: [ChatListItem: ChatListRow] = [:]
   private var sections: [String: ChatListSection] = [:]
   private let filtersView = ChatListFiltersView()
+  private let footerView = ChatListFooterView()
   private var listTop: NSLayoutConstraint!
   private var filtersHeight: NSLayoutConstraint!
-  private var bottomClearance: CGFloat = 0
+  private var screenConstraints: [NSLayoutConstraint] = []
+  private var paneConstraints:
+    (
+      leading: NSLayoutConstraint, top: NSLayoutConstraint,
+      width: NSLayoutConstraint, height: NSLayoutConstraint
+    )?
+  private enum AppliedFrame: Equatable {
+    case none
+    case screen
+    case pane(ChatListFrame)
+  }
+  private var appliedFrame: AppliedFrame = .none
+  private var rawTopClearance: CGFloat = 0
+  private var rawBottomClearance: CGFloat = 0
   private var surfaceColor: UIColor = .systemBackground
   private var blocked = false
 
@@ -154,7 +197,16 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     filtersView.onSelect = { [weak self] id in
       self?.emit(["kind": "filter", "id": id ?? NSNull()])
     }
+    filtersView.onSelectMenuItem = { [weak self] id in
+      self?.emit(["kind": "open", "id": id])
+    }
     addSubview(filtersView)
+    footerView.translatesAutoresizingMaskIntoConstraints = false
+    footerView.isHidden = true
+    footerView.onTap = { [weak self] id in
+      self?.emit(["kind": "footerAction", "id": id])
+    }
+    addSubview(footerView)
     // The list starts at the bar's bottom edge, as the web page's scroller starts
     // below its bar clearance: a Tab root's bar and page read as one, so rows
     // never pass under the title or the bar's buttons.
@@ -169,6 +221,10 @@ final class ChatListView: UIView, UICollectionViewDelegate {
       collectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
       collectionView.trailingAnchor.constraint(equalTo: trailingAnchor),
       collectionView.bottomAnchor.constraint(equalTo: bottomAnchor),
+      footerView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+      footerView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+      footerView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ChatListFooterView.bottomGap),
+      footerView.heightAnchor.constraint(equalToConstant: ChatListFooterView.height),
     ])
 
     setupDataSource()
@@ -179,28 +235,87 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   // MARK: - Hosting
 
   func install(in host: UIView, aboveView: UIView?) {
-    guard superview !== host else {
-      return
+    if superview !== host {
+      let wasInWindow = window != nil
+      let suppressGlass = wasInWindow && host.window != nil
+      filtersView.suppressWindowGlassRebuild = suppressGlass
+      footerView.suppressWindowGlassRebuild = suppressGlass
+      defer {
+        filtersView.suppressWindowGlassRebuild = false
+        footerView.suppressWindowGlassRebuild = false
+      }
+      removeFromSuperview()
+      translatesAutoresizingMaskIntoConstraints = false
+      if let aboveView, aboveView.superview === host {
+        host.insertSubview(self, aboveSubview: aboveView)
+      } else {
+        host.addSubview(self)
+      }
+      screenConstraints = [
+        leadingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.leadingAnchor),
+        trailingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.trailingAnchor),
+        topAnchor.constraint(equalTo: host.topAnchor),
+        bottomAnchor.constraint(equalTo: host.bottomAnchor),
+      ]
+      paneConstraints = (
+        leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        topAnchor.constraint(equalTo: host.topAnchor),
+        widthAnchor.constraint(equalToConstant: 0),
+        heightAnchor.constraint(equalToConstant: 0)
+      )
+      appliedFrame = .none
     }
-    removeFromSuperview()
-    translatesAutoresizingMaskIntoConstraints = false
-    if let aboveView, aboveView.superview === host {
-      host.insertSubview(self, aboveSubview: aboveView)
-    } else {
-      host.addSubview(self)
-    }
-    NSLayoutConstraint.activate([
-      leadingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.leadingAnchor),
-      trailingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.trailingAnchor),
-      topAnchor.constraint(equalTo: host.topAnchor),
-      bottomAnchor.constraint(equalTo: host.bottomAnchor),
-    ])
+    placeFrame()
   }
 
   func remove() {
     SilverhandContextMenu.clearDeferred(activeMenuSession)
     activeMenuSession = nil
     removeFromSuperview()
+    screenConstraints = []
+    paneConstraints = nil
+    appliedFrame = .none
+  }
+
+  private func placeFrame() {
+    let next: AppliedFrame = layoutFrame.map { .pane($0) } ?? .screen
+    guard next != appliedFrame else {
+      return
+    }
+    appliedFrame = next
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    defer { CATransaction.commit() }
+    if let frame = layoutFrame, let p = paneConstraints {
+      NSLayoutConstraint.deactivate(screenConstraints)
+      let width = CGFloat(max(0, frame.width))
+      let height = CGFloat(max(0, frame.height))
+      p.leading.constant = CGFloat(frame.left)
+      p.top.constant = CGFloat(frame.top)
+      p.width.constant = width
+      p.height.constant = height
+      NSLayoutConstraint.activate([p.leading, p.top, p.width, p.height])
+      // Apply the rect immediately so synchronous slot reparenting renders on frame 0
+      // without waiting for a deferred Auto Layout pass.
+      self.frame = CGRect(x: CGFloat(frame.left), y: CGFloat(frame.top), width: width, height: height)
+      clipsToBounds = true
+    } else {
+      if let p = paneConstraints {
+        NSLayoutConstraint.deactivate([p.leading, p.top, p.width, p.height])
+      }
+      NSLayoutConstraint.activate(screenConstraints)
+      clipsToBounds = false
+    }
+    superview?.setNeedsLayout()
+  }
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    // Let touches at the trailing edge of a framed sidebar pass through to the
+    // web SplitterTrack for comfortable finger resizing.
+    if layoutFrame != nil, point.x > bounds.width - 4 {
+      return nil
+    }
+    return super.hitTest(point, with: event)
   }
 
   func setBlocked(_ next: Bool) {
@@ -209,27 +324,40 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   }
 
   func setTopClearance(_ top: CGFloat) {
-    if abs(listTop.constant - top) > 0.5 {
-      listTop.constant = top
+    rawTopClearance = top
+    applyTopClearance()
+  }
+
+  private func applyTopClearance() {
+    let effective: CGFloat = layoutFrame == nil ? rawTopClearance : 0
+    if abs(listTop.constant - effective) > 0.5 {
+      listTop.constant = effective
     }
   }
 
   func setBottomClearance(_ bottom: CGFloat) {
-    if abs(bottomClearance - bottom) > 0.5 {
-      bottomClearance = bottom
+    if abs(rawBottomClearance - bottom) > 0.5 {
+      rawBottomClearance = bottom
       applyInsets()
     }
   }
 
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
-    applyInsets()
+    if layoutFrame == nil {
+      applyInsets()
+    }
   }
 
   private func applyInsets() {
+    let framed = layoutFrame != nil
     let oldTop = collectionView.contentInset.top
-    let top: CGFloat = (state?.filters.isEmpty == false) ? ChatListFiltersView.height : 0
-    let bottom = max(bottomClearance, collectionView.safeAreaInsets.bottom) + 16
+    let barHeight = framed ? ChatListFiltersView.framedHeight : ChatListFiltersView.height
+    let top: CGFloat = (state?.hasFilterBar == true) ? barHeight : 0
+    let bottom: CGFloat =
+      framed
+      ? (state?.footerAction != nil ? ChatListFooterView.reservedBottom : 8)
+      : (max(rawBottomClearance, collectionView.safeAreaInsets.bottom) + 16)
     let inset = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
     let wasAtTop = abs(collectionView.contentOffset.y + oldTop) < 1
     collectionView.contentInset = inset
@@ -242,8 +370,13 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private func updateVisibility() {
     let wasHidden = isHidden
     isHidden = blocked || !(state?.visible ?? false)
-    if wasHidden && !isHidden && !filtersView.isHidden {
-      filtersView.rebuildGlass()
+    if wasHidden && !isHidden {
+      if !filtersView.isHidden {
+        filtersView.rebuildGlass()
+      }
+      if !footerView.isHidden {
+        footerView.rebuildGlass()
+      }
     }
   }
 
@@ -258,12 +391,24 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     let parsed = next.background.map { StreamColor.css($0, fallback: .clear) }
     surfaceColor = parsed.flatMap { $0.a > 0 ? $0.uiColor : nil } ?? .systemBackground
     backgroundColor = surfaceColor
+    placeFrame()
+    applyTopClearance()
     updateVisibility()
 
     let filtersWereHidden = filtersView.isHidden
-    filtersView.isHidden = next.filters.isEmpty
-    filtersHeight.constant = next.filters.isEmpty ? 0 : ChatListFiltersView.height
-    filtersView.configure(next.filters, force: filtersWereHidden && !filtersView.isHidden)
+    let filterBarHeight = next.framed ? ChatListFiltersView.framedHeight : ChatListFiltersView.height
+    filtersView.isHidden = !next.hasFilterBar
+    filtersHeight.constant = next.hasFilterBar ? filterBarHeight : 0
+    filtersView.configure(
+      next.filters, menu: next.filterMenu, framed: next.framed,
+      force: (filtersWereHidden && !filtersView.isHidden) || previous?.framed != next.framed)
+
+    let footerWasHidden = footerView.isHidden
+    footerView.isHidden = next.footerAction == nil
+    footerView.configure(
+      next.footerAction,
+      force: (footerWasHidden && !footerView.isHidden) || previous?.framed != next.framed)
+
     applyInsets()
 
     var snapshot = NSDiffableDataSourceSnapshot<String, ChatListItem>()
@@ -302,12 +447,16 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     }
     rows = nextRows
 
-    if previous?.style != next.style {
+    if previous?.style != next.style || previous?.framed != next.framed {
       dataSource.applySnapshotUsingReloadData(snapshot)
       collectionView.collectionViewLayout.invalidateLayout()
     } else {
       snapshot.reconfigureItems(changed + notes)
-      let animate = previous?.loading == false && window != nil && !isHidden
+      let current = dataSource.snapshot()
+      let structureChanged =
+        current.sectionIdentifiers != snapshot.sectionIdentifiers
+        || current.itemIdentifiers != snapshot.itemIdentifiers
+      let animate = structureChanged && previous?.loading == false && window != nil && !isHidden
       dataSource.apply(snapshot, animatingDifferences: animate)
     }
     refreshHeaders()
@@ -348,8 +497,10 @@ final class ChatListView: UIView, UICollectionViewDelegate {
       return nil
     }
     let recent = state?.recent ?? false
+    let framed = state?.framed ?? false
+    let rowHeight: CGFloat = recent ? (framed ? 68 : 72) : (framed ? 40 : 44)
     let size = NSCollectionLayoutSize(
-      widthDimension: .fractionalWidth(1), heightDimension: .absolute(recent ? 72 : 44))
+      widthDimension: .fractionalWidth(1), heightDimension: .absolute(rowHeight))
     let group = NSCollectionLayoutGroup.vertical(
       layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
     let section = NSCollectionLayoutSection(group: group)
@@ -372,6 +523,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
       collectionView: collectionView
     ) { [weak self] collectionView, indexPath, item in
       let recent = self?.state?.recent ?? false
+      let framed = self?.state?.framed ?? false
       switch item {
       case .row:
         let row = self?.rows[item]
@@ -381,7 +533,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
             collectionView.dequeueReusableCell(
               withReuseIdentifier: ChatListRecentCell.reuseId, for: indexPath) as! ChatListRecentCell
           if let row, let copy {
-            cell.configure(row, copy: copy)
+            cell.configure(row, copy: copy, framed: framed)
           }
           return cell
         }
@@ -389,7 +541,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
           collectionView.dequeueReusableCell(
             withReuseIdentifier: ChatListTreeCell.reuseId, for: indexPath) as! ChatListTreeCell
         if let row, let copy {
-          cell.configure(row, copy: copy)
+          cell.configure(row, copy: copy, framed: framed)
         }
         return cell
 
@@ -398,14 +550,15 @@ final class ChatListView: UIView, UICollectionViewDelegate {
           collectionView.dequeueReusableCell(
             withReuseIdentifier: ChatListSkeletonCell.reuseId, for: indexPath)
           as! ChatListSkeletonCell
-        cell.configure(recent: recent, index: index, label: self?.state?.copy.loading ?? "")
+        cell.configure(
+          recent: recent, framed: framed, index: index, label: self?.state?.copy.loading ?? "")
         return cell
 
       case .note(let sectionId):
         let cell =
           collectionView.dequeueReusableCell(
             withReuseIdentifier: ChatListNoteCell.reuseId, for: indexPath) as! ChatListNoteCell
-        cell.configure(self?.sections[sectionId]?.placeholder?.text ?? "")
+        cell.configure(self?.sections[sectionId]?.placeholder?.text ?? "", framed: framed)
         return cell
       }
     }
@@ -432,6 +585,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     view.configure(
       header, sectionId: sectionId, copy: copy,
       recent: state?.recent ?? false,
+      framed: state?.framed ?? false,
       surfaceColor: surfaceColor,
       onToggle: { [weak self] in
         self?.emit(["kind": "toggle", "id": sectionId])
@@ -473,7 +627,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     else {
       return
     }
-    if let row = rows[item] {
+    if layoutFrame == nil, let row = rows[item] {
       onOpenSeed?(Self.openSeed(for: row))
     }
     emit(["kind": "open", "id": id])
@@ -485,7 +639,9 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     point: CGPoint
   ) -> UIContextMenuConfiguration? {
     guard let indexPath = indexPaths.first,
-      case .row(_, let id) = dataSource.itemIdentifier(for: indexPath)
+      let item = dataSource.itemIdentifier(for: indexPath),
+      case .row(_, let id) = item,
+      rows[item]?.allowsMenu != false
     else {
       return nil
     }
@@ -546,11 +702,12 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     }
     // Target `contentView` rather than `cell` so `selectedBackgroundView` never
     // tints the lifted Liquid Glass platter gray.
+    let framed = layoutFrame != nil
     let parameters = UIPreviewParameters()
     parameters.backgroundColor = surfaceColor
     parameters.visiblePath = UIBezierPath(
-      roundedRect: cell.contentView.bounds.insetBy(dx: 8, dy: 0),
-      cornerRadius: 14
+      roundedRect: cell.contentView.bounds.insetBy(dx: framed ? 0 : 8, dy: 0),
+      cornerRadius: framed ? 10 : 14
     )
     return UITargetedPreview(view: cell.contentView, parameters: parameters)
   }
@@ -623,7 +780,6 @@ final class ChatListAvatarView: UIView {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   func configure(_ avatar: ChatListAvatar) {
-    loading?.cancel()
     layer.cornerRadius = avatar.shape == "circle" ? side / 2 : round(side / 4)
     layer.cornerCurve = .continuous
     if let tone = avatar.tone {
@@ -634,6 +790,15 @@ final class ChatListAvatarView: UIView {
       initialLabel.textColor = .secondaryLabel
     }
     initialLabel.text = avatar.initial
+
+    // Keep the decoded image in place when reconfiguring the same avatar URL
+    // (e.g. toggling row selection) so the avatar never blinks to its initial.
+    if let nextPath = avatar.image, !nextPath.isEmpty, nextPath == path, imageView.image != nil {
+      initialLabel.isHidden = true
+      return
+    }
+
+    loading?.cancel()
     initialLabel.isHidden = false
     imageView.image = nil
     path = avatar.image
@@ -725,28 +890,61 @@ private func markImage(_ identifier: String, size: CGFloat, label: String) -> UI
 }
 
 @MainActor
-private func highlightBackground() -> UIView {
-  let host = UIView()
-  host.backgroundColor = .clear
+private final class ChatListHighlightBackground: UIView {
+  private let pill = UIView()
+  private var leading: NSLayoutConstraint!
+  private var trailing: NSLayoutConstraint!
+
+  init() {
+    super.init(frame: .zero)
+    backgroundColor = .clear
+    pill.backgroundColor = .quaternarySystemFill
+    pill.layer.cornerRadius = 12
+    pill.layer.cornerCurve = .continuous
+    pill.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(pill)
+    leading = pill.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8)
+    trailing = pill.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
+    NSLayoutConstraint.activate([
+      leading,
+      trailing,
+      pill.topAnchor.constraint(equalTo: topAnchor),
+      pill.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  func setFramed(_ framed: Bool) {
+    let inset: CGFloat = framed ? 0 : 8
+    leading.constant = inset
+    trailing.constant = -inset
+    pill.layer.cornerRadius = framed ? 10 : 12
+  }
+}
+
+@MainActor
+private func selectionPillView() -> UIView {
   let pill = UIView()
-  pill.backgroundColor = .quaternarySystemFill
-  pill.layer.cornerRadius = 12
+  pill.backgroundColor = .secondarySystemFill
+  pill.layer.cornerRadius = 10
   pill.layer.cornerCurve = .continuous
+  pill.isHidden = true
+  pill.isUserInteractionEnabled = false
   pill.translatesAutoresizingMaskIntoConstraints = false
-  host.addSubview(pill)
-  NSLayoutConstraint.activate([
-    pill.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 8),
-    pill.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -8),
-    pill.topAnchor.constraint(equalTo: host.topAnchor),
-    pill.bottomAnchor.constraint(equalTo: host.bottomAnchor),
-  ])
-  return host
+  return pill
 }
 
 /// A Tree row: one line, a glyph or a small picture before the name.
 final class ChatListTreeCell: UICollectionViewCell {
   static let reuseId = "ChatListTreeCell"
 
+  private let highlightView = ChatListHighlightBackground()
+  private let selectionPill = selectionPillView()
+  private var pillLeading: NSLayoutConstraint!
+  private var pillTrailing: NSLayoutConstraint!
+  private var rowLeading: NSLayoutConstraint!
+  private var rowTrailing: NSLayoutConstraint!
   private let glyphView = UIImageView()
   private let avatarView = ChatListAvatarView(side: 24)
   private let titleLabel = UILabel()
@@ -756,7 +954,17 @@ final class ChatListTreeCell: UICollectionViewCell {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    selectedBackgroundView = highlightBackground()
+    selectedBackgroundView = highlightView
+
+    contentView.addSubview(selectionPill)
+    pillLeading = selectionPill.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 8)
+    pillTrailing = selectionPill.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8)
+    NSLayoutConstraint.activate([
+      pillLeading,
+      pillTrailing,
+      selectionPill.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 2),
+      selectionPill.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -2),
+    ])
 
     markerLabel.font = .systemFont(ofSize: 12, weight: .medium)
     markerLabel.textColor = .secondaryLabel
@@ -792,9 +1000,11 @@ final class ChatListTreeCell: UICollectionViewCell {
     stack.spacing = 11
     stack.translatesAutoresizingMaskIntoConstraints = false
     contentView.addSubview(stack)
+    rowLeading = stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16)
+    rowTrailing = stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16)
     NSLayoutConstraint.activate([
-      stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-      stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+      rowLeading,
+      rowTrailing,
       stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
     ])
     isAccessibilityElement = true
@@ -803,7 +1013,20 @@ final class ChatListTreeCell: UICollectionViewCell {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  func configure(_ row: ChatListRow, copy: ChatListCopy) {
+  func configure(_ row: ChatListRow, copy: ChatListCopy, framed: Bool) {
+    // Framed lists already sit inside `<aside>`'s `--sidebar-inset` padding
+    // (12px open Duo, 6px iPad), so the pill spans the list's own bounds and
+    // content steps in 8pt to match web's `px-2`.
+    let inset: CGFloat = framed ? 8 : 16
+    let pillInset: CGFloat = framed ? 0 : 8
+    rowLeading.constant = inset
+    rowTrailing.constant = -inset
+    pillLeading.constant = pillInset
+    pillTrailing.constant = -pillInset
+    highlightView.setFramed(framed)
+    selectionPill.isHidden = !row.isSelectedRow
+    accessibilityTraits = row.isSelectedRow ? [.button, .selected] : .button
+
     if let glyph = row.glyph {
       glyphView.image = BarGlyphs.image(glyph, size: 17)
       glyphView.isHidden = false
@@ -833,6 +1056,12 @@ final class ChatListTreeCell: UICollectionViewCell {
 final class ChatListRecentCell: UICollectionViewCell {
   static let reuseId = "ChatListRecentCell"
 
+  private let highlightView = ChatListHighlightBackground()
+  private let selectionPill = selectionPillView()
+  private var pillLeading: NSLayoutConstraint!
+  private var pillTrailing: NSLayoutConstraint!
+  private var rowLeading: NSLayoutConstraint!
+  private var rowTrailing: NSLayoutConstraint!
   private let avatarView = ChatListAvatarView(side: 48)
   private let titleLabel = UILabel()
   private let subtitleLabel = UILabel()
@@ -843,7 +1072,17 @@ final class ChatListRecentCell: UICollectionViewCell {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    selectedBackgroundView = highlightBackground()
+    selectedBackgroundView = highlightView
+
+    contentView.addSubview(selectionPill)
+    pillLeading = selectionPill.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 8)
+    pillTrailing = selectionPill.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8)
+    NSLayoutConstraint.activate([
+      pillLeading,
+      pillTrailing,
+      selectionPill.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 2),
+      selectionPill.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -2),
+    ])
 
     titleLabel.font = .systemFont(ofSize: 16)
     titleLabel.textColor = .label
@@ -885,9 +1124,11 @@ final class ChatListRecentCell: UICollectionViewCell {
     row.spacing = 12
     row.translatesAutoresizingMaskIntoConstraints = false
     contentView.addSubview(row)
+    rowLeading = row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16)
+    rowTrailing = row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16)
     NSLayoutConstraint.activate([
-      row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-      row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+      rowLeading,
+      rowTrailing,
       row.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
     ])
     isAccessibilityElement = true
@@ -896,10 +1137,19 @@ final class ChatListRecentCell: UICollectionViewCell {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  private var shown: (row: ChatListRow, copy: ChatListCopy)?
+  private var shown: (row: ChatListRow, copy: ChatListCopy, framed: Bool)?
 
-  func configure(_ row: ChatListRow, copy: ChatListCopy) {
-    shown = (row, copy)
+  func configure(_ row: ChatListRow, copy: ChatListCopy, framed: Bool) {
+    shown = (row, copy, framed)
+    let inset: CGFloat = framed ? 8 : 16
+    let pillInset: CGFloat = framed ? 0 : 8
+    rowLeading.constant = inset
+    rowTrailing.constant = -inset
+    pillLeading.constant = pillInset
+    pillTrailing.constant = -pillInset
+    highlightView.setFramed(framed)
+    selectionPill.isHidden = !row.isSelectedRow
+    accessibilityTraits = row.isSelectedRow ? [.button, .selected] : .button
     let unread = row.badge != nil
     if let avatar = row.avatar {
       avatarView.configure(avatar)
@@ -968,7 +1218,7 @@ final class ChatListRecentCell: UICollectionViewCell {
     super.traitCollectionDidChange(previous)
     // The marks in the text are baked in a colour resolved for one appearance.
     if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle, let shown {
-      configure(shown.row, copy: shown.copy)
+      configure(shown.row, copy: shown.copy, framed: shown.framed)
     }
   }
 }
@@ -980,6 +1230,7 @@ final class ChatListSkeletonCell: UICollectionViewCell {
   private let disc = UIView()
   private let bar = UIView()
   private let line = UIView()
+  private var discLeading: NSLayoutConstraint!
   private var discSize: NSLayoutConstraint!
   private var barWidth: NSLayoutConstraint!
 
@@ -990,10 +1241,11 @@ final class ChatListSkeletonCell: UICollectionViewCell {
       view.translatesAutoresizingMaskIntoConstraints = false
       contentView.addSubview(view)
     }
+    discLeading = disc.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16)
     discSize = disc.widthAnchor.constraint(equalToConstant: 24)
     barWidth = bar.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.4)
     NSLayoutConstraint.activate([
-      disc.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+      discLeading,
       disc.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
       discSize,
       disc.heightAnchor.constraint(equalTo: disc.widthAnchor),
@@ -1012,7 +1264,8 @@ final class ChatListSkeletonCell: UICollectionViewCell {
 
   private var barCenter: NSLayoutConstraint?
 
-  func configure(recent: Bool, index: Int, label: String) {
+  func configure(recent: Bool, framed: Bool, index: Int, label: String) {
+    discLeading.constant = framed ? 8 : 16
     discSize.constant = recent ? 48 : 24
     disc.layer.cornerRadius = discSize.constant / 2
     bar.layer.cornerRadius = 6
@@ -1039,6 +1292,8 @@ final class ChatListNoteCell: UICollectionViewCell {
   static let reuseId = "ChatListNoteCell"
 
   private let label = UILabel()
+  private var labelLeading: NSLayoutConstraint!
+  private var labelTrailing: NSLayoutConstraint!
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -1046,16 +1301,22 @@ final class ChatListNoteCell: UICollectionViewCell {
     label.textColor = .secondaryLabel
     label.translatesAutoresizingMaskIntoConstraints = false
     contentView.addSubview(label)
+    labelLeading = label.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16)
+    labelTrailing = label.trailingAnchor.constraint(
+      lessThanOrEqualTo: contentView.trailingAnchor, constant: -16)
     NSLayoutConstraint.activate([
-      label.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-      label.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -16),
+      labelLeading,
+      labelTrailing,
       label.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
     ])
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  func configure(_ text: String) {
+  func configure(_ text: String, framed: Bool) {
+    let inset: CGFloat = framed ? 8 : 16
+    labelLeading.constant = inset
+    labelTrailing.constant = -inset
     label.text = text
   }
 }
@@ -1093,6 +1354,8 @@ final class ChatListHeaderView: UICollectionReusableView, UIContextMenuInteracti
   private var collapsible = false
   private var surfaceColor: UIColor = .systemBackground
   private var shownSectionId: String?
+  private var contentLeading: NSLayoutConstraint!
+  private var contentTrailing: NSLayoutConstraint!
   private var centered: NSLayoutConstraint!
   private var bottomAligned: NSLayoutConstraint!
 
@@ -1127,9 +1390,11 @@ final class ChatListHeaderView: UICollectionReusableView, UIContextMenuInteracti
     addSubview(contentStack)
     centered = contentStack.centerYAnchor.constraint(equalTo: centerYAnchor)
     bottomAligned = contentStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4)
+    contentLeading = contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16)
+    contentTrailing = contentStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16)
     NSLayoutConstraint.activate([
-      contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-      contentStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+      contentLeading,
+      contentTrailing,
       contentStack.heightAnchor.constraint(greaterThanOrEqualToConstant: 22),
     ])
 
@@ -1142,10 +1407,13 @@ final class ChatListHeaderView: UICollectionReusableView, UIContextMenuInteracti
 
   func configure(
     _ header: ChatListHeader, sectionId: String, copy: ChatListCopy, recent: Bool,
-    surfaceColor: UIColor,
+    framed: Bool, surfaceColor: UIColor,
     onToggle: @escaping () -> Void, onAction: @escaping (String) -> Void,
     onMenu: ((@escaping ([UIMenuElement]) -> Void) -> DeferredContextMenuSession?)? = nil
   ) {
+    let inset: CGFloat = framed ? 8 : 16
+    contentLeading.constant = inset
+    contentTrailing.constant = -inset
     self.onToggle = onToggle
     self.onMenu = onMenu
     self.surfaceColor = surfaceColor
@@ -1280,14 +1548,26 @@ final class ChatListHeaderView: UICollectionReusableView, UIContextMenuInteracti
   }
 }
 
-/// The project filter: one chip per project, above the rows.
+/// The project filter: one chip per project, above the rows, with an optional
+/// trailing overflow menu (Saved / Archived on iPad Recent).
 final class ChatListFiltersView: UIView {
   static let height: CGFloat = 52
+  /// Aligns chips vertically with the 48px conversation header on open Duo.
+  static let framedHeight: CGFloat = 48
 
   private let scrollView = UIScrollView()
   private let stack = UIStackView()
+  private let menuButton = UIButton(type: .system)
+  private var stackLeading: NSLayoutConstraint!
+  private var stackTrailing: NSLayoutConstraint!
+  private var scrollTrailingToEdge: NSLayoutConstraint!
+  private var scrollTrailingToMenu: NSLayoutConstraint!
   private var filters: [ChatListFilter] = []
+  private var filterMenu: ChatListFilterMenu?
+  private var framed = false
+  var suppressWindowGlassRebuild = false
   var onSelect: ((String?) -> Void)?
+  var onSelectMenuItem: ((String) -> Void)?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -1301,14 +1581,36 @@ final class ChatListFiltersView: UIView {
     stack.spacing = 8
     stack.translatesAutoresizingMaskIntoConstraints = false
     scrollView.addSubview(stack)
+    stackLeading = stack.leadingAnchor.constraint(
+      equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 16)
+    stackTrailing = stack.trailingAnchor.constraint(
+      equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -16)
+
+    var menuConfig = UIButton.Configuration.plain()
+    menuConfig.image = BarGlyphs.image("more", size: 16)
+    menuConfig.baseForegroundColor = .secondaryLabel
+    menuConfig.cornerStyle = .capsule
+    menuButton.configuration = menuConfig
+    menuButton.showsMenuAsPrimaryAction = true
+    menuButton.isHidden = true
+    menuButton.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(menuButton)
+
+    scrollTrailingToEdge = scrollView.trailingAnchor.constraint(equalTo: trailingAnchor)
+    scrollTrailingToMenu = scrollView.trailingAnchor.constraint(
+      equalTo: menuButton.leadingAnchor, constant: -4)
+
     NSLayoutConstraint.activate([
       scrollView.topAnchor.constraint(equalTo: topAnchor),
       scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
       scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 16),
-      stack.trailingAnchor.constraint(
-        equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -16),
+      scrollTrailingToEdge,
+      menuButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+      menuButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+      menuButton.widthAnchor.constraint(equalToConstant: 32),
+      menuButton.heightAnchor.constraint(equalToConstant: 32),
+      stackLeading,
+      stackTrailing,
       stack.centerYAnchor.constraint(equalTo: scrollView.frameLayoutGuide.centerYAnchor),
     ])
   }
@@ -1317,7 +1619,7 @@ final class ChatListFiltersView: UIView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window != nil && !isHidden && !filters.isEmpty {
+    if !suppressWindowGlassRebuild && window != nil && !isHidden && (!filters.isEmpty || filterMenu != nil) {
       rebuildGlass()
     }
   }
@@ -1325,16 +1627,54 @@ final class ChatListFiltersView: UIView {
   /// Glass buttons painted while hidden or off-window can freeze flat; rebuild
   /// them when re-entering view.
   func rebuildGlass() {
-    guard !filters.isEmpty else {
+    guard !filters.isEmpty || filterMenu != nil else {
       return
     }
-    configure(filters, force: true)
+    configure(filters, menu: filterMenu, framed: framed, force: true)
   }
 
-  func configure(_ next: [ChatListFilter], force: Bool = false) {
-    guard force || next != filters else {
+  func configure(
+    _ next: [ChatListFilter],
+    menu nextMenu: ChatListFilterMenu? = nil,
+    framed: Bool = false,
+    force: Bool = false
+  ) {
+    let inset: CGFloat = framed ? 4 : 16
+    stackLeading.constant = inset
+    stackTrailing.constant = -inset
+
+    let hasMenu = nextMenu != nil
+    menuButton.isHidden = !hasMenu
+    scrollTrailingToEdge.isActive = !hasMenu
+    scrollTrailingToMenu.isActive = hasMenu
+    if let nextMenu {
+      var config = menuButton.configuration ?? .plain()
+      config.image = BarGlyphs.image("more", size: 16)
+      config.baseForegroundColor = nextMenu.active ? .label : .secondaryLabel
+      config.background.backgroundColor = nextMenu.active ? .secondarySystemFill : .clear
+      config.background.cornerRadius = 8
+      menuButton.configuration = config
+      menuButton.accessibilityLabel = nextMenu.label
+      menuButton.menu = UIMenu(
+        children: nextMenu.items.map { item in
+          UIAction(
+            title: item.label,
+            subtitle: item.count,
+            image: BarGlyphs.image(item.icon, size: 16),
+            state: item.selected ? .on : .off
+          ) { [weak self] _ in
+            self?.onSelectMenuItem?(item.id)
+          }
+        })
+    } else {
+      menuButton.menu = nil
+    }
+    filterMenu = nextMenu
+
+    guard force || next != filters || self.framed != framed else {
       return
     }
+    self.framed = framed
     filters = next
     for view in stack.arrangedSubviews {
       view.removeFromSuperview()
@@ -1373,5 +1713,88 @@ final class ChatListFiltersView: UIView {
     if let selected = stack.arrangedSubviews.first(where: { ($0 as? UIButton)?.isSelected == true }) {
       scrollView.scrollRectToVisible(selected.frame.insetBy(dx: -16, dy: 0), animated: false)
     }
+  }
+}
+
+/// Floating primary action capsule pinned at the bottom of a framed wide sidebar
+/// (matches the 44pt Liquid Glass composer capsule beside it).
+@MainActor
+final class ChatListFooterView: UIView {
+  static let height: CGFloat = 44
+  static let bottomGap: CGFloat = 6
+  /// Clears the floating 44pt capsule, its bottom gap, and 12pt of breathing room.
+  static let reservedBottom: CGFloat = height + bottomGap + 12
+
+  private var button: UIButton?
+  private var action: ChatListAction?
+  var suppressWindowGlassRebuild = false
+  var onTap: ((String) -> Void)?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .clear
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if !suppressWindowGlassRebuild && window != nil && !isHidden && action != nil {
+      rebuildGlass()
+    }
+  }
+
+  /// Glass buttons painted while hidden or off-window can freeze flat; rebuild
+  /// when re-entering view.
+  func rebuildGlass() {
+    guard let action else {
+      return
+    }
+    configure(action, force: true)
+  }
+
+  func configure(_ next: ChatListAction?, force: Bool = false) {
+    guard force || next != action else {
+      return
+    }
+    action = next
+    button?.removeFromSuperview()
+    button = nil
+    guard let next else {
+      return
+    }
+
+    var config: UIButton.Configuration
+    if #available(iOS 26.0, *) {
+      config = .glass()
+    } else {
+      config = .gray()
+    }
+    config.cornerStyle = .capsule
+    config.title = next.label
+    config.image = BarGlyphs.image(next.icon, size: 15)
+    config.imagePadding = 6
+    config.baseForegroundColor = .label
+    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+      var attributes = $0
+      attributes.font = .systemFont(ofSize: 15, weight: .medium)
+      return attributes
+    }
+
+    let created = UIButton(configuration: config)
+    created.translatesAutoresizingMaskIntoConstraints = false
+    created.accessibilityLabel = next.label
+    created.addAction(
+      UIAction { [weak self] _ in
+        self?.onTap?(next.id)
+      }, for: .primaryActionTriggered)
+    addSubview(created)
+    NSLayoutConstraint.activate([
+      created.topAnchor.constraint(equalTo: topAnchor),
+      created.bottomAnchor.constraint(equalTo: bottomAnchor),
+      created.leadingAnchor.constraint(equalTo: leadingAnchor),
+      created.trailingAnchor.constraint(equalTo: trailingAnchor),
+    ])
+    button = created
   }
 }

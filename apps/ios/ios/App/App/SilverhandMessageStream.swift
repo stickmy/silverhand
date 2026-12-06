@@ -501,6 +501,15 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     }
   }
 
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    // Let touches along vertical pane seams pass through to the web SplitterTrack
+    // so users can resize panes on touchscreens (open Duo, iPad).
+    if layoutFrame != nil, point.x < 8 || point.x > bounds.width - 8 {
+      return nil
+    }
+    return super.hitTest(point, with: event)
+  }
+
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
     if layoutFrame == nil && !isHidden {

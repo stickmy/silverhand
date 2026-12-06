@@ -3,7 +3,7 @@ import { Brandmark } from "@/components/brand/brandmark";
 import { iconMarkup, nativeActionGroups, useNativeBar } from "@/components/layout/native-page-bar";
 import { SidebarRowsSkeleton } from "@/components/layout/sidebar-skeleton";
 import type { DirectMessageTarget } from "@/features/direct-pairs/target";
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useMemo, useRef, type ReactNode } from "react";
 import { ArchiveIcon, BookmarkIcon, MoreIcon, PlusIcon, SearchIcon } from "@/icons";
 import { AppDropdownMenu, AppDropdownMenuItem } from "@/components/menus/app-context-menu";
 import type { AgentDto } from "@silverhand/shared";
@@ -34,6 +34,8 @@ import { t } from "@/lib/i18n";
 
 interface ChatSidebarProps {
   fill?: boolean;
+  /** Docked sidebar inside ChatShell (hover peek leaves this false). */
+  native?: boolean;
   workspaces: WorkspaceItem[];
   workspacesLoading: boolean;
   /** Owner agents supply agent-space avatars. */
@@ -192,7 +194,10 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
     ],
   );
   const native = useNativeBar(props.fill ? chatsBar : null, chatsBarHandlers);
-  const nativeList = useNativeChatList(props.fill) && native.active;
+  const nativeViewportRef = useRef<HTMLDivElement | null>(null);
+  const nativeList = useNativeChatList(
+    props.fill ? (props.native ?? true) && native.active : props.native,
+  );
 
   if (nativeList) {
     return (
@@ -201,21 +206,48 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
         fill={props.fill}
         width="var(--sidebar-width)"
         sidebar={
-          <>
-            {native.clearance}
-            <NativeChatList
-              style={style}
-              workspaces={props.workspaces}
-              workspacesLoading={props.workspacesLoading}
-              agentsById={props.agentsById}
-              onSelectChannel={props.onSelectChannel}
-              onSelectConversation={props.onSelectConversation}
-              onSelectDirectPair={props.onSelectDirectPair}
-              onOpenThread={props.onOpenThread}
-              onCreateChannel={props.onCreateChannel}
-              onOpenWorkspaceSettings={props.onOpenWorkspaceSettings}
-            />
-          </>
+          props.fill ? (
+            <>
+              {native.clearance}
+              <NativeChatList
+                style={style}
+                workspaces={props.workspaces}
+                workspacesLoading={props.workspacesLoading}
+                agentsById={props.agentsById}
+                onSelectChannel={props.onSelectChannel}
+                onSelectConversation={props.onSelectConversation}
+                onSelectDirectPair={props.onSelectDirectPair}
+                onOpenThread={props.onOpenThread}
+                onCreateChannel={props.onCreateChannel}
+                onOpenWorkspaceSettings={props.onOpenWorkspaceSettings}
+              />
+            </>
+          ) : (
+            <>
+              <div ref={nativeViewportRef} className="min-h-0 flex-1" />
+              <NativeChatList
+                framed
+                viewportRef={nativeViewportRef}
+                selectedConversationId={props.selectedChannelId}
+                savedActive={props.savedActive}
+                archivedActive={props.archivedActive}
+                savedCount={props.savedCount}
+                onSelectSaved={props.onSelectSaved}
+                onSelectArchived={props.onSelectArchived}
+                onCreateWorkspace={props.onCreateWorkspace}
+                style={style}
+                workspaces={props.workspaces}
+                workspacesLoading={props.workspacesLoading}
+                agentsById={props.agentsById}
+                onSelectChannel={props.onSelectChannel}
+                onSelectConversation={props.onSelectConversation}
+                onSelectDirectPair={props.onSelectDirectPair}
+                onOpenThread={props.onOpenThread}
+                onCreateChannel={props.onCreateChannel}
+                onOpenWorkspaceSettings={props.onOpenWorkspaceSettings}
+              />
+            </>
+          )
         }
       />
     );

@@ -92,10 +92,13 @@ function measureFrame(el: HTMLElement | null): StreamFrame | null {
   if (rect.width <= 0 || rect.height <= 0) {
     return null;
   }
+  // Keep a 2px margin off vertical pane seams so zero-gap splitters (open Duo,
+  // Iris) keep their 1px hairline and 4px drag grip unobstructed above the pane.
+  const inset = rect.width > 4 ? 2 : 0;
   return {
-    left: Math.round(rect.left),
+    left: Math.round(rect.left) + inset,
     top: Math.round(rect.top),
-    width: Math.round(rect.width),
+    width: Math.max(0, Math.round(rect.width) - inset * 2),
     height: Math.round(rect.height),
   };
 }

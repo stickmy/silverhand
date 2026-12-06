@@ -10,10 +10,13 @@ export function ChatBrowseSidebar({
   model,
   actions,
   fill = false,
+  native = false,
 }: {
   model: ChatShellModel;
   actions: WorkspaceActions;
   fill?: boolean;
+  /** Docked sidebar inside ChatShell (as opposed to the rail hover peek). */
+  native?: boolean;
 }): JSX.Element {
   const {
     nav,
@@ -78,6 +81,7 @@ export function ChatBrowseSidebar({
   return (
     <ChatSidebar
       fill={fill}
+      native={native}
       workspacesLoading={workspacesLoading}
       workspaces={rows}
       agentsById={agentsById}

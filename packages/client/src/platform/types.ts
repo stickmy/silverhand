@@ -1153,6 +1153,10 @@ export interface ChatListRow {
   badge?: ChatListBadge;
   muted: boolean;
   pinned: boolean;
+  /** The conversation currently open beside the sidebar on wide layouts. */
+  selected?: boolean;
+  /** False suppresses the long-press context menu (navigation entries). Defaults to true. */
+  menu?: boolean;
   /** A glyph before the title (semantic icon identifier, drawn as a template). */
   glyph?: string;
   avatar?: ChatListAvatar;
@@ -1197,17 +1201,43 @@ export interface ChatListFilter {
   selected: boolean;
 }
 
-/** The compact Chats list, drawn natively in its page's slot. The shared UI
- *  composes every row, order and string; native draws them and reports what
- *  was tapped. */
+export interface ChatListFilterMenuItem {
+  id: string;
+  label: string;
+  icon: string;
+  selected: boolean;
+  count?: string;
+}
+
+export interface ChatListFilterMenu {
+  label: string;
+  active: boolean;
+  items: ChatListFilterMenuItem[];
+}
+
+export interface ChatListFrame {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The Chats list, drawn natively either across the compact Chats root or
+ *  framed inside the docked sidebar on wide touch layouts (iPad, open Duo). */
 export interface ChatListState {
   /** The page overlay key, which names the slot it fills. */
   key: string;
   visible: boolean;
+  /** Viewport rect when framed inside a wide sidebar; null/undefined fills the compact page. */
+  frame?: ChatListFrame | null;
   /** `recent` draws two-line rows with pictures; `tree` single-line rows under section headers. */
   style: "tree" | "recent";
   /** Chips above the rows; empty shows none. */
   filters: ChatListFilter[];
+  /** Overflow menu at the trailing end of the filter bar (Saved / Archived on iPad Recent). */
+  filterMenu?: ChatListFilterMenu;
+  /** Floating primary footer button pinned at the bottom of a framed sidebar (e.g. New project). */
+  footerAction?: ChatListAction;
   sections: ChatListSection[];
   /** Placeholder rows in place of the whole list. */
   loading: boolean;
@@ -1223,7 +1253,8 @@ export type ChatListEvent =
   | { kind: "filter"; key: string; id: string | null }
   | { kind: "menu"; key: string; id: string; x: number; y: number }
   | { kind: "sectionMenu"; key: string; id: string; x: number; y: number }
-  | { kind: "sectionAction"; key: string; section: string; id: string };
+  | { kind: "sectionAction"; key: string; section: string; id: string }
+  | { kind: "footerAction"; key: string; id: string };
 
 export interface ChatListCapability {
   /** Shows the list for `state.key`, or updates the one showing. */

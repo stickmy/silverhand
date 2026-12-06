@@ -119,7 +119,12 @@ export function ChatShell({
           <>
             {(!compact || showList) && (
               <SidebarSlot fill={compact}>
-                <ChatBrowseSidebar model={model} actions={workspaceActions} fill={compact} />
+                <ChatBrowseSidebar
+                  model={model}
+                  actions={workspaceActions}
+                  fill={compact}
+                  native={appSection === "chat"}
+                />
               </SidebarSlot>
             )}
             {!showList &&

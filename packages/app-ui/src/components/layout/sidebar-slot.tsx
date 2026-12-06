@@ -25,6 +25,10 @@ const SidebarLayoutContext = createContext<SidebarLayout | null>(null);
 
 export const SidebarLayoutProvider = SidebarLayoutContext.Provider;
 
+export function useSidebarLayoutOptional(): SidebarLayout | null {
+  return useContext(SidebarLayoutContext);
+}
+
 function useSidebarLayout(): SidebarLayout {
   const layout = useContext(SidebarLayoutContext);
   if (!layout) {

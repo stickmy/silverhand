@@ -299,7 +299,13 @@ export function treeSectionsOf(input: {
   channels: ReadonlyMap<string, WorkspaceChannelsInput>;
   agentsById: ReadonlyMap<string, AgentDto> | undefined;
   expanded: (persistId: string, fallback: boolean) => boolean;
+  /** Conversation open beside the sidebar on wide layouts; kept visible when its group folds. */
+  selectedConversationId?: string | null;
 }): TreeSection[] {
+  const selectedId = input.selectedConversationId ?? null;
+  const isSelected = ({ line }: { line: TreeLine }): boolean =>
+    selectedId !== null && line.id === selectedId;
+
   return input.branches.flatMap((branch): TreeSection[] => {
     if (branch.kind === "starred") {
       const rows = starredRowsOf(input.favorites);
@@ -322,6 +328,7 @@ export function treeSectionsOf(input: {
           lines,
           loading: input.favoritesLoading,
           expanded: input.expanded("starred", true),
+          isSelected,
         }),
       ];
     }
@@ -330,7 +337,7 @@ export function treeSectionsOf(input: {
       const rows = mergeDirectLineRows({
         pairs: unstarredPairs(input.pairs ?? [], input.favorites),
         draft: null,
-        selectedConversationId: null,
+        selectedConversationId: selectedId,
       });
       const lines = rows.map((row) => ({ line: directLineRowLine(row) }));
       return [
@@ -342,6 +349,7 @@ export function treeSectionsOf(input: {
           lines,
           loading: input.pairsLoading,
           expanded: input.expanded("direct-messages", true),
+          isSelected,
         }),
       ];
     }
@@ -370,9 +378,7 @@ export function treeSectionsOf(input: {
         source?.unreadByChannel[node.id] ?? 0,
       ),
     }));
-    const shown = expanded
-      ? lines
-      : revealedLines(lines, isWorkspaceAwake(workspace), nothingSelected);
+    const shown = expanded ? lines : revealedLines(lines, isWorkspaceAwake(workspace), isSelected);
     const header = workspaceHeaderOf(workspace, input.agentsById, expanded);
 
     return [
@@ -399,8 +405,9 @@ function fixedSection(input: {
   lines: { line: TreeLine }[];
   loading: boolean;
   expanded: boolean;
+  isSelected: (row: { line: TreeLine }) => boolean;
 }): TreeSection {
-  const shown = input.expanded ? input.lines : revealedLines(input.lines, true, nothingSelected);
+  const shown = input.expanded ? input.lines : revealedLines(input.lines, true, input.isSelected);
 
   return {
     id: input.id,
@@ -413,10 +420,6 @@ function fixedSection(input: {
     lines: shown.map(({ line }) => line),
     placeholder: placeholderOf(input.expanded, input.lines.length, input.loading),
   };
-}
-
-function nothingSelected(): boolean {
-  return false;
 }
 
 function placeholderOf(

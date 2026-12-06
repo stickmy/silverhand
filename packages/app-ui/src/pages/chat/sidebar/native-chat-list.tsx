@@ -1,15 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { AgentDto } from "@silverhand/shared";
 import type {
   ChatListAvatar,
   ChatListEvent,
+  ChatListFilterMenu,
+  ChatListFrame,
   ChatListRow,
   ChatListSection,
   ChatListState,
 } from "@silverhand/client";
-import { LockIcon, HashIcon, PlusIcon, SettingsIcon } from "@/icons";
+import {
+  ArchiveFilledIcon,
+  ArchiveIcon,
+  BookmarkFilledIcon,
+  BookmarkIcon,
+  HashIcon,
+  LockIcon,
+  PlusIcon,
+  SettingsIcon,
+} from "@/icons";
 import { iconMarkup } from "@/components/layout/native-page-bar";
+import { useSidebarLayoutOptional } from "@/components/layout/sidebar-slot";
+import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import {
   readSidebarSectionExpanded,
   writeSidebarSectionExpanded,
@@ -50,7 +63,6 @@ import type { SidebarStyle } from "@/features/conversation-shell/use-sidebar-sty
 import { t, useLocale } from "@/lib/i18n";
 import { sortModeOf } from "@/lib/viewer-sort";
 import { useStreamCovered } from "@/lib/stream-cover-scope";
-import { useCompactLayout } from "@/navigation/layout";
 import { usePageOverlayKey } from "@/navigation/page-instance";
 import { usePageLive } from "@/navigation/page-stack";
 import { getPlatform } from "@/platform";
@@ -70,15 +82,26 @@ import { directPairMenuSections } from "./direct-messages-panel";
 import { projectMenuSections } from "./workspace-context-menu";
 import type { WorkspaceItem } from "./workspaces-panel";
 
-/** Whether this page's Chats list is drawn natively: the compact Chats root,
- *  where the platform has a native list. */
-export function useNativeChatList(fill: boolean | undefined): boolean {
-  const compact = useCompactLayout();
-
-  return fill === true && compact && getPlatform().chatList !== undefined;
+/** Whether this Chats list is drawn natively, when the platform provides it. */
+export function useNativeChatList(enabled: boolean | undefined): boolean {
+  return enabled === true && getPlatform().chatList !== undefined;
 }
 
+const ENTRY_SAVED_ID = "entry:saved";
+const ENTRY_ARCHIVED_ID = "entry:archived";
+const FOOTER_CREATE_WORKSPACE_ID = "create-workspace";
+
 interface NativeChatListProps {
+  /** Wide docked sidebar mode (iPad / open Duo): measures `viewportRef` into `frame`. */
+  framed?: boolean;
+  viewportRef?: RefObject<HTMLDivElement | null>;
+  selectedConversationId?: string | null;
+  savedActive?: boolean;
+  archivedActive?: boolean;
+  savedCount?: number;
+  onSelectSaved?: () => void;
+  onSelectArchived?: () => void;
+  onCreateWorkspace?: () => void;
   style: SidebarStyle;
   workspaces: WorkspaceItem[];
   workspacesLoading: boolean;
@@ -94,6 +117,99 @@ interface NativeChatListProps {
   }) => void;
   onCreateChannel: (workspaceId: string) => void;
   onOpenWorkspaceSettings: (workspaceId: string) => void;
+}
+
+/** Tracks whether the shell currently docks a native vertical tab bar (iPhone Duo),
+ *  where Saved and Archived ride the vertical bar rather than the sidebar list. */
+function useVerticalBar(): boolean {
+  const [vertical, setVertical] = useState<boolean>(
+    () =>
+      typeof document !== "undefined" && document.documentElement.hasAttribute("data-vertical-bar"),
+  );
+
+  useLayoutEffect(() => {
+    if (typeof document === "undefined") {
+      return undefined;
+    }
+    const read = () => setVertical(document.documentElement.hasAttribute("data-vertical-bar"));
+    read();
+    if (typeof MutationObserver === "undefined") {
+      return undefined;
+    }
+    const observer = new MutationObserver(read);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-vertical-bar"],
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  return vertical;
+}
+
+function sidebarEntriesSection(props: NativeChatListProps): ChatListSection | null {
+  if (!props.onSelectSaved || !props.onSelectArchived) {
+    return null;
+  }
+  const savedActive = props.savedActive === true;
+  const archivedActive = props.archivedActive === true;
+  return {
+    id: "entries",
+    rows: [
+      {
+        id: ENTRY_SAVED_ID,
+        title: t("chat.saved"),
+        glyph: iconMarkup(savedActive ? BookmarkFilledIcon : BookmarkIcon),
+        marker:
+          props.savedCount !== undefined && props.savedCount > 0
+            ? String(props.savedCount)
+            : undefined,
+        muted: false,
+        pinned: false,
+        selected: savedActive,
+        menu: false,
+      },
+      {
+        id: ENTRY_ARCHIVED_ID,
+        title: t("common.archived"),
+        glyph: iconMarkup(archivedActive ? ArchiveFilledIcon : ArchiveIcon),
+        muted: false,
+        pinned: false,
+        selected: archivedActive,
+        menu: false,
+      },
+    ],
+  };
+}
+
+function sidebarFilterMenu(props: NativeChatListProps): ChatListFilterMenu | undefined {
+  if (!props.onSelectSaved || !props.onSelectArchived) {
+    return undefined;
+  }
+  const savedActive = props.savedActive === true;
+  const archivedActive = props.archivedActive === true;
+  return {
+    label: t("chat.more"),
+    active: savedActive || archivedActive,
+    items: [
+      {
+        id: ENTRY_SAVED_ID,
+        label: t("chat.saved"),
+        icon: iconMarkup(savedActive ? BookmarkFilledIcon : BookmarkIcon),
+        selected: savedActive,
+        count:
+          props.savedCount !== undefined && props.savedCount > 0
+            ? String(props.savedCount)
+            : undefined,
+      },
+      {
+        id: ENTRY_ARCHIVED_ID,
+        label: t("common.archived"),
+        icon: iconMarkup(archivedActive ? ArchiveFilledIcon : ArchiveIcon),
+        selected: archivedActive,
+      },
+    ],
+  };
 }
 
 /** The Chats list handed to the native list: rows, order and strings are the
@@ -123,6 +239,7 @@ type RowMenuTarget =
 function NativeTree(props: NativeChatListProps): JSX.Element {
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
   const [menu, setMenu] = useState<MenuTarget | null>(null);
+  const verticalBar = useVerticalBar();
 
   const { allVisibleIds } = useMemo(
     () => partitionRailWorkspaces(props.workspaces),
@@ -175,6 +292,7 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
     agentsById: props.agentsById,
     expanded: (persistId, fallback) =>
       expandedOverrides[persistId] ?? readSidebarSectionExpanded(persistId, fallback),
+    selectedConversationId: props.framed ? (props.selectedConversationId ?? null) : null,
   });
   const lineOf = (id: string): { section: TreeSection; line: TreeLine } | null => {
     for (const section of sections) {
@@ -186,13 +304,49 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
     return null;
   };
 
+  const entriesSection = props.framed && !verticalBar ? sidebarEntriesSection(props) : null;
+  const listSections = [
+    ...(entriesSection ? [entriesSection] : []),
+    ...sections.map((section) =>
+      treeSectionState(
+        section,
+        props.agentsById,
+        props.framed ? (props.selectedConversationId ?? null) : null,
+      ),
+    ),
+  ];
+
+  const footerAction =
+    props.framed && props.onCreateWorkspace
+      ? {
+          id: FOOTER_CREATE_WORKSPACE_ID,
+          label: t("chat.newProject"),
+          icon: iconMarkup(PlusIcon),
+        }
+      : undefined;
+
   useChatListSurface({
+    framed: props.framed,
+    viewportRef: props.viewportRef,
     style: "tree",
     filters: [],
-    sections: sections.map((section) => treeSectionState(section, props.agentsById)),
+    footerAction,
+    sections: listSections,
     loading: props.workspacesLoading && props.workspaces.length === 0,
     onEvent: (event) => {
+      if (event.kind === "footerAction" && event.id === FOOTER_CREATE_WORKSPACE_ID) {
+        props.onCreateWorkspace?.();
+        return;
+      }
       if (event.kind === "open") {
+        if (event.id === ENTRY_SAVED_ID) {
+          props.onSelectSaved?.();
+          return;
+        }
+        if (event.id === ENTRY_ARCHIVED_ID) {
+          props.onSelectArchived?.();
+          return;
+        }
         const found = lineOf(event.id);
         if (!found) {
           return;
@@ -240,6 +394,7 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
 function NativeRecent(props: NativeChatListProps): JSX.Element {
   const [filter, setFilter] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
+  const verticalBar = useVerticalBar();
 
   const liveWorkspaces = useMemo(
     () => props.workspaces.filter((w) => !w.archived),
@@ -284,16 +439,44 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
           ],
         }
       : undefined,
-    rows: rows.map(recentRowState),
+    rows: rows.map((row) =>
+      recentRowState(row, props.framed ? (props.selectedConversationId ?? null) : null),
+    ),
   };
 
+  const filterMenu = props.framed && !verticalBar ? sidebarFilterMenu(props) : undefined;
+  const footerAction =
+    props.framed && props.onCreateWorkspace
+      ? {
+          id: FOOTER_CREATE_WORKSPACE_ID,
+          label: t("chat.newProject"),
+          icon: iconMarkup(PlusIcon),
+        }
+      : undefined;
+
   useChatListSurface({
+    framed: props.framed,
+    viewportRef: props.viewportRef,
     style: "recent",
     filters,
+    filterMenu,
+    footerAction,
     sections: [section],
     loading,
     onEvent: (event) => {
+      if (event.kind === "footerAction" && event.id === FOOTER_CREATE_WORKSPACE_ID) {
+        props.onCreateWorkspace?.();
+        return;
+      }
       if (event.kind === "open") {
+        if (event.id === ENTRY_SAVED_ID) {
+          props.onSelectSaved?.();
+          return;
+        }
+        if (event.id === ENTRY_ARCHIVED_ID) {
+          props.onSelectArchived?.();
+          return;
+        }
         const row = rows.find((candidate) => candidate.id === event.id);
         if (!row) {
           return;
@@ -333,32 +516,110 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
   return <ChatListMenu target={menu} onDone={() => setMenu(null)} {...props} />;
 }
 
+function measureFrame(el: HTMLElement | null): ChatListFrame | null {
+  if (!el) {
+    return null;
+  }
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    return null;
+  }
+  return {
+    left: Math.round(rect.left),
+    top: Math.round(rect.top),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height),
+  };
+}
+
+function framesEqual(a: ChatListFrame | null, b: ChatListFrame | null): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (!a || !b) {
+    return false;
+  }
+  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+}
+
 /** Sends the list to native while the page is on its stack, and routes its
  *  events back; removes it when the page goes. */
 function useChatListSurface(input: {
+  framed?: boolean;
+  viewportRef?: RefObject<HTMLDivElement | null>;
   style: ChatListState["style"];
   filters: ChatListState["filters"];
+  filterMenu?: ChatListState["filterMenu"];
+  footerAction?: ChatListState["footerAction"];
   sections: ChatListSection[];
   loading: boolean;
   onEvent: (event: ChatListEvent) => void;
 }): void {
   const chatList = getPlatform().chatList!;
-  const key = usePageOverlayKey("chat-list");
+  const framed = input.framed === true;
+  // Wide framed sidebars stay alive across channel / Saved / Archived switches
+  // on the same tab. Using an unscoped key keeps one native ChatListView mounted
+  // instead of tearing it down and recreating it on every page-id change.
+  const scopedKey = usePageOverlayKey("chat-list");
+  const key = framed ? "chat-list" : scopedKey;
   const pageLive = usePageLive();
   const covered = useStreamCovered();
   const locale = useLocale();
   const { appearance } = useAppearance();
+  const sidebarLayout = useSidebarLayoutOptional();
+  const [frame, setFrame] = useState<ChatListFrame | null>(null);
+  const syncedOnce = useRef(false);
   const onEvent = useRef(input.onEvent);
   onEvent.current = input.onEvent;
 
+  const sidebarOpen = !framed || sidebarLayout === null || sidebarLayout.pane.visible;
+  const sidebarSettled = !framed || sidebarLayout === null || !sidebarLayout.pane.transitioning;
+
+  useLayoutEffect(() => {
+    if (!framed) {
+      setFrame(null);
+      return;
+    }
+    const el = input.viewportRef?.current;
+    if (!el) {
+      setFrame(null);
+      return;
+    }
+    const measure = () => {
+      const next = measureFrame(el);
+      setFrame((prev) => (framesEqual(prev, next) ? prev : next));
+    };
+    const stopGeometry = observePaneGeometry(el, measure);
+    if (typeof MutationObserver === "undefined" || typeof document === "undefined") {
+      return stopGeometry;
+    }
+    // Re-measure when native bar insets, vertical-bar side, or fold state shift the
+    // sidebar's origin without changing its own width/height.
+    const rootObserver = new MutationObserver(measure);
+    rootObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-vertical-bar", "data-layout", "data-fold", "style"],
+    });
+    return () => {
+      stopGeometry();
+      rootObserver.disconnect();
+    };
+  }, [framed, input.viewportRef, sidebarOpen, sidebarSettled, input.style]);
+
   const background = readPageBackground(appearance.theme);
   const ownsPageStack = Boolean(getPlatform().navigation?.ownsPageStack);
-  const visible = (pageLive || ownsPageStack) && !(pageLive && covered);
+  const baseVisible = (pageLive || ownsPageStack) && !(pageLive && covered);
+  const visible = framed
+    ? baseVisible && sidebarOpen && sidebarSettled && frame !== null
+    : baseVisible;
   const state: ChatListState = {
     key,
     visible,
+    ...(framed ? { frame } : {}),
     style: input.style,
     filters: input.filters,
+    ...(input.filterMenu ? { filterMenu: input.filterMenu } : {}),
+    ...(input.footerAction ? { footerAction: input.footerAction } : {}),
     sections: input.sections,
     loading: input.loading,
     background,
@@ -375,8 +636,14 @@ function useChatListSurface(input: {
 
   useEffect(() => {
     void locale;
+    // Wait until the wide sidebar pane has been measured so the list never
+    // installs full-screen over the adjacent conversation on frame 0.
+    if (framed && frame === null && !syncedOnce.current) {
+      return;
+    }
+    syncedOnce.current = true;
     void chatList.sync(JSON.parse(serialized) as ChatListState);
-  }, [chatList, serialized, locale]);
+  }, [chatList, serialized, locale, framed, frame]);
 
   useEffect(() => {
     let unsubscribe: (() => void) | null = null;
@@ -415,6 +682,7 @@ function readPageBackground(theme: string): string | undefined {
 function treeSectionState(
   section: TreeSection,
   agentsById: ReadonlyMap<string, AgentDto> | undefined,
+  selectedConversationId: string | null,
 ): ChatListSection {
   return {
     id: section.id,
@@ -432,7 +700,7 @@ function treeSectionState(
       menu: section.workspace !== null,
       actions: [],
     },
-    rows: section.lines.map(treeRowState),
+    rows: section.lines.map((line) => treeRowState(line, selectedConversationId)),
     placeholder:
       section.placeholder === "loading"
         ? { loading: true }
@@ -453,13 +721,16 @@ function emptyText(kind: TreeSection["kind"]): string {
   return t("chat.noChannels");
 }
 
-function treeRowState(line: TreeLine): ChatListRow {
+function treeRowState(line: TreeLine, selectedConversationId: string | null): ChatListRow {
   return {
     id: line.id,
     title: line.title,
     badge: badgeState(line.badge),
     muted: line.muted,
     pinned: false,
+    ...(selectedConversationId !== null && line.id === selectedConversationId
+      ? { selected: true }
+      : {}),
     ...(line.face.kind === "channel"
       ? { glyph: iconMarkup(line.face.visibility === "private" ? LockIcon : HashIcon) }
       : {
@@ -469,7 +740,7 @@ function treeRowState(line: TreeLine): ChatListRow {
   };
 }
 
-function recentRowState(row: RecentRow): ChatListRow {
+function recentRowState(row: RecentRow, selectedConversationId: string | null): ChatListRow {
   return {
     id: row.id,
     title: row.title,
@@ -481,6 +752,9 @@ function recentRowState(row: RecentRow): ChatListRow {
     badge: badgeState(row.badge),
     muted: row.kind === "channel" && row.muted,
     pinned: row.pinned,
+    ...(selectedConversationId !== null && row.id === selectedConversationId
+      ? { selected: true }
+      : {}),
     avatar:
       row.kind === "channel"
         ? { initial: channelInitial(row.title), tone: channelTone(row.id), shape: "rounded" }

@@ -85,6 +85,7 @@ function sections(input: {
   pairs?: DirectPairListItem[];
   expanded?: Record<string, boolean>;
   loading?: boolean;
+  selectedConversationId?: string | null;
 }) {
   const workspaces = input.workspaces ?? [team];
   return treeSectionsOf({
@@ -97,6 +98,7 @@ function sections(input: {
     channels: new Map(input.channels ? [[workspaces[0]!.id, input.channels]] : []),
     agentsById: undefined,
     expanded: (persistId, fallback) => input.expanded?.[persistId] ?? fallback,
+    selectedConversationId: input.selectedConversationId,
   });
 }
 
@@ -203,5 +205,28 @@ describe("tree sections", () => {
 
     expect(placeholder(true)).toBe("loading");
     expect(placeholder(false)).toBe("empty");
+  });
+
+  it("keeps the selected row revealed inside collapsed workspace and fixed sections", () => {
+    const result = sections({
+      channels: channelsInput([channel("a", 1), channel("b", 2)]),
+      pairs: [pair("dm-1"), pair("dm-2")],
+      expanded: { "ws.team": false, "direct-messages": false },
+      selectedConversationId: "b",
+    });
+
+    expect(result.find((s) => s.kind === "workspace")?.lines.map((line) => line.id)).toEqual(["b"]);
+    expect(result.find((s) => s.kind === "direct-messages")?.lines.map((line) => line.id)).toEqual(
+      [],
+    );
+
+    const dmResult = sections({
+      pairs: [pair("dm-1"), pair("dm-2")],
+      expanded: { "direct-messages": false },
+      selectedConversationId: "dm-2",
+    });
+    expect(
+      dmResult.find((s) => s.kind === "direct-messages")?.lines.map((line) => line.id),
+    ).toEqual(["dm-2"]);
   });
 });

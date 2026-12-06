@@ -620,4 +620,214 @@ final class PageAccessoryTests: XCTestCase {
       )
     }
   }
+
+  func testChatListFramedSidebarAndFoldTransition() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1024, height: 768))
+    let vc = UIViewController()
+    window.rootViewController = vc
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    let host = vc.view!
+    host.frame = window.bounds
+    host.layoutIfNeeded()
+
+    let list = ChatListView(key: "home::chat-list")
+    list.install(in: host, aboveView: nil)
+    list.setTopClearance(108)
+    list.setBottomClearance(83)
+
+    let framedJson = """
+    {
+      "key": "home::chat-list",
+      "visible": true,
+      "frame": { "left": 68, "top": 120, "width": 260, "height": 580 },
+      "style": "tree",
+      "filters": [],
+      "sections": [
+        {
+          "id": "entries",
+          "rows": [
+            {
+              "id": "entry:saved",
+              "title": "Saved",
+              "glyph": "bookmark",
+              "muted": false,
+              "pinned": false,
+              "selected": true,
+              "menu": false
+            }
+          ]
+        },
+        {
+          "id": "direct",
+          "rows": [
+            {
+              "id": "dm-1",
+              "title": "dot",
+              "muted": false,
+              "pinned": false
+            }
+          ]
+        }
+      ],
+      "loading": false,
+      "background": "#1a1d21",
+      "copy": {
+        "unread": "Unread",
+        "muted": "Muted",
+        "starred": "Starred",
+        "thread": "In a thread",
+        "loading": "Loading"
+      }
+    }
+    """
+    let framedState = try JSONDecoder().decode(ChatListState.self, from: Data(framedJson.utf8))
+    list.apply(framedState)
+    host.layoutIfNeeded()
+
+    XCTAssertFalse(list.fillsSlot)
+    XCTAssertTrue(list.clipsToBounds)
+    XCTAssertEqual(list.frame, CGRect(x: 68, y: 120, width: 260, height: 580))
+    XCTAssertEqual(list.collectionView.contentInset.bottom, 8)
+    XCTAssertNil(list.hitTest(CGPoint(x: 258, y: 200), with: nil))
+    XCTAssertNotNil(list.hitTest(CGPoint(x: 40, y: 200), with: nil))
+    XCTAssertNil(
+      list.collectionView(
+        list.collectionView,
+        contextMenuConfigurationForItemsAt: [IndexPath(item: 0, section: 0)],
+        point: .zero
+      )
+    )
+    XCTAssertNotNil(
+      list.collectionView(
+        list.collectionView,
+        contextMenuConfigurationForItemsAt: [IndexPath(item: 0, section: 1)],
+        point: .zero
+      )
+    )
+
+    // Filter menu alone reserves the framed filter strip height in iPad Recent mode.
+    let filterMenuJson = """
+    {
+      "key": "home::chat-list",
+      "visible": true,
+      "frame": { "left": 68, "top": 120, "width": 260, "height": 580 },
+      "style": "recent",
+      "filters": [],
+      "filterMenu": {
+        "label": "More",
+        "active": true,
+        "items": [
+          { "id": "entry:saved", "label": "Saved", "icon": "bookmark-filled", "selected": true, "count": "3" },
+          { "id": "entry:archived", "label": "Archived", "icon": "archive", "selected": false }
+        ]
+      },
+      "footerAction": { "id": "create-workspace", "label": "New project", "icon": "plus" },
+      "sections": [],
+      "loading": false,
+      "background": "#1a1d21",
+      "copy": {
+        "unread": "Unread",
+        "muted": "Muted",
+        "starred": "Starred",
+        "thread": "In a thread",
+        "loading": "Loading"
+      }
+    }
+    """
+    let filterMenuState = try JSONDecoder().decode(ChatListState.self, from: Data(filterMenuJson.utf8))
+    list.apply(filterMenuState)
+    host.layoutIfNeeded()
+    XCTAssertEqual(list.collectionView.contentInset.top, ChatListFiltersView.framedHeight)
+    XCTAssertEqual(list.collectionView.contentInset.bottom, ChatListFooterView.reservedBottom)
+
+    // Folding back to compact full-screen removes pane frame and restores fillsSlot + bar clearances.
+    let compactJson = """
+    {
+      "key": "home::chat-list",
+      "visible": true,
+      "style": "tree",
+      "filters": [],
+      "sections": [],
+      "loading": false,
+      "background": "#1a1d21",
+      "copy": {
+        "unread": "Unread",
+        "muted": "Muted",
+        "starred": "Starred",
+        "thread": "In a thread",
+        "loading": "Loading"
+      }
+    }
+    """
+    let compactState = try JSONDecoder().decode(ChatListState.self, from: Data(compactJson.utf8))
+    list.apply(compactState)
+    host.layoutIfNeeded()
+
+    XCTAssertTrue(list.fillsSlot)
+    XCTAssertFalse(list.clipsToBounds)
+    XCTAssertEqual(list.frame, host.bounds)
+    XCTAssertEqual(list.collectionView.contentInset.bottom, 99)
+    XCTAssertNotNil(list.hitTest(CGPoint(x: host.bounds.width - 2, y: 200), with: nil))
+  }
+
+  func testUnscopedFramedChatListSurvivesRegularChannelSwitchWithoutTeardown() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1024, height: 768))
+    let nav = SilverhandNavigationController(loadsWebContent: false)
+    window.rootViewController = nav
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    nav.view.layoutIfNeeded()
+
+    _ = nav.handleCommand(
+      .bootstrap(
+        session: "s1",
+        initialUrl: "/chat/w1/c1",
+        initialPageId: "p1",
+        tab: "chat",
+        showsTabBar: false,
+        compact: false,
+        leaveGuarded: false,
+        blocked: false,
+        modalVersion: 0,
+        dark: false
+      )
+    )
+
+    let framedJson = """
+    {
+      "key": "chat-list",
+      "visible": true,
+      "frame": { "left": 12, "top": 10, "width": 220, "height": 640 },
+      "style": "tree",
+      "filters": [],
+      "sections": [],
+      "loading": false,
+      "copy": {
+        "unread": "Unread",
+        "muted": "Muted",
+        "starred": "Starred",
+        "thread": "In a thread",
+        "loading": "Loading"
+      }
+    }
+    """
+    let state = try JSONDecoder().decode(ChatListState.self, from: Data(framedJson.utf8))
+    nav.applyChatList(state)
+    let firstList = try XCTUnwrap(nav.chatLists["chat-list"])
+    let firstSlot = try XCTUnwrap(nav.topSlot(in: 0))
+    XCTAssertTrue(firstList.superview === firstSlot.view)
+
+    // Switching channels in regular width replaces the active PageSlotController;
+    // the unscoped framed sidebar must reparent the exact same ChatListView into
+    // the new slot in place with its frame intact.
+    _ = nav.handleCommand(
+      .push(session: "s1", url: "/chat/w1/c2", showsTabBar: false)
+    )
+    let secondSlot = try XCTUnwrap(nav.topSlot(in: 0))
+    XCTAssertFalse(secondSlot === firstSlot)
+    XCTAssertTrue(nav.chatLists["chat-list"] === firstList)
+    XCTAssertTrue(firstList.superview === secondSlot.view)
+    XCTAssertEqual(firstList.frame, CGRect(x: 12, y: 10, width: 220, height: 640))
+  }
 }

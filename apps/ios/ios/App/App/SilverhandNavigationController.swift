@@ -752,10 +752,39 @@ final class SilverhandNavigationController:
         for (index, slot) in stackSlots.enumerated() {
           applySlotBars(slot, item: slot.navigationItem, stackIndex: index)
         }
+        let topSlot = stackSlots.last
+        let topHasBar: Bool
+        if titlebar.state != nil {
+          topHasBar = true
+        } else if let topSlot {
+          if topSlot.effectiveBarState(fallback: pageBar.state) != nil {
+            topHasBar = true
+          } else if model.compactLayout && !model.session.isEmpty && !topSlot.hasSyncedPageBar {
+            topHasBar = true
+          } else {
+            topHasBar = false
+          }
+        } else {
+          topHasBar = pageBar.state != nil
+        }
+        // Beside the vertical bar, UIKit projects `.verticalPreferred` bar items
+        // from the active child stack's navigation bar into the side bar.
+        let hideChildBar = !topHasBar || model.blocked
+        if childStack.isNavigationBarHidden != hideChildBar {
+          childStack.setNavigationBarHidden(hideChildBar, animated: false)
+        }
+        childStack.navigationBar.isHidden = hideChildBar
       }
       updateInteractivePopState()
       publishBarMetrics()
       return
+    }
+
+    if let childStack = childNavigationStack(at: selectedTabIndex) {
+      if !childStack.isNavigationBarHidden {
+        childStack.setNavigationBarHidden(true, animated: false)
+      }
+      childStack.navigationBar.isHidden = true
     }
 
     let rootSlot = childNavigationStack(at: selectedTabIndex)?.topViewController as? PageSlotController
@@ -891,7 +920,9 @@ final class SilverhandNavigationController:
     guard accessory.superview === slot.view, accessory.height > 0 else {
       return
     }
-    let top = currentNavigationBarBottom()
+    // Beside the vertical bar there is no horizontal navigation bar above the page;
+    // the accessory itself draws the title strip starting at `verticalBarTop`.
+    let top = verticalBarEdge != nil ? verticalBarTop : currentNavigationBarBottom()
     let sides = slot.view.safeAreaInsets
     let width = max(0, slot.view.bounds.width - sides.left - sides.right)
     accessory.frame = CGRect(x: sides.left, y: top, width: width, height: accessory.height)
@@ -912,7 +943,13 @@ final class SilverhandNavigationController:
   }
 
   private func topClearance(for slot: PageSlotController) -> CGFloat {
-    currentNavigationBarBottom() + slot.activeAccessoryHeight(fallback: pageBar)
+    let accessoryHeight = slot.activeAccessoryHeight(fallback: pageBar)
+    if verticalBarEdge != nil && titlebar.state == nil {
+      // `PageAccessory.height` already includes `PageAccessory.titleHeight` on Duo;
+      // adding it to `currentNavigationBarBottom()` would double-count 44pt.
+      return accessoryHeight > 0 ? verticalBarTop + accessoryHeight : currentNavigationBarBottom()
+    }
+    return currentNavigationBarBottom() + accessoryHeight
   }
 
   /// Distance from the bottom of `slot.view` to the top edge of the floating
@@ -1011,6 +1048,17 @@ final class SilverhandNavigationController:
       slot.view.insertSubview(standaloneContentView, at: 0)
     }
     contentHostSlot = slot
+    // Unscoped framed sidebars (`key = "chat-list"`) persist across wide-layout
+    // page switches so one ChatListView stays alive with its scroll offset and cells.
+    // Reparent them beside `WKWebView` into the newly active slot in the same frame.
+    for (key, list) in chatLists
+    where PageSlotKey.pageId(from: key) == nil && list.layoutFrame != nil {
+      if list.superview !== slot.view {
+        let anchorView =
+          slot.webSnapshotView ?? (contentHostSlot === slot ? activeContentView : nil)
+        list.install(in: slot.view, aboveView: anchorView)
+      }
+    }
     restackOverlays(in: slot)
   }
 
@@ -1600,6 +1648,10 @@ final class SilverhandNavigationController:
     chatLists[state.key] = list
 
     if let targetSlot = slotForOverlayKey(state.key) {
+      let bounds = slotContainerBounds(for: selectedTabIndex)
+      if targetSlot.view.bounds.width <= 0 && bounds.width > 0 && bounds.height > 0 {
+        targetSlot.view.frame = bounds
+      }
       let anchorView =
         targetSlot.webSnapshotView ?? (contentHostSlot === targetSlot ? activeContentView : nil)
       list.install(in: targetSlot.view, aboveView: anchorView)
@@ -1610,7 +1662,9 @@ final class SilverhandNavigationController:
 
     list.setBlocked(model.blocked)
     list.apply(state)
-    observeContentScroll()
+    if state.frame == nil {
+      observeContentScroll()
+    }
   }
 
   private func makeChatList(key: String) -> ChatListView {
