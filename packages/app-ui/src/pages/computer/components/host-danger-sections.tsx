@@ -6,6 +6,7 @@ import { AgentAvatar } from "@/components/agent-avatar";
 import { AVATAR_PX } from "@/components/avatar-scale";
 import { Button } from "@/components/ui/button";
 import { useCompactLayout } from "@/navigation/layout";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -150,46 +151,26 @@ export function RevokeComputerSection({ host }: { host: HostDto }): JSX.Element 
         {computerCopy().revokeComputer}
       </Button>
 
-      <Dialog
+      <ConfirmDialog
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
-          if (!next) setFailed(false);
+          if (!next) {
+            setFailed(false);
+          }
         }}
-      >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>{computerCopy().revokeConfirmTitle}</DialogTitle>
-            <DialogDescription asChild>
-              <ul className="mt-1 flex list-disc flex-col gap-1 pl-4">
-                {computerCopy().revokeConfirmFacts.map((fact) => (
-                  <li key={fact}>{fact}</li>
-                ))}
-              </ul>
-            </DialogDescription>
-          </DialogHeader>
-          {failed ? <p className="text-xs text-error">{computerCopy().revokeFailed}</p> : null}
-          <DialogFooter>
-            <Button variant="cancel" onClick={() => setOpen(false)} disabled={revoke.isPending}>
-              {computerCopy().cancel}
-            </Button>
-            <Button
-              variant="destructive"
-              className="gap-2"
-              onClick={() => void handleRevoke()}
-              disabled={revoke.isPending}
-              aria-label={`${computerCopy().revokeComputer}: ${label}`}
-            >
-              {revoke.isPending ? (
-                <SpinnerIcon className="size-3.5 animate-spin" />
-              ) : (
-                <ShieldOffIcon className="size-3.5" />
-              )}
-              {revoke.isPending ? computerCopy().revoking : computerCopy().revokeConfirm}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        title={computerCopy().revokeConfirmTitle}
+        bullets={computerCopy().revokeConfirmFacts}
+        confirmLabel={computerCopy().revokeConfirm}
+        pendingLabel={computerCopy().revoking}
+        cancelLabel={computerCopy().cancel}
+        variant="destructive"
+        confirmIcon={<ShieldOffIcon className="size-3.5" />}
+        confirmAriaLabel={`${computerCopy().revokeComputer}: ${label}`}
+        pending={revoke.isPending}
+        error={failed ? computerCopy().revokeFailed : null}
+        onConfirm={handleRevoke}
+      />
     </>
   );
 }

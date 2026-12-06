@@ -830,4 +830,88 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(firstList.superview === secondSlot.view)
     XCTAssertEqual(firstList.frame, CGRect(x: 12, y: 10, width: 220, height: 640))
   }
+
+  func testCreateSheetPresenterAndConfirmDialogPresentation() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+    let host = UIViewController()
+    host.overrideUserInterfaceStyle = .dark
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+
+    let projectJson = """
+    {
+      "kind": "new-project",
+      "title": "New Project",
+      "cancelLabel": "Cancel",
+      "submitLabel": "Create",
+      "submittingLabel": "Creating…",
+      "submitting": false,
+      "canSubmit": true,
+      "nameField": {
+        "label": "Name",
+        "placeholder": "my-frontend",
+        "value": "",
+        "checking": false
+      },
+      "members": {
+        "label": "Members",
+        "actionLabel": "Select members…",
+        "pickerTitle": "Members",
+        "searchPlaceholder": "Search members",
+        "emptyLabel": "No members",
+        "clearLabel": "Clear all",
+        "doneLabel": "Done",
+        "candidates": [
+          {
+            "id": "agent:a1",
+            "name": "dot",
+            "handle": "dot",
+            "group": "Agents",
+            "avatar": { "initial": "D" }
+          }
+        ],
+        "selectedIds": []
+      }
+    }
+    """
+    let projectState = try JSONDecoder().decode(CreateSheetState.self, from: Data(projectJson.utf8))
+    let presenter = CreateSheetPresenter()
+    XCTAssertTrue(presenter.show(projectState, from: host))
+    let presented = try XCTUnwrap(host.presentedViewController)
+    XCTAssertEqual(presented.overrideUserInterfaceStyle, .dark)
+    XCTAssertFalse(presented.isModalInPresentation)
+
+    // Updating state while submitting locks swipe dismissal in place without re-presenting.
+    let submittingState = try JSONDecoder().decode(
+      CreateSheetState.self,
+      from: Data(projectJson.replacingOccurrences(of: "\"submitting\": false", with: "\"submitting\": true").utf8)
+    )
+    XCTAssertTrue(presenter.show(submittingState, from: host))
+    XCTAssertTrue(host.presentedViewController === presented)
+    XCTAssertTrue(presented.isModalInPresentation)
+    presenter.hide()
+
+    // Confirm alert presents on a fresh host and carries the dark app theme + preferred action.
+    let alertWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+    let alertHost = UIViewController()
+    alertHost.overrideUserInterfaceStyle = .dark
+    alertWindow.rootViewController = alertHost
+    alertWindow.makeKeyAndVisible()
+    defer { alertWindow.isHidden = true }
+
+    SilverhandConfirmDialog.present(
+      from: alertHost,
+      title: "Leave project?",
+      message: "You leave this project.",
+      confirmLabel: "Leave project",
+      cancelLabel: "Cancel",
+      destructive: false
+    ) { _ in }
+    let alert = try XCTUnwrap(alertHost.presentedViewController as? UIAlertController)
+    XCTAssertEqual(alert.overrideUserInterfaceStyle, .dark)
+    XCTAssertEqual(alert.actions.count, 2)
+    XCTAssertEqual(alert.preferredAction?.title, "Leave project")
+    alert.dismiss(animated: false)
+  }
 }

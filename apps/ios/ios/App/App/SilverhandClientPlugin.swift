@@ -13,7 +13,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "upload",
     "openSocket", "sendSocket", "closeSocket", "openExternal", "appVersion",
     "navigationCommand", "navigationDidCommitPage", "navigationReset",
-    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "chatListSync", "chatListRemove", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "contextMenuAvailable", "contextMenuShow",
+    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "chatListSync", "chatListRemove", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "confirmDialogShow", "createSheetShow", "createSheetHide", "contextMenuAvailable", "contextMenuShow",
   ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
   @MainActor private var session: ClientSession?
@@ -183,6 +183,72 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         self.filterSheet.hide()
+        call.resolve()
+      }
+    }
+  }
+
+  @objc func confirmDialogShow(_ call: CAPPluginCall) {
+    guard let title = call.getString("title"),
+      let confirmLabel = call.getString("confirmLabel"),
+      let cancelLabel = call.getString("cancelLabel")
+    else {
+      call.reject("Missing confirm dialog fields")
+      return
+    }
+    let message = call.getString("message")
+    let destructive = call.getBool("destructive") ?? false
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        guard let host = self.bridge?.viewController, host.view.window != nil else {
+          call.resolve(["confirmed": false])
+          return
+        }
+        SilverhandConfirmDialog.present(
+          from: host,
+          title: title,
+          message: message,
+          confirmLabel: confirmLabel,
+          cancelLabel: cancelLabel,
+          destructive: destructive
+        ) { confirmed in
+          call.resolve(["confirmed": confirmed])
+        }
+      }
+    }
+  }
+
+  @MainActor private lazy var createSheet: CreateSheetPresenter = {
+    let presenter = CreateSheetPresenter()
+    presenter.onEvent = { [weak self] event in self?.notifyListeners("createSheet", data: event) }
+    return presenter
+  }()
+
+  @objc func createSheetShow(_ call: CAPPluginCall) {
+    guard let json = call.getString("json"),
+      let data = json.data(using: .utf8),
+      let state = try? JSONDecoder().decode(CreateSheetState.self, from: data)
+    else {
+      call.reject("Invalid create sheet state")
+      return
+    }
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        guard let host = self.bridge?.viewController, host.view.window != nil,
+          self.createSheet.show(state, from: host)
+        else {
+          call.reject("Unable to present create sheet")
+          return
+        }
+        call.resolve()
+      }
+    }
+  }
+
+  @objc func createSheetHide(_ call: CAPPluginCall) {
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.createSheet.hide()
         call.resolve()
       }
     }

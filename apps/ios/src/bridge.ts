@@ -24,6 +24,8 @@ import type {
   AuthScreenState,
   FilterSheetEvent,
   FilterSheetState,
+  ConfirmDialogOptions,
+  CreateSheetEvent,
   BackendProxyRequest,
   BackendProxyResponse,
   ClientAuthResult,
@@ -158,6 +160,9 @@ export interface NativeBridge {
   /** The filter sheet; a newer state updates the one showing. */
   filterSheetShow(input: { state: FilterSheetState }): Promise<void>;
   filterSheetHide(): Promise<void>;
+  confirmDialogShow(input: ConfirmDialogOptions): Promise<{ confirmed: boolean }>;
+  createSheetShow(input: { json: string }): Promise<void>;
+  createSheetHide(): Promise<void>;
   openExternal(input: { url: string }): Promise<void>;
   appVersion(): Promise<{ version: string }>;
   addListener(
@@ -206,6 +211,10 @@ export interface NativeBridge {
   addListener(
     event: "filterSheet",
     handler: (event: FilterSheetEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: "createSheet",
+    handler: (event: CreateSheetEvent) => void,
   ): Promise<PluginListenerHandle>;
   addListener(
     event: "fold",

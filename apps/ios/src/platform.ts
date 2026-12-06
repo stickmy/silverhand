@@ -21,6 +21,8 @@ import { createIOSSelectionBar } from "./selection-bar";
 import { createIOSFiles, encodeBytes } from "./files";
 import { createIOSAuthScreen } from "./auth-screen";
 import { createIOSFilterSheet } from "./filter-sheet";
+import { createIOSConfirmDialog } from "./confirm-dialog";
+import { createIOSCreateSheet } from "./create-sheet";
 import { createIOSAvatarMaker } from "./avatar-maker";
 import { createIOSContextMenu } from "./context-menu";
 
@@ -79,6 +81,8 @@ export function createIOSPlatform(
     avatarMaker: createIOSAvatarMaker(bridge),
     authScreen: createIOSAuthScreen(bridge),
     filterSheet: createIOSFilterSheet(bridge),
+    confirmDialog: createIOSConfirmDialog(bridge),
+    createSheet: createIOSCreateSheet(bridge),
     contextMenu: contextMenu ? createIOSContextMenu(bridge) : undefined,
     client: {
       getConnectionPolicy: async () => ({ allow_insecure_remote: false }),

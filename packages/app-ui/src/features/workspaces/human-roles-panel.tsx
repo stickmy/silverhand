@@ -9,15 +9,7 @@ import { AVATAR_PX } from "@/components/avatar-scale";
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
 import { cn } from "@/lib/cn";
 import { useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useUpdateWorkspaceHumanMemberRole, useWorkspaceMemberLists } from "./hooks";
 import { useTransferWorkspaceOwnership } from "./member-mutations";
 import { t } from "@/lib/i18n";
@@ -186,30 +178,29 @@ function TransferOwnershipDialog({
   pending: boolean;
   onCancel: () => void;
   onConfirm: (member: WorkspaceHumanMemberDto) => void;
-}): JSX.Element {
+}): JSX.Element | null {
   const name = target ? target.display_name || target.name : "";
+
   return (
-    <Dialog
+    <ConfirmDialog
       open={target !== null}
-      onOpenChange={(next) => (!next && !pending ? onCancel() : undefined)}
-    >
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t("workspaces.transferTitle", { name })}</DialogTitle>
-        </DialogHeader>
-        <DialogDescription className="text-sm leading-relaxed text-text-muted">
-          {t("workspaces.transferDetail", { name })}
-        </DialogDescription>
-        <DialogFooter>
-          <Button variant="cancel" onClick={onCancel} disabled={pending}>
-            {t("common.cancel")}
-          </Button>
-          <Button variant="primary" onClick={() => target && onConfirm(target)} disabled={pending}>
-            {pending ? t("workspaces.transferring") : t("workspaces.transferOwnership")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      onOpenChange={(next) => {
+        if (!next) {
+          onCancel();
+        }
+      }}
+      title={t("workspaces.transferTitle", { name })}
+      description={t("workspaces.transferDetail", { name })}
+      confirmLabel={t("workspaces.transferOwnership")}
+      pendingLabel={t("workspaces.transferring")}
+      variant="primary"
+      pending={pending}
+      onConfirm={() => {
+        if (target) {
+          onConfirm(target);
+        }
+      }}
+    />
   );
 }
 

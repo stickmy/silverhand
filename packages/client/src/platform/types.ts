@@ -247,6 +247,92 @@ export interface FilterSheetCapability {
   subscribe(handler: (event: FilterSheetEvent) => void): Promise<() => void>;
 }
 
+/** A native modal confirmation alert (`UIAlertController` on iOS). */
+export interface ConfirmDialogOptions {
+  title: string;
+  message?: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  destructive?: boolean;
+}
+export interface ConfirmDialogCapability {
+  /** Resolves true when confirmed, false when cancelled or dismissed. */
+  show(options: ConfirmDialogOptions): Promise<boolean>;
+}
+
+/** One selectable participant inside a native create sheet's member picker. */
+export interface CreateSheetMember {
+  /** Stable prefixed id (`agent:<id>` / `human:<id>`). */
+  id: string;
+  name: string;
+  handle: string;
+  /** Section heading (e.g. "Agents" / "Humans"), ordered by first appearance. */
+  group: string;
+  avatar?: {
+    image?: string;
+    initial: string;
+  };
+}
+
+export interface CreateSheetVisibilityOption {
+  id: string;
+  label: string;
+  /** Semantic glyph identifier in `Assets.xcassets/Glyphs`. */
+  icon: string;
+}
+
+/** Native SwiftUI form sheet for creating a project or channel. The web page
+ *  owns validation, member pools, API calls and copy; native keeps local text
+ *  editing responsive and reports changes / submit / dismiss back as events. */
+export interface CreateSheetState {
+  kind: "new-project" | "new-channel";
+  title: string;
+  subtitle?: string;
+  cancelLabel: string;
+  submitLabel: string;
+  submittingLabel: string;
+  submitting: boolean;
+  canSubmit: boolean;
+  nameField: {
+    label: string;
+    placeholder: string;
+    value: string;
+    checking?: boolean;
+    hint?: { text: string; tone: "muted" | "error" | "ok" };
+  };
+  visibility?: {
+    label: string;
+    selected: string;
+    options: CreateSheetVisibilityOption[];
+  };
+  members?: {
+    label: string;
+    actionLabel: string;
+    pickerTitle: string;
+    searchPlaceholder: string;
+    emptyLabel: string;
+    clearLabel: string;
+    doneLabel: string;
+    candidates: CreateSheetMember[];
+    selectedIds: string[];
+  };
+  error?: string;
+}
+
+export type CreateSheetEvent =
+  | { kind: "nameChange"; value: string }
+  | { kind: "nameBlur" }
+  | { kind: "visibilityChange"; id: string }
+  | { kind: "membersChange"; ids: string[] }
+  | { kind: "submit"; name: string }
+  | { kind: "dismiss" };
+
+export interface CreateSheetCapability {
+  show(state: CreateSheetState): Promise<void>;
+  hide(): Promise<void>;
+  subscribe(handler: (event: CreateSheetEvent) => void): Promise<() => void>;
+}
+
 /** The phone's signed-out screen, drawn natively: a welcome scene with the
  *  login, signup, password recovery and server address forms in sheets. The
  *  page keeps the session calls, validation and every string, and declares the
@@ -399,6 +485,8 @@ export interface ClientPlatform {
   contextMenu?: ContextMenuCapability;
   authScreen?: AuthScreenCapability;
   filterSheet?: FilterSheetCapability;
+  confirmDialog?: ConfirmDialogCapability;
+  createSheet?: CreateSheetCapability;
   /** The system menu bar item lists conversations with unread messages. */
   menuBar?: MenuBarCapability;
   /** Present only where the app can update itself. */

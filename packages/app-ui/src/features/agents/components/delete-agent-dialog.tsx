@@ -1,13 +1,6 @@
+import { useEffect, useRef, type JSX } from "react";
 import type { AgentDto } from "@silverhand/shared";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { friendlyDeleteAgentError } from "../model/delete-agent-error";
 import { useDeleteAgent } from "../hooks/hooks";
 import { t } from "@/lib/i18n";
@@ -24,8 +17,16 @@ export function DeleteAgentDialog({
   onOpenChange,
   agent,
   onDeleted,
-}: DeleteAgentDialogProps): JSX.Element {
+}: DeleteAgentDialogProps): JSX.Element | null {
   const del = useDeleteAgent();
+  const resetRef = useRef(del.reset);
+  resetRef.current = del.reset;
+
+  useEffect(() => {
+    if (open) {
+      resetRef.current();
+    }
+  }, [open]);
 
   const onConfirm = async () => {
     try {
@@ -33,36 +34,22 @@ export function DeleteAgentDialog({
       onOpenChange(false);
       onDeleted();
     } catch {
-      // useDeleteAgent surfaces the error via mutation state below.
+      // useDeleteAgent surfaces the error via `del.error` below.
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t("agents.deleteAgentTitle", { name: agent.name })}</DialogTitle>
-          <DialogDescription>{t("agents.deleteAgentDetail")}</DialogDescription>
-        </DialogHeader>
-
-        {del.isError ? (
-          <div className="text-xs text-error">{friendlyDeleteAgentError(del.error)}</div>
-        ) : null}
-
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="cancel"
-            onClick={() => onOpenChange(false)}
-            disabled={del.isPending}
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button type="button" variant="destructive" onClick={onConfirm} disabled={del.isPending}>
-            {del.isPending ? t("agents.deleting") : t("agents.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("agents.deleteAgentTitle", { name: agent.name })}
+      description={t("agents.deleteAgentDetail")}
+      confirmLabel={t("agents.delete")}
+      pendingLabel={t("agents.deleting")}
+      variant="destructive"
+      pending={del.isPending}
+      error={del.isError ? friendlyDeleteAgentError(del.error) : null}
+      onConfirm={onConfirm}
+    />
   );
 }

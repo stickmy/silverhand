@@ -1,13 +1,6 @@
 import * as Popover from "@radix-ui/react-popover";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  ClearIcon,
-  PlayIcon,
-  PowerIcon,
-  RefreshIcon,
-  RemoveMemberIcon,
-  WarningIcon,
-} from "@/icons";
+import { ClearIcon, PlayIcon, PowerIcon, RefreshIcon, RemoveMemberIcon } from "@/icons";
 import type { AgentDto } from "@silverhand/shared";
 import { useDirectPairs } from "@/features/direct-pairs/hooks";
 import {
@@ -46,15 +39,7 @@ import {
 import { useWorkspaceMemberLists } from "@/features/workspaces/hooks";
 import { useAgentAvatarObjectUrl } from "@/features/agents/hooks/avatar-hooks";
 import { isBackendUnreachable, isUpdateRequired, useViewerUser } from "@/features/session/hooks";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AgentAvatar } from "../../../components/agent-avatar";
 import { AVATAR_PX } from "../../../components/avatar-scale";
 import { t } from "@/lib/i18n";
@@ -443,6 +428,16 @@ function AgentManagementActions({
   const { data: memberLists } = useWorkspaceMemberLists(conversation.ref?.workspace_id ?? null);
   const [clearOpen, setClearOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
+  const agentLabel = `@${agent.name}`;
+  const setClearDialogOpen = (open: boolean): void => {
+    setClearOpen(open);
+    onDialogOpenChange(open);
+  };
+  const setRemoveDialogOpen = (open: boolean): void => {
+    setRemoveOpen(open);
+    onDialogOpenChange(open);
+  };
+
   const row = conversationAgents.find((s) => s.agent_id === agent.id);
   // The same projection the presence line reads, so "which row serves this agent
   // here" is decided once for this whole card (#task:2123). This is the CONTROL
@@ -466,15 +461,6 @@ function AgentManagementActions({
   if (!canManageRuntime && !canRemove) return null;
 
   const pending = start.isPending || stop.isPending || clearSession.isPending;
-  const agentLabel = `@${agent.name}`;
-  const setClearDialogOpen = (open: boolean): void => {
-    setClearOpen(open);
-    onDialogOpenChange(open);
-  };
-  const setRemoveDialogOpen = (open: boolean): void => {
-    setRemoveOpen(open);
-    onDialogOpenChange(open);
-  };
   const restart = async (): Promise<void> => {
     if (pending) return;
     await stop.mutateAsync({ agentId: agent.id });
@@ -565,66 +551,30 @@ function AgentManagementActions({
           </button>
         ) : null}
       </div>
-      <Dialog open={clearOpen} onOpenChange={setClearDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-error">
-              <WarningIcon className="size-4" />
-              {t("agents.clearSessionFor", { agent: agentLabel })}
-            </DialogTitle>
-            <DialogDescription>{t("agents.aNewSessionBegins")}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="cancel"
-              onClick={() => setClearDialogOpen(false)}
-              disabled={clearSession.isPending}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={clear}
-              disabled={clearSession.isPending}
-            >
-              {clearSession.isPending ? t("agents.clearing") : t("agents.clearSession")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={removeOpen} onOpenChange={setRemoveDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-error">
-              <WarningIcon className="size-4" />
-              {t("agents.removeFromChannel", { agent: agentLabel })}
-            </DialogTitle>
-            <DialogDescription>
-              {t("agents.removeFromChannelDetail", { agent: agentLabel })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="cancel"
-              onClick={() => setRemoveDialogOpen(false)}
-              disabled={removeFromChannel.isPending}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={remove}
-              disabled={removeFromChannel.isPending}
-            >
-              {removeFromChannel.isPending ? t("agents.removing") : t("agents.remove")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={clearOpen}
+        onOpenChange={setClearDialogOpen}
+        title={t("agents.clearSessionFor", { agent: agentLabel })}
+        description={t("agents.aNewSessionBegins")}
+        warningTitle
+        confirmLabel={t("agents.clearSession")}
+        pendingLabel={t("agents.clearing")}
+        variant="destructive"
+        pending={clearSession.isPending}
+        onConfirm={clear}
+      />
+      <ConfirmDialog
+        open={removeOpen}
+        onOpenChange={setRemoveDialogOpen}
+        title={t("agents.removeFromChannel", { agent: agentLabel })}
+        description={t("agents.removeFromChannelDetail", { agent: agentLabel })}
+        warningTitle
+        confirmLabel={t("agents.remove")}
+        pendingLabel={t("agents.removing")}
+        variant="destructive"
+        pending={removeFromChannel.isPending}
+        onConfirm={remove}
+      />
     </>
   );
 }
@@ -704,29 +654,21 @@ function DirectAgentRuntimeActions({
           <ClearIcon className="size-3.5" />
         </button>
       </div>
-      <Dialog open={clearOpen} onOpenChange={setClearDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("agents.clearSessionFor", { agent: `@${agent.name}` })}</DialogTitle>
-            <DialogDescription>{t("agents.clearSessionDetail")}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="cancel" onClick={() => setClearDialogOpen(false)} disabled={pending}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={disabled}
-              onClick={() => {
-                if (disabled) return;
-                clearSession.mutate(agent.id, { onSuccess: () => setClearDialogOpen(false) });
-              }}
-            >
-              {clearSession.isPending ? t("agents.clearing") : t("agents.clearSession")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={clearOpen}
+        onOpenChange={setClearDialogOpen}
+        title={t("agents.clearSessionFor", { agent: `@${agent.name}` })}
+        description={t("agents.clearSessionDetail")}
+        confirmLabel={t("agents.clearSession")}
+        pendingLabel={t("agents.clearing")}
+        variant="destructive"
+        pending={pending}
+        confirmDisabled={disabled}
+        onConfirm={() => {
+          if (disabled) return;
+          clearSession.mutate(agent.id, { onSuccess: () => setClearDialogOpen(false) });
+        }}
+      />
     </>
   );
 }
