@@ -11,6 +11,7 @@ import type {
   MessageStreamAck,
   MessageStreamLayout,
   MessageStreamLayoutAck,
+  ChatListEvent,
   ContextMenu,
   ContextMenuChoice,
   TitlebarEvent,
@@ -74,6 +75,9 @@ export interface NativeBridge {
   messageStreamSync(input: { json: string }): Promise<MessageStreamAck>;
   /** Removes the native message stream for pane `key`. */
   messageStreamRemove(input: { key?: string }): Promise<void>;
+  /** The compact Chats list for page overlay `key`, sent whole as JSON. */
+  chatListSync(input: { json: string }): Promise<void>;
+  chatListRemove(input: { key: string }): Promise<void>;
   /** Shows a read-only selectable native text sheet for partial text selection. */
   messageStreamSelectText(input: {
     text: string;
@@ -181,6 +185,10 @@ export interface NativeBridge {
   addListener(
     event: "messageStream",
     handler: (event: MessageStreamEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: "chatList",
+    handler: (event: ChatListEvent) => void,
   ): Promise<PluginListenerHandle>;
   addListener(
     event: "selectionBar",

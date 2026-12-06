@@ -16,6 +16,7 @@ import { createIOSBanner } from "./banner";
 import { createIOSToast } from "./toast";
 import { createIOSComposer } from "./composer";
 import { createIOSMessageStream } from "./message-stream";
+import { createIOSChatList } from "./chat-list";
 import { createIOSSelectionBar } from "./selection-bar";
 import { createIOSFiles, encodeBytes } from "./files";
 import { createIOSAuthScreen } from "./auth-screen";
@@ -71,6 +72,7 @@ export function createIOSPlatform(
     pageBar: createIOSPageBar(bridge),
     composer: createIOSComposer(bridge),
     messageStream: createIOSMessageStream(bridge),
+    chatList: createIOSChatList(bridge),
     selectionBar: createIOSSelectionBar(bridge),
     banner: createIOSBanner(bridge),
     toast: createIOSToast(bridge),

@@ -60,6 +60,7 @@ export const chat = {
   newChannel: "New channel",
   you: "You",
   private: "Private",
+  directMessagesTitle: "Direct messages",
   starred2: "Starred",
   inAThread: "In a thread",
   loadingChannels: "Loading channels",

@@ -650,6 +650,17 @@ export function useChannelsAcrossWorkspaces(workspaceIds: readonly string[]) {
   });
 }
 
+/** {@link useChannelsAcrossWorkspaces} with each list's viewer sort state, for
+ *  a surface that orders every project's channels at once. */
+export function useChannelPayloadsAcrossWorkspaces(workspaceIds: readonly string[]) {
+  return useQueries({
+    queries: workspaceIds.map((id) => ({
+      queryKey: channelsKey(id),
+      queryFn: () => fetchWorkspaceChannels(id),
+    })),
+  });
+}
+
 /** Archived twin of {@link useChannelsAcrossWorkspaces}, index-aligned with
  *  `workspaceIds` the same way and sharing `archivedChannelsKey` with
  *  `useArchivedChannelsForWorkspace`.

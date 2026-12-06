@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronRightIcon } from "@/icons";
+import { CheckIcon, ChevronRightIcon } from "@/icons";
 import { cn } from "@/lib/cn";
 import { useStreamCover } from "@/lib/stream-cover-scope";
+import type { MenuSections } from "./menu-model";
 
 const MENU_CONTENT_CLASS =
   "z-[var(--z-popover)] min-w-[180px] rounded-md border border-border bg-bg-floating p-1 text-xs text-text-primary shadow-popover outline-none";
@@ -210,6 +211,44 @@ export function AppContextMenuSub({
         </ContextMenu.SubContent>
       </ContextMenu.Portal>
     </ContextMenu.Sub>
+  );
+}
+
+/** Menu entries as context-menu items: groups divided by separators, a
+ *  submenu for an entry that has one, a check on the chosen one. */
+export function AppContextMenuEntries({ sections }: { sections: MenuSections }): JSX.Element {
+  const shown = sections.filter((section) => section.length > 0);
+
+  return (
+    <>
+      {shown.map((section, index) => (
+        <Fragment key={section[0]!.id}>
+          {index > 0 ? <AppContextMenuSeparator /> : null}
+          {section.map((entry) => {
+            const icon = entry.Icon ? <entry.Icon className="size-3.5" /> : null;
+            if (entry.submenu) {
+              return (
+                <AppContextMenuSub key={entry.id} icon={icon} label={entry.label}>
+                  <AppContextMenuEntries sections={entry.submenu} />
+                </AppContextMenuSub>
+              );
+            }
+
+            return (
+              <AppContextMenuItem
+                key={entry.id}
+                icon={icon}
+                trailing={entry.checked ? <CheckIcon className="size-3.5" /> : undefined}
+                disabled={entry.disabled}
+                onSelect={entry.run}
+              >
+                {entry.label}
+              </AppContextMenuItem>
+            );
+          })}
+        </Fragment>
+      ))}
+    </>
   );
 }
 

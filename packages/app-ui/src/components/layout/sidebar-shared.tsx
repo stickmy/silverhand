@@ -37,7 +37,7 @@ export async function copyConversationName(name: string): Promise<void> {
 
 const SECTION_KEY_PREFIX = "silverhand:layout.sidebar-section.";
 
-function readExpanded(persistId: string, fallback: boolean): boolean {
+export function readSidebarSectionExpanded(persistId: string, fallback: boolean): boolean {
   try {
     const raw = localStorage.getItem(SECTION_KEY_PREFIX + persistId);
     if (raw === "1") return true;
@@ -48,7 +48,7 @@ function readExpanded(persistId: string, fallback: boolean): boolean {
   }
 }
 
-function persistExpanded(persistId: string, value: boolean): void {
+export function writeSidebarSectionExpanded(persistId: string, value: boolean): void {
   try {
     localStorage.setItem(SECTION_KEY_PREFIX + persistId, value ? "1" : "0");
   } catch {
@@ -61,12 +61,14 @@ export function useSidebarSectionExpanded(
   defaultExpanded: boolean,
 ): [boolean, () => void] {
   const [expanded, setExpanded] = useState(() =>
-    persistId === undefined ? defaultExpanded : readExpanded(persistId, defaultExpanded),
+    persistId === undefined
+      ? defaultExpanded
+      : readSidebarSectionExpanded(persistId, defaultExpanded),
   );
   const toggle = useCallback(() => {
     setExpanded((prev) => {
       const next = !prev;
-      if (persistId !== undefined) persistExpanded(persistId, next);
+      if (persistId !== undefined) writeSidebarSectionExpanded(persistId, next);
       return next;
     });
   }, [persistId]);

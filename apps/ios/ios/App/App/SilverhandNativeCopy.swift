@@ -32,11 +32,18 @@ enum NativeCopy {
   static var random: String { pick("Random", "随机") }
   static var reset: String { pick("Reset", "重置") }
   static var cancel: String { pick("Cancel", "取消") }
+  static var back: String { pick("Back", "返回") }
   static var close: String { pick("Close", "关闭") }
   static var share: String { pick("Share", "分享") }
   static var collapse: String { pick("Collapse", "收起") }
   static var use: String { pick("Use", "使用") }
   static var none: String { pick("None", "无") }
+  static var saved: String { pick("Saved", "已收藏") }
+  static var archived: String { pick("Archived", "已归档") }
+  static var search: String { pick("Search", "搜索") }
+  static var members: String { pick("Members", "成员") }
+  static var computers: String { pick("Computers", "电脑") }
+  static var settings: String { pick("Settings", "设置") }
 
   static func taskStatus(_ status: String) -> String {
     switch status {

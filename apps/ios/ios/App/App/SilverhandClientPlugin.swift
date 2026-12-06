@@ -13,7 +13,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "upload",
     "openSocket", "sendSocket", "closeSocket", "openExternal", "appVersion",
     "navigationCommand", "navigationDidCommitPage", "navigationReset",
-    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "contextMenuAvailable", "contextMenuShow",
+    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "chatListSync", "chatListRemove", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "contextMenuAvailable", "contextMenuShow",
   ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
   @MainActor private var session: ClientSession?
@@ -102,13 +102,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let item = value as? JSObject, let emoji = item["emoji"] as? String else { return nil }
         return (emoji, item["label"] as? String ?? emoji)
       },
-      sections: (menu["sections"] as? JSArray ?? []).map { section in
-        (section as? JSArray ?? []).compactMap { value in
-          guard let item = value as? JSObject, let id = item["id"] as? String else { return nil }
-          return ContextMenuItem(
-            id: id, label: item["label"] as? String ?? "", icon: item["icon"] as? String ?? "")
-        }
-      })
+      sections: ContextMenuItem.sections(menu["sections"]))
     Task { @MainActor in
       guard let web = self.bridge?.webView else {
         call.reject("Unable to present the menu")
@@ -339,6 +333,9 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     host.onMessageStreamEvent = { [weak self] event in
       self?.notifyListeners("messageStream", data: event)
     }
+    host.onChatListEvent = { [weak self] event in
+      self?.notifyListeners("chatList", data: event)
+    }
     host.onPageBarEvent = { [weak self] event in
       self?.notifyListeners("pageBar", data: event)
     }
@@ -404,6 +401,42 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         self.navigationHost?.removeMessageStream(key: key)
+        call.resolve()
+      }
+    }
+  }
+
+  @objc public func chatListSync(_ call: CAPPluginCall) {
+    guard let json = call.getString("json"),
+      let state = try? JSONDecoder().decode(ChatListState.self, from: Data(json.utf8))
+    else {
+      call.reject("Invalid chat list state")
+      return
+    }
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        guard let host = self.navigationHost else {
+          call.reject("Navigation host is unavailable")
+          return
+        }
+        self.bindNavigationEvents(to: host)
+        if SilverhandMediaCache.shared.download == nil {
+          SilverhandMediaCache.shared.download = { [weak self] path in
+            guard let self else { throw URLError(.cancelled) }
+            return try await self.client().download(path: path)
+          }
+        }
+        host.applyChatList(state)
+        call.resolve()
+      }
+    }
+  }
+
+  @objc public func chatListRemove(_ call: CAPPluginCall) {
+    let key = call.getString("key")
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.removeChatList(key: key)
         call.resolve()
       }
     }

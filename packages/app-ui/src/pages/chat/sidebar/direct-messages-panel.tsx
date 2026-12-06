@@ -1,32 +1,30 @@
 import { SidebarRowsSkeleton } from "@/components/layout/sidebar-skeleton";
 import { SidebarReveal, SidebarRevealRow } from "@/components/layout/sidebar-reveal";
 import { useMemo } from "react";
-import type { DirectPairCounterpart } from "@silverhand/shared";
-import { DirectMessageIcon, StarIcon } from "@/icons";
-import { AppContextMenuItem } from "@/components/menus/app-context-menu";
-import { SidebarConversationRow, type SidebarConversation } from "./sidebar-conversation";
+import { DirectMessageIcon, StarFilledIcon, StarIcon } from "@/icons";
+import { AppContextMenuEntries } from "@/components/menus/app-context-menu";
+import type { MenuSections } from "@/components/menus/menu-model";
 import {
-  starredConversationIds,
-  useFavoritesList,
-  useStarDirectPair,
-} from "@/features/workspaces/favorites";
+  lineConversation,
+  SidebarConversationRow,
+  type AvatarUrls,
+  type SidebarConversation,
+} from "./sidebar-conversation";
+import { useFavoritesList, useStarDirectPair } from "@/features/workspaces/favorites";
 import type { DirectMessageTarget } from "@/features/direct-pairs/target";
 import { useDraftCounterpart } from "@/features/direct-pairs/use-draft-counterpart";
 import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
-import {
-  AuthorAvatarView,
-  DeletedActorMarker,
-} from "@/features/messages/components/author-avatar-view";
 import { useDirectPairsList } from "@/features/direct-pairs/hooks";
-import {
-  collectCounterpartAvatarSources,
-  presentCounterpart,
-} from "@/features/direct-pairs/counterpart-presentation";
+import { collectCounterpartAvatarSources } from "@/features/direct-pairs/counterpart-presentation";
 import { mergeDirectLineRows, type DirectLineRow } from "@/features/direct-pairs/direct-line-rows";
-import { directRowBadge } from "@/features/attention/row-badges";
-import { collapsedRevealRows } from "../../../features/workspaces/home-grouping";
 import { SidebarSection, SidebarEmptyRow } from "../../../components/layout/sidebar-shared";
+import {
+  directLineRowLine,
+  revealedLines,
+  unstarredPairs,
+  type TreeLine,
+} from "../model/tree-sections";
 import { t } from "@/lib/i18n";
 
 export function DirectMessagesGroup(props: {
@@ -43,10 +41,10 @@ export function DirectMessagesGroup(props: {
   const pairsQuery = useDirectPairsList();
   const favorites = useFavoritesList();
   // A starred pair moves to STARRED, like a starred channel leaves its parent.
-  const pairs = useMemo(() => {
-    const starred = starredConversationIds(favorites.data);
-    return (pairsQuery.data?.direct_pairs ?? []).filter((p) => !starred.has(p.conversation_id));
-  }, [pairsQuery.data, favorites.data]);
+  const pairs = useMemo(
+    () => unstarredPairs(pairsQuery.data?.direct_pairs ?? [], favorites.data),
+    [pairsQuery.data, favorites.data],
+  );
   const target = props.draftTarget ?? null;
   const { counterpart } = useDraftCounterpart(target);
   const draft = useMemo(
@@ -73,26 +71,19 @@ export function DirectMessagesGroup(props: {
   const humanAvatarUrls = useUserAvatarObjectUrls(users);
 
   const urls = { agentAvatarUrls, humanAvatarUrls };
-  const conversationOf = (row: DirectLineRow): SidebarConversation =>
+  const conversationOf = (row: DirectLineRow, line: TreeLine): SidebarConversation =>
     row.kind === "pair"
-      ? directConversation(row.conversationId, row, urls, false, () =>
-          props.onSelectDirectPair(row.conversationId),
-        )
+      ? directConversation(line, urls, false, () => props.onSelectDirectPair(row.conversationId))
       : {
           // A draft is not a conversation yet: it lists itself without a menu.
-          ...directConversation(row.key, row, urls, false, () =>
-            props.onSelectDirectDraft?.(row.target),
-          ),
+          ...directConversation(line, urls, false, () => props.onSelectDirectDraft?.(row.target)),
           openable: false,
         };
-  const line = (row: DirectLineRow): JSX.Element => (
-    <SidebarConversationRow conversation={conversationOf(row)} selected={row.selected} />
+  const lines = rows.map((row) => ({ row, line: directLineRowLine(row) }));
+  const lineOf = ({ row, line }: (typeof lines)[number]): JSX.Element => (
+    <SidebarConversationRow conversation={conversationOf(row, line)} selected={row.selected} />
   );
-  const revealed = collapsedRevealRows(rows, {
-    pokeUnread: true,
-    isSelected: (row) => row.selected,
-    isLoud: (row) => directRowBadge(row.unread)?.tier === "loud",
-  });
+  const revealed = revealedLines(lines, true, ({ row }) => row.selected);
 
   return (
     <SidebarSection
@@ -107,8 +98,8 @@ export function DirectMessagesGroup(props: {
       persistId="direct-messages"
       collapsedContent={
         <SidebarReveal>
-          {revealed.map((row) => (
-            <SidebarRevealRow key={row.key}>{line(row)}</SidebarRevealRow>
+          {revealed.map((entry) => (
+            <SidebarRevealRow key={entry.row.key}>{lineOf(entry)}</SidebarRevealRow>
           ))}
         </SidebarReveal>
       }
@@ -122,54 +113,43 @@ export function DirectMessagesGroup(props: {
           <SidebarEmptyRow>{t("chat.noDirectMessages")}</SidebarEmptyRow>
         )
       ) : null}
-      {rows.map((row) => (
-        <li key={row.key}>{line(row)}</li>
+      {lines.map((entry) => (
+        <li key={entry.row.key}>{lineOf(entry)}</li>
       ))}
     </SidebarSection>
   );
 }
-
-type AvatarUrls = {
-  agentAvatarUrls: ReadonlyMap<string, string | null>;
-  humanAvatarUrls: ReadonlyMap<string, string | null>;
-};
 
 /** A direct line as a sidebar conversation, shared by DIRECT MESSAGES and
  *  STARRED. The counterpart IS the row: its avatar, its name, and — when the
  *  principal is gone — the same quiet deleted marker a byline shows, which is
  *  also the ONLY on-row explanation for the pane's read-only composer. */
 export function directConversation(
-  id: string,
-  line: { counterpart: DirectPairCounterpart; unread: number },
+  line: TreeLine,
   urls: AvatarUrls,
   starred: boolean,
   open: () => void,
 ): SidebarConversation {
-  // The label is also the pane's title, and both come from the same
-  // presentation rule (see `presentCounterpart`) — so the draft row's face and
-  // name are already the ones the minted pair will wear.
-  const counterpart = presentCounterpart(line.counterpart);
   return {
-    id,
-    workspaceId: null,
-    face: {
-      glyph: (
-        <AuthorAvatarView
-          avatar={counterpart.avatar}
-          size={16}
-          label={counterpart.label}
-          agentAvatarUrls={urls.agentAvatarUrls}
-          humanAvatarUrls={urls.humanAvatarUrls}
-        />
-      ),
-      title: counterpart.label,
-      badge: directRowBadge(line.unread),
-    },
-    muted: false,
-    marker: counterpart.isDeleted ? <DeletedActorMarker /> : undefined,
+    ...lineConversation(line, urls),
     open,
-    menu: <DirectPairStarMenuItem conversationId={id} starred={starred} />,
+    menu: <DirectPairStarMenuItem conversationId={line.id} starred={starred} />,
   };
+}
+
+/** A direct pair's menu: its star, which moves it between STARRED and DIRECT
+ *  MESSAGES. */
+export function directPairMenuSections(starred: boolean, onStar: () => void): MenuSections {
+  return [
+    [
+      {
+        id: "star",
+        label: starred ? t("chat.unstar") : t("chat.star"),
+        Icon: starred ? StarFilledIcon : StarIcon,
+        run: onStar,
+      },
+    ],
+  ];
 }
 
 export function DirectPairStarMenuItem(props: {
@@ -177,14 +157,12 @@ export function DirectPairStarMenuItem(props: {
   starred: boolean;
 }): JSX.Element {
   const star = useStarDirectPair();
+
   return (
-    <AppContextMenuItem
-      icon={<StarIcon className={"size-3.5" + (props.starred ? " fill-current" : "")} />}
-      onSelect={() =>
-        star.mutate({ conversationId: props.conversationId, starred: !props.starred })
-      }
-    >
-      {props.starred ? t("chat.unstar") : t("chat.star")}
-    </AppContextMenuItem>
+    <AppContextMenuEntries
+      sections={directPairMenuSections(props.starred, () =>
+        star.mutate({ conversationId: props.conversationId, starred: !props.starred }),
+      )}
+    />
   );
 }

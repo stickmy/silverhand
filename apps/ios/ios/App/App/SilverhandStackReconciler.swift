@@ -23,10 +23,10 @@ enum WebSnapshotHandoff {
     outgoing slot: PageSlotController,
     contentHost: PageSlotController?,
     contentView: UIView,
-    hasVisibleNativeStream: Bool,
+    hasNativeSurface: Bool,
     restack: (PageSlotController) -> Void
   ) {
-    guard contentHost === slot, !hasVisibleNativeStream else {
+    guard contentHost === slot, !hasNativeSurface else {
       return
     }
     slot.captureWebSnapshot(from: contentView)
@@ -45,7 +45,7 @@ struct NavigationStackReconcilerContext {
   let childStack: UINavigationController
   let contentHostSlot: () -> PageSlotController?
   let activeContentView: () -> UIView
-  let hasVisibleNativeStream: (PageSlotController) -> Bool
+  let hasNativeSurface: (PageSlotController) -> Bool
   let slotContainerBounds: () -> CGRect
   let attachContent: (PageSlotController) -> Void
   let restackOverlays: (PageSlotController) -> Void
@@ -90,7 +90,7 @@ enum NavigationStackReconciler {
             outgoing: currentHost,
             contentHost: currentHost,
             contentView: context.activeContentView(),
-            hasVisibleNativeStream: context.hasVisibleNativeStream(currentHost),
+            hasNativeSurface: context.hasNativeSurface(currentHost),
             restack: context.restackOverlays
           )
         }
@@ -146,7 +146,7 @@ enum NavigationStackReconciler {
             outgoing: currentHost,
             contentHost: currentHost,
             contentView: context.activeContentView(),
-            hasVisibleNativeStream: context.hasVisibleNativeStream(currentHost),
+            hasNativeSurface: context.hasNativeSurface(currentHost),
             restack: context.restackOverlays
           )
         }
@@ -198,7 +198,7 @@ enum NavigationStackReconciler {
         outgoing: outgoing,
         contentHost: context.contentHostSlot(),
         contentView: context.activeContentView(),
-        hasVisibleNativeStream: context.hasVisibleNativeStream(outgoing),
+        hasNativeSurface: context.hasNativeSurface(outgoing),
         restack: context.restackOverlays
       )
       WebSnapshotHandoff.clear(slot: topSlot, animated: false)
@@ -232,7 +232,7 @@ enum NavigationStackReconciler {
           outgoing: leaving,
           contentHost: context.contentHostSlot(),
           contentView: context.activeContentView(),
-          hasVisibleNativeStream: context.hasVisibleNativeStream(leaving),
+          hasNativeSurface: context.hasNativeSurface(leaving),
           restack: context.restackOverlays
         )
       }
@@ -256,7 +256,7 @@ enum NavigationStackReconciler {
         outgoing: currentHost,
         contentHost: currentHost,
         contentView: context.activeContentView(),
-        hasVisibleNativeStream: context.hasVisibleNativeStream(currentHost),
+        hasNativeSurface: context.hasNativeSurface(currentHost),
         restack: context.restackOverlays
       )
     }

@@ -175,6 +175,11 @@ export interface ContextMenuItem {
   id: string;
   label: string;
   icon: string;
+  checked?: boolean;
+  disabled?: boolean;
+  destructive?: boolean;
+  /** Opens these groups as a submenu instead of being chosen itself. */
+  children?: ContextMenuItem[][];
 }
 export interface ContextMenu {
   /** Where it was asked for, in viewport points; the menu opens beside it. */
@@ -386,6 +391,7 @@ export interface ClientPlatform {
   pageBar?: PageBarCapability;
   composer?: ComposerCapability;
   messageStream?: MessageStreamCapability;
+  chatList?: ChatListCapability;
   selectionBar?: SelectionBarCapability;
   banner?: BannerCapability;
   toast?: ToastCapability;
@@ -1118,4 +1124,110 @@ export interface MessageStreamCapability {
   remove(key: string): Promise<void>;
   presentTextSelection?(input: { text: string; title: string; closeLabel: string }): Promise<void>;
   subscribe(handler: (event: MessageStreamEvent) => void): Promise<() => void>;
+}
+
+/** A picture where the list shows one: an image (a server path), else the
+ *  initial on `tone` (a hex colour) or on a neutral ground. */
+export interface ChatListAvatar {
+  image?: string;
+  initial: string;
+  tone?: string;
+  shape: "circle" | "rounded";
+}
+
+export interface ChatListBadge {
+  /** `loud` shows the count, `quiet` a dot. */
+  tier: "loud" | "quiet";
+  count: number;
+}
+
+/** A conversation as the native chat list draws it. Every string is final. */
+export interface ChatListRow {
+  id: string;
+  title: string;
+  /** The project a channel is in, beside the title. */
+  subtitle?: string;
+  /** The latest line under the title, with who wrote it when the row does not say. */
+  preview?: { text: string; sender?: string; thread: boolean };
+  time?: string;
+  badge?: ChatListBadge;
+  muted: boolean;
+  pinned: boolean;
+  /** A glyph before the title (semantic icon identifier, drawn as a template). */
+  glyph?: string;
+  avatar?: ChatListAvatar;
+  /** A quiet word after the title (a deleted counterpart). */
+  marker?: string;
+}
+
+export interface ChatListAction {
+  id: string;
+  label: string;
+  icon: string;
+}
+
+export interface ChatListHeader {
+  title: string;
+  avatar?: ChatListAvatar;
+  /** Tapping the header folds the section; `expanded` is its current state. */
+  collapsible: boolean;
+  expanded: boolean;
+  unread?: number;
+  /** An agent works here; shown when nothing is unread. */
+  active: boolean;
+  muted: boolean;
+  /** A long press asks for the section's menu. */
+  menu: boolean;
+  actions: ChatListAction[];
+}
+
+export interface ChatListSection {
+  id: string;
+  /** None draws the rows without a header. */
+  header?: ChatListHeader;
+  rows: ChatListRow[];
+  /** Stands in for rows: placeholder rows while loading, or a line of text. */
+  placeholder?: { loading: true } | { text: string };
+}
+
+export interface ChatListFilter {
+  /** Null is the chip that shows everything. */
+  id: string | null;
+  label: string;
+  selected: boolean;
+}
+
+/** The compact Chats list, drawn natively in its page's slot. The shared UI
+ *  composes every row, order and string; native draws them and reports what
+ *  was tapped. */
+export interface ChatListState {
+  /** The page overlay key, which names the slot it fills. */
+  key: string;
+  visible: boolean;
+  /** `recent` draws two-line rows with pictures; `tree` single-line rows under section headers. */
+  style: "tree" | "recent";
+  /** Chips above the rows; empty shows none. */
+  filters: ChatListFilter[];
+  sections: ChatListSection[];
+  /** Placeholder rows in place of the whole list. */
+  loading: boolean;
+  /** Page canvas color (`--bg-base`), matching the active web theme surface. */
+  background?: string;
+  /** Spoken labels for what rows show as marks. */
+  copy: { unread: string; muted: string; starred: string; thread: string; loading: string };
+}
+
+export type ChatListEvent =
+  | { kind: "open"; key: string; id: string }
+  | { kind: "toggle"; key: string; id: string }
+  | { kind: "filter"; key: string; id: string | null }
+  | { kind: "menu"; key: string; id: string; x: number; y: number }
+  | { kind: "sectionMenu"; key: string; id: string; x: number; y: number }
+  | { kind: "sectionAction"; key: string; section: string; id: string };
+
+export interface ChatListCapability {
+  /** Shows the list for `state.key`, or updates the one showing. */
+  sync(state: ChatListState): Promise<void>;
+  remove(key: string): Promise<void>;
+  subscribe(handler: (event: ChatListEvent) => void): Promise<() => void>;
 }

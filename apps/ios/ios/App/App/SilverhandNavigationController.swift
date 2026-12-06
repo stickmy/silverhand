@@ -59,6 +59,9 @@ final class SilverhandNavigationController:
   /// Native UIKit message stream per conversation pane, paired with `composers[key]`.
   private(set) var messageStreams: [String: MessageStreamView] = [:]
   var onMessageStreamEvent: (([String: Any]) -> Void)?
+  /// The compact Chats list, by its page's overlay key.
+  private(set) var chatLists: [String: ChatListView] = [:]
+  var onChatListEvent: (([String: Any]) -> Void)?
   let banner = BannerView()
   let toast = ToastView()
   /// Where the active page's bars end in the root view; a toast hangs just below.
@@ -78,6 +81,10 @@ final class SilverhandNavigationController:
   private var deferredReconcileTabs = Set<Int>()
   private var pendingTransitionBarRefresh = false
   private var pendingBadges: (session: String, values: [Bool])?
+  private var pendingPushBarSeed: ChatListOpenSeed?
+  /// Tracks which `PageBar` last wrote into each `UINavigationItem` (all 4 Tab
+  /// root slots share `tabController.navigationItem` in compact horizontal mode).
+  private var lastBarOwnerByItem: [ObjectIdentifier: ObjectIdentifier] = [:]
   private var isReconcilingStack = false
   private(set) var lastPublishedBarBottom: CGFloat = 0
 
@@ -159,6 +166,7 @@ final class SilverhandNavigationController:
     delegate = self
     setNavigationBarHidden(true, animated: false)
     navigationBar.prefersLargeTitles = true
+    Self.configureTransparentNavigationBar(navigationBar)
     interactivePopGestureRecognizer?.isEnabled = false
     if #available(iOS 26.0, *) {
       interactiveContentPopGestureRecognizer?.isEnabled = false
@@ -210,6 +218,7 @@ final class SilverhandNavigationController:
         self.publishBarMetrics()
       }
       childStack.setNavigationBarHidden(true, animated: false)
+      Self.configureTransparentNavigationBar(childStack.navigationBar)
       childStack.interactivePopGestureRecognizer?.isEnabled = false
       if #available(iOS 26.0, *) {
         childStack.interactiveContentPopGestureRecognizer?.isEnabled = false
@@ -243,6 +252,7 @@ final class SilverhandNavigationController:
 
   private func makeSlot(pageId: String) -> PageSlotController {
     let slot = PageSlotController(pageId: pageId)
+    slot.surfaceBackgroundColor = currentSurfaceBackgroundColor
     slot.pageBar.onEvent = { [weak self] event in
       self?.onPageBarEvent?(event)
     }
@@ -369,12 +379,14 @@ final class SilverhandNavigationController:
   private func hasMountedOverlays(in slot: PageSlotController) -> Bool {
     messageStreams.values.contains { $0.superview === slot.view }
       || composers.values.contains { $0.superview === slot.view }
+      || chatLists.values.contains { $0.superview === slot.view }
   }
 
-  private func hasVisibleScreenStream(in slot: PageSlotController) -> Bool {
-    messageStreams.values.contains { stream in
-      stream.superview === slot.view && stream.layoutFrame == nil && stream.streamVisible
-    }
+  /// The native view drawing this slot's page in the web page's place: such a
+  /// page needs no web snapshot, and its scroll view drives the bars.
+  private func slotSurface(in slot: PageSlotController) -> NativeSlotSurface? {
+    let surfaces: [NativeSlotSurface] = Array(messageStreams.values) + Array(chatLists.values)
+    return surfaces.first { $0.superview === slot.view && $0.fillsSlot }
   }
 
   // MARK: - Option C Command & Commit API
@@ -420,6 +432,27 @@ final class SilverhandNavigationController:
       )
     } else if transition == .push || transition == .reset {
       scrollEdgeBinder.clearOutgoingPopGuard()
+    }
+
+    if (transition == .push || transition == .tabSwitch),
+      model.stacks[model.activeTab].count > 1,
+      let pushed = model.stacks[model.activeTab].last
+    {
+      let seededBar: PageBarState?
+      if transition == .push, let seed = pendingPushBarSeed, pushed.url.contains(seed.conversationId) {
+        seededBar = seed.bar
+      } else {
+        seededBar = Self.staticPushBarSeed(forUrl: pushed.url)
+      }
+      if let seededBar {
+        let targetSlot = slot(forPageId: pushed.id, preferredTab: model.activeTab)
+        if !targetSlot.hasSyncedPageBar && targetSlot.pageBar.state == nil {
+          targetSlot.pageBar.state = seededBar
+        }
+      }
+    }
+    if transition != .unchanged {
+      pendingPushBarSeed = nil
     }
 
     let allowAnimation =
@@ -469,6 +502,9 @@ final class SilverhandNavigationController:
     for stream in messageStreams.values {
       stream.setBlocked(isBlocked)
     }
+    for list in chatLists.values {
+      list.setBlocked(isBlocked)
+    }
     selectionBar.isHidden = isBlocked
   }
 
@@ -502,8 +538,8 @@ final class SilverhandNavigationController:
       childStack: childStack,
       contentHostSlot: { [weak self] in self?.contentHostSlot },
       activeContentView: { [weak self] in self?.activeContentView ?? UIView() },
-      hasVisibleNativeStream: { [weak self] slot in
-        self?.hasVisibleScreenStream(in: slot) ?? false
+      hasNativeSurface: { [weak self] slot in
+        self?.slotSurface(in: slot) != nil
       },
       slotContainerBounds: { [weak self] in
         self?.slotContainerBounds(for: tabIndex) ?? .zero
@@ -584,6 +620,20 @@ final class SilverhandNavigationController:
   }
 
   // MARK: - Bars & Appearance
+
+  /// Transparent bar chrome lets each page's own theme canvas (`--bg-base`) show
+  /// seamlessly behind the Liquid Glass capsules instead of UIKit's default dark
+  /// bar fill and bottom hairline on pushed inline-title pages.
+  private static func configureTransparentNavigationBar(_ bar: UINavigationBar) {
+    let appearance = UINavigationBarAppearance()
+    appearance.configureWithTransparentBackground()
+    bar.standardAppearance = appearance
+    bar.scrollEdgeAppearance = appearance
+    bar.compactAppearance = appearance
+    if #available(iOS 15.0, *) {
+      bar.compactScrollEdgeAppearance = appearance
+    }
+  }
 
   @available(iOS 27.1, *)
   override var childForPreferredVerticalBarBehavior: UIViewController? {
@@ -770,6 +820,12 @@ final class SilverhandNavigationController:
 
     let bar = slot.activePageBar(fallback: pageBar)
     if let state = slot.effectiveBarState(fallback: pageBar.state) {
+      let itemId = ObjectIdentifier(item)
+      let barId = ObjectIdentifier(bar)
+      if lastBarOwnerByItem[itemId] != barId {
+        bar.invalidate()
+        lastBarOwnerByItem[itemId] = barId
+      }
       let usesSystemBack =
         model.compactLayout
         && !vertical
@@ -798,6 +854,7 @@ final class SilverhandNavigationController:
     _ item: UINavigationItem,
     hidesBackButton: Bool = true
   ) {
+    lastBarOwnerByItem.removeValue(forKey: ObjectIdentifier(item))
     item.titleView = nil
     item.title = nil
     item.hidesBackButton = hidesBackButton
@@ -858,6 +915,25 @@ final class SilverhandNavigationController:
     currentNavigationBarBottom() + slot.activeAccessoryHeight(fallback: pageBar)
   }
 
+  /// Distance from the bottom of `slot.view` to the top edge of the floating
+  /// tab bar, so the bottom of a scrollable native list clears the tab bar.
+  private func bottomClearance(for slot: PageSlotController) -> CGFloat {
+    let safeBottom = max(slot.view.safeAreaInsets.bottom, view.safeAreaInsets.bottom)
+    guard verticalBarEdge == nil, !isRootTabBarHidden else {
+      return safeBottom
+    }
+    let tabBar = tabController.tabBar
+    if tabBar.window != nil && slot.view.window != nil && tabBar.bounds.height > 0 {
+      let barRect = tabBar.convert(tabBar.bounds, to: slot.view)
+      let fromBottom = slot.view.bounds.maxY - barRect.minY
+      if fromBottom.isFinite && fromBottom > 0 {
+        return max(fromBottom, safeBottom)
+      }
+    }
+    let fallbackHeight = max(tabBar.frame.height, tabBar.bounds.height)
+    return max(fallbackHeight + safeBottom, safeBottom)
+  }
+
   private func publishBarMetrics() {
     let bottom = currentNavigationBarBottom()
     lastPublishedBarBottom = bottom
@@ -885,6 +961,12 @@ final class SilverhandNavigationController:
         stream.setTopClearance(barsBottom)
       }
     }
+    for (key, list) in chatLists {
+      if let ownerSlot = ownerSlot(forOverlayView: list, key: key) {
+        list.setTopClearance(topClearance(for: ownerSlot))
+        list.setBottomClearance(bottomClearance(for: ownerSlot))
+      }
+    }
   }
 
   private func ownerSlot(forOverlayView overlay: UIView, key: String) -> PageSlotController? {
@@ -899,9 +981,20 @@ final class SilverhandNavigationController:
 
   // MARK: - Content Hosting & Overlay Z-Order
 
+  private func dismissWebKeyboard() {
+    content?.view.endEditing(true)
+    content?.webView?.evaluateJavaScript(
+      "if (document.activeElement instanceof HTMLElement) { document.activeElement.blur(); }",
+      completionHandler: nil
+    )
+  }
+
   private func attachContent(to slot: PageSlotController) {
     if let content {
       if content.parent !== slot {
+        // Resign any outgoing Web input before moving WKWebView across slots;
+        // otherwise re-inserting it into the window flashes the keyboard back up.
+        dismissWebKeyboard()
         content.willMove(toParent: nil)
         content.view.removeFromSuperview()
         content.removeFromParent()
@@ -933,6 +1026,9 @@ final class SilverhandNavigationController:
         slot.view.sendSubviewToBack(snapshot)
       }
     }
+    for list in chatLists.values where list.superview === slot.view {
+      slot.view.bringSubviewToFront(list)
+    }
     let slotStreams = messageStreams.values.filter { $0.superview === slot.view }
     for stream in slotStreams where !stream.streamVisible {
       slot.view.bringSubviewToFront(stream)
@@ -952,6 +1048,14 @@ final class SilverhandNavigationController:
     }
   }
 
+  /// Matches the active theme's `--bg-base` so `UIScrollEdgeEffect` captures
+  /// the page canvas rather than dark-mode `.systemBackground` (`#000000`).
+  private var currentSurfaceBackgroundColor: UIColor {
+    model.darkTheme
+      ? UIColor(red: 26.0 / 255.0, green: 29.0 / 255.0, blue: 33.0 / 255.0, alpha: 1)
+      : .systemBackground
+  }
+
   private func applyChromeStyle() {
     let darkTheme = model.darkTheme
     var dark = darkTheme
@@ -967,6 +1071,23 @@ final class SilverhandNavigationController:
     navigationBar.overrideUserInterfaceStyle = dark ? .dark : .unspecified
     for case let childStack as UINavigationController in tabController.viewControllers ?? [] {
       childStack.navigationBar.overrideUserInterfaceStyle = dark ? .dark : .unspecified
+    }
+    let surface = currentSurfaceBackgroundColor
+    view.backgroundColor = surface
+    tabController.view.backgroundColor = surface
+    content?.view.backgroundColor = surface
+    if let web = content?.webView {
+      web.backgroundColor = surface
+      web.underPageBackgroundColor = surface
+      web.scrollView.backgroundColor = surface
+    }
+    for slot in bootstrapSlots {
+      slot.surfaceBackgroundColor = surface
+    }
+    for map in tabSlots {
+      for slot in map.values {
+        slot.surfaceBackgroundColor = surface
+      }
     }
     setNeedsStatusBarAppearanceUpdate()
   }
@@ -1036,6 +1157,9 @@ final class SilverhandNavigationController:
   ) {
     if animated {
       editingComposer?.endEditing()
+      if transitionCoordinator?.isInteractive != true {
+        dismissWebKeyboard()
+      }
     }
   }
 
@@ -1066,7 +1190,7 @@ final class SilverhandNavigationController:
       model.commitNativePop(toPageId: landedSlot.pageId)
     {
       // Record outgoing Web scroller before Web switches DOM; released causally on `didCommitPage`.
-      if !hasVisibleScreenStream(in: landedSlot),
+      if slotSurface(in: landedSlot) == nil,
         content?.webView != nil || !(webRootScrollView?.subviews.isEmpty ?? true)
       {
         scrollEdgeBinder.recordOutgoingPopWebScroller(
@@ -1125,17 +1249,13 @@ final class SilverhandNavigationController:
     isAtTabRoot: Bool,
     currentTabBarVisible: Bool
   ) {
-    let activeStream = messageStreams.values.first { stream in
-      stream.superview === host.view
-        && stream.layoutFrame == nil
-        && stream.streamVisible
-        && !stream.isHidden
-    }
+    let surface = slotSurface(in: host)
     scrollEdgeBinder.bind(
       for: host,
       tabController: tabController,
       webRootScrollView: webRootScrollView,
-      activeStream: activeStream,
+      nativeScroller: surface?.isHidden == false ? surface?.scrollView : nil,
+      nativeDrivesTopBar: surface?.drivesTopBar ?? true,
       hasTitlebar: titlebar.state != nil,
       slotBarState: host.effectiveBarState(fallback: pageBar.state),
       isAtTabRoot: isAtTabRoot,
@@ -1150,6 +1270,7 @@ final class SilverhandNavigationController:
     resetUIState(forSession: currentSession, force: true)
     removeComposer(key: nil)
     removeMessageStream(key: nil)
+    removeChatList(key: nil)
     removeSelectionBar(key: nil)
     banner.dismiss()
     toast.dismiss()
@@ -1233,6 +1354,8 @@ final class SilverhandNavigationController:
 
   private func resetUIState(forSession _: String, force _: Bool) {
     pendingBadges = nil
+    pendingPushBarSeed = nil
+    lastBarOwnerByItem.removeAll()
     pageBar.state = nil
     isReconcilingStack = true
     UIView.performWithoutAnimation {
@@ -1468,6 +1591,101 @@ final class SilverhandNavigationController:
     for (candidate, stream) in messageStreams where key == nil || candidate == key {
       stream.remove()
       messageStreams[candidate] = nil
+    }
+    pruneUnusedSlots()
+  }
+
+  func applyChatList(_ state: ChatListState) {
+    let list = chatLists[state.key] ?? makeChatList(key: state.key)
+    chatLists[state.key] = list
+
+    if let targetSlot = slotForOverlayKey(state.key) {
+      let anchorView =
+        targetSlot.webSnapshotView ?? (contentHostSlot === targetSlot ? activeContentView : nil)
+      list.install(in: targetSlot.view, aboveView: anchorView)
+      restackOverlays(in: targetSlot)
+      list.setTopClearance(topClearance(for: targetSlot))
+      list.setBottomClearance(bottomClearance(for: targetSlot))
+    }
+
+    list.setBlocked(model.blocked)
+    list.apply(state)
+    observeContentScroll()
+  }
+
+  private func makeChatList(key: String) -> ChatListView {
+    let list = ChatListView(key: key)
+    list.onEvent = { [weak self] event in
+      self?.onChatListEvent?(event)
+    }
+    list.onOpenSeed = { [weak self] seed in
+      self?.pendingPushBarSeed = seed
+    }
+    return list
+  }
+
+  /// Test hook: registers a source-row seed ahead of the next push command.
+  func seedNextPushBar(_ seed: ChatListOpenSeed) {
+    pendingPushBarSeed = seed
+  }
+
+  /// Frame-0 header seed for static pushed routes so titles appear immediately
+  /// during the native push transition before web mounts and syncs `pageBar`.
+  private static func staticPushBarSeed(forUrl url: String) -> PageBarState? {
+    let withoutFragment =
+      url.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first
+      ?? Substring(url)
+    let parts = withoutFragment.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+    let path = String(parts[0])
+    let queryNames: Set<String>
+    if parts.count > 1 {
+      queryNames = Set(
+        parts[1].split(separator: "&").compactMap { pair in
+          pair.split(separator: "=", maxSplits: 1).first.map(String.init)
+        }
+      )
+    } else {
+      queryNames = []
+    }
+
+    let title: String?
+    switch path {
+    case "/chat/saved":
+      title = NativeCopy.saved
+    case "/chat/archived":
+      title = NativeCopy.archived
+    case "/chat/search":
+      title = NativeCopy.search
+    case "/members":
+      title = NativeCopy.members
+    case "/computers":
+      title = queryNames.contains("computer") ? nil : NativeCopy.computers
+    case "/settings":
+      title = queryNames.contains("settingsSection") ? nil : NativeCopy.settings
+    default:
+      title = nil
+    }
+    guard let title else {
+      return nil
+    }
+    return PageBarState(
+      title: title,
+      subtitle: nil,
+      titleAction: nil,
+      titleIcon: nil,
+      largeTitle: false,
+      back: NativeCopy.back,
+      actions: [],
+      overflow: nil,
+      tabs: nil,
+      addTabs: nil
+    )
+  }
+
+  func removeChatList(key: String?) {
+    for (candidate, list) in chatLists where key == nil || candidate == key {
+      list.remove()
+      chatLists[candidate] = nil
     }
     pruneUnusedSlots()
   }

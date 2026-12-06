@@ -7,12 +7,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { useQueries } from "@tanstack/react-query";
-import type {
-  AgentDto,
-  ChannelAttentionModeRowDto,
-  DirectPairCounterpart,
-} from "@silverhand/shared";
+import type { AgentDto } from "@silverhand/shared";
 import { cn } from "@/lib/cn";
 import { AVATAR_PX } from "@/components/avatar-scale";
 import { LockIcon, PlusIcon, SettingsIcon, StarIcon, ThreadIcon } from "@/icons";
@@ -21,75 +16,25 @@ import { WorkspaceIcon } from "@/components/workspace-icon";
 import { isAgentSpace } from "@/features/workspaces/workspace-ownership";
 import { MutedMarker, UnreadBadge } from "@/components/layout/sidebar-shared";
 import { SidebarRowsSkeleton } from "@/components/layout/sidebar-skeleton";
-import type { RowBadge } from "@/features/attention/attention-mode";
-import { useAttentionModesAcrossWorkspaces } from "@/features/attention/hooks";
-import { messageUnreadByConversationQuery } from "@/features/channels/message-unread";
-import {
-  useConversationLatest,
-  type ConversationLatest,
-} from "@/features/conversations/latest/use-conversation-latest";
-import { useDirectPairsList } from "@/features/direct-pairs/hooks";
-import { directLinePairVisibleInSidebar } from "@/features/direct-pairs/direct-line-rows";
-import {
-  collectCounterpartAvatarSources,
-  presentCounterpart,
-} from "@/features/direct-pairs/counterpart-presentation";
+import { collectCounterpartAvatarSources } from "@/features/direct-pairs/counterpart-presentation";
 import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
 import { AuthorAvatarView } from "@/features/messages/components/author-avatar-view";
 import { ChannelAvatar } from "@/features/conversations/components/channel-avatar";
-import { presentAuthor } from "@/features/messages/model/author-presentation";
-import {
-  useArchiveChannel,
-  useChannelsAcrossWorkspaces,
-  useStarChannel,
-} from "@/features/workspaces/hooks";
+import { useArchiveChannel, useStarChannel } from "@/features/workspaces/hooks";
 import { AppContextMenu } from "@/components/menus/app-context-menu";
-import { starredConversationIds, useFavoritesList } from "@/features/workspaces/favorites";
 import { DirectPairStarMenuItem } from "./direct-messages-panel";
-import { useViewerUser } from "@/features/session/hooks";
-import { channelNodeBadge, directRowBadge } from "@/features/attention/row-badges";
-import {
-  orderRecentRows,
-  recentPreviewText,
-  recentTimeLabel,
-} from "@/features/conversations/latest/recent-rows";
 import { ChannelRowMenuItems } from "./channel-row-menu-items";
 import { ProjectFilterStrip } from "./project-filter-strip";
 import type { WorkspaceItem } from "./workspaces-panel";
+import type { RecentRow } from "../model/recent-list-rows";
+import { useRecentRows } from "../model/use-recent-rows";
 import { useCoarsePointer } from "@/navigation/layout";
 import { t } from "@/lib/i18n";
 
-type RecentListRow =
-  | {
-      kind: "channel";
-      id: string;
-      createdAt: number;
-      latest: ConversationLatest | null;
-      title: string;
-      workspaceId: string;
-      workspaceName: string;
-      visibility: "public" | "private" | undefined;
-      rosterPolicy: "open" | "fixed";
-      attention: ChannelAttentionModeRowDto | undefined;
-      workspaceMuted: boolean | undefined;
-      badge: RowBadge | null;
-      muted: boolean;
-    }
-  | {
-      kind: "direct";
-      id: string;
-      createdAt: number;
-      latest: ConversationLatest | null;
-      counterpart: DirectPairCounterpart;
-      badge: RowBadge | null;
-    };
-
 /**
- * The Recent sidebar: every conversation the viewer is in, newest message first,
- * pinned (starred) rows on top. Rows come from the same lists as the tree, so
- * leaving a conversation removes its row the way it does there; the latest
- * summary only supplies the preview line and the order.
+ * The Recent sidebar: the rows `recentRowsOf` composes, with the project filter
+ * and the focused project's entries pinned above them.
  */
 export function RecentList(props: {
   workspaces: readonly WorkspaceItem[];
@@ -120,82 +65,17 @@ export function RecentList(props: {
   const focusedWorkspace =
     liveWorkspaces.find((w) => w.id === workspaceFilter) ??
     (liveWorkspaces.length === 1 ? liveWorkspaces[0]! : null);
-  const workspaceIds = useMemo(() => liveWorkspaces.map((w) => w.id), [liveWorkspaces]);
-  const workspaceNames = useMemo(
-    () => new Map(liveWorkspaces.map((w) => [w.id, w.name])),
-    [liveWorkspaces],
+  const { rows: visible, loading } = useRecentRows(liveWorkspaces, workspaceFilter);
+
+  const { agents, users } = useMemo(
+    () =>
+      collectCounterpartAvatarSources(
+        visible.flatMap((row) => (row.kind === "direct" ? [{ counterpart: row.endpoint }] : [])),
+      ),
+    [visible],
   );
-
-  const channelLists = useChannelsAcrossWorkspaces(workspaceIds);
-  const unreadLists = useQueries({
-    queries: workspaceIds.map((id) => messageUnreadByConversationQuery(id)),
-  });
-  const { byChannel: attentionByChannel, mutedByWorkspace } =
-    useAttentionModesAcrossWorkspaces(workspaceIds);
-  const pairsQuery = useDirectPairsList();
-  const favorites = useFavoritesList();
-  const latest = useConversationLatest();
-  const viewer = useViewerUser();
-
-  const pinned = useMemo(() => starredConversationIds(favorites.data), [favorites.data]);
-
-  const rows: RecentListRow[] = [];
-  workspaceIds.forEach((workspaceId, index) => {
-    const unread = unreadLists[index]?.data?.by_conversation ?? {};
-    for (const channel of channelLists[index]?.data ?? []) {
-      if (channel.is_member !== true || channel.archived_at !== null) {
-        continue;
-      }
-
-      const attention: ChannelAttentionModeRowDto | undefined = attentionByChannel.get(channel.id);
-      rows.push({
-        kind: "channel",
-        id: channel.id,
-        createdAt: channel.created_at,
-        latest: latest?.get(channel.id) ?? null,
-        title: channel.title,
-        workspaceId,
-        workspaceName: workspaceNames.get(workspaceId) ?? "",
-        visibility: channel.roster_policy === "open" ? channel.visibility : undefined,
-        rosterPolicy: channel.roster_policy,
-        attention,
-        workspaceMuted: mutedByWorkspace.get(workspaceId),
-        badge: channelNodeBadge(channel, attention, unread[channel.id] ?? 0),
-        muted: attention?.mode === "mute" || mutedByWorkspace.get(workspaceId) === true,
-      });
-    }
-  });
-  for (const pair of pairsQuery.data?.direct_pairs ?? []) {
-    if (!directLinePairVisibleInSidebar(pair)) {
-      continue;
-    }
-
-    rows.push({
-      kind: "direct",
-      id: pair.conversation_id,
-      createdAt: pair.created_at,
-      latest: latest?.get(pair.conversation_id) ?? null,
-      counterpart: pair.counterpart,
-      badge: directRowBadge(pair.unread_count),
-    });
-  }
-
-  const visible = orderRecentRows(
-    workspaceFilter
-      ? rows.filter((row) => row.kind === "channel" && row.workspaceId === workspaceFilter)
-      : rows,
-    pinned,
-  );
-
-  const directRows = visible.filter((row) => row.kind === "direct");
-  const { agents, users } = collectCounterpartAvatarSources(directRows);
   const agentAvatarUrls = useAgentAvatarObjectUrls(agents);
   const humanAvatarUrls = useUserAvatarObjectUrls(users);
-
-  const viewerId = viewer.data && "id" in viewer.data ? viewer.data.id : null;
-  const now = Date.now();
-  const loading =
-    rows.length === 0 && (pairsQuery.isLoading || channelLists.some((list) => list.isLoading));
 
   return (
     <>
@@ -243,28 +123,25 @@ export function RecentList(props: {
       <ul className="flex flex-col">
         {visible.map((row, index) => (
           <li key={row.id}>
-            <RecentRowMenu row={row} pinned={pinned.has(row.id)}>
+            <RecentRowMenu row={row}>
               <RecentRow
                 row={row}
                 selected={row.id === props.selectedConversationId}
-                pinned={pinned.has(row.id)}
                 divider={
                   index < visible.length - 1 &&
                   row.id !== props.selectedConversationId &&
                   visible[index + 1]!.id !== props.selectedConversationId
                 }
-                viewerId={viewerId}
-                now={now}
                 agentAvatarUrls={agentAvatarUrls}
                 humanAvatarUrls={humanAvatarUrls}
                 onSelect={() => {
                   const workspaceId = row.kind === "channel" ? row.workspaceId : null;
-                  if (row.latest?.thread_root_id) {
+                  if (row.thread) {
                     props.onOpenThread({
                       workspaceId,
                       conversationId: row.id,
-                      threadRootId: row.latest.thread_root_id,
-                      messageId: row.latest.message_id,
+                      threadRootId: row.thread.rootId,
+                      messageId: row.thread.messageId,
                     });
                     return;
                   }
@@ -337,15 +214,11 @@ function ProjectBarButton(props: {
 }
 
 interface RecentRowProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onSelect"> {
-  row: RecentListRow;
+  row: RecentRow;
   selected: boolean;
-  /** Starred rows lead the list out of time order; the star says why. */
-  pinned: boolean;
   /** A hairline under the text column, as in a native chat list; dropped next to
    *  the selected row, whose fill already separates it. */
   divider: boolean;
-  viewerId: string | null;
-  now: number;
   agentAvatarUrls: ReadonlyMap<string, string | null>;
   humanAvatarUrls: ReadonlyMap<string, string | null>;
   onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -354,18 +227,7 @@ interface RecentRowProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "
 // Forwards the ref and the menu trigger's handlers to the button, which the
 // context menu needs as its `asChild` trigger.
 const RecentRow = forwardRef<HTMLButtonElement, RecentRowProps>(function RecentRow(
-  {
-    row,
-    selected,
-    pinned,
-    divider,
-    viewerId,
-    now,
-    agentAvatarUrls,
-    humanAvatarUrls,
-    onSelect,
-    ...rest
-  },
+  { row, selected, divider, agentAvatarUrls, humanAvatarUrls, onSelect, ...rest },
   ref,
 ) {
   // A touch list takes iOS list proportions, wide or not: a larger picture and
@@ -373,22 +235,8 @@ const RecentRow = forwardRef<HTMLButtonElement, RecentRowProps>(function RecentR
   // is loud.
   const compact = useCoarsePointer();
   const unread = row.badge !== null;
-
-  const counterpart = row.kind === "direct" ? presentCounterpart(row.counterpart) : null;
-  const title = row.kind === "channel" ? row.title : counterpart!.label;
-  const latest = row.latest;
-  const preview = latest ? recentPreviewText(latest) : "";
-  const sender = latest ? presentAuthor(latest.sender) : null;
-  // A DM's counterpart is implied by the row; only the viewer's own lines and
-  // channel messages name who wrote them.
-  const senderLabel =
-    !sender || !latest
-      ? null
-      : sender.navigableId !== null && sender.navigableId === viewerId
-        ? t("chat.you")
-        : row.kind === "channel"
-          ? sender.label
-          : null;
+  const counterpart = row.kind === "direct" ? row.counterpart : null;
+  const title = row.title;
 
   return (
     <button
@@ -455,7 +303,7 @@ const RecentRow = forwardRef<HTMLButtonElement, RecentRowProps>(function RecentR
               {row.workspaceName}
             </span>
           ) : null}
-          {pinned ? (
+          {row.pinned ? (
             <StarIcon
               role="img"
               aria-label={t("chat.starred2")}
@@ -465,10 +313,10 @@ const RecentRow = forwardRef<HTMLButtonElement, RecentRowProps>(function RecentR
           <span
             className={cn(
               "shrink-0 text-(length:--text-meta) tabular-nums text-text-muted",
-              !pinned && "ml-auto",
+              !row.pinned && "ml-auto",
             )}
           >
-            {latest ? recentTimeLabel(latest.created_at, now) : ""}
+            {row.timeLabel}
           </span>
         </span>
 
@@ -480,15 +328,15 @@ const RecentRow = forwardRef<HTMLButtonElement, RecentRowProps>(function RecentR
               compact && unread ? "text-text-primary" : "text-text-muted",
             )}
           >
-            {latest?.thread_root_id ? (
+            {row.thread ? (
               <ThreadIcon
                 role="img"
                 aria-label={t("chat.inAThread")}
                 className="mr-1 inline size-3 align-[-2px]"
               />
             ) : null}
-            {senderLabel ? `${senderLabel}: ` : null}
-            {preview}
+            {row.senderLabel ? `${row.senderLabel}: ` : null}
+            {row.preview}
           </span>
           {row.kind === "channel" && row.muted ? <MutedMarker /> : null}
           {row.badge && compact && row.badge.tier === "quiet" ? (
@@ -508,27 +356,24 @@ const RecentRow = forwardRef<HTMLButtonElement, RecentRowProps>(function RecentR
 
 /** The tree's row menu on the same conversation here: the channel menu, or a
  *  direct pair's Star item. */
-function RecentRowMenu(props: {
-  row: RecentListRow;
-  pinned: boolean;
-  children: ReactElement;
-}): JSX.Element {
+function RecentRowMenu(props: { row: RecentRow; children: ReactElement }): JSX.Element {
   return (
     <AppContextMenu trigger={props.children}>
       {props.row.kind === "channel" ? (
-        <RecentChannelMenuItems row={props.row} pinned={props.pinned} />
+        <RecentChannelMenuItems row={props.row} />
       ) : (
-        <DirectPairStarMenuItem conversationId={props.row.id} starred={props.pinned} />
+        <DirectPairStarMenuItem conversationId={props.row.id} starred={props.row.pinned} />
       )}
     </AppContextMenu>
   );
 }
 
-function RecentChannelMenuItems(props: {
-  row: Extract<RecentListRow, { kind: "channel" }>;
-  pinned: boolean;
+function RecentChannelMenuItems({
+  row,
+}: {
+  row: Extract<RecentRow, { kind: "channel" }>;
 }): JSX.Element {
-  const { row, pinned } = props;
+  const pinned = row.pinned;
   const star = useStarChannel(row.workspaceId);
   const archive = useArchiveChannel(row.workspaceId);
 

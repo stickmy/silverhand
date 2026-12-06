@@ -29,6 +29,7 @@ import {
 import { Sidebar } from "../../../components/layout/sidebar";
 import { useSidebarStyle } from "@/features/conversation-shell/use-sidebar-style";
 import { RecentList } from "./recent-list";
+import { NativeChatList, useNativeChatList } from "./native-chat-list";
 import { t } from "@/lib/i18n";
 
 interface ChatSidebarProps {
@@ -191,6 +192,34 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
     ],
   );
   const native = useNativeBar(props.fill ? chatsBar : null, chatsBarHandlers);
+  const nativeList = useNativeChatList(props.fill) && native.active;
+
+  if (nativeList) {
+    return (
+      <Sidebar
+        name="workspaces"
+        fill={props.fill}
+        width="var(--sidebar-width)"
+        sidebar={
+          <>
+            {native.clearance}
+            <NativeChatList
+              style={style}
+              workspaces={props.workspaces}
+              workspacesLoading={props.workspacesLoading}
+              agentsById={props.agentsById}
+              onSelectChannel={props.onSelectChannel}
+              onSelectConversation={props.onSelectConversation}
+              onSelectDirectPair={props.onSelectDirectPair}
+              onOpenThread={props.onOpenThread}
+              onCreateChannel={props.onCreateChannel}
+              onOpenWorkspaceSettings={props.onOpenWorkspaceSettings}
+            />
+          </>
+        }
+      />
+    );
+  }
 
   return (
     <Sidebar

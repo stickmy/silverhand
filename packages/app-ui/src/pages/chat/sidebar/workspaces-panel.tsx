@@ -22,7 +22,6 @@ import {
 } from "../../../components/layout/sidebar-shared";
 import { WorkspaceChannels } from "./workspace-channels";
 import { WorkspaceContextMenu } from "./workspace-context-menu";
-import { agentSpaceRecognitionName } from "@/features/workspaces/workspace-name";
 import {
   branchHoldsSelectedRow,
   isWorkspaceAwake,
@@ -32,6 +31,7 @@ import { isAgentSpace } from "@/features/workspaces/workspace-ownership";
 import { useWorkspaceMemberLists } from "@/features/workspaces/hooks";
 import { canLeaveWorkspace } from "@/features/workspaces/workspace-permissions";
 import { LeaveWorkspaceConfirmDialog } from "@/features/workspaces/leave-workspace-confirm-dialog";
+import { canLeaveWorkspaceRow, canMuteWorkspace, workspaceHeaderOf } from "../model/tree-sections";
 import { t } from "@/lib/i18n";
 
 export interface WorkspaceItem {
@@ -79,15 +79,6 @@ function rowIconFor(workspace: WorkspaceItem, ctx: RailRowContext): JSX.Element 
       ownerAgentAvatarUrls={ctx.ownerAgentAvatarUrls}
     />
   );
-}
-
-function workspaceRowTitle(workspace: WorkspaceItem, ctx: RailRowContext): string {
-  const ownerAgent = workspace.owner_agent_id
-    ? ctx.agentsById?.get(workspace.owner_agent_id)
-    : undefined;
-  return isAgentSpace(workspace)
-    ? agentSpaceRecognitionName(workspace.name, ownerAgent)
-    : workspace.name;
 }
 
 function WorkspaceRow({
@@ -177,9 +168,9 @@ function WorkspaceHeaderRow({
   expanded: boolean;
   onToggle: () => void;
 }): JSX.Element {
-  const title = workspaceRowTitle(workspace, ctx);
+  const header = workspaceHeaderOf(workspace, ctx.agentsById, expanded);
+  const title = header.title;
   const icon = isAgentSpace(workspace) ? rowIconFor(workspace, ctx) : null;
-  const unread = workspace.unread;
 
   const hoverOnly = cn(
     "opacity-0 transition-opacity group-hover/wsbranch:opacity-100",
@@ -193,12 +184,10 @@ function WorkspaceHeaderRow({
       title={title}
       expanded={expanded}
       onToggle={onToggle}
-      muted={workspace.muted}
+      muted={header.muted}
     >
       <span className="flex shrink-0 items-center gap-1 pl-1">
-        {!expanded && !(unread && unread > 0) && workspace.active ? (
-          <span className="size-1.5 rounded-full bg-success" />
-        ) : null}
+        {header.active ? <span className="size-1.5 rounded-full bg-success" /> : null}
         <span className={cn("flex items-center", hoverOnly)}>
           <WorkspaceActions
             title={title}
@@ -224,14 +213,6 @@ function WorkspaceHeaderRow({
       }
     />
   );
-}
-
-function canMuteWorkspace(workspace: WorkspaceItem): boolean {
-  return !isAgentSpace(workspace) && !workspace.archived;
-}
-
-function canLeaveWorkspaceRow(workspace: WorkspaceItem): boolean {
-  return !isAgentSpace(workspace) && !workspace.archived;
 }
 
 function WorkspaceActions({

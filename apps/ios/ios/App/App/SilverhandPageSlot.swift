@@ -13,6 +13,29 @@ enum PageSlotKey {
   }
 }
 
+/// A native view that draws its page in the web page's place (the message
+/// stream, the Chats list): it fills the slot and scrolls in `scrollView`.
+@MainActor
+protocol NativeSlotSurface: UIView {
+  var fillsSlot: Bool { get }
+  var scrollView: UIScrollView { get }
+  /// Whether its scrolling drives the top bar. A Tab root's large title stays
+  /// put while its list scrolls; only the tab bar follows.
+  var drivesTopBar: Bool { get }
+}
+
+extension MessageStreamView: NativeSlotSurface {
+  var fillsSlot: Bool { layoutFrame == nil && streamVisible }
+  var scrollView: UIScrollView { collectionView }
+  var drivesTopBar: Bool { true }
+}
+
+extension ChatListView: NativeSlotSurface {
+  var fillsSlot: Bool { listVisible }
+  var scrollView: UIScrollView { collectionView }
+  var drivesTopBar: Bool { false }
+}
+
 /// One page slot inside native iOS's authoritative `UINavigationController` stack (Option C).
 ///
 /// Each pushed page gets its own `PageSlotController` hosting any native overlays
@@ -27,6 +50,13 @@ final class PageSlotController: UIViewController {
   var hasRecordedTabBarVisibility = false
   var hasSyncedPageBar = false
   var lastBoundWebScroller = false
+  var surfaceBackgroundColor: UIColor = .systemBackground {
+    didSet {
+      if isViewLoaded {
+        view.backgroundColor = surfaceBackgroundColor
+      }
+    }
+  }
   private(set) var webSnapshotView: UIView?
   var onDidLayout: ((PageSlotController) -> Void)?
 
@@ -45,7 +75,7 @@ final class PageSlotController: UIViewController {
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    view.backgroundColor = .systemBackground
+    view.backgroundColor = surfaceBackgroundColor
   }
 
   override func viewDidLayoutSubviews() {

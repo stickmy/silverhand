@@ -1,15 +1,7 @@
-import {
-  BellIcon,
-  BellOffIcon,
-  BellPlusIcon,
-  BellRingIcon,
-  CheckIcon,
-  type IconComponent,
-} from "@/icons";
+import { BellIcon, BellOffIcon, BellPlusIcon, BellRingIcon, type IconComponent } from "@/icons";
 import type { ChannelAttentionMode } from "@silverhand/shared";
-import { AppContextMenuItem, AppContextMenuSeparator } from "@/components/menus/app-context-menu";
+import { AppContextMenuItem } from "@/components/menus/app-context-menu";
 import {
-  useSetChannelAttentionPreference,
   useSetWorkspaceAttentionPreference,
   useWorkspaceAttentionPreference,
 } from "@/features/attention/hooks";
@@ -43,67 +35,6 @@ export const attentionOptions = (): {
 /** The glyph for a channel's current tier; the plain bell before it is known. */
 export function attentionIcon(mode: ChannelAttentionMode | undefined): IconComponent {
   return attentionOptions().find((option) => option.mode === mode)?.Icon ?? BellIcon;
-}
-
-/**
- * Context-menu items for a channel's three attention tiers.
- *
- * `mode` comes from the caller's workspace tier batch rather than a per-channel
- * GET of this channel's preference. That batch is already loaded for the
- * sidebar's badges, so this is one carrier instead of two — and it also retires
- * the old pre-load wart, where the menu showed nothing checked until its own GET
- * resolved and every option then fired a redundant PUT.
- *
- * When the workspace suppressor is on, the options stay ENABLED and the channel's
- * own choice stays checked: muting the workspace silences without rewriting, so
- * what the user picked here is still their choice and still applies the moment
- * they un-mute. The caption says what they currently hear instead.
- */
-export function ChannelAttentionMenuItems({
-  channelId,
-  mode,
-  workspaceMuted,
-}: {
-  channelId: string;
-  /** The channel's OWN stored/defaulted tier. `undefined` before the workspace
-   *  tier batch has loaded — nothing is checked then, deliberately: a fabricated
-   *  "current" swallows a write (current === mode → no-op PUT) while the server
-   *  holds the other value. */
-  mode: ChannelAttentionMode | undefined;
-  /** The workspace suppressor; `undefined` while the batch is unresolved, which
-   *  reads the same as "off" here — the caption is an explanation, so it must not
-   *  appear until the suppressor is actually known to be on. */
-  workspaceMuted: boolean | undefined;
-}): JSX.Element {
-  const setPref = useSetChannelAttentionPreference(channelId);
-
-  return (
-    <>
-      {attentionOptions().map((o) => (
-        <AppContextMenuItem
-          key={o.mode}
-          icon={<o.Icon className="size-3.5" />}
-          trailing={o.mode === mode ? <CheckIcon className="size-3.5" /> : undefined}
-          onSelect={() => {
-            if (o.mode !== mode) setPref.mutate(o.mode);
-          }}
-        >
-          {o.label}
-        </AppContextMenuItem>
-      ))}
-      {workspaceMuted ? (
-        <>
-          <AppContextMenuSeparator />
-          {/* States what the viewer currently hears, since it differs from the
-              checked row above. Not an action and not a second control — the
-              suppressor is flipped on the workspace, which is where it applies. */}
-          <AppContextMenuItem icon={null} disabled>
-            {t("conversationShell.mutedByProject")}
-          </AppContextMenuItem>
-        </>
-      ) : null}
-    </>
-  );
 }
 
 /**

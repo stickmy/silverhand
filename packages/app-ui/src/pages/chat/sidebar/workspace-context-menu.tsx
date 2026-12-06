@@ -1,6 +1,17 @@
 import { useState, type ReactElement, type JSX } from "react";
-import { LeaveIcon } from "@/icons";
+import type { SortMode } from "@silverhand/shared";
+import {
+  BellOffIcon,
+  BellRingIcon,
+  ClockIcon,
+  DragHandleIcon,
+  LeaveIcon,
+  PlusIcon,
+  SettingsIcon,
+  SortIcon,
+} from "@/icons";
 import { AppContextMenu, AppContextMenuItem } from "@/components/menus/app-context-menu";
+import type { MenuSections } from "@/components/menus/menu-model";
 import { useWorkspaceMemberLists } from "@/features/workspaces/hooks";
 import { canLeaveWorkspace } from "@/features/workspaces/workspace-permissions";
 import { LeaveWorkspaceConfirmDialog } from "@/features/workspaces/leave-workspace-confirm-dialog";
@@ -68,6 +79,94 @@ export function WorkspaceContextMenu({
       ) : null}
     </>
   );
+}
+
+/**
+ * Every project action in one menu, for a surface without the desktop row's
+ * hover buttons: New channel, the list's sort mode, Settings, Mute, Leave. The
+ * caller resolves each capability with the same gates the desktop row uses;
+ * an absent handler leaves its item out.
+ */
+export function projectMenuSections(input: {
+  onCreateChannel: () => void;
+  sortMode: SortMode;
+  onSortMode: (mode: SortMode) => void;
+  onOpenSettings?: () => void;
+  /** The mute toggle's label and the value it writes; null offers no toggle. */
+  mute?: { label: string; next: boolean | null; run: (next: boolean) => void };
+  onLeave?: () => void;
+}): MenuSections {
+  const { mute } = input;
+
+  return [
+    [
+      {
+        id: "create-channel",
+        label: t("chat.createChannel"),
+        Icon: PlusIcon,
+        run: input.onCreateChannel,
+      },
+      {
+        id: "sort",
+        label: t("ui.sort"),
+        Icon: SortIcon,
+        submenu: [
+          [
+            {
+              id: "sort.recent",
+              label: t("ui.recent"),
+              Icon: ClockIcon,
+              checked: input.sortMode === "recent",
+              run: () => input.onSortMode("recent"),
+            },
+            {
+              id: "sort.manual",
+              label: t("ui.manual"),
+              Icon: DragHandleIcon,
+              checked: input.sortMode === "manual",
+              run: () => input.onSortMode("manual"),
+            },
+          ],
+        ],
+      },
+      ...(input.onOpenSettings
+        ? [
+            {
+              id: "settings",
+              label: t("chat.projectSettings"),
+              Icon: SettingsIcon,
+              run: input.onOpenSettings,
+            },
+          ]
+        : []),
+      ...(mute
+        ? [
+            {
+              id: "mute",
+              label: mute.label,
+              Icon: mute.next === false ? BellRingIcon : BellOffIcon,
+              disabled: mute.next === null,
+              run: () => {
+                if (mute.next !== null) {
+                  mute.run(mute.next);
+                }
+              },
+            },
+          ]
+        : []),
+    ],
+    input.onLeave
+      ? [
+          {
+            id: "leave",
+            label: t("chat.leaveProject"),
+            Icon: LeaveIcon,
+            destructive: true,
+            run: input.onLeave,
+          },
+        ]
+      : [],
+  ];
 }
 
 /**

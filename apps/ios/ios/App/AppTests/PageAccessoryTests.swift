@@ -417,4 +417,207 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(composer.joinButton.isHidden)
     XCTAssertTrue(events.contains { $0["kind"] as? String == "metrics" })
   }
+
+  func testTabSwitchRedrawsSharedTabNavigationItemWhenRevisitingTabs() {
+    let (window, nav) = makeWindowedHost()
+    defer { window.isHidden = true }
+
+    _ = nav.handleCommand(
+      .bootstrap(
+        session: "s-tabs",
+        initialUrl: "/chat",
+        initialPageId: "root-chat",
+        tab: "chat",
+        showsTabBar: true,
+        compact: true,
+        leaveGuarded: false,
+        blocked: false,
+        modalVersion: 0,
+        dark: false
+      )
+    )
+    let tabTitles = ["Chats", "Activity", "Tasks", "Me"]
+    let tabNames = ["chat", "activity", "tasks", "me"]
+
+    // First visit populates each tab's root slot bar.
+    for index in 0..<4 {
+      let snap = nav.handleCommand(
+        .selectTab(
+          session: "s-tabs",
+          tab: tabNames[index],
+          rootUrl: "/\(tabNames[index])",
+          rootShowsTabBar: true
+        )
+      )
+      guard let pageId = snap?.activePageId else {
+        return XCTFail("Expected pageId for tab \(tabNames[index])")
+      }
+      nav.setPageBar(makePageBarState(title: tabTitles[index], backLabel: nil), pageKey: pageId)
+      XCTAssertEqual(nav.tabController.navigationItem.title, tabTitles[index])
+    }
+
+    // Revisiting previously drawn tabs must invalidate and redraw the shared navigationItem.
+    for index in [0, 3, 1, 2, 0] {
+      _ = nav.handleCommand(
+        .selectTab(
+          session: "s-tabs",
+          tab: tabNames[index],
+          rootUrl: "/\(tabNames[index])",
+          rootShowsTabBar: true
+        )
+      )
+      XCTAssertEqual(
+        nav.tabController.navigationItem.title,
+        tabTitles[index],
+        "Expected revisiting tab \(tabNames[index]) to show \(tabTitles[index])"
+      )
+    }
+  }
+
+  func testNativeOpenSeedPopulatesPushedHeaderBeforeWebSync() {
+    let (window, nav) = makeWindowedHost()
+    defer { window.isHidden = true }
+
+    _ = nav.handleCommand(
+      .bootstrap(
+        session: "s-seed",
+        initialUrl: "/chat",
+        initialPageId: "root-chat",
+        tab: "chat",
+        showsTabBar: true,
+        compact: true,
+        leaveGuarded: false,
+        blocked: false,
+        modalVersion: 0,
+        dark: false
+      )
+    )
+
+    let seedBar = PageBarState(
+      title: "ui polish",
+      subtitle: nil,
+      titleAction: nil,
+      titleIcon: .glyph("hash"),
+      largeTitle: false,
+      back: "",
+      actions: [],
+      overflow: nil,
+      tabs: nil,
+      addTabs: nil
+    )
+    nav.seedNextPushBar(ChatListOpenSeed(conversationId: "ch-42", bar: seedBar))
+
+    let pushed = nav.handleCommand(
+      .push(session: "s-seed", url: "/workspaces/w1/channels/ch-42", showsTabBar: false)
+    )
+    guard let detailId = pushed?.activePageId,
+      let detailSlot = nav.viewControllers.last as? PageSlotController
+    else {
+      return XCTFail("Expected pushed detail slot")
+    }
+    XCTAssertEqual(detailSlot.pageId, detailId)
+    XCTAssertFalse(detailSlot.hasSyncedPageBar)
+    XCTAssertNotNil(detailSlot.navigationItem.titleView)
+    XCTAssertEqual(detailSlot.pageBar.state?.title, "ui polish")
+
+    // Authoritative web pageBar sync replaces the seed cleanly.
+    let authoritative = PageBarState(
+      title: "ui polish renamed",
+      subtitle: nil,
+      titleAction: "Settings",
+      titleIcon: .glyph("hash"),
+      largeTitle: false,
+      back: "Back",
+      actions: [],
+      overflow: nil,
+      tabs: nil,
+      addTabs: nil
+    )
+    nav.setPageBar(authoritative, pageKey: detailId)
+    XCTAssertTrue(detailSlot.hasSyncedPageBar)
+    XCTAssertEqual(detailSlot.pageBar.state?.title, "ui polish renamed")
+  }
+
+  func testStaticRoutesSeedPushedHeaderBeforeWebSync() {
+    let previousLocale = NativeCopy.locale.rawValue
+    defer { _ = NativeCopy.set(previousLocale) }
+
+    let (window, nav) = makeWindowedHost()
+    defer { window.isHidden = true }
+
+    _ = NativeCopy.set("en")
+    _ = nav.handleCommand(
+      .bootstrap(
+        session: "s-static-seed",
+        initialUrl: "/chat",
+        initialPageId: "root-chat",
+        tab: "chat",
+        showsTabBar: true,
+        compact: true,
+        leaveGuarded: false,
+        blocked: false,
+        modalVersion: 0,
+        dark: false
+      )
+    )
+
+    let cases: [(url: String, expected: String)] = [
+      ("/chat/saved", "Saved"),
+      ("/chat/archived", "Archived"),
+      ("/chat/search", "Search"),
+      ("/chat/search?q=hello&conversation=ch-1", "Search"),
+    ]
+    for entry in cases {
+      let pushed = nav.handleCommand(
+        .push(session: "s-static-seed", url: entry.url, showsTabBar: false)
+      )
+      guard let pageId = pushed?.activePageId,
+        let slot = nav.viewControllers.last as? PageSlotController
+      else {
+        return XCTFail("Expected pushed slot for \(entry.url)")
+      }
+      XCTAssertEqual(slot.pageId, pageId)
+      XCTAssertFalse(slot.hasSyncedPageBar)
+      XCTAssertEqual(slot.navigationItem.title, entry.expected)
+      XCTAssertEqual(slot.navigationItem.hidesBackButton, false)
+      _ = nav.handleCommand(
+        .pop(session: "s-static-seed", count: 1, fallbackUrl: nil, fallbackShowsTabBar: true)
+      )
+    }
+
+    // Localized static route seed follows NativeCopy.locale and yields to authoritative web sync.
+    _ = NativeCopy.set("zh")
+    let zhSaved = nav.handleCommand(
+      .push(session: "s-static-seed", url: "/chat/saved", showsTabBar: false)
+    )
+    guard let zhSavedId = zhSaved?.activePageId,
+      let zhSavedSlot = nav.viewControllers.last as? PageSlotController
+    else {
+      return XCTFail("Expected pushed zh saved slot")
+    }
+    XCTAssertEqual(zhSavedSlot.navigationItem.title, "已收藏")
+    XCTAssertFalse(zhSavedSlot.hasSyncedPageBar)
+
+    nav.setPageBar(makePageBarState(title: "已收藏", backLabel: "返回"), pageKey: zhSavedId)
+    XCTAssertTrue(zhSavedSlot.hasSyncedPageBar)
+    XCTAssertEqual(zhSavedSlot.navigationItem.title, "已收藏")
+    _ = nav.handleCommand(
+      .pop(session: "s-static-seed", count: 1, fallbackUrl: nil, fallbackShowsTabBar: true)
+    )
+
+    // Sub-routes with dynamic query/path targets must not be seeded with the parent list title.
+    for unseededUrl in ["/members/agent-1", "/computers?computer=host-1", "/settings?settingsSection=account"] {
+      _ = nav.handleCommand(
+        .push(session: "s-static-seed", url: unseededUrl, showsTabBar: false)
+      )
+      guard let slot = nav.viewControllers.last as? PageSlotController else {
+        return XCTFail("Expected pushed slot for \(unseededUrl)")
+      }
+      XCTAssertNil(slot.pageBar.state)
+      XCTAssertNil(slot.navigationItem.title)
+      _ = nav.handleCommand(
+        .pop(session: "s-static-seed", count: 1, fallbackUrl: nil, fallbackShowsTabBar: true)
+      )
+    }
+  }
 }

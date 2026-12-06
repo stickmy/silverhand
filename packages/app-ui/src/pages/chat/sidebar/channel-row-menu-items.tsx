@@ -1,14 +1,12 @@
-import { ArchiveIcon, CopyIcon, JoinIcon, StarIcon, UnarchiveIcon } from "@/icons";
-import type { ChannelAttentionModeRowDto } from "@silverhand/shared";
-import {
-  AppContextMenuItem,
-  AppContextMenuSeparator,
-  AppContextMenuSub,
-} from "@/components/menus/app-context-menu";
+import { ArchiveIcon, CopyIcon, JoinIcon, StarFilledIcon, StarIcon, UnarchiveIcon } from "@/icons";
+import type { ChannelAttentionMode, ChannelAttentionModeRowDto } from "@silverhand/shared";
+import { AppContextMenuEntries } from "@/components/menus/app-context-menu";
+import type { MenuSections } from "@/components/menus/menu-model";
 import type { MembershipState } from "@/features/channels/membership";
+import { useSetChannelAttentionPreference } from "@/features/attention/hooks";
 import {
   attentionIcon,
-  ChannelAttentionMenuItems,
+  attentionOptions,
 } from "../../../features/conversation-shell/components/channel-attention-surfaces";
 import { copyConversationName } from "../../../components/layout/sidebar-shared";
 import { t } from "@/lib/i18n";
@@ -24,91 +22,130 @@ export function canShowChannelRowJoin(
   return membership === "nonmember" && rosterPolicy === "open" && !isArchived && hasJoinHandler;
 }
 
-/** Sidebar placement changes star state, never channel management capabilities. */
-export function ChannelRowMenuItems({
-  channelId,
-  title,
-  rosterPolicy,
-  membership,
-  isArchived,
-  starred,
-  attention,
-  workspaceMuted,
-  onStar,
-  onArchive,
-  archivePending,
-  onJoin,
-  joinPending = false,
-}: {
-  channelId: string;
+export interface ChannelRowMenuInput {
   title: string;
   rosterPolicy: "open" | "fixed";
   membership: MembershipState;
   isArchived: boolean;
   starred: boolean;
-  attention?: ChannelAttentionModeRowDto;
+  /** The channel's own tier; nothing is checked before it is known. */
+  attentionMode: ChannelAttentionMode | undefined;
+  /** The project's mute, explained under the tiers while it is on. */
   workspaceMuted: boolean | undefined;
   onStar: () => void;
   onArchive: () => void;
   archivePending: boolean;
+  onSetAttention: (mode: ChannelAttentionMode) => void;
   onJoin?: () => void;
   joinPending?: boolean;
+}
+
+/** A channel row's menu, wherever the row is listed. Sidebar placement changes
+ *  star state, never channel management capabilities. */
+export function channelRowMenuSections(input: ChannelRowMenuInput): MenuSections {
+  const isMember = input.membership === "member";
+  const canJoin = canShowChannelRowJoin(
+    input.membership,
+    input.rosterPolicy,
+    input.isArchived,
+    input.onJoin !== undefined,
+  );
+
+  const notifications: MenuSections = [
+    attentionOptions().map((option) => ({
+      id: `attention.${option.mode}`,
+      label: option.label,
+      Icon: option.Icon,
+      checked: option.mode === input.attentionMode,
+      run: () => {
+        if (option.mode !== input.attentionMode) {
+          input.onSetAttention(option.mode);
+        }
+      },
+    })),
+    // States what the viewer currently hears, since it differs from the checked
+    // tier. Not an action: the mute is flipped on the project.
+    input.workspaceMuted
+      ? [
+          {
+            id: "attention.muted-by-project",
+            label: t("conversationShell.mutedByProject"),
+            Icon: null,
+            disabled: true,
+          },
+        ]
+      : [],
+  ];
+
+  return [
+    [
+      ...(canJoin
+        ? [
+            {
+              id: "join",
+              label: t("messages.joinChannel"),
+              Icon: JoinIcon,
+              disabled: input.joinPending,
+              run: input.onJoin,
+            },
+          ]
+        : []),
+      {
+        id: "star",
+        label: input.starred ? t("chat.unstar") : t("chat.star"),
+        Icon: input.starred ? StarFilledIcon : StarIcon,
+        run: input.onStar,
+      },
+      ...(isMember && input.rosterPolicy === "open"
+        ? [
+            {
+              id: "notifications",
+              label: t("chat.notifications"),
+              Icon: attentionIcon(input.attentionMode),
+              submenu: notifications,
+            },
+          ]
+        : []),
+      ...(isMember
+        ? [
+            {
+              id: "archive",
+              label: input.isArchived ? t("chat.restore") : t("chat.archive"),
+              Icon: input.isArchived ? UnarchiveIcon : ArchiveIcon,
+              disabled: input.archivePending,
+              run: input.onArchive,
+            },
+          ]
+        : []),
+    ],
+    [
+      {
+        id: "copy-name",
+        label: t("chat.copyName"),
+        Icon: CopyIcon,
+        run: () => void copyConversationName(input.title),
+      },
+    ],
+  ];
+}
+
+export function ChannelRowMenuItems({
+  channelId,
+  attention,
+  ...input
+}: Omit<ChannelRowMenuInput, "attentionMode" | "onSetAttention"> & {
+  channelId: string;
+  attention?: ChannelAttentionModeRowDto;
 }): JSX.Element {
-  const AttentionGlyph = attentionIcon(attention?.mode);
-  const isMember = membership === "member";
-  const canJoin = canShowChannelRowJoin(membership, rosterPolicy, isArchived, onJoin !== undefined);
+  const setAttention = useSetChannelAttentionPreference(channelId);
 
   return (
-    <>
-      {canJoin ? (
-        <AppContextMenuItem
-          icon={<JoinIcon className="size-3.5" />}
-          disabled={joinPending}
-          onSelect={onJoin}
-        >
-          {t("messages.joinChannel")}
-        </AppContextMenuItem>
-      ) : null}
-      <AppContextMenuItem
-        icon={<StarIcon className={"size-3.5" + (starred ? " fill-current" : "")} />}
-        onSelect={onStar}
-      >
-        {starred ? t("chat.unstar") : t("chat.star")}
-      </AppContextMenuItem>
-      {isMember && rosterPolicy === "open" ? (
-        <AppContextMenuSub
-          icon={<AttentionGlyph className="size-3.5" />}
-          label={t("chat.notifications")}
-        >
-          <ChannelAttentionMenuItems
-            channelId={channelId}
-            mode={attention?.mode}
-            workspaceMuted={workspaceMuted}
-          />
-        </AppContextMenuSub>
-      ) : null}
-      {isMember ? (
-        <AppContextMenuItem
-          icon={
-            isArchived ? (
-              <UnarchiveIcon className="size-3.5" />
-            ) : (
-              <ArchiveIcon className="size-3.5" />
-            )
-          }
-          disabled={archivePending}
-          onSelect={onArchive}
-        >
-          {isArchived ? t("chat.restore") : t("chat.archive")}
-        </AppContextMenuItem>
-      ) : null}
-      <AppContextMenuSeparator />
-      <AppContextMenuItem
-        icon={<CopyIcon className="size-3.5" />}
-        onSelect={() => void copyConversationName(title)}
-      >
-        {t("chat.copyName")}
-      </AppContextMenuItem>
-    </>
+    <AppContextMenuEntries
+      sections={channelRowMenuSections({
+        ...input,
+        attentionMode: attention?.mode,
+        onSetAttention: (mode) => setAttention.mutate(mode),
+      })}
+    />
   );
 }

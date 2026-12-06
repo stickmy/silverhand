@@ -63,6 +63,7 @@ export const chat: Translation<typeof en> = {
   newChannel: "新建频道",
   you: "你",
   private: "私有",
+  directMessagesTitle: "私信",
   starred2: "星标",
   inAThread: "在话题中",
   loadingChannels: "正在加载频道",

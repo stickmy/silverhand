@@ -12,7 +12,7 @@ const CHANNEL_TONES = [
   "#ee7aae",
 ] as const;
 
-function channelTone(id: string): string {
+export function channelTone(id: string): string {
   let hash = 0;
   for (let i = 0; i < id.length; i += 1) {
     hash = (hash * 31 + id.charCodeAt(i)) | 0;
@@ -21,10 +21,14 @@ function channelTone(id: string): string {
   return CHANNEL_TONES[Math.abs(hash) % CHANNEL_TONES.length]!;
 }
 
+export function channelInitial(title: string): string {
+  return Array.from(title.trim())[0]?.toUpperCase() ?? "#";
+}
+
 /** A channel's face where conversations list beside people: its initial on its
  *  own tone. */
 export function ChannelAvatar(props: { id: string; title: string; size?: number }): JSX.Element {
-  const initial = Array.from(props.title.trim())[0]?.toUpperCase() ?? "#";
+  const initial = channelInitial(props.title);
   const size = props.size ?? AVATAR_PX.lg;
 
   return (

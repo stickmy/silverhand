@@ -32,7 +32,8 @@ final class SilverhandScrollEdgeBinder {
     for host: PageSlotController,
     tabController: UITabBarController,
     webRootScrollView: UIScrollView?,
-    activeStream: MessageStreamView?,
+    nativeScroller: UIScrollView?,
+    nativeDrivesTopBar: Bool,
     hasTitlebar: Bool,
     slotBarState: PageBarState?,
     isAtTabRoot: Bool,
@@ -47,12 +48,12 @@ final class SilverhandScrollEdgeBinder {
     // While waiting for Web to commit the landed page after a pop, keep existing
     // root scroll binding untouched so the outgoing page's WKChildScrollView never
     // triggers a transient large-title zoom flash.
-    if activeStream == nil && awaitingWebCommitRevision != nil {
+    if nativeScroller == nil && awaitingWebCommitRevision != nil {
       return
     }
 
     let webScroller = webRootScrollView.flatMap(mainScroller(in:))
-    if activeStream == nil {
+    if nativeScroller == nil {
       if let outgoing = outgoingPopWebScroller, webScroller === outgoing {
         return
       }
@@ -65,7 +66,8 @@ final class SilverhandScrollEdgeBinder {
       outgoingPopWebScroller = nil
     }
 
-    let scroller: UIScrollView? = activeStream?.collectionView ?? webScroller
+    let scroller: UIScrollView? = nativeScroller ?? webScroller
+    let topScroller = nativeScroller != nil && !nativeDrivesTopBar ? nil : scroller
     let hasPageBar = !hasTitlebar && slotBarState != nil
     let clearTopEdge =
       hasTitlebar
@@ -76,17 +78,25 @@ final class SilverhandScrollEdgeBinder {
       // steals the single UIScrollView observer from the outer UINavigationController.
       host.setContentScrollView(nil, for: .top)
       host.setContentScrollView(nil, for: .bottom)
-      tabController.setContentScrollView(hasPageBar ? scroller : nil, for: .top)
+      tabController.setContentScrollView(hasPageBar ? topScroller : nil, for: .top)
       tabController.setContentScrollView(currentTabBarVisible ? scroller : nil, for: .bottom)
     } else {
-      host.setContentScrollView(hasPageBar ? scroller : nil, for: .top)
+      host.setContentScrollView(hasPageBar ? topScroller : nil, for: .top)
       host.setContentScrollView(currentTabBarVisible ? scroller : nil, for: .bottom)
     }
 
-    for targetView in [webRootScrollView, scroller].compactMap({ $0 }) {
-      targetView.topEdgeEffect.isHidden = clearTopEdge
+    // Web pages draw their own `--bg-base` top wash (`mobile.css` `.app-shell::before`);
+    // iOS 26's automatic scroll edge effect on `WKWebView` paints a hard frosted band
+    // whose color diverges from non-black dark surfaces like Slack Dark (`#1a1d21`).
+    webRootScrollView?.topEdgeEffect.isHidden = true
+    if let webScroller, nativeScroller == nil {
+      webScroller.topEdgeEffect.isHidden = true
     }
-    accessory.observe(hasPageBar ? scroller : nil)
+    if let nativeScroller {
+      nativeScroller.topEdgeEffect.style = .soft
+      nativeScroller.topEdgeEffect.isHidden = clearTopEdge
+    }
+    accessory.observe(hasPageBar ? topScroller : nil)
   }
 
   func mainScroller(in root: UIScrollView) -> UIScrollView? {

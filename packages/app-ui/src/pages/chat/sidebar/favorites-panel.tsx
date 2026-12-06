@@ -2,16 +2,12 @@ import { SidebarRowsSkeleton } from "@/components/layout/sidebar-skeleton";
 import { SidebarReveal, SidebarRevealRow } from "@/components/layout/sidebar-reveal";
 import { useMemo } from "react";
 import { StarIcon } from "@/icons";
-import type {
-  ChannelAttentionModeRowDto,
-  DirectPairFavoriteRowDto,
-  FavoriteRowDto,
-} from "@silverhand/shared";
+import type { ChannelAttentionModeRowDto, FavoriteRowDto } from "@silverhand/shared";
 import { useSortable } from "@dnd-kit/sortable";
 import { ChannelRowMenuItems } from "./channel-row-menu-items";
 import { useFavorites, useUnstarFavorite } from "@/features/workspaces/favorites";
 import { useAttentionModesAcrossWorkspaces } from "@/features/attention/hooks";
-import { collapsedRevealRows, type FavoritesWatchScope } from "@/features/workspaces/home-grouping";
+import type { FavoritesWatchScope } from "@/features/workspaces/home-grouping";
 import {
   useArchiveChannel,
   useChannelDetail,
@@ -19,8 +15,14 @@ import {
   useSetSortMode,
 } from "@/features/workspaces/hooks";
 import { deriveChannelMembership } from "@/features/channels/membership";
-import { favoriteRowBadge } from "@/features/attention/row-badges";
 import { conversationSelectionTier } from "@/pages/chat/model/rail-selection";
+import {
+  revealedLines,
+  starredLineOf,
+  starredRowsOf,
+  type StarredRow,
+  type TreeLine,
+} from "@/pages/chat/model/tree-sections";
 import { sortModeOf } from "@/lib/viewer-sort";
 import { SortModeMenu } from "@/components/layout/sort-mode-menu";
 import {
@@ -34,19 +36,12 @@ import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
 import { collectCounterpartAvatarSources } from "@/features/direct-pairs/counterpart-presentation";
 import { directConversation } from "./direct-messages-panel";
-import { SidebarConversationRow, type SidebarConversation } from "./sidebar-conversation";
-import { ChannelIcon } from "@/components/channel-icon";
+import {
+  lineConversation,
+  SidebarConversationRow,
+  type SidebarConversation,
+} from "./sidebar-conversation";
 import { t } from "@/lib/i18n";
-
-/** One STARRED row: a starred channel or a starred direct pair, one sort group. */
-type StarredRow =
-  | { kind: "channel"; key: string; createdAt: number; item: FavoriteRowDto }
-  | { kind: "direct"; key: string; createdAt: number; pair: DirectPairFavoriteRowDto };
-
-interface AvatarUrls {
-  agents: ReadonlyMap<string, string | null>;
-  humans: ReadonlyMap<string, string | null>;
-}
 
 const FAVORITES_LIST_KEY = "favorites";
 const FAVORITES_GROUP = "favorites";
@@ -70,27 +65,11 @@ export function FavoritesGroup(props: {
   const { data, isLoading } = useFavorites(props.watchWorkspaceIds);
   const items = useMemo(() => data?.items ?? [], [data]);
   const pairs = useMemo(() => data?.direct_pairs ?? [], [data]);
-  const rows = useMemo<StarredRow[]>(
-    () => [
-      ...items.map((item): StarredRow => ({
-        kind: "channel",
-        key: item.favorite_key,
-        createdAt: item.created_at,
-        item,
-      })),
-      ...pairs.map((pair): StarredRow => ({
-        kind: "direct",
-        key: pair.favorite_key,
-        createdAt: pair.created_at,
-        pair,
-      })),
-    ],
-    [items, pairs],
-  );
+  const rows = useMemo(() => starredRowsOf(data), [data]);
   const avatarSources = useMemo(() => collectCounterpartAvatarSources(pairs), [pairs]);
-  const avatars: AvatarUrls = {
-    agents: useAgentAvatarObjectUrls(avatarSources.agents),
-    humans: useUserAvatarObjectUrls(avatarSources.users),
+  const urls = {
+    agentAvatarUrls: useAgentAvatarObjectUrls(avatarSources.agents),
+    humanAvatarUrls: useUserAvatarObjectUrls(avatarSources.users),
   };
   const viewerSort = data?.viewer_sort;
   const unstar = useUnstarFavorite();
@@ -126,52 +105,34 @@ export function FavoritesGroup(props: {
   const ordered = orderedGroups[FAVORITES_GROUP];
   const mode = sortModeOf(viewerSort);
 
-  const sidebarOf = (row: StarredRow): SidebarConversation => {
+  const sidebarOf = (row: StarredRow, line: TreeLine): SidebarConversation => {
     if (row.kind === "direct") {
-      return directConversation(
-        row.pair.conversation_id,
-        { counterpart: row.pair.counterpart, unread: row.pair.unread_count },
-        { agentAvatarUrls: avatars.agents, humanAvatarUrls: avatars.humans },
-        true,
-        () => props.onSelectDirectPair(row.pair.conversation_id),
+      return directConversation(line, urls, true, () =>
+        props.onSelectDirectPair(row.pair.conversation_id),
       );
     }
     const { item } = row;
-    const attention = byChannel.get(item.entity_id);
     return {
-      id: item.entity_id,
-      workspaceId: item.workspace_id,
-      face: {
-        glyph: (
-          <ChannelIcon
-            variant="sticker"
-            visibility={item.roster_policy === "open" ? item.visibility : undefined}
-          />
-        ),
-        title: item.title,
-        badge: favoriteRowBadge(item, attention),
-      },
-      muted: attention?.mode === "mute",
+      ...lineConversation(line, urls),
       tooltip: `${item.title} — ${item.parent_title}`,
       open: () => props.onSelectConversation(item.workspace_id, item.entity_id),
       menu: (
         <FavoriteMenuItems
           item={item}
-          attention={attention}
+          attention={byChannel.get(item.entity_id)}
           workspaceMuted={mutedByWorkspace.get(item.workspace_id)}
           onUnstar={() => unstar.mutate(item)}
         />
       ),
     };
   };
-  const lines = ordered.map((row) => ({ row, conversation: sidebarOf(row) }));
+  const lines = ordered.map((row) => {
+    const line = starredLineOf(row, byChannel);
+    return { row, line, conversation: sidebarOf(row, line) };
+  });
 
   // Revealed rows keep the full-list order, but cannot reorder a partial set.
-  const revealed = collapsedRevealRows(lines, {
-    pokeUnread: true,
-    isSelected: ({ row }) => conversationOf(row) === props.selectedChannelId,
-    isLoud: ({ conversation }) => conversation.face.badge?.tier === "loud",
-  });
+  const revealed = revealedLines(lines, true, ({ line }) => line.id === props.selectedChannelId);
 
   const renderLine = (
     { row, conversation }: (typeof lines)[number],

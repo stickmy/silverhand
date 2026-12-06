@@ -93,11 +93,21 @@ struct PageBarAddMenu: Equatable {
   let items: [BarAction]
 }
 
-/// The identity a tappable title wears, as PNG: a glyph drawn as a template,
-/// or a picture drawn as it is.
+/// The identity a tappable title wears: a catalog glyph drawn as a template,
+/// a base64 PNG from web, or a native UIImage already decoded in memory.
 enum PageBarTitleIcon: Equatable {
   case glyph(String)
   case image(String)
+  case raster(UIImage, key: String)
+
+  static func == (lhs: PageBarTitleIcon, rhs: PageBarTitleIcon) -> Bool {
+    switch (lhs, rhs) {
+    case (.glyph(let a), .glyph(let b)): return a == b
+    case (.image(let a), .image(let b)): return a == b
+    case (.raster(_, let a), .raster(_, let b)): return a == b
+    default: return false
+    }
+  }
 }
 
 struct PageBarState: Equatable {
@@ -406,12 +416,27 @@ final class PageBar {
       guard let data = Data(base64Encoded: png), let picture = UIImage(data: data, scale: 3) else {
         return nil
       }
-      let bounds = CGRect(x: 0, y: 0, width: titlePicturePoints, height: titlePicturePoints)
-      return UIGraphicsImageRenderer(bounds: bounds).image { _ in
-        UIBezierPath(ovalIn: bounds).addClip()
-        picture.draw(in: bounds)
-      }.withRenderingMode(.alwaysOriginal)
+      return circularTitlePicture(picture)
+    case .raster(let picture, _):
+      return circularTitlePicture(picture)
     }
+  }
+
+  private static func circularTitlePicture(_ picture: UIImage) -> UIImage {
+    let bounds = CGRect(x: 0, y: 0, width: titlePicturePoints, height: titlePicturePoints)
+    return UIGraphicsImageRenderer(bounds: bounds).image { _ in
+      UIBezierPath(ovalIn: bounds).addClip()
+      let scale = max(
+        bounds.width / max(picture.size.width, 1),
+        bounds.height / max(picture.size.height, 1)
+      )
+      let size = CGSize(width: picture.size.width * scale, height: picture.size.height * scale)
+      let origin = CGPoint(
+        x: bounds.midX - size.width / 2,
+        y: bounds.midY - size.height / 2
+      )
+      picture.draw(in: CGRect(origin: origin, size: size))
+    }.withRenderingMode(.alwaysOriginal)
   }
 
   private func style(

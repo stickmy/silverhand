@@ -82,6 +82,8 @@ function harness() {
     messageStreamSync: vi.fn(async () => ({ revision: 1 })),
     messageStreamRemove: vi.fn(async () => {}),
     messageStreamSelectText: vi.fn(async () => {}),
+    chatListSync: vi.fn(async () => {}),
+    chatListRemove: vi.fn(async () => {}),
     avatarMakerEdit: vi.fn(async () => ({})),
     authScreenShow: vi.fn(async () => {}),
     authScreenHide: vi.fn(async () => {}),
