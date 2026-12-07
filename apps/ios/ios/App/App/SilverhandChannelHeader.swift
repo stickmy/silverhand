@@ -637,8 +637,8 @@ final class ChannelHeaderView: UIView {
     tabScrollView.showsVerticalScrollIndicator = false
     tabScrollView.alwaysBounceHorizontal = false
     tabScrollView.delaysContentTouches = false
+    tabScrollView.contentInsetAdjustmentBehavior = .never
     tabScrollView.clipsToBounds = false
-    tabScrollView.contentInset = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
 
     tabRowStack.axis = .horizontal
     tabRowStack.alignment = .center
@@ -691,8 +691,8 @@ final class ChannelHeaderView: UIView {
       tabScrollView.trailingAnchor.constraint(equalTo: tabStripContainer.trailingAnchor),
       tabScrollView.bottomAnchor.constraint(equalTo: tabStripContainer.bottomAnchor),
 
-      tabRowStack.leadingAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.leadingAnchor),
-      tabRowStack.trailingAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.trailingAnchor),
+      tabRowStack.leadingAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.leadingAnchor, constant: 12),
+      tabRowStack.trailingAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.trailingAnchor, constant: -12),
       tabRowStack.topAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.topAnchor, constant: 2),
       tabRowStack.bottomAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.bottomAnchor, constant: -6),
       tabRowStack.heightAnchor.constraint(equalToConstant: 36),
@@ -1378,10 +1378,26 @@ final class ChannelHeaderView: UIView {
     }
 
     if let nextSelectedId, let button = tabButtonsById[nextSelectedId] {
-      tabsPlatterCapsule.layoutIfNeeded()
-      let visibleFrame = button.convert(button.bounds, to: tabScrollView).insetBy(dx: -16, dy: 0)
-      tabScrollView.scrollRectToVisible(visibleFrame, animated: hadTabsBefore && !tabOrderChanged && selectionChanged)
+      scrollTabButtonVisible(button, animated: hadTabsBefore && !tabOrderChanged && selectionChanged)
     }
+  }
+
+  private func scrollTabButtonVisible(_ button: ChannelHeaderTabButton, animated: Bool) {
+    tabScrollView.layoutIfNeeded()
+    let contentWidth = tabScrollView.contentSize.width
+    let visibleWidth = tabScrollView.bounds.width
+    guard contentWidth > visibleWidth + 1 else {
+      if abs(tabScrollView.contentOffset.x) > 0.5 {
+        tabScrollView.setContentOffset(.zero, animated: animated)
+      }
+      return
+    }
+    let raw = button.convert(button.bounds, to: tabScrollView).insetBy(dx: -12, dy: 0)
+    let clamped = raw.intersection(CGRect(origin: .zero, size: tabScrollView.contentSize))
+    guard !clamped.isNull, !clamped.isEmpty else {
+      return
+    }
+    tabScrollView.scrollRectToVisible(clamped, animated: animated)
   }
 
   private func makeTabButton(id: String) -> ChannelHeaderTabButton {
@@ -1403,8 +1419,7 @@ final class ChannelHeaderView: UIView {
           }
         }
         if let selectedButton = self.tabButtonsById[id] {
-          let visibleFrame = selectedButton.convert(selectedButton.bounds, to: self.tabScrollView).insetBy(dx: -16, dy: 0)
-          self.tabScrollView.scrollRectToVisible(visibleFrame, animated: true)
+          self.scrollTabButtonVisible(selectedButton, animated: true)
         }
       }
       self.onEvent?(["kind": "tab", "key": self.key, "id": id])
