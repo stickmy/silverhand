@@ -1,0 +1,169 @@
+import type {
+  ConnectionPolicy,
+  ConnectionInfo,
+  ProfileSaveWithTestResult,
+  ClearProfileResult,
+} from "../connection/types.js";
+import type {
+  ClientAuthState,
+  ClientAuthResult,
+  PasswordRecoveryCall,
+  PasswordRecoveryResult,
+} from "../session/types.js";
+import type {
+  AuthSignupInput,
+  AuthLoginInput,
+  ServerConnectionProfileView,
+  ServerInfo,
+} from "@silverhand/shared";
+import type {
+  BackendProxyRequest,
+  BackendProxyResponse,
+  BackendUploadRequest,
+  EventWsDiagnostic,
+  EventSocket,
+} from "../transport/types.js";
+import type { LocalHostCapability } from "../platform/local-host.js";
+import type {
+  AppUpdateCapability,
+  BootCapability,
+  MenuBarCapability,
+  NotificationCapability,
+  ShellCapability,
+} from "./desktop.js";
+import type {
+  BannerCapability,
+  ChannelHeaderCapability,
+  ComposerCapability,
+  NavRailCapability,
+  SelectionBarCapability,
+  ToastCapability,
+} from "./ios/chrome.js";
+import type {
+  NavigationCapability,
+  PageBarCapability,
+  TitlebarCapability,
+} from "./ios/navigation.js";
+import type {
+  AvatarMakerCapability,
+  ConfirmDialogCapability,
+  ContextMenuCapability,
+  CreateSheetCapability,
+  FilterSheetCapability,
+  ModalSheetCapability,
+  ProjectSettingsSheetCapability,
+} from "./ios/sheets.js";
+import type {
+  AuthScreenCapability,
+  ChatListCapability,
+  MePageCapability,
+  MessageStreamCapability,
+} from "./ios/surfaces.js";
+
+export interface ClientAdapter {
+  getConnectionPolicy(): Promise<ConnectionPolicy>;
+  getConnectionInfo(): Promise<ConnectionInfo | null>;
+  /** Anonymous `/api/server/info` from the selected server. */
+  getServerInfo(): Promise<ServerInfo>;
+  getAuthState(): Promise<ClientAuthState>;
+  signup(input: AuthSignupInput): Promise<ClientAuthResult>;
+  login(input: AuthLoginInput): Promise<ClientAuthResult>;
+  logout(): Promise<{ ok: true }>;
+  passwordRecovery(input: PasswordRecoveryCall): Promise<PasswordRecoveryResult>;
+  backendRequest(input: BackendProxyRequest): Promise<BackendProxyResponse>;
+  backendUpload(input: BackendUploadRequest): Promise<BackendProxyResponse>;
+  recordEventWsDiagnostic(input: EventWsDiagnostic): Promise<void>;
+  getServerConnectionProfile(): Promise<ServerConnectionProfileView | null>;
+  saveServerConnectionProfile(input: { serverUrl: string }): Promise<ProfileSaveWithTestResult>;
+  clearServerConnectionProfile(): Promise<ClearProfileResult>;
+  onEpochUpdateRequired(handler: () => void): () => void;
+  openEventSocket(url: string): EventSocket;
+}
+
+export interface FileCapability {
+  openExternal(url: string): Promise<void>;
+  /** Omitted when the host cannot hand attachment files to external apps. */
+  openAttachmentExternal?(input: {
+    attachmentId: string;
+    filename: string;
+    bytes: Uint8Array;
+  }): Promise<{ ok: true } | { ok: false; reason: string }>;
+  saveAttachment(input: {
+    filename: string;
+    bytes: Uint8Array;
+  }): Promise<
+    { ok: true; path?: string } | { ok: false; canceled: true } | { ok: false; reason: string }
+  >;
+  /** Image export: a host offers either the share sheet, or copy and save. */
+  sharePngExport?(input: {
+    pngBytes: Uint8Array;
+  }): Promise<{ ok: true } | { ok: false; canceled: true } | { ok: false; error: string }>;
+  /** Shows an image in a native sheet with a share action; resolves when the
+   * sheet closes, with whether a share completed. The sheet opens at once:
+   * given an attachment id, native downloads the bytes itself while it shows. */
+  previewPngExport?(input: {
+    image: { pngBytes: Uint8Array } | { attachmentId: string };
+    title: string;
+    shareLabel: string;
+    closeLabel: string;
+  }): Promise<{ shared: boolean }>;
+  /** Shows an HTML attachment in an isolated native WebView sheet (nonPersistent
+   *  data store + CSP). Resolves when the sheet closes. */
+  previewHtmlAttachment?(input: {
+    attachmentId: string;
+    html: string;
+    title: string;
+    closeLabel: string;
+    shareLabel: string;
+  }): Promise<void>;
+  savePngExport?(input: {
+    pngBytes: Uint8Array;
+    suggestedName: string;
+  }): Promise<
+    { ok: true; path?: string } | { ok: false; canceled: true } | { ok: false; error: string }
+  >;
+  copyPngExport?(input: {
+    pngBytes: Uint8Array;
+  }): Promise<{ ok: true } | { ok: false; error: string }>;
+}
+
+/** Installed once by an application entry point, before mounting the UI. */
+export interface ClientPlatform {
+  client: ClientAdapter;
+  files: FileCapability;
+  localHost?: LocalHostCapability;
+  shell?: ShellCapability;
+  notifications?: NotificationCapability;
+  navigation?: NavigationCapability;
+  titlebar?: TitlebarCapability;
+  pageBar?: PageBarCapability;
+  composer?: ComposerCapability;
+  messageStream?: MessageStreamCapability;
+  chatList?: ChatListCapability;
+  mePage?: MePageCapability;
+  navRail?: NavRailCapability;
+  channelHeader?: ChannelHeaderCapability;
+  selectionBar?: SelectionBarCapability;
+  banner?: BannerCapability;
+  toast?: ToastCapability;
+  avatarMaker?: AvatarMakerCapability;
+  contextMenu?: ContextMenuCapability;
+  authScreen?: AuthScreenCapability;
+  filterSheet?: FilterSheetCapability;
+  confirmDialog?: ConfirmDialogCapability;
+  createSheet?: CreateSheetCapability;
+  projectSettingsSheet?: ProjectSettingsSheetCapability;
+  modalSheet?: ModalSheetCapability;
+  /** The system menu bar item lists conversations with unread messages. */
+  menuBar?: MenuBarCapability;
+  /** Present only where the app can update itself. */
+  appUpdate?: AppUpdateCapability;
+  /** Present only where startup can fail before the UI has a backend. */
+  boot?: BootCapability;
+  /** Native chrome (menus, tabs, sheets) follows the language the page resolved. */
+  setLocale?(locale: "en" | "zh"): void;
+  /** The store page this build is installed from, offered when the server requires a newer app. */
+  storeUrl?: string;
+  /** The running build's release version; omitted where the host has none. */
+  getAppVersion?(): Promise<string>;
+}
