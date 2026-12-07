@@ -22,66 +22,6 @@ struct BarAction: Equatable {
   var primary = false
 }
 
-/// Native vector template glyphs compiled from `packages/app-ui/src/icons` into `Assets.xcassets/Glyphs`.
-@MainActor
-enum BarGlyphs {
-  private static var images: [String: UIImage] = [:]
-
-  /// Resolves `identifier` synchronously at `size` points as a template image.
-  static func image(_ identifier: String, size: CGFloat = 20) -> UIImage? {
-    guard !identifier.isEmpty else {
-      return nil
-    }
-    let key = "\(size):\(identifier)"
-    if let cached = images[key] {
-      return cached
-    }
-
-    guard var assetImage = UIImage(named: "Glyphs/\(identifier)") else {
-      return nil
-    }
-    if assetImage.size != CGSize(width: size, height: size) {
-      let bounds = CGRect(x: 0, y: 0, width: size, height: size)
-      let format = UIGraphicsImageRendererFormat.preferred()
-      format.opaque = false
-      assetImage = UIGraphicsImageRenderer(size: bounds.size, format: format).image { _ in
-        assetImage.draw(in: bounds)
-      }
-    }
-    let templated = assetImage.withRenderingMode(.alwaysTemplate)
-    cache(templated, forKey: key)
-    return templated
-  }
-
-  private static func cache(_ image: UIImage, forKey key: String) {
-    if images.count > 128 {
-      images.removeAll()
-    }
-    images[key] = image
-  }
-
-  static func item(for action: BarAction, onTap: @escaping (String) -> Void) -> UIBarButtonItem {
-    let item = UIBarButtonItem(
-      image: image(action.icon), primaryAction: UIAction { _ in onTap(action.id) })
-    // The bar draws the image; the title is what the system's overflow menu
-    // lists when a crowded bar folds items into it.
-    item.title = action.label
-    item.accessibilityLabel = action.accessibilityLabel ?? action.label
-    item.isSelected = action.selected
-    // The system selection, in ink: the accent colour is the brand's, not a
-    // toggle state.
-    item.tintColor = .label
-    if action.dot, #available(iOS 26.0, *) { item.badge = .indicator() }
-    return item
-  }
-
-  /// One fixed group per web capsule: the system draws each as one glass capsule.
-  @available(iOS 16.0, *)
-  static func groups(_ items: [[UIBarButtonItem]]) -> [UIBarButtonItemGroup] {
-    items.map { UIBarButtonItemGroup.fixedGroup(representativeItem: nil, items: $0) }
-  }
-}
-
 struct PageBarTab: Equatable {
   let item: BarAction
   /// The menu item that closes the tab; nil when it cannot close.
@@ -413,7 +353,7 @@ final class PageBar {
         glyph.draw(in: bounds.insetBy(dx: inset, dy: inset))
       }.withRenderingMode(.alwaysTemplate)
     case .image(let png):
-      guard let data = Data(base64Encoded: png), let picture = UIImage(data: data, scale: 3) else {
+      guard let picture = SilverhandGlass.imageFromBase64At3x(png) else {
         return nil
       }
       return circularTitlePicture(picture)

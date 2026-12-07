@@ -136,8 +136,7 @@ final class BannerView: UIView {
     bodyLabel.isHidden = notice.body == nil
     switch notice.icon {
     case .image(let png):
-      faceView.image = Data(base64Encoded: png).flatMap { UIImage(data: $0, scale: 3) }.map(
-        Self.round)
+      faceView.image = SilverhandGlass.imageFromBase64At3x(png).map(Self.round)
       faceView.backgroundColor = nil
       faceView.layer.cornerRadius = 0
     case .glyph(let png, let ground):

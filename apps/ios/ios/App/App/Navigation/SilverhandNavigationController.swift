@@ -73,7 +73,7 @@ final class SilverhandNavigationController:
   var onChannelHeaderEvent: (([String: Any]) -> Void)?
 
   let splitDividerCoordinator = SplitDividerCoordinator()
-  var chatListSplitDivider: ChatListSplitDividerView {
+  var chatListSplitDivider: SilverhandSplitDividerView {
     splitDividerCoordinator.divider
   }
   let cutoutCoordinator = OverlayCutoutCoordinator()

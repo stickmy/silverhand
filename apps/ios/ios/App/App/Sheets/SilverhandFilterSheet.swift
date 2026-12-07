@@ -46,9 +46,7 @@ struct FilterSheetState {
           }
           let avatar = (option["avatar"] as? [String: Any]).map { avatar in
             Option.Avatar(
-              picture: (avatar["image"] as? String).flatMap { Data(base64Encoded: $0) }.flatMap {
-                UIImage(data: $0, scale: 3)
-              })
+              picture: (avatar["image"] as? String).flatMap(SilverhandGlass.imageFromBase64At3x))
           }
           return Option(
             id: id, label: label, detail: option["detail"] as? String,
@@ -75,61 +73,27 @@ final class FilterSheetModel: ObservableObject {
 /// depends on another (project, then channel) updates in place.
 @MainActor
 final class FilterSheetPresenter {
-  var onEvent: (([String: Any]) -> Void)?
+  var onEvent: (([String: Any]) -> Void)? {
+    didSet { presenter.onEvent = onEvent }
+  }
 
-  private var model: FilterSheetModel?
-  private weak var controller: UIViewController?
-  private var dismissal: Dismissal?
+  private let presenter = NativeSwiftUISheetPresenter<FilterSheetState, FilterSheetModel>(
+    configuration: .init(
+      makeModel: { state, send in FilterSheetModel(state: state, send: send) },
+      updateModel: { model, state in model.state = state },
+      makeView: { model, onDone in AnyView(FilterSheetView(model: model, onDone: onDone)) },
+      isLocked: { _ in false },
+      regularSize: { _ in nil },
+      compactDetents: [.medium(), .large()]
+    )
+  )
 
   func show(_ state: FilterSheetState, from host: UIViewController) -> Bool {
-    if let model, controller?.presentingViewController != nil {
-      model.state = state
-      return true
-    }
-    guard host.presentedViewController == nil else { return false }
-
-    let model = FilterSheetModel(state: state) { [weak self] event in self?.onEvent?(event) }
-    let controller = UIHostingController(rootView: AnyView(EmptyView()))
-    controller.rootView = AnyView(
-      FilterSheetView(model: model, onDone: { [weak self, weak controller] in
-        // A dismissal in code does not reach the presentation delegate.
-        controller?.dismiss(animated: true) { self?.dismissed() }
-      }))
-    let dismissal = Dismissal { [weak self] in self?.dismissed() }
-    // A presented sheet takes its traits from the window, not the presenter; the theme
-    // sets the shell's style on the presenter's ancestors, so carry it across.
-    controller.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
-    controller.modalPresentationStyle = .pageSheet
-    controller.presentationController?.delegate = dismissal
-    if let sheet = controller.sheetPresentationController {
-      sheet.detents = [.medium(), .large()]
-      sheet.prefersGrabberVisible = true
-    }
-    self.model = model
-    self.controller = controller
-    self.dismissal = dismissal
-    host.present(controller, animated: true)
-    return true
+    presenter.show(state, from: host)
   }
 
   func hide() {
-    guard let controller, controller.presentingViewController != nil else { return }
-    model = nil
-    controller.dismiss(animated: true)
-  }
-
-  private func dismissed() {
-    model = nil
-    onEvent?(["kind": "dismiss"])
-  }
-
-  /// A swipe down.
-  private final class Dismissal: NSObject, UIAdaptivePresentationControllerDelegate {
-    let onDismiss: () -> Void
-    init(onDismiss: @escaping () -> Void) { self.onDismiss = onDismiss }
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-      onDismiss()
-    }
+    presenter.hide()
   }
 }
 

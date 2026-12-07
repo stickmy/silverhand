@@ -269,7 +269,7 @@ private final class MeProfileCard: UIControl {
   var onTap: (() -> Void)?
 
   private let highlightView = UIView()
-  private let avatarView = MeAvatarView()
+  private let avatarView = SilverhandAvatarView(initialFontSize: 24, hairlineBorder: true)
   private let nameLabel = UILabel()
   private let handleLabel = UILabel()
   private let chevronView = UIImageView()
@@ -352,92 +352,18 @@ private final class MeProfileCard: UIControl {
   func apply(_ user: MePageUser) {
     nameLabel.text = user.displayName
     handleLabel.text = "@\(user.handle)"
-    avatarView.configure(path: user.avatar, initial: user.initial)
+    avatarView.apply(
+      image: user.avatar,
+      initial: user.initial,
+      background: .secondarySystemFill,
+      textColor: .secondaryLabel
+    )
     accessibilityLabel = "\(user.displayName), @\(user.handle), \(user.editLabel)"
     accessibilityTraits = .button
   }
 
   @objc private func handleTap() {
     onTap?()
-  }
-}
-
-@MainActor
-private final class MeAvatarView: UIView {
-  private let imageView = UIImageView()
-  private let initialLabel = UILabel()
-  private var currentPath: String?
-  private var loadTask: Task<Void, Never>?
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    backgroundColor = .secondarySystemFill
-    clipsToBounds = true
-    layer.borderWidth = 0.5
-    layer.borderColor = UIColor.separator.cgColor
-
-    initialLabel.font = .systemFont(ofSize: 24, weight: .semibold)
-    initialLabel.textColor = .secondaryLabel
-    initialLabel.textAlignment = .center
-    initialLabel.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(initialLabel)
-
-    imageView.contentMode = .scaleAspectFill
-    imageView.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(imageView)
-
-    NSLayoutConstraint.activate([
-      initialLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
-      initialLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-      imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      imageView.topAnchor.constraint(equalTo: topAnchor),
-      imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
-    ])
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not supported")
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    layer.cornerRadius = bounds.height / 2
-    layer.borderColor = UIColor.separator.cgColor
-  }
-
-  func configure(path: String?, initial: String) {
-    initialLabel.text = initial
-    guard currentPath != path else {
-      return
-    }
-    loadTask?.cancel()
-    currentPath = path
-    imageView.image = nil
-    initialLabel.isHidden = false
-
-    guard let path, !path.isEmpty else {
-      return
-    }
-    if let cached = SilverhandMediaCache.shared.cachedImage(for: path) {
-      show(cached)
-      return
-    }
-    loadTask = Task { @MainActor [weak self] in
-      guard let image = await SilverhandMediaCache.shared.loadImage(path: path),
-        !Task.isCancelled,
-        let self,
-        self.currentPath == path
-      else {
-        return
-      }
-      self.show(image)
-    }
-  }
-
-  private func show(_ image: UIImage) {
-    imageView.image = image
-    initialLabel.isHidden = true
   }
 }
 

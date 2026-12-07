@@ -1027,84 +1027,24 @@ final class ChatListView: UIView, UICollectionViewDelegate {
 
 // MARK: - Parts
 
-/// A picture, or its initial on a tone or a neutral ground until the picture loads.
-final class ChatListAvatarView: UIView {
-  private let imageView = UIImageView()
-  private let initialLabel = UILabel()
-  private var loading: Task<Void, Never>?
-  private var path: String?
-  private let side: CGFloat
-
-  init(side: CGFloat) {
-    self.side = side
-    super.init(frame: .zero)
-    clipsToBounds = true
-    imageView.contentMode = .scaleAspectFill
-    initialLabel.textAlignment = .center
-    initialLabel.font = .systemFont(ofSize: round(side * 0.42), weight: .semibold)
-    for view in [imageView, initialLabel] {
-      view.translatesAutoresizingMaskIntoConstraints = false
-      addSubview(view)
-      NSLayoutConstraint.activate([
-        view.topAnchor.constraint(equalTo: topAnchor),
-        view.bottomAnchor.constraint(equalTo: bottomAnchor),
-        view.leadingAnchor.constraint(equalTo: leadingAnchor),
-        view.trailingAnchor.constraint(equalTo: trailingAnchor),
-      ])
-    }
-    translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: side),
-      heightAnchor.constraint(equalToConstant: side),
-    ])
-  }
-
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
+private extension SilverhandAvatarView {
   func configure(_ avatar: ChatListAvatar) {
-    layer.cornerRadius = avatar.shape == "circle" ? side / 2 : round(side / 4)
-    layer.cornerCurve = .continuous
+    let background: UIColor
+    let textColor: UIColor
     if let tone = avatar.tone {
-      backgroundColor = StreamColor.css(tone, fallback: .black).uiColor
-      initialLabel.textColor = .white
+      background = StreamColor.css(tone, fallback: .black).uiColor
+      textColor = .white
     } else {
-      backgroundColor = .tertiarySystemFill
-      initialLabel.textColor = .secondaryLabel
+      background = .tertiarySystemFill
+      textColor = .secondaryLabel
     }
-    initialLabel.text = avatar.initial
-
-    // Keep the decoded image in place when reconfiguring the same avatar URL
-    // (e.g. toggling row selection) so the avatar never blinks to its initial.
-    if let nextPath = avatar.image, !nextPath.isEmpty, nextPath == path, imageView.image != nil {
-      initialLabel.isHidden = true
-      return
-    }
-
-    loading?.cancel()
-    initialLabel.isHidden = false
-    imageView.image = nil
-    path = avatar.image
-
-    guard let path = avatar.image, !path.isEmpty else {
-      return
-    }
-    if let cached = SilverhandMediaCache.shared.cachedImage(for: path) {
-      show(cached)
-      return
-    }
-    loading = Task { @MainActor [weak self] in
-      guard let image = await SilverhandMediaCache.shared.loadImage(path: path), !Task.isCancelled,
-        let self, self.path == path
-      else {
-        return
-      }
-      self.show(image)
-    }
-  }
-
-  private func show(_ image: UIImage) {
-    imageView.image = image
-    initialLabel.isHidden = true
+    apply(
+      image: avatar.image,
+      initial: avatar.initial,
+      background: background,
+      textColor: textColor,
+      shape: avatar.shape == "circle" ? .circle : .roundedSquare
+    )
   }
 }
 
@@ -1228,7 +1168,7 @@ final class ChatListTreeCell: UICollectionViewCell {
   private var rowLeading: NSLayoutConstraint!
   private var rowTrailing: NSLayoutConstraint!
   private let glyphView = UIImageView()
-  private let avatarView = ChatListAvatarView(side: 24)
+  private let avatarView = SilverhandAvatarView(side: 24)
   private let titleLabel = UILabel()
   private let markerLabel = UILabel()
   private let mutedView = markImage("bell-off", size: 13, label: "")
@@ -1344,7 +1284,7 @@ final class ChatListRecentCell: UICollectionViewCell {
   private var pillTrailing: NSLayoutConstraint!
   private var rowLeading: NSLayoutConstraint!
   private var rowTrailing: NSLayoutConstraint!
-  private let avatarView = ChatListAvatarView(side: 48)
+  private let avatarView = SilverhandAvatarView(side: 48)
   private let titleLabel = UILabel()
   private let subtitleLabel = UILabel()
   private let timeLabel = UILabel()
@@ -1623,7 +1563,7 @@ final class ChatListHeaderView: UICollectionReusableView, UIContextMenuInteracti
     return previousCollapsed ? 38 : 44
   }
 
-  private let avatarView = ChatListAvatarView(side: 20)
+  private let avatarView = SilverhandAvatarView(side: 20)
   private let titleLabel = UILabel()
   private let badgeView = ChatListBadgeView()
   private let activeDot = UIView()
@@ -2106,145 +2046,5 @@ final class ChatListFooterView: UIView {
       created.trailingAnchor.constraint(equalTo: trailingAnchor),
     ])
     button = created
-  }
-}
-
-/// Native split divider sitting on the trailing seam of a docked `ChatListView`.
-/// Owns both the 1pt hairline (Duo / Iris) and the UIKit pan gesture so dragging
-/// resizes the sidebar and adjacent native panes synchronously without a Web
-/// `<VerticalSplitter>` underneath.
-@MainActor
-final class ChatListSplitDividerView: UIView {
-  static let hitWidth: CGFloat = 20
-
-  var onDragBegin: (() -> Void)?
-  var onDragChange: ((CGFloat) -> Void)?
-  var onDragEnd: ((Bool) -> Void)?
-
-  private let hairlineView = UIView()
-  private let gripView = UIView()
-  private var hostConstraints: [NSLayoutConstraint] = []
-  private var centerXConstraint: NSLayoutConstraint?
-  private weak var anchoredList: ChatListView?
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    backgroundColor = .clear
-    isExclusiveTouch = true
-
-    hairlineView.translatesAutoresizingMaskIntoConstraints = false
-    hairlineView.isUserInteractionEnabled = false
-    hairlineView.backgroundColor = .separator
-    addSubview(hairlineView)
-
-    gripView.translatesAutoresizingMaskIntoConstraints = false
-    gripView.isUserInteractionEnabled = false
-    gripView.backgroundColor = .tertiaryLabel
-    gripView.layer.cornerRadius = 2
-    gripView.alpha = 0
-    addSubview(gripView)
-
-    NSLayoutConstraint.activate([
-      hairlineView.centerXAnchor.constraint(equalTo: centerXAnchor),
-      hairlineView.topAnchor.constraint(equalTo: topAnchor),
-      hairlineView.bottomAnchor.constraint(equalTo: bottomAnchor),
-      hairlineView.widthAnchor.constraint(equalToConstant: 1),
-      gripView.centerXAnchor.constraint(equalTo: centerXAnchor),
-      gripView.centerYAnchor.constraint(equalTo: centerYAnchor),
-      gripView.widthAnchor.constraint(equalToConstant: 4),
-      gripView.heightAnchor.constraint(equalToConstant: 32),
-    ])
-
-    let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
-    pan.maximumNumberOfTouches = 1
-    addGestureRecognizer(pan)
-  }
-
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  var isHairlineHidden: Bool { hairlineView.isHidden }
-
-  func install(in host: UIView, trailingOf list: ChatListView, dock: ChatListDock) {
-    if superview !== host || anchoredList !== list {
-      clearHostConstraints()
-      removeFromSuperview()
-      translatesAutoresizingMaskIntoConstraints = false
-      host.addSubview(self)
-      let centerX = centerXAnchor.constraint(
-        equalTo: list.trailingAnchor, constant: CGFloat(dock.gap) / 2)
-      let constraints = [
-        centerX,
-        topAnchor.constraint(equalTo: list.topAnchor),
-        bottomAnchor.constraint(equalTo: list.bottomAnchor),
-        widthAnchor.constraint(equalToConstant: Self.hitWidth),
-      ]
-      NSLayoutConstraint.activate(constraints)
-      hostConstraints = constraints
-      centerXConstraint = centerX
-      anchoredList = list
-    } else {
-      centerXConstraint?.constant = CGFloat(dock.gap) / 2
-    }
-
-    hairlineView.isHidden = !dock.hairline
-    if let raw = dock.hairlineColor {
-      let parsed = StreamColor.css(raw, fallback: .clear)
-      hairlineView.backgroundColor = parsed.a > 0 ? parsed.uiColor : .separator
-    } else {
-      hairlineView.backgroundColor = .separator
-    }
-
-    if let raw = dock.gripColor {
-      let parsed = StreamColor.css(raw, fallback: .clear)
-      gripView.backgroundColor = parsed.a > 0 ? parsed.uiColor : .tertiaryLabel
-    } else {
-      gripView.backgroundColor = .tertiaryLabel
-    }
-  }
-
-  func remove() {
-    clearHostConstraints()
-    anchoredList = nil
-    setGripVisible(false, animated: false)
-    removeFromSuperview()
-  }
-
-  private func clearHostConstraints() {
-    NSLayoutConstraint.deactivate(hostConstraints)
-    hostConstraints = []
-    centerXConstraint = nil
-  }
-
-  func setGripVisible(_ visible: Bool, animated: Bool) {
-    let target: CGFloat = visible ? 1 : 0
-    guard abs(gripView.alpha - target) > 0.01 else {
-      return
-    }
-    if !animated {
-      gripView.alpha = target
-      return
-    }
-    UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
-      self.gripView.alpha = target
-    }
-  }
-
-  @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
-    switch pan.state {
-    case .began:
-      setGripVisible(true, animated: true)
-      onDragBegin?()
-    case .changed:
-      let dx = pan.translation(in: superview ?? self).x
-      onDragChange?(dx)
-    case .ended:
-      setGripVisible(false, animated: true)
-      onDragEnd?(false)
-    case .cancelled, .failed:
-      setGripVisible(false, animated: true)
-      onDragEnd?(true)
-    default:
-      break
-    }
   }
 }

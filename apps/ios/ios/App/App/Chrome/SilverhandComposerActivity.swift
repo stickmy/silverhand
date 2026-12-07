@@ -138,7 +138,7 @@ final class ComposerActivityView: UIControl {
     let bounds = CGRect(x: 0, y: 0, width: face, height: face)
     switch icon {
     case .image(let png):
-      guard let data = Data(base64Encoded: png), let picture = UIImage(data: data, scale: 3) else {
+      guard let picture = SilverhandGlass.imageFromBase64At3x(png) else {
         return nil
       }
       return UIGraphicsImageRenderer(bounds: bounds).image { _ in

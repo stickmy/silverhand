@@ -109,89 +109,6 @@ struct ChannelHeaderState: Decodable, Equatable {
   let palette: ChannelHeaderPaletteState
 }
 
-/// Untinted iOS 26 Liquid Glass capsule (`UIGlassEffect(style: .regular)`) with
-/// automatic flat-glass recovery when re-entering view after being hidden/off-window.
-@MainActor
-final class LiquidGlassCapsuleView: UIView {
-  enum Axis {
-    case horizontal
-    case vertical
-  }
-
-  private let axis: Axis
-  private let effectView: UIVisualEffectView
-  private var glassStale = false
-
-  var contentView: UIView {
-    effectView.contentView
-  }
-
-  override var isHidden: Bool {
-    didSet {
-      if isHidden {
-        glassStale = true
-      } else if window != nil && glassStale {
-        rebuildGlass()
-      }
-    }
-  }
-
-  init(axis: Axis = .horizontal) {
-    self.axis = axis
-    if #available(iOS 26.0, *) {
-      effectView = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
-    } else {
-      effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
-    }
-    super.init(frame: .zero)
-    translatesAutoresizingMaskIntoConstraints = false
-    clipsToBounds = false
-    backgroundColor = .clear
-
-    effectView.translatesAutoresizingMaskIntoConstraints = false
-    effectView.clipsToBounds = true
-    effectView.layer.cornerCurve = .continuous
-    if #unavailable(iOS 26.0) {
-      effectView.layer.borderWidth = 1.0 / UIScreen.main.scale
-      effectView.layer.borderColor = UIColor.separator.cgColor
-    }
-    addSubview(effectView)
-    NSLayoutConstraint.activate([
-      effectView.topAnchor.constraint(equalTo: topAnchor),
-      effectView.bottomAnchor.constraint(equalTo: bottomAnchor),
-      effectView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      effectView.trailingAnchor.constraint(equalTo: trailingAnchor),
-    ])
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not supported")
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    let side = axis == .horizontal ? bounds.height : bounds.width
-    effectView.layer.cornerRadius = max(0, side / 2)
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    if window == nil {
-      glassStale = true
-    } else if !isHidden && glassStale {
-      rebuildGlass()
-    }
-  }
-
-  func rebuildGlass() {
-    if #available(iOS 26.0, *) {
-      effectView.effect = nil
-      effectView.effect = UIGlassEffect(style: .regular)
-    }
-    glassStale = false
-  }
-}
-
 /// Native wide-layout floating Liquid Glass pane top chrome (56pt floating capsule
 /// row + optional 44pt floating glass view tab capsules) shared by primary channels,
 /// threads, and wide side panels on iPad and unfolded iPhone Duo.
@@ -240,7 +157,7 @@ final class ChannelHeaderView: UIView {
   private let titleButton = ChannelHeaderTitleControl()
   private let titleStack = UIStackView()
   private let identityGlyphView = UIImageView()
-  private let identityAvatarView = ChannelHeaderAvatarView(size: 24)
+  private let identityAvatarView = SilverhandAvatarView(side: 24, initialFontSize: 11)
   private let titleLabel = UILabel()
   private let subtitleLabel = UILabel()
   private let statusPill = ChannelHeaderPillLabel()
@@ -1500,88 +1417,12 @@ private final class ChannelHeaderPillLabel: UILabel {
 }
 
 @MainActor
-final class ChannelHeaderAvatarView: UIView {
-  private let imageView = UIImageView()
-  private let initialLabel = UILabel()
-  private var loadedURL: String?
-
-  init(size: CGFloat) {
-    super.init(frame: .zero)
-    translatesAutoresizingMaskIntoConstraints = false
-    layer.cornerRadius = size / 2
-    clipsToBounds = true
-
-    imageView.contentMode = .scaleAspectFill
-    imageView.translatesAutoresizingMaskIntoConstraints = false
-    imageView.isHidden = true
-
-    initialLabel.font = .systemFont(ofSize: round(size * 0.44), weight: .semibold)
-    initialLabel.textAlignment = .center
-    initialLabel.translatesAutoresizingMaskIntoConstraints = false
-
-    addSubview(initialLabel)
-    addSubview(imageView)
-
-    NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: size),
-      heightAnchor.constraint(equalToConstant: size),
-      imageView.topAnchor.constraint(equalTo: topAnchor),
-      imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
-      imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      initialLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
-      initialLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-    ])
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not supported")
-  }
-
-  func apply(image url: String?, initial: String, background: UIColor, textColor: UIColor) {
-    backgroundColor = background
-    initialLabel.text = initial
-    initialLabel.textColor = textColor
-
-    guard let url, !url.isEmpty else {
-      loadedURL = nil
-      imageView.image = nil
-      imageView.isHidden = true
-      initialLabel.isHidden = false
-      return
-    }
-    if loadedURL == url, imageView.image != nil {
-      imageView.isHidden = false
-      initialLabel.isHidden = true
-      return
-    }
-    loadedURL = url
-    if let cached = SilverhandMediaCache.shared.cachedImage(for: url) {
-      imageView.image = cached
-      imageView.isHidden = false
-      initialLabel.isHidden = true
-      return
-    }
-    imageView.isHidden = true
-    initialLabel.isHidden = false
-    Task { @MainActor [weak self] in
-      guard let self else { return }
-      let loaded = await SilverhandMediaCache.shared.loadImage(path: url)
-      guard self.loadedURL == url, let loaded else { return }
-      self.imageView.image = loaded
-      self.imageView.isHidden = false
-      self.initialLabel.isHidden = true
-    }
-  }
-}
-
-@MainActor
 private final class ChannelHeaderMemberButton: UIButton {
-  private let avatarView: ChannelHeaderAvatarView
+  private let avatarView: SilverhandAvatarView
   private let statusDot = UIView()
 
   init(size: CGFloat) {
-    self.avatarView = ChannelHeaderAvatarView(size: size)
+    self.avatarView = SilverhandAvatarView(side: size, initialFontSize: round(size * 0.44))
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
 

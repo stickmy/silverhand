@@ -124,89 +124,27 @@ final class CreateSheetModel: ObservableObject {
 /// controller (`.pageSheet` on compact iPhone/Duo, `.formSheet` on iPad / open Duo).
 @MainActor
 final class CreateSheetPresenter {
-  var onEvent: (([String: Any]) -> Void)?
+  var onEvent: (([String: Any]) -> Void)? {
+    didSet { presenter.onEvent = onEvent }
+  }
 
-  private var model: CreateSheetModel?
-  private weak var controller: UIViewController?
-  private var dismissal: Dismissal?
+  private let presenter = NativeSwiftUISheetPresenter<CreateSheetState, CreateSheetModel>(
+    configuration: .init(
+      makeModel: { state, send in CreateSheetModel(state: state, send: send) },
+      updateModel: { model, state in model.update(state) },
+      makeView: { model, onCancel in AnyView(CreateSheetView(model: model, onCancel: onCancel)) },
+      isLocked: { $0.submitting },
+      regularSize: { _ in CGSize(width: 500, height: 560) },
+      compactDetents: [.large()]
+    )
+  )
 
   func show(_ state: CreateSheetState, from host: UIViewController) -> Bool {
-    if let model, let controller, controller.presentingViewController != nil {
-      model.update(state)
-      controller.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
-      controller.isModalInPresentation = state.submitting
-      return true
-    }
-    guard host.presentedViewController == nil else {
-      return false
-    }
-
-    let model = CreateSheetModel(state: state) { [weak self] event in
-      self?.onEvent?(event)
-    }
-    let controller = UIHostingController(rootView: AnyView(EmptyView()))
-    controller.rootView = AnyView(
-      CreateSheetView(
-        model: model,
-        onCancel: { [weak self, weak controller] in
-          controller?.dismiss(animated: true) {
-            self?.dismissed()
-          }
-        }
-      )
-    )
-    let dismissal = Dismissal { [weak self] in
-      self?.dismissed()
-    }
-    controller.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
-    controller.isModalInPresentation = state.submitting
-    let regular = host.traitCollection.horizontalSizeClass == .regular
-    controller.modalPresentationStyle = regular ? .formSheet : .pageSheet
-    if regular {
-      controller.preferredContentSize = CGSize(width: 500, height: 560)
-    } else if let sheet = controller.sheetPresentationController {
-      sheet.detents = [.large()]
-      sheet.prefersGrabberVisible = true
-    }
-    controller.presentationController?.delegate = dismissal
-    self.model = model
-    self.controller = controller
-    self.dismissal = dismissal
-    host.present(controller, animated: true)
-    return true
+    presenter.show(state, from: host)
   }
 
   func hide() {
-    guard let controller, controller.presentingViewController != nil else {
-      model = nil
-      dismissal = nil
-      return
-    }
-    model = nil
-    dismissal = nil
-    controller.dismiss(animated: true)
-  }
-
-  private func dismissed() {
-    guard model != nil else {
-      return
-    }
-    model = nil
-    controller = nil
-    dismissal = nil
-    onEvent?(["kind": "dismiss"])
-  }
-
-  private final class Dismissal: NSObject, UIAdaptivePresentationControllerDelegate {
-    let onDismiss: () -> Void
-
-    init(onDismiss: @escaping () -> Void) {
-      self.onDismiss = onDismiss
-    }
-
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-      onDismiss()
-    }
+    presenter.hide()
   }
 }
 
@@ -692,55 +630,5 @@ struct CreateSheetMemberPickerView: View {
       next.append(id)
     }
     model.send(["kind": "membersChange", "ids": next])
-  }
-}
-
-/// Loads authenticated participant avatars via the shared `SilverhandMediaCache`,
-/// falling back to a neutral monogram circle until loaded.
-struct NativeSheetAvatarView: View {
-  let imagePath: String?
-  let initial: String
-  let size: CGFloat
-
-  @State private var loaded: UIImage?
-
-  var body: some View {
-    Group {
-      if let image = cachedOrLoaded {
-        Image(uiImage: image)
-          .resizable()
-          .scaledToFill()
-      } else {
-        ZStack {
-          Circle().fill(Color(uiColor: .tertiarySystemFill))
-          Text(initial)
-            .font(.system(size: round(size * 0.42), weight: .semibold))
-            .foregroundStyle(.secondary)
-        }
-      }
-    }
-    .frame(width: size, height: size)
-    .clipShape(Circle())
-    .task(id: imagePath) {
-      guard let path = imagePath, !path.isEmpty else {
-        loaded = nil
-        return
-      }
-      if let cached = SilverhandMediaCache.shared.cachedImage(for: path) {
-        loaded = cached
-        return
-      }
-      loaded = await SilverhandMediaCache.shared.loadImage(path: path)
-    }
-  }
-
-  private var cachedOrLoaded: UIImage? {
-    if let loaded {
-      return loaded
-    }
-    if let path = imagePath, !path.isEmpty {
-      return SilverhandMediaCache.shared.cachedImage(for: path)
-    }
-    return nil
   }
 }

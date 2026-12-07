@@ -336,7 +336,7 @@ private final class MemberPickerCell: UITableViewCell {
   static let reuseId = "MemberPickerCell"
 
   private let highlightPill = UIView()
-  private let avatarView = ChannelHeaderAvatarView(size: 28)
+  private let avatarView = SilverhandAvatarView(side: 28, initialFontSize: 12)
   private let nameLabel = UILabel()
   private let handleLabel = UILabel()
   private let spinner = UIActivityIndicatorView(style: .medium)

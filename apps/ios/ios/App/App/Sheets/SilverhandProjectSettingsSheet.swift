@@ -223,89 +223,31 @@ final class ProjectSettingsSheetModel: ObservableObject {
 /// (`.pageSheet` on compact iPhone/Duo, `.formSheet` on iPad / open Duo).
 @MainActor
 final class ProjectSettingsSheetPresenter {
-  var onEvent: (([String: Any]) -> Void)?
+  var onEvent: (([String: Any]) -> Void)? {
+    didSet { presenter.onEvent = onEvent }
+  }
 
-  private var model: ProjectSettingsSheetModel?
-  private weak var controller: UIViewController?
-  private var dismissal: Dismissal?
+  private let presenter = NativeSwiftUISheetPresenter<
+    ProjectSettingsState, ProjectSettingsSheetModel
+  >(
+    configuration: .init(
+      makeModel: { state, send in ProjectSettingsSheetModel(state: state, send: send) },
+      updateModel: { model, state in model.update(state) },
+      makeView: { model, onDone in
+        AnyView(ProjectSettingsRootView(model: model, onDone: onDone))
+      },
+      isLocked: { $0.isBusy },
+      regularSize: { _ in CGSize(width: 540, height: 640) },
+      compactDetents: [.large()]
+    )
+  )
 
   func show(_ state: ProjectSettingsState, from host: UIViewController) -> Bool {
-    if let model, let controller, controller.presentingViewController != nil {
-      model.update(state)
-      controller.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
-      controller.isModalInPresentation = state.isBusy
-      return true
-    }
-    guard host.presentedViewController == nil else {
-      return false
-    }
-
-    let model = ProjectSettingsSheetModel(state: state) { [weak self] event in
-      self?.onEvent?(event)
-    }
-    let controller = UIHostingController(rootView: AnyView(EmptyView()))
-    controller.rootView = AnyView(
-      ProjectSettingsRootView(
-        model: model,
-        onDone: { [weak self, weak controller] in
-          controller?.dismiss(animated: true) {
-            self?.dismissed()
-          }
-        }
-      )
-    )
-    let dismissal = Dismissal { [weak self] in
-      self?.dismissed()
-    }
-    controller.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
-    controller.isModalInPresentation = state.isBusy
-    let regular = host.traitCollection.horizontalSizeClass == .regular
-    controller.modalPresentationStyle = regular ? .formSheet : .pageSheet
-    if regular {
-      controller.preferredContentSize = CGSize(width: 540, height: 640)
-    } else if let sheet = controller.sheetPresentationController {
-      sheet.detents = [.large()]
-      sheet.prefersGrabberVisible = true
-    }
-    controller.presentationController?.delegate = dismissal
-    self.model = model
-    self.controller = controller
-    self.dismissal = dismissal
-    host.present(controller, animated: true)
-    return true
+    presenter.show(state, from: host)
   }
 
   func hide() {
-    guard let controller, controller.presentingViewController != nil else {
-      model = nil
-      dismissal = nil
-      return
-    }
-    model = nil
-    dismissal = nil
-    controller.dismiss(animated: true)
-  }
-
-  private func dismissed() {
-    guard model != nil else {
-      return
-    }
-    model = nil
-    controller = nil
-    dismissal = nil
-    onEvent?(["kind": "dismiss"])
-  }
-
-  private final class Dismissal: NSObject, UIAdaptivePresentationControllerDelegate {
-    let onDismiss: () -> Void
-
-    init(onDismiss: @escaping () -> Void) {
-      self.onDismiss = onDismiss
-    }
-
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-      onDismiss()
-    }
+    presenter.hide()
   }
 }
 

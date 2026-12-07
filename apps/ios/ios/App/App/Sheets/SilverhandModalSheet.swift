@@ -290,92 +290,37 @@ final class ModalSheetModel: ObservableObject {
 /// Delete Computer, Delete Account) over the host view controller.
 @MainActor
 final class ModalSheetPresenter {
-  var onEvent: (([String: Any]) -> Void)?
+  var onEvent: (([String: Any]) -> Void)? {
+    didSet { presenter.onEvent = onEvent }
+  }
 
-  private var model: ModalSheetModel?
-  private weak var controller: UIViewController?
-  private var dismissal: Dismissal?
+  private let presenter = NativeSwiftUISheetPresenter<ModalSheetState, ModalSheetModel>(
+    configuration: .init(
+      makeModel: { state, send in ModalSheetModel(state: state, send: send) },
+      updateModel: { model, state in model.update(state) },
+      makeView: { model, onCancel in
+        AnyView(
+          ModalSheetRootView(
+            model: model,
+            onCancel: {
+              guard !model.state.isLocked else { return }
+              onCancel()
+            }
+          )
+        )
+      },
+      isLocked: { $0.isLocked },
+      regularSize: { $0.preferredRegularSize },
+      compactDetents: [.large()]
+    )
+  )
 
   func show(_ state: ModalSheetState, from host: UIViewController) -> Bool {
-    if let model, let controller, controller.presentingViewController != nil {
-      model.update(state)
-      controller.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
-      controller.isModalInPresentation = state.isLocked
-      return true
-    }
-    guard host.presentedViewController == nil else {
-      return false
-    }
-
-    let model = ModalSheetModel(state: state) { [weak self] event in
-      self?.onEvent?(event)
-    }
-    let controller = UIHostingController(rootView: AnyView(EmptyView()))
-    controller.rootView = AnyView(
-      ModalSheetRootView(
-        model: model,
-        onCancel: { [weak self, weak controller] in
-          guard self?.model?.state.isLocked != true else {
-            return
-          }
-          controller?.dismiss(animated: true) {
-            self?.dismissed()
-          }
-        }
-      )
-    )
-    let dismissal = Dismissal { [weak self] in
-      self?.dismissed()
-    }
-    controller.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
-    controller.isModalInPresentation = state.isLocked
-    let regular = host.traitCollection.horizontalSizeClass == .regular
-    controller.modalPresentationStyle = regular ? .formSheet : .pageSheet
-    if regular {
-      controller.preferredContentSize = state.preferredRegularSize
-    } else if let sheet = controller.sheetPresentationController {
-      sheet.detents = [.large()]
-      sheet.prefersGrabberVisible = true
-    }
-    controller.presentationController?.delegate = dismissal
-    self.model = model
-    self.controller = controller
-    self.dismissal = dismissal
-    host.present(controller, animated: true)
-    return true
+    presenter.show(state, from: host)
   }
 
   func hide() {
-    guard let controller, controller.presentingViewController != nil else {
-      model = nil
-      dismissal = nil
-      return
-    }
-    model = nil
-    dismissal = nil
-    controller.dismiss(animated: true)
-  }
-
-  private func dismissed() {
-    guard model != nil else {
-      return
-    }
-    model = nil
-    controller = nil
-    dismissal = nil
-    onEvent?(["kind": "dismiss"])
-  }
-
-  private final class Dismissal: NSObject, UIAdaptivePresentationControllerDelegate {
-    let onDismiss: () -> Void
-
-    init(onDismiss: @escaping () -> Void) {
-      self.onDismiss = onDismiss
-    }
-
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-      onDismiss()
-    }
+    presenter.hide()
   }
 }
 

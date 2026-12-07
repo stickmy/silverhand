@@ -25,133 +25,6 @@ enum WideSplitMotion {
   }
 }
 
-/// Native draggable split divider sitting along the leading seam of a wide Side Panel.
-@MainActor
-final class PaneSplitDividerView: UIView {
-  static let hitWidth: CGFloat = 20
-
-  let paneKey: String
-  var onDragBegin: ((String) -> Void)?
-  var onDragChange: ((String, CGFloat) -> Void)?
-  var onDragEnd: ((String, Bool) -> Void)?
-
-  private let gripView = UIView()
-  private var centerXConstraint: NSLayoutConstraint?
-  private var topConstraint: NSLayoutConstraint?
-  private var bottomConstraint: NSLayoutConstraint?
-  private var hostConstraints: [NSLayoutConstraint] = []
-  private var dragBaseX: CGFloat?
-
-  init(paneKey: String) {
-    self.paneKey = paneKey
-    super.init(frame: .zero)
-    backgroundColor = .clear
-    isExclusiveTouch = true
-
-    gripView.translatesAutoresizingMaskIntoConstraints = false
-    gripView.isUserInteractionEnabled = false
-    gripView.backgroundColor = .tertiaryLabel
-    gripView.layer.cornerRadius = 2
-    gripView.alpha = 0
-    addSubview(gripView)
-
-    NSLayoutConstraint.activate([
-      gripView.centerXAnchor.constraint(equalTo: centerXAnchor),
-      gripView.centerYAnchor.constraint(equalTo: centerYAnchor),
-      gripView.widthAnchor.constraint(equalToConstant: 4),
-      gripView.heightAnchor.constraint(equalToConstant: 32),
-    ])
-
-    let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
-    pan.maximumNumberOfTouches = 1
-    addGestureRecognizer(pan)
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not supported")
-  }
-
-  func install(in host: UIView, seamX: CGFloat, topInset: CGFloat = 0, bottomInset: CGFloat = 0) {
-    if superview !== host {
-      clearHostConstraints()
-      removeFromSuperview()
-      translatesAutoresizingMaskIntoConstraints = false
-      host.addSubview(self)
-      let centerX = centerXAnchor.constraint(equalTo: host.leadingAnchor, constant: seamX)
-      let top = topAnchor.constraint(equalTo: host.topAnchor, constant: topInset)
-      let bottom = bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -bottomInset)
-      let constraints = [
-        centerX,
-        top,
-        bottom,
-        widthAnchor.constraint(equalToConstant: Self.hitWidth),
-      ]
-      NSLayoutConstraint.activate(constraints)
-      hostConstraints = constraints
-      centerXConstraint = centerX
-      topConstraint = top
-      bottomConstraint = bottom
-    } else if dragBaseX == nil {
-      centerXConstraint?.constant = seamX
-      topConstraint?.constant = topInset
-      bottomConstraint?.constant = -bottomInset
-    }
-  }
-
-  func beginDragOffset() {
-    dragBaseX = centerXConstraint?.constant
-  }
-
-  func applyDragOffset(_ delta: CGFloat) {
-    guard let base = dragBaseX else { return }
-    centerXConstraint?.constant = base + delta
-  }
-
-  func endDragOffset() {
-    dragBaseX = nil
-  }
-
-  func remove() {
-    clearHostConstraints()
-    removeFromSuperview()
-  }
-
-  private func clearHostConstraints() {
-    NSLayoutConstraint.deactivate(hostConstraints)
-    hostConstraints = []
-    centerXConstraint = nil
-    topConstraint = nil
-    bottomConstraint = nil
-  }
-
-  private func setGripVisible(_ visible: Bool) {
-    let target: CGFloat = visible ? 1 : 0
-    guard abs(gripView.alpha - target) > 0.01 else { return }
-    UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
-      self.gripView.alpha = target
-    }
-  }
-
-  @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
-    switch pan.state {
-    case .began:
-      setGripVisible(true)
-      onDragBegin?(paneKey)
-    case .changed:
-      let dx = pan.translation(in: superview ?? self).x
-      onDragChange?(paneKey, dx)
-    case .ended:
-      setGripVisible(false)
-      onDragEnd?(paneKey, false)
-    case .cancelled, .failed:
-      setGripVisible(false)
-      onDragEnd?(paneKey, true)
-    default:
-      break
-    }
-  }
-}
-
 /// Coordinates wide-layout split geometry, native sidebar collapse/expand spring
 /// transitions, and live 120fps divider drags for both Sidebar↔Primary and
 /// Primary↔SidePanel seams.
@@ -182,7 +55,7 @@ final class SplitDividerCoordinator {
 
   private struct ActivePaneDrag {
     let paneKey: String
-    let divider: PaneSplitDividerView
+    let divider: SilverhandSplitDividerView
     let startLeftWidth: CGFloat
     let startRightWidth: CGFloat
     let minLeftWidth: CGFloat
@@ -202,8 +75,8 @@ final class SplitDividerCoordinator {
   static let primaryMinWidth: CGFloat = 320
   static let sidePaneMinWidth: CGFloat = 300
 
-  let divider = ChatListSplitDividerView()
-  private(set) var paneDividers: [String: PaneSplitDividerView] = [:]
+  let divider = SilverhandSplitDividerView(showsHairline: true)
+  private(set) var paneDividers: [String: SilverhandSplitDividerView] = [:]
 
   private var activeDrag: ActiveSidebarDrag?
   private var activeSidebarToggle: ActiveSidebarToggle?
@@ -658,11 +531,11 @@ final class SplitDividerCoordinator {
     onDragBegin: @escaping (String) -> Void,
     onDragChange: @escaping (String, CGFloat) -> Void,
     onDragEnd: @escaping (String, Bool) -> Void
-  ) -> PaneSplitDividerView {
-    let view = PaneSplitDividerView(paneKey: paneKey)
-    view.onDragBegin = onDragBegin
-    view.onDragChange = onDragChange
-    view.onDragEnd = onDragEnd
+  ) -> SilverhandSplitDividerView {
+    let view = SilverhandSplitDividerView(key: paneKey)
+    view.onDragBegin = { onDragBegin(paneKey) }
+    view.onDragChange = { dx in onDragChange(paneKey, dx) }
+    view.onDragEnd = { cancelled in onDragEnd(paneKey, cancelled) }
     return view
   }
 
