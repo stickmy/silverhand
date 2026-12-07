@@ -1030,4 +1030,134 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(settingsPresented.isModalInPresentation)
     settingsPresenter.hide()
   }
+
+  func testModalSheetPresenterDecodesAndPresentsAllFourVariants() throws {
+    let decoder = JSONDecoder()
+    let agentJson = """
+    {
+      "kind": "create-agent",
+      "title": "New Agent",
+      "cancelLabel": "Cancel",
+      "submitLabel": "Create",
+      "submittingLabel": "Creating…",
+      "submitting": false,
+      "canSubmit": true,
+      "computer": {
+        "label": "Computer",
+        "placeholder": "Select a computer",
+        "emptyLabel": "No computers",
+        "selectedId": "h1",
+        "options": [{ "id": "h1", "label": "MacBook", "available": true }]
+      },
+      "nameField": { "label": "Name", "placeholder": "alice", "value": "" },
+      "sessionModel": {
+        "label": "Session model",
+        "selected": "agent",
+        "description": "One session",
+        "options": [
+          { "id": "agent", "label": "Across conversations" },
+          { "id": "conversation", "label": "Per conversation" }
+        ]
+      },
+      "runtime": {
+        "label": "Runtime",
+        "selected": "claude",
+        "detecting": false,
+        "detectingLabel": "Detecting…",
+        "recheckLabel": "Recheck",
+        "canRecheck": true,
+        "options": [{ "id": "claude", "label": "Claude", "disabled": false }]
+      },
+      "model": {
+        "label": "Model",
+        "placeholder": "Driver default",
+        "value": "",
+        "refreshLabel": "Refresh",
+        "refreshing": false,
+        "canRefresh": true,
+        "pickerTitle": "Model",
+        "searchPlaceholder": "Search",
+        "emptyLabel": "No matches",
+        "suggestions": [{ "id": "claude-opus-4", "label": "Claude Opus 4" }]
+      }
+    }
+    """
+    let computerJson = """
+    {
+      "kind": "new-computer",
+      "title": "Add computer",
+      "cancelLabel": "Cancel",
+      "phase": "committing",
+      "creatingLabel": "Adding…",
+      "naming": {
+        "connectedText": "Connected to mbp",
+        "nameLabel": "Name",
+        "namePlaceholder": "My Mac",
+        "name": "My Mac",
+        "finishLabel": "Finish"
+      }
+    }
+    """
+    let deleteComputerJson = """
+    {
+      "kind": "delete-computer",
+      "title": "Delete computer?",
+      "body": "Permanent delete.",
+      "cancelLabel": "Cancel",
+      "mode": "confirm",
+      "confirmLabel": "Delete",
+      "confirmPendingLabel": "Deleting…",
+      "confirmDestructive": true,
+      "confirmDisabled": false,
+      "busy": false,
+      "impact": {
+        "title": "Agents will be removed",
+        "agents": [{ "id": "a1", "name": "Norman", "initial": "N" }]
+      }
+    }
+    """
+    let deleteAccountJson = """
+    {
+      "kind": "delete-account",
+      "title": "Delete account?",
+      "body": "Permanent.",
+      "cancelLabel": "Cancel",
+      "submitLabel": "Delete account",
+      "submittingLabel": "Deleting…",
+      "submitting": false,
+      "form": {
+        "passwordLabel": "Password",
+        "handleLabel": "Type shiki",
+        "expectedHandle": "shiki"
+      }
+    }
+    """
+
+    let agentState = try decoder.decode(ModalSheetState.self, from: Data(agentJson.utf8))
+    let computerState = try decoder.decode(ModalSheetState.self, from: Data(computerJson.utf8))
+    let delCompState = try decoder.decode(ModalSheetState.self, from: Data(deleteComputerJson.utf8))
+    let delAcctState = try decoder.decode(ModalSheetState.self, from: Data(deleteAccountJson.utf8))
+    XCTAssertFalse(agentState.isLocked)
+    XCTAssertTrue(computerState.isLocked)
+    XCTAssertFalse(delCompState.isLocked)
+    XCTAssertFalse(delAcctState.isLocked)
+
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+    let host = UIViewController()
+    host.overrideUserInterfaceStyle = .dark
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+
+    let presenter = ModalSheetPresenter()
+    XCTAssertTrue(presenter.show(agentState, from: host))
+    let presented = try XCTUnwrap(host.presentedViewController)
+    XCTAssertEqual(presented.overrideUserInterfaceStyle, .dark)
+    XCTAssertFalse(presented.isModalInPresentation)
+
+    XCTAssertTrue(presenter.show(computerState, from: host))
+    XCTAssertTrue(host.presentedViewController === presented)
+    XCTAssertTrue(presented.isModalInPresentation)
+    presenter.hide()
+  }
 }

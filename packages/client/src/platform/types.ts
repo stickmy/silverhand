@@ -546,6 +546,168 @@ export interface ProjectSettingsSheetCapability {
   subscribe(handler: (event: ProjectSettingsEvent) => void): Promise<() => void>;
 }
 
+export interface CreateAgentSheetState {
+  kind: "create-agent";
+  title: string;
+  cancelLabel: string;
+  submitLabel: string;
+  submittingLabel: string;
+  submitting: boolean;
+  canSubmit: boolean;
+  error?: string;
+  computer: {
+    label: string;
+    placeholder: string;
+    emptyLabel: string;
+    selectedId?: string;
+    options: {
+      id: string;
+      label: string;
+      available: boolean;
+      unavailableLabel?: string;
+    }[];
+  };
+  nameField: {
+    label: string;
+    placeholder: string;
+    value: string;
+    checking?: boolean;
+    hint?: { text: string; tone: "muted" | "error" | "ok" };
+  };
+  sessionModel: {
+    label: string;
+    selected: "agent" | "conversation";
+    description: string;
+    options: { id: "agent" | "conversation"; label: string }[];
+  };
+  runtime: {
+    label: string;
+    selected: string;
+    detecting: boolean;
+    detectingLabel: string;
+    recheckLabel: string;
+    canRecheck: boolean;
+    hint?: string;
+    options: {
+      id: string;
+      label: string;
+      disabled: boolean;
+      disabledLabel?: string;
+    }[];
+  };
+  model: {
+    label: string;
+    placeholder: string;
+    value: string;
+    refreshLabel: string;
+    refreshing: boolean;
+    canRefresh: boolean;
+    pickerTitle: string;
+    searchPlaceholder: string;
+    emptyLabel: string;
+    suggestions: { id: string; label: string }[];
+  };
+}
+
+export interface NewComputerSheetState {
+  kind: "new-computer";
+  title: string;
+  subtitle?: string;
+  cancelLabel: string;
+  phase: "creating" | "error" | "waiting" | "naming" | "committing";
+  creatingLabel: string;
+  errorMessage?: string;
+  waiting?: {
+    commandLabel: string;
+    command: string;
+    maskedCommand: string;
+    revealLabel: string;
+    hideLabel: string;
+    copyLabel: string;
+    copiedLabel: string;
+    revealOnceNotice: string;
+    waitingLabel: string;
+  };
+  naming?: {
+    connectedText: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    name: string;
+    nameError?: string;
+    finalizeError?: string;
+    finishLabel: string;
+  };
+}
+
+export interface DeleteComputerSheetState {
+  kind: "delete-computer";
+  title: string;
+  body: string;
+  cancelLabel: string;
+  mode: "loading" | "confirm" | "unavailable" | "pending";
+  confirmLabel: string;
+  confirmPendingLabel: string;
+  confirmDestructive: boolean;
+  confirmDisabled: boolean;
+  busy: boolean;
+  impact?: {
+    title: string;
+    agents: {
+      id: string;
+      name: string;
+      initial: string;
+    }[];
+  };
+  error?: string;
+}
+
+export interface DeleteAccountSheetState {
+  kind: "delete-account";
+  title: string;
+  body: string;
+  cancelLabel: string;
+  submitLabel: string;
+  submittingLabel: string;
+  submitting: boolean;
+  error?: string;
+  blocked?: {
+    resolveFirstLabel: string;
+    groups: { label: string; items: string[] }[];
+  };
+  form?: {
+    passwordLabel: string;
+    handleLabel: string;
+    expectedHandle: string;
+  };
+}
+
+export type ModalSheetState =
+  | CreateAgentSheetState
+  | NewComputerSheetState
+  | DeleteComputerSheetState
+  | DeleteAccountSheetState;
+
+export type ModalSheetEvent =
+  | { kind: "hostChange"; id: string }
+  | { kind: "nameChange"; value: string }
+  | { kind: "nameBlur" }
+  | { kind: "sessionScopeChange"; scope: "agent" | "conversation" }
+  | { kind: "runtimeChange"; id: string }
+  | { kind: "recheckRuntime" }
+  | { kind: "modelChange"; value: string }
+  | { kind: "refreshModels" }
+  | { kind: "submitAgent"; name: string; model: string }
+  | { kind: "finishComputer"; name: string }
+  | { kind: "confirmDeleteComputer" }
+  | { kind: "submitDeleteAccount"; password: string; handle: string }
+  | { kind: "dismiss" };
+
+export interface ModalSheetCapability {
+  show(state: ModalSheetState): Promise<void>;
+  hide(): Promise<void>;
+  subscribe(handler: (event: ModalSheetEvent) => void): Promise<() => void>;
+}
+
 /** The phone's signed-out screen, drawn natively: a welcome scene with the
  *  login, signup, password recovery and server address forms in sheets. The
  *  page keeps the session calls, validation and every string, and declares the
@@ -701,6 +863,7 @@ export interface ClientPlatform {
   confirmDialog?: ConfirmDialogCapability;
   createSheet?: CreateSheetCapability;
   projectSettingsSheet?: ProjectSettingsSheetCapability;
+  modalSheet?: ModalSheetCapability;
   /** The system menu bar item lists conversations with unread messages. */
   menuBar?: MenuBarCapability;
   /** Present only where the app can update itself. */

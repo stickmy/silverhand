@@ -13,7 +13,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "upload",
     "openSocket", "sendSocket", "closeSocket", "openExternal", "appVersion",
     "navigationCommand", "navigationDidCommitPage", "navigationReset",
-    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "chatListSync", "chatListRemove", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "confirmDialogShow", "createSheetShow", "createSheetHide", "projectSettingsSheetShow", "projectSettingsSheetHide", "contextMenuAvailable", "contextMenuShow",
+    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "chatListSync", "chatListRemove", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "confirmDialogShow", "createSheetShow", "createSheetHide", "projectSettingsSheetShow", "projectSettingsSheetHide", "modalSheetShow", "modalSheetHide", "contextMenuAvailable", "contextMenuShow",
   ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
   @MainActor private var session: ClientSession?
@@ -287,6 +287,44 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         self.projectSettingsSheet.hide()
+        call.resolve()
+      }
+    }
+  }
+
+  @MainActor private lazy var modalSheet: ModalSheetPresenter = {
+    let presenter = ModalSheetPresenter()
+    presenter.onEvent = { [weak self] event in
+      self?.notifyListeners("modalSheet", data: event)
+    }
+    return presenter
+  }()
+
+  @objc func modalSheetShow(_ call: CAPPluginCall) {
+    guard let json = call.getString("json"),
+      let data = json.data(using: .utf8),
+      let state = try? JSONDecoder().decode(ModalSheetState.self, from: data)
+    else {
+      call.reject("Invalid modal sheet state")
+      return
+    }
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        guard let host = self.bridge?.viewController, host.view.window != nil,
+          self.modalSheet.show(state, from: host)
+        else {
+          call.reject("Unable to present modal sheet")
+          return
+        }
+        call.resolve()
+      }
+    }
+  }
+
+  @objc func modalSheetHide(_ call: CAPPluginCall) {
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.modalSheet.hide()
         call.resolve()
       }
     }

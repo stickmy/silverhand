@@ -1,6 +1,6 @@
 import { useRuntimeModels } from "../hooks/use-runtime-models";
 import { ModelRefreshButton } from "./model-refresh-button";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type JSX } from "react";
 import { RefreshIcon } from "@/icons";
 import type {
   AgentSessionScope,
@@ -21,6 +21,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { describeApiError } from "@/lib/api-error-message";
+import { getOptionalPlatform } from "@/platform";
 import {
   NameAvailabilityHint,
   NameCheckingIcon,
@@ -39,6 +40,7 @@ import {
   runtimeChipDisabled,
   runtimeSectionHint,
 } from "../model/runtime-detection-ui";
+import { CreateAgentNativeSheet } from "./create-agent-native-sheet";
 import { t } from "@/lib/i18n";
 
 // The picker lists only offerable runtimes (`selectable`) — shiki: 没支持的
@@ -109,7 +111,16 @@ export function createAgentInputFromDraft(draft: CreateAgentSubmitDraft): Create
   return input;
 }
 
-export function CreateAgentDialog({
+export function CreateAgentDialog(props: CreateAgentDialogProps): JSX.Element | null {
+  const modalSheet = getOptionalPlatform()?.modalSheet;
+  if (modalSheet) {
+    return <CreateAgentNativeSheet sheet={modalSheet} {...props} />;
+  }
+
+  return <WebCreateAgentDialog {...props} />;
+}
+
+function WebCreateAgentDialog({
   open,
   onOpenChange,
   onCreated,
@@ -585,7 +596,7 @@ const agentCreateErrorMessages = (): Record<string, string> => ({
  *  host-placement codes keep their tailored copy; new backend errors still
  *  surface their structured reason instead of disappearing behind a generic
  *  retry message. */
-function friendlyCreateError(err: unknown): string {
+export function friendlyCreateError(err: unknown): string {
   return describeApiError(err, {
     actionLabel: t("agentPage.couldntCreateTheAgent"),
     backendUnreachableMessage: t("agentPage.cantReachTheBackend"),

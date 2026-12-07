@@ -94,6 +94,8 @@ function harness() {
     createSheetHide: vi.fn(async () => {}),
     projectSettingsSheetShow: vi.fn(async () => {}),
     projectSettingsSheetHide: vi.fn(async () => {}),
+    modalSheetShow: vi.fn(async () => {}),
+    modalSheetHide: vi.fn(async () => {}),
     contextMenuAvailable: vi.fn(async () => ({ available: true })),
     contextMenuShow: vi.fn(async () => ({})),
     openExternal: vi.fn(),

@@ -27,6 +27,7 @@ import type {
   ConfirmDialogOptions,
   CreateSheetEvent,
   ProjectSettingsEvent,
+  ModalSheetEvent,
   BackendProxyRequest,
   BackendProxyResponse,
   ClientAuthResult,
@@ -166,6 +167,8 @@ export interface NativeBridge {
   createSheetHide(): Promise<void>;
   projectSettingsSheetShow(input: { json: string }): Promise<void>;
   projectSettingsSheetHide(): Promise<void>;
+  modalSheetShow(input: { json: string }): Promise<void>;
+  modalSheetHide(): Promise<void>;
   openExternal(input: { url: string }): Promise<void>;
   appVersion(): Promise<{ version: string }>;
   addListener(
@@ -222,6 +225,10 @@ export interface NativeBridge {
   addListener(
     event: "projectSettingsSheet",
     handler: (event: ProjectSettingsEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: "modalSheet",
+    handler: (event: ModalSheetEvent) => void,
   ): Promise<PluginListenerHandle>;
   addListener(
     event: "fold",

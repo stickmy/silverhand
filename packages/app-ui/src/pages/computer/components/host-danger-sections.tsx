@@ -1,5 +1,6 @@
 import { CpuIcon, DeleteIcon, RefreshIcon, ShieldOffIcon, SpinnerIcon, SuccessIcon } from "@/icons";
-import { useState, type JSX } from "react";
+import { useMemo, useState, type JSX } from "react";
+import type { DeleteComputerSheetState, ModalSheetEvent } from "@silverhand/client";
 import type { HostAgentResource, HostDto, RuntimeKind } from "@silverhand/shared";
 import { RuntimeKindSchema } from "@silverhand/shared";
 import { AgentAvatar } from "@/components/agent-avatar";
@@ -15,6 +16,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useNativeSheetBridge } from "@/components/ui/native-sheet-bridge";
+import { getOptionalPlatform } from "@/platform";
 import {
   useHostResourcesQuery,
   useDeleteComputerMutation,
@@ -28,7 +31,7 @@ import {
 } from "../model/delete-computer-phase";
 import { computerCopy } from "../../../features/computers/model/computer-copy";
 import { HostSection } from "./host-section";
-import { t } from "@/lib/i18n";
+import { t, useLocale } from "@/lib/i18n";
 
 /* ─── Refresh credentials (app-managed, current-machine only) ──── */
 
@@ -242,6 +245,90 @@ export function DeleteComputerSection({ host }: { host: HostDto }): JSX.Element 
 
   const label = host.display_label?.trim() || host.name;
 
+  const modalSheet = getOptionalPlatform()?.modalSheet;
+  const locale = useLocale();
+  const deleteSheetState = useMemo<DeleteComputerSheetState | null>(() => {
+    void locale;
+    if (!modalSheet || !open) {
+      return null;
+    }
+    const copy = computerCopy();
+    if (failure === "pending") {
+      return {
+        kind: "delete-computer",
+        title: copy.deletePendingTitle,
+        body: copy.deletePendingBody,
+        cancelLabel: copy.cancel,
+        mode: "pending",
+        confirmLabel: copy.deleteRetry,
+        confirmPendingLabel: copy.deleteRetry,
+        confirmDestructive: false,
+        confirmDisabled: del.isPending,
+        busy: del.isPending,
+      };
+    }
+    if (phase.kind === "unavailable") {
+      return {
+        kind: "delete-computer",
+        title: copy.deleteConfirmTitle,
+        body: copy.deleteImpactUnavailable,
+        cancelLabel: copy.cancel,
+        mode: "unavailable",
+        confirmLabel: copy.deleteRetry,
+        confirmPendingLabel: copy.deleteRetry,
+        confirmDestructive: false,
+        confirmDisabled: resources.isFetching,
+        busy: resources.isFetching,
+      };
+    }
+    return {
+      kind: "delete-computer",
+      title: copy.deleteConfirmTitle,
+      body: copy.deleteConfirmBody,
+      cancelLabel: copy.cancel,
+      mode: phase.kind,
+      confirmLabel: copy.deleteConfirm,
+      confirmPendingLabel: copy.deleting,
+      confirmDestructive: true,
+      confirmDisabled: phase.kind !== "confirm" || del.isPending,
+      busy: del.isPending,
+      impact:
+        phase.kind === "confirm" && phase.agents.length > 0
+          ? {
+              title: copy.deleteCascadeImpactTitle,
+              agents: phase.agents.map((agent) => ({
+                id: agent.id,
+                name: agent.display_name,
+                initial: Array.from(agent.display_name.trim())[0]?.toUpperCase() ?? "?",
+              })),
+            }
+          : undefined,
+      error: failure === "generic" ? copy.deleteFailed : undefined,
+    };
+  }, [modalSheet, open, locale, failure, phase, del.isPending, resources.isFetching]);
+
+  const handleDeleteNativeEvent = (event: ModalSheetEvent): void => {
+    if (event.kind === "confirmDeleteComputer") {
+      if (phase.kind === "unavailable" && failure !== "pending") {
+        void resources.refetch();
+      } else {
+        void handleDelete();
+      }
+    } else if (event.kind === "dismiss") {
+      if (!del.isPending) {
+        setOpen(false);
+        setFailure(null);
+      }
+    }
+  };
+
+  const nativeDeleteSheet = useNativeSheetBridge(
+    modalSheet,
+    open,
+    deleteSheetState,
+    handleDeleteNativeEvent,
+  );
+
   return (
     <>
       <Button variant="destructive-outline" className="gap-2 w-full" onClick={openConfirm}>
@@ -249,100 +336,104 @@ export function DeleteComputerSection({ host }: { host: HostDto }): JSX.Element 
         {computerCopy().deleteComputer}
       </Button>
 
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          // Reset transient state whenever the dialog fully closes so a
-          // re-open always starts from a fresh read + clean confirm.
-          setOpen(next);
-          if (!next) setFailure(null);
-        }}
-      >
-        <DialogContent className="max-w-md">
-          {failure === "pending" ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{computerCopy().deletePendingTitle}</DialogTitle>
-                <DialogDescription>{computerCopy().deletePendingBody}</DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <Button variant="cancel" onClick={() => setOpen(false)} disabled={del.isPending}>
-                  {computerCopy().cancel}
-                </Button>
-                <Button
-                  variant="primary"
-                  className="gap-2"
-                  onClick={() => void handleDelete()}
-                  disabled={del.isPending}
-                >
-                  {del.isPending ? <SpinnerIcon className="size-3.5 animate-spin" /> : null}
-                  {computerCopy().deleteRetry}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : phase.kind === "unavailable" ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{computerCopy().deleteConfirmTitle}</DialogTitle>
-                <DialogDescription>{computerCopy().deleteImpactUnavailable}</DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <Button variant="cancel" onClick={() => setOpen(false)}>
-                  {computerCopy().cancel}
-                </Button>
-                <Button
-                  variant="primary"
-                  className="gap-2"
-                  onClick={() => void resources.refetch()}
-                  disabled={resources.isFetching}
-                >
-                  {resources.isFetching ? <SpinnerIcon className="size-3.5 animate-spin" /> : null}
-                  {computerCopy().deleteRetry}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : (
-            <>
-              <DialogHeader>
-                <DialogTitle>{computerCopy().deleteConfirmTitle}</DialogTitle>
-                {/* shiki interaction gate (2026-07-07): the impact does NOT
+      {nativeDeleteSheet ? null : (
+        <Dialog
+          open={open}
+          onOpenChange={(next) => {
+            // Reset transient state whenever the dialog fully closes so a
+            // re-open always starts from a fresh read + clean confirm.
+            setOpen(next);
+            if (!next) setFailure(null);
+          }}
+        >
+          <DialogContent className="max-w-md">
+            {failure === "pending" ? (
+              <>
+                <DialogHeader>
+                  <DialogTitle>{computerCopy().deletePendingTitle}</DialogTitle>
+                  <DialogDescription>{computerCopy().deletePendingBody}</DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <Button variant="cancel" onClick={() => setOpen(false)} disabled={del.isPending}>
+                    {computerCopy().cancel}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    className="gap-2"
+                    onClick={() => void handleDelete()}
+                    disabled={del.isPending}
+                  >
+                    {del.isPending ? <SpinnerIcon className="size-3.5 animate-spin" /> : null}
+                    {computerCopy().deleteRetry}
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : phase.kind === "unavailable" ? (
+              <>
+                <DialogHeader>
+                  <DialogTitle>{computerCopy().deleteConfirmTitle}</DialogTitle>
+                  <DialogDescription>{computerCopy().deleteImpactUnavailable}</DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <Button variant="cancel" onClick={() => setOpen(false)}>
+                    {computerCopy().cancel}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    className="gap-2"
+                    onClick={() => void resources.refetch()}
+                    disabled={resources.isFetching}
+                  >
+                    {resources.isFetching ? (
+                      <SpinnerIcon className="size-3.5 animate-spin" />
+                    ) : null}
+                    {computerCopy().deleteRetry}
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : (
+              <>
+                <DialogHeader>
+                  <DialogTitle>{computerCopy().deleteConfirmTitle}</DialogTitle>
+                  {/* shiki interaction gate (2026-07-07): the impact does NOT
                     replace the standard delete copy — it keeps it and adds the
                     blocks below, so the user reads the same base consequence
                     plus exactly what else goes. */}
-                <DialogDescription>{computerCopy().deleteConfirmBody}</DialogDescription>
-              </DialogHeader>
-              {phase.kind === "confirm" && phase.agents.length > 0 ? (
-                <CascadeImpact agents={phase.agents} />
-              ) : null}
-              {failure === "generic" ? (
-                <p className="text-xs text-error">{computerCopy().deleteFailed}</p>
-              ) : null}
-              <DialogFooter>
-                <Button variant="cancel" onClick={() => setOpen(false)} disabled={del.isPending}>
-                  {computerCopy().cancel}
-                </Button>
-                <Button
-                  variant="destructive"
-                  className="gap-2"
-                  onClick={() => void handleDelete()}
-                  // Armed only once the impact is on screen: the `loading` phase
-                  // renders this same confirm, so this guard is what stops a
-                  // confirm of an impact the user has not seen.
-                  disabled={phase.kind !== "confirm" || del.isPending}
-                  aria-label={`${computerCopy().deleteComputer}: ${label}`}
-                >
-                  {del.isPending || phase.kind === "loading" ? (
-                    <SpinnerIcon className="size-3.5 animate-spin" />
-                  ) : (
-                    <DeleteIcon className="size-3.5" />
-                  )}
-                  {del.isPending ? computerCopy().deleting : computerCopy().deleteConfirm}
-                </Button>
-              </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+                  <DialogDescription>{computerCopy().deleteConfirmBody}</DialogDescription>
+                </DialogHeader>
+                {phase.kind === "confirm" && phase.agents.length > 0 ? (
+                  <CascadeImpact agents={phase.agents} />
+                ) : null}
+                {failure === "generic" ? (
+                  <p className="text-xs text-error">{computerCopy().deleteFailed}</p>
+                ) : null}
+                <DialogFooter>
+                  <Button variant="cancel" onClick={() => setOpen(false)} disabled={del.isPending}>
+                    {computerCopy().cancel}
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    className="gap-2"
+                    onClick={() => void handleDelete()}
+                    // Armed only once the impact is on screen: the `loading` phase
+                    // renders this same confirm, so this guard is what stops a
+                    // confirm of an impact the user has not seen.
+                    disabled={phase.kind !== "confirm" || del.isPending}
+                    aria-label={`${computerCopy().deleteComputer}: ${label}`}
+                  >
+                    {del.isPending || phase.kind === "loading" ? (
+                      <SpinnerIcon className="size-3.5 animate-spin" />
+                    ) : (
+                      <DeleteIcon className="size-3.5" />
+                    )}
+                    {del.isPending ? computerCopy().deleting : computerCopy().deleteConfirm}
+                  </Button>
+                </DialogFooter>
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   );
 }

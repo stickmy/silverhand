@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
+import type { ModalSheetEvent, NewComputerSheetState } from "@silverhand/client";
 import { SpinnerIcon } from "@/icons";
-import type { HostCreateResponse } from "@silverhand/shared";
+import { assembleConnectCommand, type HostCreateResponse } from "@silverhand/shared";
 import {
   Dialog,
   DialogContent,
@@ -8,8 +9,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useNativeSheetBridge } from "@/components/ui/native-sheet-bridge";
 import { Input, Label } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { useLocale } from "@/lib/i18n";
+import { getOptionalPlatform } from "@/platform";
 import {
   useBackendInfoSnapshot,
   useCancelPendingComputerMutation,
@@ -17,7 +21,7 @@ import {
   useHostByIdQuery,
   useUpdateHostMutation,
 } from "../../../features/computers/hooks/hooks";
-import { ConnectionCommandCard } from "./connection-command-card";
+import { ConnectionCommandCard, maskToken } from "./connection-command-card";
 import { computerCopy } from "../../../features/computers/model/computer-copy";
 import { rejectHostLabel } from "../../../features/computers/model/host-label";
 
@@ -76,7 +80,7 @@ export function NewComputerDialog({
   open,
   onOpenChange,
   onCreated,
-}: NewComputerDialogProps): JSX.Element {
+}: NewComputerDialogProps): JSX.Element | null {
   const [flow, setFlow] = useState<Flow>({ phase: "creating" });
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
@@ -143,10 +147,10 @@ export function NewComputerDialog({
     );
   }, [draft?.status]);
 
-  const handleFinish = async (): Promise<void> => {
+  const handleFinish = async (rawName: string = name): Promise<void> => {
     if (flow.phase !== "naming") return;
     const draftCreated = flow.created;
-    const label = name.trim();
+    const label = rawName.trim();
     // Naming is REQUIRED: the PATCH both names the computer and finalizes
     // the setup (the backend rejects an empty label on a draft with
     // `display_label_required`). Finalize IS the commit point — until it
@@ -218,6 +222,80 @@ export function NewComputerDialog({
   // read `name`/`display_label` AS the hostname. Fall back to the display
   // name only if the diagnostic isn't populated yet (Alice doc §7.1).
   const connectedHostname = draft?.connected_host_name ?? draft?.display_label ?? draft?.name ?? "";
+
+  const modalSheet = getOptionalPlatform()?.modalSheet;
+  const locale = useLocale();
+  const connectedServerUrl = backendInfo.data?.url ?? "";
+
+  const nativeSheetState = useMemo<NewComputerSheetState | null>(() => {
+    void locale;
+    if (!modalSheet || !open) {
+      return null;
+    }
+    const copy = computerCopy();
+    const daemonCommand =
+      flow.phase === "waiting" && connectedServerUrl
+        ? assembleConnectCommand({
+            daemonNpmSpec: flow.created.daemon_npm_spec,
+            serverUrl: connectedServerUrl,
+            connectToken: flow.created.connect_token,
+          })
+        : "";
+
+    return {
+      kind: "new-computer",
+      title: copy.dialogTitle,
+      subtitle:
+        flow.phase !== "naming" && flow.phase !== "committing" ? copy.dialogIntro : undefined,
+      cancelLabel: copy.cancel,
+      phase: flow.phase,
+      creatingLabel: `${copy.addComputer}…`,
+      errorMessage: flow.phase === "error" ? copy.createFailed : undefined,
+      waiting:
+        flow.phase === "waiting"
+          ? {
+              commandLabel: copy.connectionCommandLabel,
+              command: daemonCommand,
+              maskedCommand: maskToken(daemonCommand, flow.created.connect_token),
+              revealLabel: copy.reveal,
+              hideLabel: copy.hide,
+              copyLabel: copy.copy,
+              copiedLabel: copy.copied,
+              revealOnceNotice: copy.revealOnceNotice,
+              waitingLabel: `${copy.waitingForConnection}…`,
+            }
+          : undefined,
+      naming:
+        flow.phase === "naming" || flow.phase === "committing"
+          ? {
+              connectedText: copy.connectedTo(connectedHostname),
+              nameLabel: copy.nameLabel,
+              namePlaceholder: copy.namePlaceholder,
+              name,
+              nameError: nameError ?? undefined,
+              finalizeError:
+                flow.phase === "naming" && flow.finalizeFailed ? copy.finalizeFailed : undefined,
+              finishLabel: copy.finish,
+            }
+          : undefined,
+    };
+  }, [modalSheet, open, locale, flow, connectedServerUrl, connectedHostname, name, nameError]);
+
+  const handleNativeEvent = (event: ModalSheetEvent): void => {
+    if (event.kind === "nameChange") {
+      setName(event.value);
+      setNameError(null);
+    } else if (event.kind === "finishComputer") {
+      setName(event.name);
+      void handleFinish(event.name);
+    } else if (event.kind === "dismiss") {
+      handleOpenChange(false);
+    }
+  };
+
+  if (useNativeSheetBridge(modalSheet, open, nativeSheetState, handleNativeEvent)) {
+    return null;
+  }
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
