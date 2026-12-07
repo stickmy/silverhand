@@ -913,13 +913,10 @@ final class Titlebar: NSObject, UITextFieldDelegate {
       (state.sidebar == nil ? [] : [sidebar]) + (state.status == nil ? [] : [status])
   }
 
-  /// Beside the vertical bar the page draws the search field itself.
+  /// Wide iOS has no horizontal search bar; both iPad and open iPhone Duo
+  /// open the floating search surface in the page.
   func focusSearch() {
-    if vertical {
-      onEvent?(["kind": "searchOpen"])
-    } else {
-      field.becomeFirstResponder()
-    }
+    onEvent?(["kind": "searchOpen"])
   }
 
   func endSearch(clear: Bool) {

@@ -483,7 +483,8 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   );
 
   const stackMounted = pageLive || (compact && ownsPageStack);
-  const activeCovered = pageLive && covered;
+  const supportsOverlayCutouts = Boolean(getPlatform().navigation?.setOverlayCutouts);
+  const activeCovered = pageLive && covered && !supportsOverlayCutouts;
   const visible =
     surfaceActive && stackMounted && !activeCovered && (compact || wideFrame !== null);
 

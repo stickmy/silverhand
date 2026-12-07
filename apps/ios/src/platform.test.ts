@@ -21,6 +21,7 @@ function harness() {
     navigationDidCommitPage: vi.fn(async () => {}),
     navigationReset: vi.fn(async () => {}),
     navigationAvatar: vi.fn(async () => {}),
+    overlayCutouts: vi.fn(async () => {}),
     setLocale: vi.fn(async () => {}),
     titlebar: vi.fn(async () => {}),
     titlebarEndSearch: vi.fn(async () => {}),

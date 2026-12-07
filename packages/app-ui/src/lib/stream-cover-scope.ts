@@ -1,11 +1,16 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import type { OverlayCutout } from "@silverhand/client";
+
+const OVERLAY_CUTOUT_SELECTOR =
+  '[data-popover-frame], [data-dropdown-frame], [data-radix-menu-content], .sidebar-peek[data-state="open"] > .sidebar-surface';
 
 /**
  * Reference-counted scope for Web overlays that overlap the native iOS message
  * stream without being full modals (wide-screen search overlay, sidebar peek,
  * Radix popovers/dropdowns). Unlike `modalScope`, acquiring a stream cover does
- * not hide the native top bar or tab bar — it only asks covered native message
- * streams to step aside while the overlay is open.
+ * not hide the native top bar or tab bar — it either asks native overlays to
+ * cut out the open Web surfaces (keeping native content visible behind them) or
+ * falls back to stepping them aside when cutouts are unsupported.
  */
 class StreamCoverScope {
   private openCount = 0;
@@ -66,4 +71,125 @@ export function useStreamCover(active: boolean): void {
     }
     return streamCoverScope.acquire();
   }, [active]);
+}
+
+/** Measures visible floating Web surfaces that need cutout holes in native overlays. */
+export function collectOverlayCutouts(root: ParentNode): OverlayCutout[] {
+  const cutouts: OverlayCutout[] = [];
+  const elements = root.querySelectorAll<HTMLElement>(OVERLAY_CUTOUT_SELECTOR);
+
+  for (const el of elements) {
+    if (el.dataset.state === "closed" || el.getAttribute("aria-hidden") === "true") {
+      continue;
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      continue;
+    }
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+      continue;
+    }
+    const radius = Number.parseFloat(style.borderTopLeftRadius) || 0;
+    cutouts.push({
+      left: Math.round(rect.left * 2) / 2,
+      top: Math.round(rect.top * 2) / 2,
+      width: Math.round(rect.width * 2) / 2,
+      height: Math.round(rect.height * 2) / 2,
+      radius: Math.max(0, Math.round(radius * 2) / 2),
+    });
+  }
+
+  return cutouts;
+}
+
+export function serializeOverlayCutouts(cutouts: readonly OverlayCutout[]): string {
+  return cutouts.map((c) => `${c.left},${c.top},${c.width},${c.height},${c.radius}`).join("|");
+}
+
+/**
+ * Publishes active Web popover/dropdown rects to native iOS overlays whenever
+ * `streamCoverScope` is held, keeping native chat list & message stream visible
+ * behind the popover instead of blanking them out.
+ */
+export function useNativeOverlayCutouts(
+  setOverlayCutouts: ((cutouts: OverlayCutout[]) => Promise<void>) | undefined,
+): void {
+  const covered = useStreamCovered();
+  const lastSignatureRef = useRef("");
+
+  useLayoutEffect(() => {
+    if (!setOverlayCutouts || typeof document === "undefined") {
+      return undefined;
+    }
+
+    const push = (cutouts: OverlayCutout[]) => {
+      const signature = serializeOverlayCutouts(cutouts);
+      if (signature === lastSignatureRef.current) {
+        return;
+      }
+      lastSignatureRef.current = signature;
+      void setOverlayCutouts(cutouts).catch(() => {});
+    };
+
+    if (!covered) {
+      push([]);
+      return undefined;
+    }
+
+    const observed = new Set<HTMLElement>();
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            sync();
+          })
+        : null;
+
+    const sync = () => {
+      if (resizeObserver) {
+        const current = new Set(document.querySelectorAll<HTMLElement>(OVERLAY_CUTOUT_SELECTOR));
+        for (const el of observed) {
+          if (!current.has(el)) {
+            resizeObserver.unobserve(el);
+            observed.delete(el);
+          }
+        }
+        for (const el of current) {
+          if (!observed.has(el)) {
+            resizeObserver.observe(el);
+            observed.add(el);
+          }
+        }
+      }
+      push(collectOverlayCutouts(document));
+    };
+
+    sync();
+
+    const mutationObserver = new MutationObserver(() => {
+      sync();
+    });
+    mutationObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "data-state", "class"],
+    });
+    window.addEventListener("resize", sync);
+
+    return () => {
+      mutationObserver.disconnect();
+      resizeObserver?.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, [covered, setOverlayCutouts]);
+
+  useEffect(() => {
+    return () => {
+      if (setOverlayCutouts && lastSignatureRef.current !== "") {
+        lastSignatureRef.current = "";
+        void setOverlayCutouts([]).catch(() => {});
+      }
+    };
+  }, [setOverlayCutouts]);
 }

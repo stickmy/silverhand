@@ -270,6 +270,25 @@ export function NativeTitlebarSearch({
   }, [titlebar, setQuery, resetForOpen]);
 
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key.toLowerCase() !== "k") {
+        return;
+      }
+      const meta = event.metaKey || event.ctrlKey;
+      if (!meta || event.altKey || event.shiftKey) {
+        return;
+      }
+      event.preventDefault();
+      resetForOpen({ scope: null });
+      setOwnField(true);
+      setOpen(true);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [resetForOpen]);
+
+  useEffect(() => {
     return subscribeOpenSearch((request) => {
       resetForOpen({
         scope: request.scope ?? null,

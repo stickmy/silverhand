@@ -29,7 +29,9 @@ import { useResizableWidth } from "@/hooks/use-resizable-width";
 import { useSidebarStyle } from "@/features/conversation-shell/use-sidebar-style";
 import { Titlebar } from "@/components/layout/titlebar";
 import { TitlebarSearch, type TitlebarSearchNav } from "@/features/search/titlebar-search";
+import { requestOpenSearch } from "@/features/search/search-scope";
 import { NativeTitlebar } from "@/features/app-shell/native-titlebar";
+import { useNativeOverlayCutouts } from "@/lib/stream-cover-scope";
 import { useAppearance } from "@/features/appearance/use-appearance";
 import {
   isBackendUnreachable,
@@ -247,7 +249,9 @@ function RegisteredAppShell({
     resolveNavWorkspaceId,
   } = conversation.app;
   const content = conversation.content;
-  const nativeTitlebar = getPlatform().titlebar;
+  const platform = getPlatform();
+  const nativeTitlebar = platform.titlebar;
+  useNativeOverlayCutouts(platform.navigation?.setOverlayCutouts);
   const chromeMode = appSection === "activity" ? "activity" : "chat";
   const sidebarToggle = hasCollapsibleSidebar(appSection);
 
@@ -328,6 +332,12 @@ function RegisteredAppShell({
                 update={
                   hasActionableUpdate(appUpdateState)
                     ? { label: t("ui.updateSilverhand"), onClick: openAppUpdateDialog }
+                    : null
+                }
+                onOpenSearch={nativeTitlebar ? () => requestOpenSearch() : undefined}
+                sidebarToggle={
+                  nativeTitlebar && sidebarToggle
+                    ? { shown: workspaceSidebarVisible, onToggle: toggleWorkspaceSidebar }
                     : null
                 }
                 onHoverSection={sidebarPeek.hover}

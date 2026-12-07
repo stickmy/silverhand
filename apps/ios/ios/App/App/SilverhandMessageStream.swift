@@ -1016,12 +1016,19 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     updateVisibility()
   }
 
+  func setCutoutsActive(_ active: Bool) {
+    cutoutsActive = active
+    updateVisibility()
+  }
+
   func refreshVisibility() {
     updateVisibility()
   }
 
+  private var cutoutsActive = false
+
   private func updateVisibility() {
     isHidden = blocked || !streamVisible
-    isUserInteractionEnabled = streamVisible
+    isUserInteractionEnabled = streamVisible && !cutoutsActive
   }
 }

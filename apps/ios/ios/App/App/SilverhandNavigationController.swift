@@ -17,6 +17,66 @@ final class SlotNavigationController: UINavigationController {
   }
 }
 
+struct OverlayCutout: Equatable {
+  let rect: CGRect
+  let radius: CGFloat
+}
+
+@MainActor
+private final class OverlayCutoutShadowView: UIView {
+  private let maskLayer = CAShapeLayer()
+  private var shadowLayers: [CALayer] = []
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    backgroundColor = .clear
+    maskLayer.fillRule = .evenOdd
+    layer.mask = maskLayer
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) is not supported")
+  }
+
+  func apply(_ cutouts: [OverlayCutout], in coordinateView: UIView) {
+    guard !cutouts.isEmpty, superview != nil, !bounds.isEmpty else {
+      isHidden = true
+      return
+    }
+    isHidden = false
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    defer { CATransaction.commit() }
+
+    while shadowLayers.count < cutouts.count {
+      let shadow = CALayer()
+      shadow.shadowColor = UIColor.black.cgColor
+      shadow.shadowOpacity = 0.16
+      shadow.shadowRadius = 18
+      shadow.shadowOffset = CGSize(width: 0, height: 8)
+      layer.addSublayer(shadow)
+      shadowLayers.append(shadow)
+    }
+    while shadowLayers.count > cutouts.count {
+      shadowLayers.removeLast().removeFromSuperlayer()
+    }
+
+    let inversePath = UIBezierPath(rect: bounds)
+    for (index, cutout) in cutouts.enumerated() {
+      let local = convert(cutout.rect, from: coordinateView)
+      let radius = max(0, min(cutout.radius, min(local.width, local.height) / 2))
+      let hole = UIBezierPath(roundedRect: local, cornerRadius: radius)
+      inversePath.append(hole)
+      let shadow = shadowLayers[index]
+      shadow.frame = bounds
+      shadow.shadowPath = hole.cgPath
+    }
+    maskLayer.frame = bounds
+    maskLayer.path = inversePath.cgPath
+  }
+}
+
 @MainActor
 final class SilverhandTabBarController: UITabBarController {
   @available(iOS 27.1, *)
@@ -79,6 +139,8 @@ final class SilverhandNavigationController:
   /// Where the active page's bars end in the root view; a toast hangs just below.
   private var barsBottom: CGFloat = 0
   let selectionBar = SelectionBarView()
+  private var overlayCutouts: [OverlayCutout] = []
+  private let overlayCutoutShadowView = OverlayCutoutShadowView()
   /// Emits `NativeNavigationEvent` (`snapshot` / `backBlocked`) to Web.
   var onNavigationEvent: (([String: Any]) -> Void)?
 
@@ -528,6 +590,7 @@ final class SilverhandNavigationController:
     }
     syncSplitDividerVisibility()
     selectionBar.isHidden = isBlocked
+    applyOverlayCutouts()
   }
 
   private func reconcileTab(
@@ -714,6 +777,9 @@ final class SilverhandNavigationController:
     for composer in composers.values {
       composer.publishMetrics()
     }
+    if !overlayCutouts.isEmpty {
+      applyOverlayCutouts()
+    }
   }
 
   private func trackPageArea() {
@@ -829,7 +895,9 @@ final class SilverhandNavigationController:
     let visibleTopSlot = detailSlots.last ?? rootSlot
     let topHasBar: Bool
     if titlebar.state != nil {
-      topHasBar = true
+      // Wide iPad layout has no horizontal navigation bar: primary nav + search
+      // + sidebar toggle live in the left NavRail, freeing the top 56pt strip.
+      topHasBar = false
     } else if let visibleTopSlot {
       if visibleTopSlot.effectiveBarState(fallback: pageBar.state) != nil {
         topHasBar = true
@@ -872,7 +940,9 @@ final class SilverhandNavigationController:
       bar.invalidate()
       bar.accessory.removeFromSuperview()
       clearNavigationItem(item)
-      titlebar.apply(to: item, width: view.bounds.width, vertical: vertical, enabled: enabled)
+      if vertical {
+        titlebar.apply(to: item, width: view.bounds.width, vertical: true, enabled: enabled)
+      }
       return
     }
 
@@ -958,8 +1028,11 @@ final class SilverhandNavigationController:
   }
 
   private func currentNavigationBarBottom() -> CGFloat {
-    if verticalBarEdge != nil && titlebar.state != nil {
-      return view.safeAreaInsets.top + 10
+    if titlebar.state != nil {
+      // Wide iOS renders no horizontal navigation bar: open Duo clears its
+      // rounded corners; iPad clears the status bar / window controls plus
+      // the symmetric 8pt outer frame padding.
+      return view.safeAreaInsets.top + (verticalBarEdge != nil ? 10 : 8)
     }
     if verticalBarEdge != nil {
       return verticalBarTop + PageAccessory.titleHeight
@@ -1124,9 +1197,89 @@ final class SilverhandNavigationController:
     for composer in composers.values where composer.superview === slot.view {
       composer.bringOverlayToFront()
     }
+    if overlayCutoutShadowView.superview === slot.view {
+      slot.view.bringSubviewToFront(overlayCutoutShadowView)
+    }
     if selectionBar.superview === slot.view {
       slot.view.bringSubviewToFront(selectionBar)
     }
+  }
+
+  func setOverlayCutouts(_ next: [OverlayCutout]) {
+    guard next != overlayCutouts else {
+      return
+    }
+    overlayCutouts = next
+    applyOverlayCutouts()
+  }
+
+  private func applyOverlayCutouts() {
+    let activeCutouts = model.blocked ? [] : overlayCutouts
+    let hasCutouts = !activeCutouts.isEmpty
+    let coordinateView: UIView = content?.webView ?? content?.view ?? contentHostSlot?.view ?? view
+
+    for list in chatLists.values {
+      list.setCutoutsActive(hasCutouts)
+      applyCutoutMask(activeCutouts, in: coordinateView, to: list)
+    }
+    chatListSplitDivider.isUserInteractionEnabled = !hasCutouts
+    applyCutoutMask(activeCutouts, in: coordinateView, to: chatListSplitDivider)
+    for stream in messageStreams.values {
+      stream.setCutoutsActive(hasCutouts)
+      applyCutoutMask(activeCutouts, in: coordinateView, to: stream)
+    }
+    for composer in composers.values {
+      composer.setCutoutsActive(hasCutouts)
+      applyCutoutMask(activeCutouts, in: coordinateView, to: composer)
+    }
+
+    if hasCutouts, let slot = contentHostSlot ?? topSlot(in: selectedTabIndex) {
+      if overlayCutoutShadowView.superview !== slot.view {
+        overlayCutoutShadowView.frame = slot.view.bounds
+        overlayCutoutShadowView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        slot.view.addSubview(overlayCutoutShadowView)
+        restackOverlays(in: slot)
+      } else {
+        overlayCutoutShadowView.frame = slot.view.bounds
+      }
+      overlayCutoutShadowView.apply(activeCutouts, in: coordinateView)
+    } else {
+      overlayCutoutShadowView.isHidden = true
+      overlayCutoutShadowView.removeFromSuperview()
+    }
+  }
+
+  private func applyCutoutMask(
+    _ cutouts: [OverlayCutout],
+    in coordinateView: UIView,
+    to overlay: UIView
+  ) {
+    guard !cutouts.isEmpty, overlay.superview != nil, !overlay.bounds.isEmpty else {
+      overlay.layer.mask = nil
+      return
+    }
+    let fullPath = UIBezierPath(rect: overlay.bounds)
+    var hasIntersection = false
+    for cutout in cutouts {
+      let local = overlay.convert(cutout.rect, from: coordinateView)
+      if local.intersects(overlay.bounds) {
+        hasIntersection = true
+        let radius = max(0, min(cutout.radius, min(local.width, local.height) / 2))
+        fullPath.append(UIBezierPath(roundedRect: local, cornerRadius: radius))
+      }
+    }
+    guard hasIntersection else {
+      overlay.layer.mask = nil
+      return
+    }
+    let mask = (overlay.layer.mask as? CAShapeLayer) ?? CAShapeLayer()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    mask.frame = overlay.bounds
+    mask.fillRule = .evenOdd
+    mask.path = fullPath.cgPath
+    overlay.layer.mask = mask
+    CATransaction.commit()
   }
 
   /// Matches the active theme's `--bg-base` so `UIScrollEdgeEffect` captures
@@ -1436,6 +1589,8 @@ final class SilverhandNavigationController:
   private func resetUIState(forSession _: String, force _: Bool) {
     pendingBadges = nil
     pendingPushBarSeed = nil
+    overlayCutouts = []
+    applyOverlayCutouts()
     lastBarOwnerByItem.removeAll()
     pageBar.state = nil
     isReconcilingStack = true
@@ -1582,6 +1737,9 @@ final class SilverhandNavigationController:
       composer.setSteppedAside(selectionBar.state != nil)
       composer.apply(state)
     }
+    if !overlayCutouts.isEmpty {
+      applyOverlayCutouts()
+    }
   }
 
   private func makeComposer() -> ComposerView {
@@ -1630,6 +1788,9 @@ final class SilverhandNavigationController:
       if state.frame == nil {
         observeContentScroll()
       }
+    }
+    if !overlayCutouts.isEmpty {
+      applyOverlayCutouts()
     }
     return stream.store.revision
   }
@@ -1707,6 +1868,9 @@ final class SilverhandNavigationController:
       activeSplitDrag == nil
     {
       publishNativeSidebarReserved(width: list.liveDockWidth, gap: CGFloat(dock.gap))
+    }
+    if !overlayCutouts.isEmpty {
+      applyOverlayCutouts()
     }
   }
 

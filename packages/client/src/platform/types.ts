@@ -1253,6 +1253,13 @@ export interface ToastCapability {
   dismiss(id?: string): Promise<void>;
   subscribe(handler: (event: ToastEvent) => void): Promise<() => void>;
 }
+export interface OverlayCutout {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  radius: number;
+}
 export interface NavigationCapability {
   /** True when native `UINavigationController` owns the page stack (Option C). */
   ownsPageStack?: boolean;
@@ -1270,6 +1277,9 @@ export interface NavigationCapability {
   didCommitPage(input: { session: string; revision: number; pageId: string }): Promise<void>;
   /** The viewer's avatar for the Me tab, as base64 image bytes; absent clears it. */
   avatar(base64?: string): Promise<void>;
+  /** Cuts out Web popover/dropdown rects from active native overlays so Web
+   *  popovers appear over live native content instead of hiding it. */
+  setOverlayCutouts?: (cutouts: OverlayCutout[]) => Promise<void>;
   reset(session: string): Promise<void>;
   subscribe(handler: (event: NativeNavigationEvent) => void): Promise<() => void>;
 }

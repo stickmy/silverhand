@@ -5,7 +5,10 @@ import {
   ChatsIcon,
   ComputerIcon,
   MembersIcon,
+  SearchIcon,
   SettingsIcon,
+  SidebarCloseIcon,
+  SidebarOpenIcon,
   TaskIcon,
 } from "@/icons";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -43,6 +46,10 @@ interface NavRailProps {
   dots?: Partial<Record<AppSection, boolean>>;
   /** Shown above Settings while an app update awaits the user. */
   update?: { label: string; onClick: () => void } | null;
+  /** Global search entry below Computers when the platform omits a top titlebar (iPad). */
+  onOpenSearch?: () => void;
+  /** Browse-sidebar toggle above Settings when the platform omits a top titlebar (iPad). */
+  sidebarToggle?: { shown: boolean; onToggle: () => void } | null;
   /** Hover of a section button; drives the hidden sidebar's peek. */
   onHoverSection?: (section: AppSection) => void;
   onHoverEnd?: () => void;
@@ -114,6 +121,8 @@ export function NavRail({
   onChange,
   dots,
   update,
+  onOpenSearch,
+  sidebarToggle,
   onHoverSection,
   onHoverEnd,
   peeking = false,
@@ -166,35 +175,84 @@ export function NavRail({
             </Tooltip>
           );
         })}
+
+        {onOpenSearch ? (
+          <Tooltip open={peeking ? false : undefined}>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={t("common.search")}
+                onClick={onOpenSearch}
+                onPointerEnter={(event) => {
+                  if (event.pointerType !== "touch") {
+                    onHoverEnd?.();
+                  }
+                }}
+                className="nav-rail__item flex size-(--nav-rail-width) shrink-0 items-center justify-center transition-colors"
+              >
+                <SearchIcon className="size-[18px]" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">⌘K</TooltipContent>
+          </Tooltip>
+        ) : null}
+
+        <div className="mt-auto flex flex-col items-center gap-2">
+          {update ? (
+            <button
+              type="button"
+              title={update.label}
+              aria-label={update.label}
+              onClick={update.onClick}
+              className="nav-rail__item flex size-(--nav-rail-width) shrink-0 items-center justify-center text-(--accent) transition-colors"
+            >
+              <ArrowDownToLineIcon className="size-[18px]" />
+            </button>
+          ) : null}
+
+          {sidebarToggle ? (
+            <Tooltip open={peeking ? false : undefined}>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={sidebarToggle.shown ? t("ui.hideSidebar") : t("ui.showSidebar")}
+                  aria-pressed={sidebarToggle.shown}
+                  onClick={sidebarToggle.onToggle}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType !== "touch") {
+                      onHoverEnd?.();
+                    }
+                  }}
+                  className="nav-rail__item flex size-(--nav-rail-width) shrink-0 items-center justify-center transition-colors"
+                >
+                  {sidebarToggle.shown ? (
+                    <SidebarCloseIcon className="size-[18px]" />
+                  ) : (
+                    <SidebarOpenIcon className="size-[18px]" />
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">{t("ui.sidebarShortcut")}</TooltipContent>
+            </Tooltip>
+          ) : null}
+
+          <button
+            type="button"
+            title={t("ui.settings")}
+            aria-label={t("ui.settings")}
+            aria-current={settingsSelected ? "page" : undefined}
+            onClick={() => onChange("settings")}
+            onPointerEnter={(event) => {
+              if (event.pointerType !== "touch") {
+                onHoverSection?.("settings");
+              }
+            }}
+            className="nav-rail__item flex size-(--nav-rail-width) shrink-0 items-center justify-center transition-colors"
+          >
+            <SettingsIcon className="size-[18px]" />
+          </button>
+        </div>
       </TooltipProvider>
-
-      {update ? (
-        <button
-          type="button"
-          title={update.label}
-          aria-label={update.label}
-          onClick={update.onClick}
-          className="nav-rail__item mt-auto flex size-(--nav-rail-width) shrink-0 items-center justify-center text-(--accent) transition-colors"
-        >
-          <ArrowDownToLineIcon className="size-[18px]" />
-        </button>
-      ) : null}
-
-      <button
-        type="button"
-        title={t("ui.settings")}
-        aria-label={t("ui.settings")}
-        aria-current={settingsSelected ? "page" : undefined}
-        onClick={() => onChange("settings")}
-        onPointerEnter={(event) => {
-          if (event.pointerType !== "touch") {
-            onHoverSection?.("settings");
-          }
-        }}
-        className={`nav-rail__item ${update ? "" : "mt-auto "}flex size-(--nav-rail-width) shrink-0 items-center justify-center transition-colors`}
-      >
-        <SettingsIcon className="size-[18px]" />
-      </button>
     </nav>
   );
 }

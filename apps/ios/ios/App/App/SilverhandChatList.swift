@@ -188,6 +188,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private var rawBottomClearance: CGFloat = 0
   private var surfaceColor: UIColor = .systemBackground
   private var blocked = false
+  private var cutoutsActive = false
 
   init(key: String) {
     self.key = key
@@ -442,6 +443,11 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     updateVisibility()
   }
 
+  func setCutoutsActive(_ active: Bool) {
+    cutoutsActive = active
+    updateVisibility()
+  }
+
   func setTopClearance(_ top: CGFloat) {
     rawTopClearance = top
     if let dock = layoutDock, !dock.isFullBleed, let d = dockConstraints {
@@ -547,6 +553,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private func updateVisibility() {
     let wasHidden = isHidden
     isHidden = blocked || !(state?.visible ?? false) || (layoutDock?.visible == false)
+    isUserInteractionEnabled = !isHidden && !cutoutsActive
     if wasHidden && !isHidden {
       if !filtersView.isHidden {
         filtersView.rebuildGlass()
@@ -1841,12 +1848,15 @@ final class ChatListFiltersView: UIView {
     force: Bool = false
   ) {
     let inset: CGFloat = framed ? frameInset + 4 : 16
+    let hasMenu = nextMenu != nil
+    // Clip horizontally when framed or beside a trailing action button so
+    // scrolled filter pills never bleed over the action button or card edge.
+    scrollView.clipsToBounds = framed || hasMenu
     stackLeading.constant = inset
-    stackTrailing.constant = -inset
+    stackTrailing.constant = hasMenu ? -4 : -inset
     menuTrailing.constant = -(frameInset + 4)
     self.frameInset = frameInset
 
-    let hasMenu = nextMenu != nil
     menuButton.isHidden = !hasMenu
     scrollTrailingToEdge.isActive = !hasMenu
     scrollTrailingToMenu.isActive = hasMenu

@@ -36,6 +36,7 @@ import type {
   NativeNavigationCommand,
   NativeNavigationEvent,
   NativeNavigationSnapshot,
+  OverlayCutout,
 } from "@silverhand/client";
 
 export interface NativeSocketEvent {
@@ -61,6 +62,7 @@ export interface NativeBridge {
   }): Promise<void>;
   navigationReset(input: { session: string }): Promise<void>;
   navigationAvatar(input: { base64?: string }): Promise<void>;
+  overlayCutouts(input: { cutouts: OverlayCutout[] }): Promise<void>;
   /** The language the page resolved; native tabs and sheets follow it. */
   setLocale(input: { locale: "en" | "zh" }): Promise<void>;
   /** Groups of page controls the iPhone Duo vertical bar draws. */

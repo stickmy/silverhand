@@ -740,7 +740,9 @@ function useChatListSurface(input: {
 
   const background = readPageBackground(appearance.theme);
   const ownsPageStack = Boolean(getPlatform().navigation?.ownsPageStack);
-  const baseVisible = (pageLive || ownsPageStack) && !(pageLive && covered);
+  const supportsOverlayCutouts = Boolean(getPlatform().navigation?.setOverlayCutouts);
+  const baseVisible =
+    (pageLive || ownsPageStack) && !(pageLive && covered && !supportsOverlayCutouts);
   const visible = docked ? baseVisible && sidebarOpen : baseVisible;
   const state: ChatListState = {
     key,

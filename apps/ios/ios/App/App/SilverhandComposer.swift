@@ -690,13 +690,20 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     applyHidden()
   }
 
+  func setCutoutsActive(_ active: Bool) {
+    cutoutsActive = active
+    applyHidden()
+  }
+
   private var blocked = false
   private var steppedAside = false
+  private var cutoutsActive = false
 
   private func applyHidden() {
     let hidden = blocked || steppedAside
     if hidden, textView.isFirstResponder { textView.resignFirstResponder() }
     isHidden = hidden
+    isUserInteractionEnabled = !hidden && !cutoutsActive
     picker.isHidden = hidden
     activity.isHidden = hidden
   }

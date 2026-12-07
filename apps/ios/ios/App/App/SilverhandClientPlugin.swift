@@ -13,7 +13,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "upload",
     "openSocket", "sendSocket", "closeSocket", "openExternal", "appVersion",
     "navigationCommand", "navigationDidCommitPage", "navigationReset",
-    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "chatListSync", "chatListRemove", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "confirmDialogShow", "createSheetShow", "createSheetHide", "projectSettingsSheetShow", "projectSettingsSheetHide", "modalSheetShow", "modalSheetHide", "contextMenuAvailable", "contextMenuShow",
+    "navigationBadges", "navigationAvatar", "overlayCutouts", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "chatListSync", "chatListRemove", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "confirmDialogShow", "createSheetShow", "createSheetHide", "projectSettingsSheetShow", "projectSettingsSheetHide", "modalSheetShow", "modalSheetHide", "contextMenuAvailable", "contextMenuShow",
   ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
   @MainActor private var session: ClientSession?
@@ -643,6 +643,30 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         self.navigationHost?.badges(call)
+        call.resolve()
+      }
+    }
+  }
+  @objc public func overlayCutouts(_ call: CAPPluginCall) {
+    let raw = call.getArray("cutouts") as? [JSObject] ?? []
+    let cutouts: [OverlayCutout] = raw.compactMap { item in
+      guard let left = item["left"] as? Double,
+        let top = item["top"] as? Double,
+        let width = item["width"] as? Double,
+        let height = item["height"] as? Double,
+        width > 0, height > 0
+      else {
+        return nil
+      }
+      let radius = item["radius"] as? Double ?? 0
+      return OverlayCutout(
+        rect: CGRect(x: left, y: top, width: width, height: height),
+        radius: CGFloat(max(0, radius))
+      )
+    }
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.setOverlayCutouts(cutouts)
         call.resolve()
       }
     }

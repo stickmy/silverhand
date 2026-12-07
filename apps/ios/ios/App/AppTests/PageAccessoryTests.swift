@@ -963,6 +963,38 @@ final class PageAccessoryTests: XCTestCase {
     nav.applyChatList(styleSwitch)
     secondSlot.view.layoutIfNeeded()
     XCTAssertEqual(firstList.frame.width, 340)
+
+    // Wide iPad omits the horizontal UINavigationBar even while Titlebar state is active.
+    nav.titlebar.state = TitlebarState(
+      sidebar: .init(shown: true, label: "Hide sidebar"),
+      status: nil,
+      searchPlaceholder: "Search everything",
+      searchShortcut: "Search",
+      dark: false,
+      actions: []
+    )
+    nav.applyBars()
+    XCTAssertTrue(nav.isNavigationBarHidden)
+    XCTAssertEqual(nav.lastPublishedBarBottom, nav.view.safeAreaInsets.top + 8)
+
+    // Applying an overlay cutout masks intersecting native overlays and passes
+    // touches through without hiding the live chat list or message stream.
+    nav.setOverlayCutouts([
+      OverlayCutout(rect: CGRect(x: 200, y: 40, width: 520, height: 400), radius: 12)
+    ])
+    XCTAssertFalse(firstList.isHidden)
+    XCTAssertFalse(stream.isHidden)
+    XCTAssertFalse(firstList.isUserInteractionEnabled)
+    XCTAssertFalse(stream.isUserInteractionEnabled)
+    XCTAssertNotNil(firstList.layer.mask as? CAShapeLayer)
+    XCTAssertNotNil(stream.layer.mask as? CAShapeLayer)
+
+    // Clearing cutouts restores full overlays and touch interaction.
+    nav.setOverlayCutouts([])
+    XCTAssertTrue(firstList.isUserInteractionEnabled)
+    XCTAssertTrue(stream.isUserInteractionEnabled)
+    XCTAssertNil(firstList.layer.mask)
+    XCTAssertNil(stream.layer.mask)
   }
 
   func testCreateSheetPresenterAndConfirmDialogPresentation() throws {

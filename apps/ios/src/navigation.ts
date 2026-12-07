@@ -23,6 +23,7 @@ export function createIOSNavigation(
     didCommitPage: (input) => navigationCall(() => bridge.navigationDidCommitPage(input)),
     reset: (session) => navigationCall(() => bridge.navigationReset({ session })),
     avatar: (base64) => navigationCall(() => bridge.navigationAvatar({ base64 })),
+    setOverlayCutouts: (cutouts) => bridge.overlayCutouts({ cutouts }),
     subscribe: async (handler) => {
       const listener = await bridge.addListener("navigation", handler);
       return () => {
