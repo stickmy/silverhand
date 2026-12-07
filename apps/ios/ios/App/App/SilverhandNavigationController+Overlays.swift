@@ -606,7 +606,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
         let hTop = CGFloat(hState.frame.top)
         let hBottom = CGFloat(hState.frame.top + hState.frame.height)
         if hLeft <= streamMidX && hRight >= streamMidX
-          && hTop <= streamTop + 8 && hBottom > streamTop
+          && hTop <= streamTop + 64 && hBottom > streamTop
         {
           clearance = max(clearance, hBottom - streamTop)
         }

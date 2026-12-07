@@ -539,9 +539,56 @@ html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disa
   bottom: 2.75rem;
 }
 
-/* Native iPad Liquid Glass NavRail widens the outer rail slot to hold 48pt vertical capsules. */
+/* Native iPad Liquid Glass shell: full-bleed edge-to-edge canvas with quiet
+   hairlines and a dedicated 68pt column for the floating glass NavRail capsules. */
 html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail]) {
-  --nav-rail-width: 50px;
+  --nav-rail-width: 68px;
+}
+html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail]) .app-shell {
+  --sidebar-inset: 12px;
+  --frame-padding: 0px;
+  --pane-radius: 0px;
+  --pane-border: 0;
+  --pane-gap: 0px;
+  --frame-corner-radius: 0px;
+}
+html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])[data-theme] {
+  --bg-app: var(--bg-base);
+}
+html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+  [data-native-titlebar] {
+  height: 0;
+}
+html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+  [data-section-sheet] {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+  [data-native-nav-rail] {
+  border-right: 1px solid var(--border-subtle);
+}
+html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+  [data-section-sheet]
+  [data-panel]:not([data-panel] [data-panel]) {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+  [data-section-sheet]
+  [data-panel]:not([data-panel] [data-panel]):has([data-native-channel-header]) {
+  padding-top: 0;
+}
+html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+  [role="separator"][aria-orientation="vertical"]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background-color: var(--border);
+  pointer-events: none;
 }
 
 /* Floating wide Liquid Glass pane header: let WebView scrollers pass behind the

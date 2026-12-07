@@ -58,6 +58,8 @@ final class NavRailView: UIView {
   private var topConstraint: NSLayoutConstraint?
   private var widthConstraint: NSLayoutConstraint?
   private var heightConstraint: NSLayoutConstraint?
+  private var topCapsuleTopConstraint: NSLayoutConstraint!
+  private var bottomCapsuleBottomConstraint: NSLayoutConstraint!
 
   private static let primaryTopIds: Set<String> = [
     "chat",
@@ -93,8 +95,14 @@ final class NavRailView: UIView {
     addSubview(topCapsule)
     addSubview(bottomCapsule)
 
+    topCapsuleTopConstraint = topCapsule.topAnchor.constraint(equalTo: topAnchor, constant: 10)
+    bottomCapsuleBottomConstraint = bottomCapsule.bottomAnchor.constraint(
+      equalTo: bottomAnchor,
+      constant: -12
+    )
+
     NSLayoutConstraint.activate([
-      topCapsule.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+      topCapsuleTopConstraint,
       topCapsule.centerXAnchor.constraint(equalTo: centerXAnchor),
 
       topStack.topAnchor.constraint(equalTo: topCapsule.contentView.topAnchor, constant: 5),
@@ -105,7 +113,7 @@ final class NavRailView: UIView {
         constant: -5
       ),
 
-      bottomCapsule.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+      bottomCapsuleBottomConstraint,
       bottomCapsule.centerXAnchor.constraint(equalTo: centerXAnchor),
       bottomCapsule.topAnchor.constraint(
         greaterThanOrEqualTo: topCapsule.bottomAnchor,
@@ -130,6 +138,27 @@ final class NavRailView: UIView {
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) is not supported")
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    updateSafeInsets()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    updateSafeInsets()
+  }
+
+  private func updateSafeInsets() {
+    let topPad = max(safeAreaInsets.top, superview?.safeAreaInsets.top ?? 0) + 10
+    let bottomPad = max(max(safeAreaInsets.bottom, superview?.safeAreaInsets.bottom ?? 0), 12)
+    if abs(topCapsuleTopConstraint.constant - topPad) > 0.5 {
+      topCapsuleTopConstraint.constant = topPad
+    }
+    if abs(bottomCapsuleBottomConstraint.constant - (-bottomPad)) > 0.5 {
+      bottomCapsuleBottomConstraint.constant = -bottomPad
+    }
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -202,7 +231,7 @@ final class NavRailView: UIView {
 
     let topItems = next.items.filter { $0.placement != "bottom" }
     let bottomItems = next.items.filter { $0.placement == "bottom" }
-    let buttonSide = min(38, max(32, CGFloat(next.frame.width) - 12))
+    let buttonSide = min(38, max(32, CGFloat(next.frame.width) - 20))
 
     syncTopStack(items: topItems, side: buttonSide, palette: next.palette)
     syncBottomStack(items: bottomItems, side: buttonSide, palette: next.palette)
@@ -374,11 +403,17 @@ private final class NavRailItemButton: UIButton {
 
     let dotColor = StreamColor.css(palette.dot, fallback: .clear)
 
-    // Filled ink circle on active tab inside untinted Liquid Glass mirrors Duo's
-    // system vertical bar and stays legible across Light, Dark, and Poster.
-    backgroundColor = selected ? .label : .clear
+    // Soft translucent inner glass lens matching iOS 26 Tab Bar, Duo system
+    // vertical bar, and ChannelHeader active capsules.
+    let selectedFill = UIColor { traits in
+      if traits.userInterfaceStyle == .dark {
+        return UIColor.white.withAlphaComponent(0.18)
+      }
+      return UIColor.label.withAlphaComponent(0.09)
+    }
+    backgroundColor = selected ? selectedFill : .clear
     iconView.image = BarGlyphs.image(item.icon, size: 17)
-    iconView.tintColor = selected ? .systemBackground : .label.withAlphaComponent(0.75)
+    iconView.tintColor = selected ? .label : .label.withAlphaComponent(0.62)
 
     dotView.backgroundColor = dotColor.a > 0 ? dotColor.uiColor : .systemRed
     dotView.isHidden = item.dot != true

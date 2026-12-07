@@ -529,11 +529,16 @@ function readWideDockChrome(verticalBar: boolean, theme: string): WideDockChrome
     const sheetBorder = sheetStyle
       ? Math.round(Number.parseFloat(sheetStyle.borderTopWidth) || 0)
       : 0;
-    const sheetRadius =
-      (sheetStyle ? Math.round(Number.parseFloat(sheetStyle.borderTopLeftRadius) || 0) : 0) ||
-      (parseCssLength(resolve("--card-radius"), rootFontSize) ?? 12);
+    const sheetRadius = sheetStyle
+      ? Math.round(Number.parseFloat(sheetStyle.borderTopLeftRadius) || 0)
+      : (parseCssLength(resolve("--card-radius"), rootFontSize) ?? 12);
+    const measuredLeft =
+      sheetEl && sheetEl.getBoundingClientRect().width > 0
+        ? Math.round(sheetEl.getBoundingClientRect().left)
+        : null;
+    const leading = (measuredLeft ?? framePadding * 2 + navRailWidth) + sheetBorder;
     return {
-      leading: framePadding * 2 + navRailWidth + sheetBorder,
+      leading,
       topInset: sheetBorder,
       bottom: framePadding + sheetBorder,
       gap: 0,
@@ -600,10 +605,30 @@ function useChatListSurface(input: {
 
   const sidebarOpen = !docked || sidebarLayout === null || sidebarLayout.pane.visible;
   const storedWidth = sidebarLayout?.width.width ?? (input.style === "recent" ? 320 : 240);
-  const chrome = useMemo(
-    () => (docked ? readWideDockChrome(input.verticalBar, appearance.theme) : null),
-    [docked, input.verticalBar, appearance.theme],
-  );
+  const [sheetMetricsTick, setSheetMetricsTick] = useState(0);
+
+  useLayoutEffect(() => {
+    if (!docked || typeof document === "undefined") {
+      return undefined;
+    }
+    const bump = () => setSheetMetricsTick((n) => n + 1);
+    bump();
+    const sheet = document.querySelector<HTMLElement>("[data-section-sheet]");
+    const rail = document.querySelector<HTMLElement>("[data-native-nav-rail]");
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(bump) : null;
+    if (sheet) ro?.observe(sheet);
+    if (rail) ro?.observe(rail);
+    window.addEventListener("resize", bump);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", bump);
+    };
+  }, [docked, input.verticalBar]);
+
+  const chrome = useMemo(() => {
+    void sheetMetricsTick;
+    return docked ? readWideDockChrome(input.verticalBar, appearance.theme) : null;
+  }, [docked, input.verticalBar, appearance.theme, sheetMetricsTick]);
   const dock: ChatListDock | undefined =
     docked && chrome
       ? {

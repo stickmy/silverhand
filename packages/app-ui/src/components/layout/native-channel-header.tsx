@@ -125,7 +125,10 @@ export function NativeChannelHeader(props: NativeChannelHeaderProps): JSX.Elemen
       return undefined;
     }
     host.setAttribute("data-native-floating-header-host", "");
-    host.style.setProperty("--native-pane-header-height", `${reservedHeight}px`);
+    host.style.setProperty(
+      "--native-pane-header-height",
+      `calc(env(safe-area-inset-top, 0px) + ${reservedHeight}px)`,
+    );
     return () => {
       host.removeAttribute("data-native-floating-header-host");
       host.style.removeProperty("--native-pane-header-height");
@@ -267,9 +270,13 @@ export function NativeChannelHeader(props: NativeChannelHeaderProps): JSX.Elemen
       aria-hidden
       data-native-channel-header
       className={
-        floating ? "pointer-events-none absolute inset-x-0 top-0 z-10 shrink-0" : "w-full shrink-0"
+        floating ? "pointer-events-none absolute inset-x-0 z-10 shrink-0" : "w-full shrink-0"
       }
-      style={{ height: reservedHeight }}
+      style={
+        floating
+          ? { top: "env(safe-area-inset-top, 0px)", height: reservedHeight }
+          : { marginTop: "env(safe-area-inset-top, 0px)", height: reservedHeight }
+      }
     />
   );
 }

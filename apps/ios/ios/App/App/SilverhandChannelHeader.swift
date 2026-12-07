@@ -281,13 +281,14 @@ final class ChannelHeaderView: UIView {
     super.layoutSubviews()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    // Extend wash 14pt past the header chrome so scrolled content feathers out
-    // smoothly without a hard bottom seam.
+    // Extend wash upward across the status-bar safe area and 14pt below the
+    // chrome so scrolled content feathers out smoothly without a hard seam.
+    let topExtend = max(0, frame.minY)
     edgeWashLayer.frame = CGRect(
       x: 0,
-      y: 0,
+      y: -topExtend,
       width: bounds.width,
-      height: bounds.height + 14
+      height: bounds.height + topExtend + 14
     )
     CATransaction.commit()
     updateResponsiveChrome()
