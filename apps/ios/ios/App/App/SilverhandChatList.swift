@@ -25,6 +25,9 @@ struct ChatListPreview: Decodable, Hashable {
 
 struct ChatListFrame: Decodable, Equatable {
   let left, top, width, height: Double
+  let inset: Double?
+
+  var horizontalInset: CGFloat { CGFloat(max(0, inset ?? 0)) }
 }
 
 struct ChatListRow: Decodable, Hashable {
@@ -108,6 +111,7 @@ struct ChatListState: Decodable, Equatable {
 
   var recent: Bool { style == "recent" }
   var framed: Bool { frame != nil }
+  var frameInset: CGFloat { frame?.horizontalInset ?? 0 }
   var hasFilterBar: Bool { !filters.isEmpty || filterMenu != nil }
 }
 
@@ -147,6 +151,8 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private let footerView = ChatListFooterView()
   private var listTop: NSLayoutConstraint!
   private var filtersHeight: NSLayoutConstraint!
+  private var footerLeading: NSLayoutConstraint!
+  private var footerTrailing: NSLayoutConstraint!
   private var screenConstraints: [NSLayoutConstraint] = []
   private var paneConstraints:
     (
@@ -212,6 +218,8 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     // never pass under the title or the bar's buttons.
     listTop = filtersView.topAnchor.constraint(equalTo: topAnchor)
     filtersHeight = filtersView.heightAnchor.constraint(equalToConstant: 0)
+    footerLeading = footerView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4)
+    footerTrailing = footerView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
     NSLayoutConstraint.activate([
       listTop,
       filtersHeight,
@@ -221,8 +229,8 @@ final class ChatListView: UIView, UICollectionViewDelegate {
       collectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
       collectionView.trailingAnchor.constraint(equalTo: trailingAnchor),
       collectionView.bottomAnchor.constraint(equalTo: bottomAnchor),
-      footerView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-      footerView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+      footerLeading,
+      footerTrailing,
       footerView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ChatListFooterView.bottomGap),
       footerView.heightAnchor.constraint(equalToConstant: ChatListFooterView.height),
     ])
@@ -321,9 +329,9 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    // Let touches at the trailing edge of a framed sidebar pass through to the
-    // web SplitterTrack for comfortable finger resizing.
-    if layoutFrame != nil, point.x > bounds.width - 4 {
+    // Let touches along the trailing edge of a framed sidebar pass through to
+    // the web SplitterTrack for comfortable finger resizing.
+    if layoutFrame != nil, point.x > bounds.width - 10 {
       return nil
     }
     return super.hitTest(point, with: event)
@@ -406,15 +414,19 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     applyTopClearance()
     updateVisibility()
 
+    let frameInset = next.frameInset
     let filtersWereHidden = filtersView.isHidden
     let filterBarHeight = next.framed ? ChatListFiltersView.framedHeight : ChatListFiltersView.height
     filtersView.isHidden = !next.hasFilterBar
     filtersHeight.constant = next.hasFilterBar ? filterBarHeight : 0
     filtersView.configure(
-      next.filters, menu: next.filterMenu, framed: next.framed,
+      next.filters, menu: next.filterMenu, framed: next.framed, inset: frameInset,
       force: (filtersWereHidden && !filtersView.isHidden) || previous?.framed != next.framed)
 
     let footerWasHidden = footerView.isHidden
+    let footerInset = frameInset + 4
+    footerLeading.constant = footerInset
+    footerTrailing.constant = -footerInset
     footerView.isHidden = next.footerAction == nil
     footerView.configure(
       next.footerAction,
@@ -458,7 +470,9 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     }
     rows = nextRows
 
-    if previous?.style != next.style || previous?.framed != next.framed {
+    if previous?.style != next.style || previous?.framed != next.framed
+      || previous?.frameInset != next.frameInset
+    {
       dataSource.applySnapshotUsingReloadData(snapshot)
       collectionView.collectionViewLayout.invalidateLayout()
     } else {
@@ -535,6 +549,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     ) { [weak self] collectionView, indexPath, item in
       let recent = self?.state?.recent ?? false
       let framed = self?.state?.framed ?? false
+      let frameInset = self?.state?.frameInset ?? 0
       switch item {
       case .row:
         let row = self?.rows[item]
@@ -544,7 +559,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
             collectionView.dequeueReusableCell(
               withReuseIdentifier: ChatListRecentCell.reuseId, for: indexPath) as! ChatListRecentCell
           if let row, let copy {
-            cell.configure(row, copy: copy, framed: framed)
+            cell.configure(row, copy: copy, framed: framed, frameInset: frameInset)
           }
           return cell
         }
@@ -552,7 +567,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
           collectionView.dequeueReusableCell(
             withReuseIdentifier: ChatListTreeCell.reuseId, for: indexPath) as! ChatListTreeCell
         if let row, let copy {
-          cell.configure(row, copy: copy, framed: framed)
+          cell.configure(row, copy: copy, framed: framed, frameInset: frameInset)
         }
         return cell
 
@@ -562,14 +577,16 @@ final class ChatListView: UIView, UICollectionViewDelegate {
             withReuseIdentifier: ChatListSkeletonCell.reuseId, for: indexPath)
           as! ChatListSkeletonCell
         cell.configure(
-          recent: recent, framed: framed, index: index, label: self?.state?.copy.loading ?? "")
+          recent: recent, framed: framed, frameInset: frameInset, index: index,
+          label: self?.state?.copy.loading ?? "")
         return cell
 
       case .note(let sectionId):
         let cell =
           collectionView.dequeueReusableCell(
             withReuseIdentifier: ChatListNoteCell.reuseId, for: indexPath) as! ChatListNoteCell
-        cell.configure(self?.sections[sectionId]?.placeholder?.text ?? "", framed: framed)
+        cell.configure(
+          self?.sections[sectionId]?.placeholder?.text ?? "", framed: framed, frameInset: frameInset)
         return cell
       }
     }
@@ -597,6 +614,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
       header, sectionId: sectionId, copy: copy,
       recent: state?.recent ?? false,
       framed: state?.framed ?? false,
+      frameInset: state?.frameInset ?? 0,
       surfaceColor: surfaceColor,
       onToggle: { [weak self] in
         self?.emit(["kind": "toggle", "id": sectionId])
@@ -714,10 +732,11 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     // Target `contentView` rather than `cell` so `selectedBackgroundView` never
     // tints the lifted Liquid Glass platter gray.
     let framed = layoutFrame != nil
+    let pillInset: CGFloat = framed ? (state?.frameInset ?? 0) : 8
     let parameters = UIPreviewParameters()
     parameters.backgroundColor = surfaceColor
     parameters.visiblePath = UIBezierPath(
-      roundedRect: cell.contentView.bounds.insetBy(dx: framed ? 0 : 8, dy: 0),
+      roundedRect: cell.contentView.bounds.insetBy(dx: pillInset, dy: 0),
       cornerRadius: framed ? 10 : 14
     )
     return UITargetedPreview(view: cell.contentView, parameters: parameters)
@@ -926,8 +945,8 @@ private final class ChatListHighlightBackground: UIView {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  func setFramed(_ framed: Bool) {
-    let inset: CGFloat = framed ? 0 : 8
+  func setFramed(_ framed: Bool, inset frameInset: CGFloat = 0) {
+    let inset: CGFloat = framed ? frameInset : 8
     leading.constant = inset
     trailing.constant = -inset
     pill.layer.cornerRadius = framed ? 10 : 12
@@ -1024,17 +1043,17 @@ final class ChatListTreeCell: UICollectionViewCell {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  func configure(_ row: ChatListRow, copy: ChatListCopy, framed: Bool) {
-    // Framed lists already sit inside `<aside>`'s `--sidebar-inset` padding
-    // (12px open Duo, 6px iPad), so the pill spans the list's own bounds and
-    // content steps in 8pt to match web's `px-2`.
-    let inset: CGFloat = framed ? 8 : 16
-    let pillInset: CGFloat = framed ? 0 : 8
+  func configure(_ row: ChatListRow, copy: ChatListCopy, framed: Bool, frameInset: CGFloat = 0) {
+    // Framed lists span the sidebar width edge-to-edge so the scrollbar hugs
+    // the divider; `frameInset` carries `--sidebar-inset` (12px open Duo, 6px
+    // iPad) and content steps in another 8pt to match web's `px-2`.
+    let inset: CGFloat = framed ? frameInset + 8 : 16
+    let pillInset: CGFloat = framed ? frameInset : 8
     rowLeading.constant = inset
     rowTrailing.constant = -inset
     pillLeading.constant = pillInset
     pillTrailing.constant = -pillInset
-    highlightView.setFramed(framed)
+    highlightView.setFramed(framed, inset: frameInset)
     selectionPill.isHidden = !row.isSelectedRow
     accessibilityTraits = row.isSelectedRow ? [.button, .selected] : .button
 
@@ -1148,17 +1167,17 @@ final class ChatListRecentCell: UICollectionViewCell {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  private var shown: (row: ChatListRow, copy: ChatListCopy, framed: Bool)?
+  private var shown: (row: ChatListRow, copy: ChatListCopy, framed: Bool, frameInset: CGFloat)?
 
-  func configure(_ row: ChatListRow, copy: ChatListCopy, framed: Bool) {
-    shown = (row, copy, framed)
-    let inset: CGFloat = framed ? 8 : 16
-    let pillInset: CGFloat = framed ? 0 : 8
+  func configure(_ row: ChatListRow, copy: ChatListCopy, framed: Bool, frameInset: CGFloat = 0) {
+    shown = (row, copy, framed, frameInset)
+    let inset: CGFloat = framed ? frameInset + 8 : 16
+    let pillInset: CGFloat = framed ? frameInset : 8
     rowLeading.constant = inset
     rowTrailing.constant = -inset
     pillLeading.constant = pillInset
     pillTrailing.constant = -pillInset
-    highlightView.setFramed(framed)
+    highlightView.setFramed(framed, inset: frameInset)
     selectionPill.isHidden = !row.isSelectedRow
     accessibilityTraits = row.isSelectedRow ? [.button, .selected] : .button
     let unread = row.badge != nil
@@ -1229,7 +1248,7 @@ final class ChatListRecentCell: UICollectionViewCell {
     super.traitCollectionDidChange(previous)
     // The marks in the text are baked in a colour resolved for one appearance.
     if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle, let shown {
-      configure(shown.row, copy: shown.copy, framed: shown.framed)
+      configure(shown.row, copy: shown.copy, framed: shown.framed, frameInset: shown.frameInset)
     }
   }
 }
@@ -1275,8 +1294,10 @@ final class ChatListSkeletonCell: UICollectionViewCell {
 
   private var barCenter: NSLayoutConstraint?
 
-  func configure(recent: Bool, framed: Bool, index: Int, label: String) {
-    discLeading.constant = framed ? 8 : 16
+  func configure(
+    recent: Bool, framed: Bool, frameInset: CGFloat = 0, index: Int, label: String
+  ) {
+    discLeading.constant = framed ? frameInset + 8 : 16
     discSize.constant = recent ? 48 : 24
     disc.layer.cornerRadius = discSize.constant / 2
     bar.layer.cornerRadius = 6
@@ -1324,8 +1345,8 @@ final class ChatListNoteCell: UICollectionViewCell {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  func configure(_ text: String, framed: Bool) {
-    let inset: CGFloat = framed ? 8 : 16
+  func configure(_ text: String, framed: Bool, frameInset: CGFloat = 0) {
+    let inset: CGFloat = framed ? frameInset + 8 : 16
     labelLeading.constant = inset
     labelTrailing.constant = -inset
     label.text = text
@@ -1418,11 +1439,11 @@ final class ChatListHeaderView: UICollectionReusableView, UIContextMenuInteracti
 
   func configure(
     _ header: ChatListHeader, sectionId: String, copy: ChatListCopy, recent: Bool,
-    framed: Bool, surfaceColor: UIColor,
+    framed: Bool, frameInset: CGFloat = 0, surfaceColor: UIColor,
     onToggle: @escaping () -> Void, onAction: @escaping (String) -> Void,
     onMenu: ((@escaping ([UIMenuElement]) -> Void) -> DeferredContextMenuSession?)? = nil
   ) {
-    let inset: CGFloat = framed ? 8 : 16
+    let inset: CGFloat = framed ? frameInset + 8 : 16
     contentLeading.constant = inset
     contentTrailing.constant = -inset
     self.onToggle = onToggle
@@ -1571,11 +1592,13 @@ final class ChatListFiltersView: UIView {
   private let menuButton = UIButton(type: .system)
   private var stackLeading: NSLayoutConstraint!
   private var stackTrailing: NSLayoutConstraint!
+  private var menuTrailing: NSLayoutConstraint!
   private var scrollTrailingToEdge: NSLayoutConstraint!
   private var scrollTrailingToMenu: NSLayoutConstraint!
   private var filters: [ChatListFilter] = []
   private var filterMenu: ChatListFilterMenu?
   private var framed = false
+  private var frameInset: CGFloat = 0
   var suppressWindowGlassRebuild = false
   var onSelect: ((String?) -> Void)?
   var onSelectMenuItem: ((String) -> Void)?
@@ -1610,13 +1633,14 @@ final class ChatListFiltersView: UIView {
     scrollTrailingToEdge = scrollView.trailingAnchor.constraint(equalTo: trailingAnchor)
     scrollTrailingToMenu = scrollView.trailingAnchor.constraint(
       equalTo: menuButton.leadingAnchor, constant: -4)
+    menuTrailing = menuButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
 
     NSLayoutConstraint.activate([
       scrollView.topAnchor.constraint(equalTo: topAnchor),
       scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
       scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
       scrollTrailingToEdge,
-      menuButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+      menuTrailing,
       menuButton.centerYAnchor.constraint(equalTo: centerYAnchor),
       menuButton.widthAnchor.constraint(equalToConstant: 32),
       menuButton.heightAnchor.constraint(equalToConstant: 32),
@@ -1641,18 +1665,21 @@ final class ChatListFiltersView: UIView {
     guard !filters.isEmpty || filterMenu != nil else {
       return
     }
-    configure(filters, menu: filterMenu, framed: framed, force: true)
+    configure(filters, menu: filterMenu, framed: framed, inset: frameInset, force: true)
   }
 
   func configure(
     _ next: [ChatListFilter],
     menu nextMenu: ChatListFilterMenu? = nil,
     framed: Bool = false,
+    inset frameInset: CGFloat = 0,
     force: Bool = false
   ) {
-    let inset: CGFloat = framed ? 4 : 16
+    let inset: CGFloat = framed ? frameInset + 4 : 16
     stackLeading.constant = inset
     stackTrailing.constant = -inset
+    menuTrailing.constant = -(frameInset + 4)
+    self.frameInset = frameInset
 
     let hasMenu = nextMenu != nil
     menuButton.isHidden = !hasMenu

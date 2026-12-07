@@ -1685,6 +1685,10 @@ export interface ChatListFrame {
   top: number;
   width: number;
   height: number;
+  /** Horizontal content inset inside the framed pane (`--sidebar-inset`), so the
+   *  scroll view and scrollbar span the full sidebar width while rows/pills keep
+   *  the sidebar's visual margins. */
+  inset?: number;
 }
 
 /** The Chats list, drawn natively either across the compact Chats root or

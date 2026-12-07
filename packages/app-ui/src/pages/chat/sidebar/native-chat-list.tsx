@@ -524,6 +524,30 @@ function measureFrame(el: HTMLElement | null): ChatListFrame | null {
   if (rect.width <= 0 || rect.height <= 0) {
     return null;
   }
+  // Span the native scroll view across `<aside>`'s full inner width so the iOS
+  // vertical scrollbar hugs the sidebar's right edge rather than floating inside
+  // `--sidebar-inset`. Rows, pills, filters, and footer consume `inset` instead.
+  const aside = el.closest<HTMLElement>("aside[data-panel='sidebar']");
+  if (aside) {
+    const asideRect = aside.getBoundingClientRect();
+    const borderLeft = aside.clientLeft;
+    const innerLeft = asideRect.left + borderLeft;
+    const innerWidth = aside.clientWidth > 0 ? aside.clientWidth : asideRect.width - borderLeft * 2;
+    // Borderless Duo places the 1px vertical divider hairline on the trailing
+    // seam; step back 1px so the native list never covers it.
+    const seamClearance = borderLeft === 0 ? 1 : 0;
+    const width = Math.round(innerWidth) - seamClearance;
+    const inset = Math.max(0, Math.round(rect.left - innerLeft));
+    if (width > 0) {
+      return {
+        left: Math.round(innerLeft),
+        top: Math.round(rect.top),
+        width,
+        height: Math.round(rect.height),
+        ...(inset > 0 ? { inset } : {}),
+      };
+    }
+  }
   return {
     left: Math.round(rect.left),
     top: Math.round(rect.top),
@@ -539,7 +563,13 @@ function framesEqual(a: ChatListFrame | null, b: ChatListFrame | null): boolean 
   if (!a || !b) {
     return false;
   }
-  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+  return (
+    a.left === b.left &&
+    a.top === b.top &&
+    a.width === b.width &&
+    a.height === b.height &&
+    (a.inset ?? 0) === (b.inset ?? 0)
+  );
 }
 
 /** Sends the list to native while the page is on its stack, and routes its

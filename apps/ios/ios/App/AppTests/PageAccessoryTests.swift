@@ -640,7 +640,7 @@ final class PageAccessoryTests: XCTestCase {
     {
       "key": "home::chat-list",
       "visible": true,
-      "frame": { "left": 68, "top": 120, "width": 260, "height": 580 },
+      "frame": { "left": 68, "top": 120, "width": 260, "height": 580, "inset": 12 },
       "style": "tree",
       "filters": [],
       "sections": [
@@ -688,8 +688,9 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertFalse(list.fillsSlot)
     XCTAssertTrue(list.clipsToBounds)
     XCTAssertEqual(list.frame, CGRect(x: 68, y: 120, width: 260, height: 580))
+    XCTAssertEqual(list.layoutFrame?.horizontalInset, 12)
     XCTAssertEqual(list.collectionView.contentInset.bottom, 8)
-    XCTAssertNil(list.hitTest(CGPoint(x: 258, y: 200), with: nil))
+    XCTAssertNil(list.hitTest(CGPoint(x: 252, y: 200), with: nil))
     XCTAssertNotNil(list.hitTest(CGPoint(x: 40, y: 200), with: nil))
     XCTAssertNil(
       list.collectionView(
@@ -711,7 +712,7 @@ final class PageAccessoryTests: XCTestCase {
     {
       "key": "home::chat-list",
       "visible": true,
-      "frame": { "left": 68, "top": 120, "width": 260, "height": 580 },
+      "frame": { "left": 68, "top": 120, "width": 260, "height": 580, "inset": 12 },
       "style": "recent",
       "filters": [],
       "filterMenu": {
