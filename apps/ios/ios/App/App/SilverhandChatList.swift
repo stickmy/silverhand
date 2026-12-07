@@ -234,6 +234,19 @@ final class ChatListView: UIView, UICollectionViewDelegate {
 
   // MARK: - Hosting
 
+  private func clearHostConstraints() {
+    // Leaving a superview drops only constraints referencing it; self-owned
+    // width/height constraints stay active and would pin the list to its old
+    // size after reparenting.
+    NSLayoutConstraint.deactivate(screenConstraints)
+    screenConstraints = []
+    if let p = paneConstraints {
+      NSLayoutConstraint.deactivate([p.leading, p.top, p.width, p.height])
+      paneConstraints = nil
+    }
+    appliedFrame = .none
+  }
+
   func install(in host: UIView, aboveView: UIView?) {
     if superview !== host {
       let wasInWindow = window != nil
@@ -244,6 +257,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
         filtersView.suppressWindowGlassRebuild = false
         footerView.suppressWindowGlassRebuild = false
       }
+      clearHostConstraints()
       removeFromSuperview()
       translatesAutoresizingMaskIntoConstraints = false
       if let aboveView, aboveView.superview === host {
@@ -263,7 +277,6 @@ final class ChatListView: UIView, UICollectionViewDelegate {
         widthAnchor.constraint(equalToConstant: 0),
         heightAnchor.constraint(equalToConstant: 0)
       )
-      appliedFrame = .none
     }
     placeFrame()
   }
@@ -271,10 +284,8 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   func remove() {
     SilverhandContextMenu.clearDeferred(activeMenuSession)
     activeMenuSession = nil
+    clearHostConstraints()
     removeFromSuperview()
-    screenConstraints = []
-    paneConstraints = nil
-    appliedFrame = .none
   }
 
   private func placeFrame() {

@@ -829,6 +829,61 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(nav.chatLists["chat-list"] === firstList)
     XCTAssertTrue(firstList.superview === secondSlot.view)
     XCTAssertEqual(firstList.frame, CGRect(x: 12, y: 10, width: 220, height: 640))
+
+    // Resizing the docked sidebar width must widen both the collection view cells
+    // and the floating footer capsule on the next layout pass.
+    let resizedJson = """
+    {
+      "key": "chat-list",
+      "visible": true,
+      "frame": { "left": 12, "top": 10, "width": 296, "height": 640 },
+      "style": "tree",
+      "filters": [],
+      "footerAction": { "id": "create-workspace", "label": "New project", "icon": "plus" },
+      "sections": [
+        {
+          "id": "direct",
+          "rows": [
+            { "id": "dm-1", "title": "dot", "muted": false, "pinned": false, "selected": true }
+          ]
+        }
+      ],
+      "loading": false,
+      "copy": {
+        "unread": "Unread",
+        "muted": "Muted",
+        "starred": "Starred",
+        "thread": "In a thread",
+        "loading": "Loading"
+      }
+    }
+    """
+    let initialWithRow = try JSONDecoder().decode(
+      ChatListState.self,
+      from: Data(resizedJson.replacingOccurrences(of: "296", with: "206").utf8)
+    )
+    nav.applyChatList(initialWithRow)
+    secondSlot.view.layoutIfNeeded()
+    firstList.layoutIfNeeded()
+    firstList.collectionView.layoutIfNeeded()
+    XCTAssertEqual(firstList.frame.width, 206)
+    XCTAssertEqual(firstList.collectionView.frame.width, 206)
+    let narrowCell = try XCTUnwrap(
+      firstList.collectionView.cellForItem(at: IndexPath(item: 0, section: 0))
+    )
+    XCTAssertEqual(narrowCell.frame.width, 206)
+
+    let widened = try JSONDecoder().decode(ChatListState.self, from: Data(resizedJson.utf8))
+    nav.applyChatList(widened)
+    secondSlot.view.layoutIfNeeded()
+    firstList.layoutIfNeeded()
+    firstList.collectionView.layoutIfNeeded()
+    XCTAssertEqual(firstList.frame.width, 296)
+    XCTAssertEqual(firstList.collectionView.frame.width, 296)
+    let wideCell = try XCTUnwrap(
+      firstList.collectionView.cellForItem(at: IndexPath(item: 0, section: 0))
+    )
+    XCTAssertEqual(wideCell.frame.width, 296)
   }
 
   func testCreateSheetPresenterAndConfirmDialogPresentation() throws {

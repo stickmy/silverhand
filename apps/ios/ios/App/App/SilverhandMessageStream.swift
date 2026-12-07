@@ -439,8 +439,21 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
 
   // MARK: - Hosting & layout
 
+  private func clearHostConstraints() {
+    // Leaving a superview drops only constraints referencing it; deactivate
+    // self-owned pane size constraints explicitly before reparenting.
+    NSLayoutConstraint.deactivate(screenConstraints)
+    screenConstraints = []
+    if let p = paneConstraints {
+      NSLayoutConstraint.deactivate([p.leading, p.top, p.width, p.height])
+      paneConstraints = nil
+    }
+    appliedFrame = .none
+  }
+
   func install(in host: UIView, aboveView: UIView?) {
     if superview !== host {
+      clearHostConstraints()
       removeFromSuperview()
       translatesAutoresizingMaskIntoConstraints = false
       if let aboveView, aboveView.superview === host {
@@ -460,15 +473,13 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
         widthAnchor.constraint(equalToConstant: 0),
         heightAnchor.constraint(equalToConstant: 0)
       )
-      appliedFrame = .none
     }
     placeFrame()
   }
 
   func remove() {
+    clearHostConstraints()
     removeFromSuperview()
-    screenConstraints = []
-    paneConstraints = nil
   }
 
   private enum AppliedFrame: Equatable {
