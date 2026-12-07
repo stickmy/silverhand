@@ -804,6 +804,7 @@ private struct NewComputerSheetView: View {
 
   @State private var revealed = false
   @State private var copied = false
+  @State private var copyGeneration = 0
   @FocusState private var nameFocused: Bool
 
   private var canFinish: Bool {
@@ -875,52 +876,62 @@ private struct NewComputerSheetView: View {
           }
 
           Section {
-            VStack(alignment: .leading, spacing: 10) {
-              Text(revealed ? waiting.command : waiting.maskedCommand)
-                .font(.caption.monospaced())
-                .foregroundStyle(.primary)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .background(Color(uiColor: .secondarySystemBackground))
-                .cornerRadius(8)
+            Text(revealed ? waiting.command : waiting.maskedCommand)
+              .font(.footnote.monospaced())
+              .foregroundStyle(.primary)
+              .lineSpacing(4)
+              .textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.vertical, 6)
 
-              HStack(spacing: 16) {
-                Button {
-                  revealed.toggle()
-                } label: {
-                  Label(
-                    revealed ? waiting.hideLabel : waiting.revealLabel,
-                    systemImage: revealed ? "eye.slash" : "eye"
-                  )
-                  .font(.subheadline)
-                }
-                .disabled(waiting.command.isEmpty)
-
-                Spacer()
-
-                Button {
-                  guard !waiting.command.isEmpty else {
-                    return
-                  }
-                  UIPasteboard.general.string = waiting.command
-                  copied = true
-                  DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                    copied = false
-                  }
-                } label: {
-                  Label(
-                    copied ? waiting.copiedLabel : waiting.copyLabel,
-                    systemImage: copied ? "checkmark" : "doc.on.doc"
-                  )
-                  .font(.subheadline.weight(.semibold))
-                }
-                .disabled(waiting.command.isEmpty)
+            Button {
+              guard !waiting.command.isEmpty else {
+                return
               }
+              UIPasteboard.general.string = waiting.command
+              copyGeneration += 1
+              let token = copyGeneration
+              copied = true
+              DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                if copyGeneration == token {
+                  copied = false
+                }
+              }
+            } label: {
+              HStack(spacing: 10) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                  .font(.subheadline.weight(.medium))
+                  .frame(width: 20, alignment: .center)
+                  .foregroundColor(copied ? .green : .primary)
+                Text(copied ? waiting.copiedLabel : waiting.copyLabel)
+                  .font(.body.weight(.medium))
+                  .foregroundColor(copied ? .green : .primary)
+                Spacer()
+              }
+              .contentShape(Rectangle())
             }
-            .padding(.vertical, 4)
+            .disabled(waiting.command.isEmpty)
           } header: {
-            Text(waiting.commandLabel)
+            HStack(spacing: 8) {
+              Text(waiting.commandLabel)
+              Spacer()
+              Button {
+                revealed.toggle()
+              } label: {
+                HStack(spacing: 4) {
+                  Image(systemName: revealed ? "eye.slash" : "eye")
+                    .font(.caption.weight(.medium))
+                  Text(revealed ? waiting.hideLabel : waiting.revealLabel)
+                    .font(.footnote.weight(.medium))
+                }
+                .foregroundStyle(.primary)
+                .textCase(nil)
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .disabled(waiting.command.isEmpty)
+            }
           } footer: {
             Text(waiting.revealOnceNotice)
           }
