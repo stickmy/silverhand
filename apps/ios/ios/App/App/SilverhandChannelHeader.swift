@@ -193,7 +193,7 @@ final class LiquidGlassCapsuleView: UIView {
 }
 
 /// Native wide-layout floating Liquid Glass pane top chrome (56pt floating capsule
-/// row + optional 44pt unified glass view tab platter) shared by primary channels,
+/// row + optional 44pt floating glass view tab capsules) shared by primary channels,
 /// threads, and wide side panels on iPad and unfolded iPhone Duo.
 @MainActor
 final class ChannelHeaderView: UIView {
@@ -260,8 +260,6 @@ final class ChannelHeaderView: UIView {
   private let tabStripContainer = UIView()
   private let tabScrollView = UIScrollView()
   private let tabRowStack = UIStackView()
-  private let tabsPlatterCapsule = LiquidGlassCapsuleView(axis: .horizontal)
-  private let tabStack = UIStackView()
   private let tabAddCapsule = LiquidGlassCapsuleView(axis: .horizontal)
   private let tabAddButton = ChannelHeaderIconButton(size: 30, iconSize: 14)
 
@@ -270,7 +268,7 @@ final class ChannelHeaderView: UIView {
   private var tabButtonsById: [String: ChannelHeaderTabButton] = [:]
   private var orderedTabIds: [String] = []
   private var selectedTabId: String?
-  private var lastTabColors: (primary: UIColor, secondary: UIColor, selectedFill: UIColor)?
+  private var lastTabColors: (primary: UIColor, secondary: UIColor, selectedForeground: UIColor)?
   private var activeLinkActionId: String?
   private let haptic = UIImpactFeedbackGenerator(style: .light)
 
@@ -362,8 +360,7 @@ final class ChannelHeaderView: UIView {
       }
     }
     if !tabStripContainer.isHidden {
-      let tabTargets: [UIView] = [tabsPlatterCapsule, tabAddCapsule]
-      for target in tabTargets where !target.isHidden {
+      for target in tabRowStack.arrangedSubviews where !target.isHidden {
         let local = convert(point, to: target)
         if target.bounds.contains(local) {
           let scrollPoint = convert(point, to: tabScrollView)
@@ -627,7 +624,7 @@ final class ChannelHeaderView: UIView {
     headerRowStack.addArrangedSubview(leadingContainer)
     headerRowStack.addArrangedSubview(actionsCapsule)
 
-    // Row 2: Unified Liquid Glass View Tab Platter (44pt = 2pt top + 36pt platter + 6pt bottom)
+    // Row 2: Floating Liquid Glass View Tab Capsules (44pt = 2pt top + 36pt capsules + 6pt bottom)
     tabStripContainer.translatesAutoresizingMaskIntoConstraints = false
     tabStripContainer.heightAnchor.constraint(equalToConstant: Self.headerWithTabsHeight - Self.headerOnlyHeight).isActive = true
     tabStripContainer.isHidden = true
@@ -645,30 +642,6 @@ final class ChannelHeaderView: UIView {
     tabRowStack.spacing = 8
     tabRowStack.translatesAutoresizingMaskIntoConstraints = false
 
-    tabsPlatterCapsule.heightAnchor.constraint(equalToConstant: 36).isActive = true
-
-    tabStack.axis = .horizontal
-    tabStack.alignment = .fill
-    tabStack.spacing = 2
-    tabStack.translatesAutoresizingMaskIntoConstraints = false
-    tabsPlatterCapsule.contentView.addSubview(tabStack)
-
-    NSLayoutConstraint.activate([
-      tabStack.topAnchor.constraint(equalTo: tabsPlatterCapsule.contentView.topAnchor, constant: 3),
-      tabStack.bottomAnchor.constraint(
-        equalTo: tabsPlatterCapsule.contentView.bottomAnchor,
-        constant: -3
-      ),
-      tabStack.leadingAnchor.constraint(
-        equalTo: tabsPlatterCapsule.contentView.leadingAnchor,
-        constant: 3
-      ),
-      tabStack.trailingAnchor.constraint(
-        equalTo: tabsPlatterCapsule.contentView.trailingAnchor,
-        constant: -3
-      ),
-    ])
-
     tabAddCapsule.isHidden = true
     tabAddButton.showsMenuAsPrimaryAction = true
     tabAddCapsule.contentView.addSubview(tabAddButton)
@@ -679,7 +652,6 @@ final class ChannelHeaderView: UIView {
       tabAddButton.centerYAnchor.constraint(equalTo: tabAddCapsule.contentView.centerYAnchor),
     ])
 
-    tabRowStack.addArrangedSubview(tabsPlatterCapsule)
     tabRowStack.addArrangedSubview(tabAddCapsule)
 
     tabScrollView.addSubview(tabRowStack)
@@ -1016,7 +988,8 @@ final class ChannelHeaderView: UIView {
           addTabs: next.addTabs,
           primary: primary,
           secondary: secondary,
-          selectedFill: glassActiveFill,
+          selectedForeground: bg,
+          actionSelectedFill: glassActiveFill,
           unread: unread
         )
       }
@@ -1307,21 +1280,22 @@ final class ChannelHeaderView: UIView {
     addTabs: ChannelHeaderAddTabMenuState?,
     primary: UIColor,
     secondary: UIColor,
-    selectedFill: UIColor,
+    selectedForeground: UIColor,
+    actionSelectedFill: UIColor,
     unread: UIColor
   ) {
     let ids = tabs.map(\.id)
     let hadTabsBefore = !orderedTabIds.isEmpty
     let tabOrderChanged = ids != orderedTabIds
     if tabOrderChanged {
-      for subview in tabStack.arrangedSubviews {
-        tabStack.removeArrangedSubview(subview)
+      for subview in tabRowStack.arrangedSubviews where subview !== tabAddCapsule {
+        tabRowStack.removeArrangedSubview(subview)
         subview.removeFromSuperview()
       }
-      for tab in tabs {
+      for (index, tab) in tabs.enumerated() {
         let button = tabButtonsById[tab.id] ?? makeTabButton(id: tab.id)
         tabButtonsById[tab.id] = button
-        tabStack.addArrangedSubview(button)
+        tabRowStack.insertArrangedSubview(button, at: index)
       }
       orderedTabIds = ids
       let keep = Set(ids)
@@ -1331,7 +1305,11 @@ final class ChannelHeaderView: UIView {
       }
     }
 
-    lastTabColors = (primary: primary, secondary: secondary, selectedFill: selectedFill)
+    lastTabColors = (
+      primary: primary,
+      secondary: secondary,
+      selectedForeground: selectedForeground
+    )
     let nextSelectedId = tabs.first(where: { $0.selected })?.id
     let selectionChanged = nextSelectedId != selectedTabId
     selectedTabId = nextSelectedId
@@ -1341,7 +1319,7 @@ final class ChannelHeaderView: UIView {
         tab: tab,
         primary: primary,
         secondary: secondary,
-        selectedFill: selectedFill,
+        selectedForeground: selectedForeground,
         unread: unread,
         animated: hadTabsBefore && !tabOrderChanged
       )
@@ -1355,9 +1333,9 @@ final class ChannelHeaderView: UIView {
         selected: false,
         dot: false,
         disabled: false,
-        tint: secondary,
+        tint: primary,
         selectedTint: primary,
-        selectedFill: selectedFill,
+        selectedFill: actionSelectedFill,
         dotColor: unread
       )
       tabAddButton.menu = UIMenu(
@@ -1386,6 +1364,9 @@ final class ChannelHeaderView: UIView {
     tabScrollView.layoutIfNeeded()
     let contentWidth = tabScrollView.contentSize.width
     let visibleWidth = tabScrollView.bounds.width
+    guard visibleWidth > 1 else {
+      return
+    }
     guard contentWidth > visibleWidth + 1 else {
       if abs(tabScrollView.contentOffset.x) > 0.5 {
         tabScrollView.setContentOffset(.zero, animated: animated)
@@ -1413,7 +1394,7 @@ final class ChannelHeaderView: UIView {
               tabId == id,
               primary: colors.primary,
               secondary: colors.secondary,
-              selectedFill: colors.selectedFill,
+              selectedForeground: colors.selectedForeground,
               animated: true
             )
           }
@@ -1738,6 +1719,8 @@ private final class ChannelHeaderTabButton: UIControl {
   var onSelect: (() -> Void)?
   var onClose: (() -> Void)?
 
+  private let glassCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  private let solidPillView = UIView()
   private let contentStack = UIStackView()
   private let iconView = UIImageView()
   private let titleLabel = UILabel()
@@ -1750,8 +1733,16 @@ private final class ChannelHeaderTabButton: UIControl {
   override init(frame: CGRect) {
     super.init(frame: frame)
     translatesAutoresizingMaskIntoConstraints = false
-    layer.cornerRadius = 15
-    layer.cornerCurve = .continuous
+    backgroundColor = .clear
+    clipsToBounds = false
+
+    glassCapsule.isUserInteractionEnabled = false
+
+    solidPillView.translatesAutoresizingMaskIntoConstraints = false
+    solidPillView.isUserInteractionEnabled = false
+    solidPillView.layer.cornerRadius = 18
+    solidPillView.layer.cornerCurve = .continuous
+    solidPillView.alpha = 0
 
     contentStack.axis = .horizontal
     contentStack.alignment = .center
@@ -1761,10 +1752,10 @@ private final class ChannelHeaderTabButton: UIControl {
     iconView.contentMode = .scaleAspectFit
     iconView.translatesAutoresizingMaskIntoConstraints = false
     iconView.isUserInteractionEnabled = false
-    iconView.widthAnchor.constraint(equalToConstant: 14).isActive = true
-    iconView.heightAnchor.constraint(equalToConstant: 14).isActive = true
+    iconView.widthAnchor.constraint(equalToConstant: 14.5).isActive = true
+    iconView.heightAnchor.constraint(equalToConstant: 14.5).isActive = true
 
-    titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
+    titleLabel.font = .systemFont(ofSize: 13.5, weight: .semibold)
     titleLabel.lineBreakMode = .byTruncatingTail
     titleLabel.isUserInteractionEnabled = false
     titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -1792,12 +1783,22 @@ private final class ChannelHeaderTabButton: UIControl {
     contentStack.addArrangedSubview(dotView)
     contentStack.addArrangedSubview(closeButton)
 
+    addSubview(glassCapsule)
+    addSubview(solidPillView)
     addSubview(contentStack)
 
     NSLayoutConstraint.activate([
-      heightAnchor.constraint(equalToConstant: 30),
-      contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 11),
-      contentStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -11),
+      heightAnchor.constraint(equalToConstant: 36),
+      glassCapsule.topAnchor.constraint(equalTo: topAnchor),
+      glassCapsule.bottomAnchor.constraint(equalTo: bottomAnchor),
+      glassCapsule.leadingAnchor.constraint(equalTo: leadingAnchor),
+      glassCapsule.trailingAnchor.constraint(equalTo: trailingAnchor),
+      solidPillView.topAnchor.constraint(equalTo: topAnchor),
+      solidPillView.bottomAnchor.constraint(equalTo: bottomAnchor),
+      solidPillView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      solidPillView.trailingAnchor.constraint(equalTo: trailingAnchor),
+      contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 13),
+      contentStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -13),
       contentStack.centerYAnchor.constraint(equalTo: centerYAnchor),
     ])
 
@@ -1839,12 +1840,12 @@ private final class ChannelHeaderTabButton: UIControl {
     tab: ChannelHeaderTabState,
     primary: UIColor,
     secondary: UIColor,
-    selectedFill: UIColor,
+    selectedForeground: UIColor,
     unread: UIColor,
     animated: Bool
   ) {
     accessibilityLabel = tab.label
-    iconView.image = BarGlyphs.image(tab.icon, size: 14)
+    iconView.image = BarGlyphs.image(tab.icon, size: 14.5)
     titleLabel.text = tab.label
     dotView.backgroundColor = unread
     dotView.isHidden = tab.dot != true
@@ -1854,7 +1855,6 @@ private final class ChannelHeaderTabButton: UIControl {
     closeButton.isHidden = !hasClose
     if let inlineClose = tab.inlineCloseLabel {
       closeButton.setImage(BarGlyphs.image("close", size: 11), for: .normal)
-      closeButton.tintColor = secondary
       closeButton.accessibilityLabel = inlineClose
     }
 
@@ -1863,13 +1863,16 @@ private final class ChannelHeaderTabButton: UIControl {
         tab.selected,
         primary: primary,
         secondary: secondary,
-        selectedFill: selectedFill,
+        selectedForeground: selectedForeground,
         animated: animated && hasAppliedSelection
       )
     } else {
-      backgroundColor = tab.selected ? selectedFill : .clear
-      iconView.tintColor = tab.selected ? primary : secondary
-      titleLabel.textColor = tab.selected ? primary : secondary
+      applyColors(
+        selected: tab.selected,
+        primary: primary,
+        secondary: secondary,
+        selectedForeground: selectedForeground
+      )
     }
   }
 
@@ -1877,15 +1880,12 @@ private final class ChannelHeaderTabButton: UIControl {
     _ selected: Bool,
     primary: UIColor,
     secondary: UIColor,
-    selectedFill: UIColor,
+    selectedForeground: UIColor,
     animated: Bool
   ) {
     hasAppliedSelection = true
     isVisuallySelected = selected
     accessibilityTraits = selected ? [.button, .selected] : [.button]
-    let fill: UIColor = selected ? selectedFill : .clear
-    let foreground: UIColor = selected ? primary : secondary
-    let font = UIFont.systemFont(ofSize: 13, weight: selected ? .semibold : .medium)
 
     if animated && UIView.areAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled {
       UIView.animate(
@@ -1893,17 +1893,36 @@ private final class ChannelHeaderTabButton: UIControl {
         delay: 0,
         options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]
       ) {
-        self.backgroundColor = fill
-        self.iconView.tintColor = foreground
-        self.titleLabel.textColor = foreground
-        self.titleLabel.font = font
+        self.applyColors(
+          selected: selected,
+          primary: primary,
+          secondary: secondary,
+          selectedForeground: selectedForeground
+        )
       }
     } else {
-      backgroundColor = fill
-      iconView.tintColor = foreground
-      titleLabel.textColor = foreground
-      titleLabel.font = font
+      applyColors(
+        selected: selected,
+        primary: primary,
+        secondary: secondary,
+        selectedForeground: selectedForeground
+      )
     }
+  }
+
+  private func applyColors(
+    selected: Bool,
+    primary: UIColor,
+    secondary: UIColor,
+    selectedForeground: UIColor
+  ) {
+    solidPillView.backgroundColor = primary
+    solidPillView.alpha = selected ? 1 : 0
+    glassCapsule.alpha = selected ? 0 : 1
+    let foreground = selected ? selectedForeground : primary
+    iconView.tintColor = foreground
+    titleLabel.textColor = foreground
+    closeButton.tintColor = selected ? selectedForeground.withAlphaComponent(0.8) : secondary
   }
 
   override func contextMenuInteraction(

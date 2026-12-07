@@ -484,8 +484,7 @@ final class PageBar {
 }
 
 /// What sits under the navigation bar: on iPhone Duo the page title, then the
-/// page's view tabs inside a unified Liquid Glass capsule platter (matching
-/// iPad / unfolded Duo's `ChannelHeaderView`) that scrolls sideways when needed.
+/// page's view tabs as a row of glass capsules that scrolls sideways.
 ///
 /// A tab opens on tap. A long press lifts it: dragging moves it along the row,
 /// releasing in place shows its menu (Close, for an added view).
@@ -508,13 +507,6 @@ final class PageAccessory: UIView, UIDragInteractionDelegate, UIDropInteractionD
   private weak var titleButton: UIButton?
   private let scroll = UIScrollView()
   private let row = UIStackView()
-  private let tabsPlatterCapsule = LiquidGlassCapsuleView(axis: .horizontal)
-  private let tabStack = UIStackView()
-  private let tabAddCapsule = LiquidGlassCapsuleView(axis: .horizontal)
-  private let tabAddButton = UIButton(type: .system)
-  private var tabButtonsById: [String: PageAccessoryTabButton] = [:]
-  private var selectedTabId: String?
-  private let haptic = UIImpactFeedbackGenerator(style: .light)
   private var shown: (tabs: [PageBarTab], add: PageBarAddMenu?, enabled: Bool)?
   private var showsTitle = false
   private var showsTabs = false
@@ -534,65 +526,11 @@ final class PageAccessory: UIView, UIDragInteractionDelegate, UIDropInteractionD
     super.init(frame: frame)
     titleLabel.numberOfLines = 1
     titleLabel.lineBreakMode = .byTruncatingTail
-
     scroll.showsHorizontalScrollIndicator = false
-    scroll.showsVerticalScrollIndicator = false
-    scroll.alwaysBounceHorizontal = false
-    scroll.delaysContentTouches = false
-    scroll.contentInsetAdjustmentBehavior = .never
     scroll.clipsToBounds = false
-
     row.axis = .horizontal
     row.alignment = .center
     row.spacing = 8
-
-    tabsPlatterCapsule.heightAnchor.constraint(equalToConstant: 36).isActive = true
-    tabsPlatterCapsule.isHidden = true
-
-    tabStack.axis = .horizontal
-    tabStack.alignment = .fill
-    tabStack.spacing = 2
-    tabStack.translatesAutoresizingMaskIntoConstraints = false
-    tabsPlatterCapsule.contentView.addSubview(tabStack)
-    NSLayoutConstraint.activate([
-      tabStack.topAnchor.constraint(equalTo: tabsPlatterCapsule.contentView.topAnchor, constant: 3),
-      tabStack.bottomAnchor.constraint(
-        equalTo: tabsPlatterCapsule.contentView.bottomAnchor,
-        constant: -3
-      ),
-      tabStack.leadingAnchor.constraint(
-        equalTo: tabsPlatterCapsule.contentView.leadingAnchor,
-        constant: 3
-      ),
-      tabStack.trailingAnchor.constraint(
-        equalTo: tabsPlatterCapsule.contentView.trailingAnchor,
-        constant: -3
-      ),
-    ])
-
-    tabAddCapsule.isHidden = true
-    tabAddButton.translatesAutoresizingMaskIntoConstraints = false
-    tabAddButton.tintColor = .secondaryLabel
-    tabAddButton.setImage(
-      UIImage(
-        systemName: "plus",
-        withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.5, weight: .semibold)
-      ),
-      for: .normal
-    )
-    tabAddButton.showsMenuAsPrimaryAction = true
-    tabAddCapsule.contentView.addSubview(tabAddButton)
-    NSLayoutConstraint.activate([
-      tabAddCapsule.widthAnchor.constraint(equalToConstant: 36),
-      tabAddCapsule.heightAnchor.constraint(equalToConstant: 36),
-      tabAddButton.topAnchor.constraint(equalTo: tabAddCapsule.contentView.topAnchor),
-      tabAddButton.bottomAnchor.constraint(equalTo: tabAddCapsule.contentView.bottomAnchor),
-      tabAddButton.leadingAnchor.constraint(equalTo: tabAddCapsule.contentView.leadingAnchor),
-      tabAddButton.trailingAnchor.constraint(equalTo: tabAddCapsule.contentView.trailingAnchor),
-    ])
-
-    row.addArrangedSubview(tabsPlatterCapsule)
-    row.addArrangedSubview(tabAddCapsule)
     scroll.addSubview(row)
     addSubview(titleLabel)
     addSubview(scroll)
@@ -618,9 +556,11 @@ final class PageAccessory: UIView, UIDragInteractionDelegate, UIDropInteractionD
   /// a hidden layer, so they are rebuilt then.
   @MainActor
   func rebuildGlass() {
-    tabsPlatterCapsule.rebuildGlass()
-    tabAddCapsule.rebuildGlass()
-    glassStale = false
+    guard let shown else {
+      return
+    }
+    glassStale = true
+    updateTabs(shown.tabs, add: shown.add, enabled: shown.enabled)
   }
 
   /// The page scroller whose top edge this extends. The strip joins the bar's
@@ -655,9 +595,6 @@ final class PageAccessory: UIView, UIDragInteractionDelegate, UIDropInteractionD
     row.frame = CGRect(
       x: inset, y: (scroll.bounds.height - size.height) / 2, width: size.width, height: size.height)
     scroll.contentSize = CGSize(width: size.width + inset * 2, height: scroll.bounds.height)
-    if scroll.contentSize.width <= scroll.bounds.width + 1, abs(scroll.contentOffset.x) > 0.5 {
-      scroll.setContentOffset(.zero, animated: false)
-    }
   }
 
   @MainActor
@@ -695,121 +632,123 @@ final class PageAccessory: UIView, UIDragInteractionDelegate, UIDropInteractionD
 
   @MainActor
   private func updateTabs(_ tabs: [PageBarTab], add: PageBarAddMenu?, enabled: Bool) {
+    // Rebuilding unchanged buttons would restart their glass animations.
     if !glassStale, let shown, shown.tabs == tabs, shown.add == add, shown.enabled == enabled {
       return
     }
-    if glassStale {
-      tabsPlatterCapsule.rebuildGlass()
-      tabAddCapsule.rebuildGlass()
-    }
     glassStale = isHidden || window == nil
-
-    let hadTabsBefore = !tabIds.isEmpty
-    let nextIds = tabs.map(\.item.id)
-    let orderChanged = nextIds != tabIds
-    let nextSelectedId = tabs.first(where: { $0.item.selected })?.item.id
-    let selectionMoved = nextSelectedId != selectedTabId
-
+    let selectionMoved =
+      shown?.tabs.firstIndex { $0.item.selected } != tabs.firstIndex { $0.item.selected }
     shown = (tabs, add, enabled)
-    tabIds = nextIds
-    selectedTabId = nextSelectedId
+    tabIds = tabs.map(\.item.id)
     closeLabels = Dictionary(
       tabs.compactMap { tab in tab.closeLabel.map { (tab.item.id, $0) } }, uniquingKeysWith: { a, _ in a })
-
-    if orderChanged {
-      for view in tabStack.arrangedSubviews {
-        tabStack.removeArrangedSubview(view)
-        view.removeFromSuperview()
-      }
-      for tab in tabs {
-        let button = tabButtonsById[tab.item.id] ?? makeTabButton(id: tab.item.id)
-        tabButtonsById[tab.item.id] = button
-        tabStack.addArrangedSubview(button)
-      }
-      let keep = Set(nextIds)
-      for (id, button) in tabButtonsById where !keep.contains(id) {
-        button.removeFromSuperview()
-        tabButtonsById[id] = nil
-      }
-    }
-
-    tabsPlatterCapsule.isHidden = tabs.isEmpty
-    for tab in tabs {
-      tabButtonsById[tab.item.id]?.apply(
-        tab: tab,
-        enabled: enabled,
-        animated: hadTabsBefore && !orderChanged
-      )
-    }
-
-    if let add {
-      tabAddCapsule.isHidden = false
-      tabAddButton.accessibilityLabel = add.label
-      tabAddButton.isEnabled = enabled
-      tabAddButton.alpha = enabled ? 1 : 0.45
-      tabAddButton.menu = UIMenu(
-        children: add.items.map { view in
-          UIAction(title: view.label, image: BarGlyphs.image(view.icon, size: 18)) { [weak self] _ in
-            self?.haptic.impactOccurred(intensity: 0.4)
-            self?.onEvent?(["kind": "addTab", "id": view.id])
-          }
-        })
-    } else {
-      tabAddCapsule.isHidden = true
-      tabAddButton.menu = nil
-    }
-
+    for view in row.arrangedSubviews { view.removeFromSuperview() }
+    for tab in tabs { row.addArrangedSubview(button(for: tab, enabled: enabled)) }
+    if let add { row.addArrangedSubview(addButton(add, enabled: enabled)) }
     setNeedsLayout()
     layoutIfNeeded()
-    if selectionMoved, let nextSelectedId, let button = tabButtonsById[nextSelectedId] {
-      scrollTabButtonVisible(button, animated: hadTabsBefore && !orderChanged)
+    if selectionMoved, scroll.bounds.width > 1,
+      let index = tabs.firstIndex(where: { $0.item.selected })
+    {
+      if scroll.contentSize.width <= scroll.bounds.width + 1 {
+        if abs(scroll.contentOffset.x) > 0.5 {
+          scroll.setContentOffset(.zero, animated: false)
+        }
+      } else {
+        let frame = row.arrangedSubviews[index].frame.offsetBy(dx: row.frame.minX, dy: 0)
+        let clamped = frame.insetBy(dx: -16, dy: 0).intersection(
+          CGRect(origin: .zero, size: scroll.contentSize)
+        )
+        if !clamped.isNull && !clamped.isEmpty {
+          scroll.scrollRectToVisible(clamped, animated: false)
+        }
+      }
     }
   }
 
   @MainActor
-  private func makeTabButton(id: String) -> PageAccessoryTabButton {
-    let button = PageAccessoryTabButton()
+  private func button(for tab: PageBarTab, enabled: Bool) -> UIButton {
+    let selected = tab.item.selected
+    var configuration = Self.capsule(prominent: selected)
+    let ink: UIColor = selected ? .systemBackground : .label
+    configuration.image = BarGlyphs.image(tab.item.icon, size: 16)?.withTintColor(
+      ink, renderingMode: .alwaysOriginal)
+    configuration.imagePadding = 6
+    configuration.attributedTitle = AttributedString(
+      tab.item.label,
+      attributes: AttributeContainer([
+        .font: UIFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: ink,
+      ]))
+    configuration.titleLineBreakMode = .byTruncatingMiddle
+    let id = tab.item.id
+    let button = UIButton(
+      configuration: configuration,
+      primaryAction: UIAction { [weak self] _ in self?.onEvent?(["kind": "tab", "id": id]) })
+    button.isEnabled = enabled
     button.accessibilityIdentifier = id
-    button.onSelect = { [weak self] in
-      guard let self else { return }
-      self.haptic.impactOccurred(intensity: 0.35)
-      if self.selectedTabId != id {
-        self.selectedTabId = id
-        for (tabId, tabButton) in self.tabButtonsById {
-          tabButton.setSelectedVisual(tabId == id, animated: true)
-        }
-        if let selectedButton = self.tabButtonsById[id] {
-          self.scrollTabButtonVisible(selectedButton, animated: true)
-        }
-      }
-      self.onEvent?(["kind": "tab", "id": id])
-    }
+    button.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
+    button.accessibilityLabel = tab.item.accessibilityLabel ?? tab.item.label
+    if selected { button.accessibilityTraits.insert(.selected) }
     // A context-menu interaction, not `button.menu`: a button menu opens on the
     // long press itself and the drag never starts, while a context menu lifts
     // first and yields to the drag once the finger moves.
-    button.addInteraction(UIContextMenuInteraction(delegate: self))
-    button.setDragInteraction(UIDragInteraction(delegate: self))
+    if tab.closeLabel != nil { button.addInteraction(UIContextMenuInteraction(delegate: self)) }
+    let drag = UIDragInteraction(delegate: self)
+    drag.isEnabled = enabled
+    button.addInteraction(drag)
+
+    if tab.item.dot {
+      let dot = UIView()
+      dot.backgroundColor = .systemRed
+      dot.layer.cornerRadius = 3
+      dot.isUserInteractionEnabled = false
+      dot.translatesAutoresizingMaskIntoConstraints = false
+      button.addSubview(dot)
+      NSLayoutConstraint.activate([
+        dot.widthAnchor.constraint(equalToConstant: 6),
+        dot.heightAnchor.constraint(equalToConstant: 6),
+        dot.topAnchor.constraint(equalTo: button.topAnchor, constant: 6),
+        dot.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -8),
+      ])
+    }
     return button
   }
 
-  private func scrollTabButtonVisible(_ button: PageAccessoryTabButton, animated: Bool) {
-    let contentWidth = scroll.contentSize.width
-    let visibleWidth = scroll.bounds.width
-    guard visibleWidth > 1 else {
-      return
+  @MainActor
+  private func addButton(_ add: PageBarAddMenu, enabled: Bool) -> UIButton {
+    var configuration = Self.capsule(prominent: false)
+    configuration.image = UIImage(systemName: "plus")
+    configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+      pointSize: 14, weight: .semibold)
+    let button = UIButton(configuration: configuration)
+    button.accessibilityLabel = add.label
+    button.isEnabled = enabled
+    button.menu = UIMenu(
+      children: add.items.map { view in
+        UIAction(title: view.label, image: BarGlyphs.image(view.icon, size: 18)) { [weak self] _ in
+          self?.onEvent?(["kind": "addTab", "id": view.id])
+        }
+      })
+    button.showsMenuAsPrimaryAction = true
+    return button
+  }
+
+  /// The selected tab takes the system selection in ink, like the bar's
+  /// selected items. Glass dims its own foreground, so that capsule is a plain fill.
+  private static func capsule(prominent: Bool) -> UIButton.Configuration {
+    var configuration: UIButton.Configuration
+    if !prominent, #available(iOS 26.0, *) {
+      configuration = .glass()
+    } else {
+      configuration = prominent ? .filled() : .gray()
     }
-    guard contentWidth > visibleWidth + 1 else {
-      if abs(scroll.contentOffset.x) > 0.5 {
-        scroll.setContentOffset(.zero, animated: animated)
-      }
-      return
-    }
-    let raw = button.convert(button.bounds, to: scroll).insetBy(dx: -16, dy: 0)
-    let clamped = raw.intersection(CGRect(origin: .zero, size: scroll.contentSize))
-    guard !clamped.isNull, !clamped.isEmpty else {
-      return
-    }
-    scroll.scrollRectToVisible(clamped, animated: animated)
+    configuration.cornerStyle = .capsule
+    configuration.baseForegroundColor = prominent ? .systemBackground : .label
+    if prominent { configuration.baseBackgroundColor = .label }
+    configuration.contentInsets = NSDirectionalEdgeInsets(
+      top: 9, leading: 14, bottom: 9, trailing: 14)
+    return configuration
   }
 
   // MARK: Menu
@@ -883,143 +822,12 @@ final class PageAccessory: UIView, UIDragInteractionDelegate, UIDropInteractionD
       let from = tabIds.firstIndex(of: id)
     else { return }
     // The slot whose centre the drop passed.
-    let x = session.location(in: tabStack).x
-    let centres = tabStack.arrangedSubviews.prefix(tabIds.count).map(\.center.x)
+    let x = session.location(in: row).x
+    let centres = row.arrangedSubviews.prefix(tabIds.count).map(\.center.x)
     var to = centres.filter { $0 < x }.count
     if to > from { to -= 1 }
     to = min(max(to, 0), tabIds.count - 1)
     if to != from { onEvent?(["kind": "moveTab", "id": id, "to": to]) }
-  }
-}
-
-@MainActor
-private final class PageAccessoryTabButton: UIControl {
-  var onSelect: (() -> Void)?
-
-  private static let selectedFill = UIColor { traits in
-    if traits.userInterfaceStyle == .dark {
-      return UIColor.white.withAlphaComponent(0.16)
-    }
-    return UIColor.label.withAlphaComponent(0.09)
-  }
-
-  private let contentStack = UIStackView()
-  private let iconView = UIImageView()
-  private let titleLabel = UILabel()
-  private let dotView = UIView()
-  private var dragInteraction: UIDragInteraction?
-  private var hasAppliedSelection = false
-  private var isVisuallySelected = false
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    translatesAutoresizingMaskIntoConstraints = false
-    layer.cornerRadius = 15
-    layer.cornerCurve = .continuous
-
-    contentStack.axis = .horizontal
-    contentStack.alignment = .center
-    contentStack.spacing = 4
-    contentStack.translatesAutoresizingMaskIntoConstraints = false
-    contentStack.isUserInteractionEnabled = false
-
-    iconView.contentMode = .scaleAspectFit
-    iconView.translatesAutoresizingMaskIntoConstraints = false
-    iconView.widthAnchor.constraint(equalToConstant: 14).isActive = true
-    iconView.heightAnchor.constraint(equalToConstant: 14).isActive = true
-
-    titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
-    titleLabel.lineBreakMode = .byTruncatingMiddle
-    titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-    dotView.translatesAutoresizingMaskIntoConstraints = false
-    dotView.layer.cornerRadius = 2.5
-    dotView.backgroundColor = .systemRed
-    dotView.widthAnchor.constraint(equalToConstant: 5).isActive = true
-    dotView.heightAnchor.constraint(equalToConstant: 5).isActive = true
-    dotView.isHidden = true
-
-    contentStack.addArrangedSubview(iconView)
-    contentStack.addArrangedSubview(titleLabel)
-    contentStack.addArrangedSubview(dotView)
-    addSubview(contentStack)
-
-    NSLayoutConstraint.activate([
-      heightAnchor.constraint(equalToConstant: 30),
-      widthAnchor.constraint(lessThanOrEqualToConstant: 200),
-      contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-      contentStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-      contentStack.centerYAnchor.constraint(equalTo: centerYAnchor),
-    ])
-
-    addAction(
-      UIAction { [weak self] _ in
-        self?.onSelect?()
-      },
-      for: .touchUpInside
-    )
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not supported")
-  }
-
-  func setDragInteraction(_ interaction: UIDragInteraction) {
-    dragInteraction = interaction
-    addInteraction(interaction)
-  }
-
-  override var isHighlighted: Bool {
-    didSet {
-      UIView.animate(withDuration: 0.12) {
-        self.alpha = self.isEnabled ? (self.isHighlighted ? 0.65 : 1) : 0.45
-      }
-    }
-  }
-
-  func apply(tab: PageBarTab, enabled: Bool, animated: Bool) {
-    isEnabled = enabled
-    dragInteraction?.isEnabled = enabled
-    alpha = enabled ? 1 : 0.45
-    accessibilityLabel = tab.item.accessibilityLabel ?? tab.item.label
-    iconView.image = BarGlyphs.image(tab.item.icon, size: 14)
-    titleLabel.text = tab.item.label
-    dotView.isHidden = !tab.item.dot
-
-    if !hasAppliedSelection || isVisuallySelected != tab.item.selected {
-      setSelectedVisual(tab.item.selected, animated: animated && hasAppliedSelection)
-    } else {
-      backgroundColor = tab.item.selected ? Self.selectedFill : .clear
-      iconView.tintColor = tab.item.selected ? .label : .secondaryLabel
-      titleLabel.textColor = tab.item.selected ? .label : .secondaryLabel
-    }
-  }
-
-  func setSelectedVisual(_ selected: Bool, animated: Bool) {
-    hasAppliedSelection = true
-    isVisuallySelected = selected
-    accessibilityTraits = selected ? [.button, .selected] : [.button]
-    let fill: UIColor = selected ? Self.selectedFill : .clear
-    let foreground: UIColor = selected ? .label : .secondaryLabel
-    let font = UIFont.systemFont(ofSize: 13, weight: selected ? .semibold : .medium)
-
-    if animated && UIView.areAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled {
-      UIView.animate(
-        withDuration: 0.16,
-        delay: 0,
-        options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]
-      ) {
-        self.backgroundColor = fill
-        self.iconView.tintColor = foreground
-        self.titleLabel.textColor = foreground
-        self.titleLabel.font = font
-      }
-    } else {
-      backgroundColor = fill
-      iconView.tintColor = foreground
-      titleLabel.textColor = foreground
-      titleLabel.font = font
-    }
   }
 }
 
