@@ -1,5 +1,6 @@
 import type { ClientPlatform } from "@silverhand/client";
 import type { NativeBridge } from "./bridge";
+import { decodeBase64Bytes } from "./bridge-helpers";
 
 export function createIOSAvatarMaker(
   bridge: NativeBridge,
@@ -14,7 +15,7 @@ export function createIOSAvatarMaker(
 
       return {
         config: result.config,
-        pngBytes: Uint8Array.from(atob(result.base64), (char) => char.charCodeAt(0)),
+        pngBytes: decodeBase64Bytes(result.base64),
       };
     },
   };

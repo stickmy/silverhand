@@ -1,5 +1,6 @@
 import type { ClientPlatform } from "@silverhand/client";
 import type { NativeBridge } from "./bridge";
+import { subscribeBridgeEvent } from "./bridge-helpers";
 
 /** Serializes navigation commands to the native iOS stack authority (Option C). */
 export function createIOSNavigation(
@@ -24,11 +25,7 @@ export function createIOSNavigation(
     reset: (session) => navigationCall(() => bridge.navigationReset({ session })),
     avatar: (base64) => navigationCall(() => bridge.navigationAvatar({ base64 })),
     setOverlayCutouts: (cutouts) => bridge.overlayCutouts({ cutouts }),
-    subscribe: async (handler) => {
-      const listener = await bridge.addListener("navigation", handler);
-      return () => {
-        void listener.remove();
-      };
-    },
+    subscribe: (handler) =>
+      subscribeBridgeEvent((cb) => bridge.addListener("navigation", cb), handler),
   };
 }

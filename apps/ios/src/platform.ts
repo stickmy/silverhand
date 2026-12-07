@@ -8,28 +8,33 @@ import {
   MINIMUM_SERVER_API_EPOCH,
 } from "@silverhand/shared";
 import type { NativeBridge } from "./bridge";
+import { decodeBase64Bytes } from "./bridge-helpers";
 import { NativeEventSocket } from "./event-socket";
 import { createIOSNavigation } from "./navigation";
-import { createIOSTitlebar } from "./titlebar";
 import { createIOSPageBar } from "./page-bar";
 import { createIOSBanner } from "./banner";
-import { createIOSToast } from "./toast";
 import { createIOSComposer } from "./composer";
-import { createIOSMessageStream } from "./message-stream";
-import { createIOSChatList } from "./chat-list";
-import { createIOSMePage } from "./me-page";
-import { createIOSNavRail } from "./nav-rail";
-import { createIOSChannelHeader } from "./channel-header";
-import { createIOSSelectionBar } from "./selection-bar";
 import { createIOSFiles, encodeBytes } from "./files";
-import { createIOSAuthScreen } from "./auth-screen";
 import { createIOSFilterSheet } from "./filter-sheet";
-import { createIOSConfirmDialog } from "./confirm-dialog";
-import { createIOSCreateSheet } from "./create-sheet";
-import { createIOSProjectSettingsSheet } from "./project-settings-sheet";
-import { createIOSModalSheet } from "./modal-sheet";
 import { createIOSAvatarMaker } from "./avatar-maker";
-import { createIOSContextMenu } from "./context-menu";
+import {
+  createIOSAuthScreen,
+  createIOSChannelHeader,
+  createIOSChatList,
+  createIOSMePage,
+  createIOSMessageStream,
+  createIOSNavRail,
+  createIOSSelectionBar,
+} from "./surfaces";
+import {
+  createIOSConfirmDialog,
+  createIOSContextMenu,
+  createIOSCreateSheet,
+  createIOSModalSheet,
+  createIOSProjectSettingsSheet,
+  createIOSTitlebar,
+  createIOSToast,
+} from "./sheets";
 
 function parse(text?: string): unknown {
   try {
@@ -194,7 +199,7 @@ export function createIOSPlatform(
         if (response.bodyBase64 !== undefined) {
           return {
             ...response,
-            bodyBytes: Uint8Array.from(atob(response.bodyBase64), (char) => char.charCodeAt(0)),
+            bodyBytes: decodeBase64Bytes(response.bodyBase64),
           };
         }
         return response;
