@@ -20,13 +20,11 @@ export function ChatBrowseSidebar({
 }): JSX.Element {
   const {
     nav,
-    view,
     selectedWorkspaceId,
     directDraftTarget,
     workspaces,
     workspacesLoading,
     agentsById,
-    savedItems,
     attentionBadges,
     handleSelectChannel,
     handleJumpToMessage,
@@ -111,10 +109,8 @@ export function ChatBrowseSidebar({
       // row, instead of a bare jump.
       onSelectConversation={selectConversation}
       onCreateWorkspace={createWorkspace}
-      savedActive={view === "saved"}
       onSelectSaved={selectSaved}
       onSelectSearch={selectSearch}
-      savedCount={savedItems?.length}
       onOpenThread={openThread}
     />
   );

@@ -7,7 +7,6 @@ import { useLayoutKeyboardShortcuts } from "@/features/app-shell/effects";
 import { useChatRouteRecovery } from "@/features/app-shell/use-chat-route-recovery";
 import { findAgentDirectPair } from "@/features/direct-pairs/hooks";
 import { useNotificationToasts } from "@/features/attention/notifications";
-import { useSavedMessages } from "@/features/messages/saved";
 import { requestOpenSearch, type SearchScope } from "@/features/search/search-scope";
 import { useLayoutSettings } from "@/features/conversation-shell/use-layout-settings";
 import { channelUrlKeeping, routes, useNav, useRouteState } from "@/router";
@@ -61,7 +60,10 @@ export function useConversationShell({
 
   const workspaceSidebarVisible = workspaceSidebarPane.visible;
 
-  useLayoutKeyboardShortcuts(toggleWorkspaceSidebar, hasCollapsibleSidebar(appSection));
+  useLayoutKeyboardShortcuts(
+    toggleWorkspaceSidebar,
+    hasCollapsibleSidebar(appSection) && !(appSection === "chat" && view === "saved"),
+  );
 
   const { data: agents = [] } = useAgents();
 
@@ -75,8 +77,6 @@ export function useConversationShell({
     archivedSettled: read.archivedSettled,
     visibleWorkspaceIds: read.visibleWorkspaceIds,
   });
-
-  const { data: savedItems } = useSavedMessages();
 
   const openAgentConversation = (conversationId: string, workspaceId: string | null): void => {
     if (workspaceId === null) {
@@ -228,8 +228,6 @@ export function useConversationShell({
       workspaces: read.workspaces,
       workspacesLoading: read.workspacesLoading,
       agentsById,
-
-      savedItems,
 
       attentionBadges,
       resolveNavWorkspaceId: read.resolveNavWorkspaceId,

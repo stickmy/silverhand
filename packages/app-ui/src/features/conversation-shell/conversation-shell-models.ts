@@ -6,7 +6,7 @@ import type { UnreadCounts } from "@/features/attention/notifications";
 import type { WorkspaceListItem } from "@/features/workspaces/hooks";
 import type { SidebarPane } from "@/hooks/use-sidebar-pane";
 import type { ChatView, RouteState, useNav } from "@/router";
-import type { AgentDto, AttentionBadgeRollupDto, SavedMessageDto } from "@silverhand/shared";
+import type { AgentDto, AttentionBadgeRollupDto } from "@silverhand/shared";
 import type { ConversationContent } from "./conversation-content";
 
 /** Conversation pointer used by the read-cursor selector. */
@@ -45,7 +45,6 @@ export interface ChatShellModel {
   workspaces: WorkspaceListItem[];
   workspacesLoading: boolean;
   agentsById: Map<string, AgentDto>;
-  savedItems: SavedMessageDto[] | undefined;
   attentionBadges: AttentionBadgeRollupDto | undefined;
   resolveNavWorkspaceId: (
     workspaceId: string | undefined,

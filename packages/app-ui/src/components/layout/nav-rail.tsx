@@ -2,6 +2,7 @@ import { type JSX, type ReactNode } from "react";
 import {
   ActivityIcon,
   ArrowDownToLineIcon,
+  BookmarkIcon,
   ChatsIcon,
   ComputerIcon,
   MembersIcon,
@@ -46,7 +47,9 @@ interface NavRailProps {
   dots?: Partial<Record<AppSection, boolean>>;
   /** Shown above Settings while an app update awaits the user. */
   update?: { label: string; onClick: () => void } | null;
-  /** Global search entry below Computers when the platform omits a top titlebar (iPad). */
+  /** Saved messages entry placed below Computers. */
+  saved?: { active: boolean; onSelect: () => void };
+  /** Global search entry below Saved when the platform omits a top titlebar (iPad). */
   onOpenSearch?: () => void;
   /** Browse-sidebar toggle above Settings when the platform omits a top titlebar (iPad). */
   sidebarToggle?: { shown: boolean; onToggle: () => void } | null;
@@ -121,6 +124,7 @@ export function NavRail({
   onChange,
   dots,
   update,
+  saved,
   onOpenSearch,
   sidebarToggle,
   onHoverSection,
@@ -128,6 +132,7 @@ export function NavRail({
   peeking = false,
 }: NavRailProps): JSX.Element {
   const settingsSelected = current === "settings";
+  const savedSelected = saved?.active === true;
   return (
     <nav
       aria-label={t("ui.appSections")}
@@ -140,7 +145,7 @@ export function NavRail({
     >
       <TooltipProvider>
         {navItems().map((item) => {
-          const selected = item.id === current;
+          const selected = item.id === current && !(item.id === "chat" && savedSelected);
           const hasDot = dots?.[item.id] === true;
           return (
             <Tooltip key={item.id} open={peeking ? false : undefined}>
@@ -175,6 +180,28 @@ export function NavRail({
             </Tooltip>
           );
         })}
+
+        {saved ? (
+          <Tooltip open={peeking ? false : undefined}>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={t("chat.saved")}
+                aria-current={savedSelected ? "page" : undefined}
+                onClick={saved.onSelect}
+                onPointerEnter={(event) => {
+                  if (event.pointerType !== "touch") {
+                    onHoverEnd?.();
+                  }
+                }}
+                className="nav-rail__item flex size-(--nav-rail-width) shrink-0 items-center justify-center transition-colors"
+              >
+                <BookmarkIcon className="size-[18px]" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">{t("chat.saved")}</TooltipContent>
+          </Tooltip>
+        ) : null}
 
         {onOpenSearch ? (
           <Tooltip open={peeking ? false : undefined}>

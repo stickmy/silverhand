@@ -5,19 +5,11 @@ import type {
   ChatListAvatar,
   ChatListDock,
   ChatListEvent,
-  ChatListFilterMenu,
   ChatListRow,
   ChatListSection,
   ChatListState,
 } from "@silverhand/client";
-import {
-  BookmarkFilledIcon,
-  BookmarkIcon,
-  HashIcon,
-  LockIcon,
-  PlusIcon,
-  SettingsIcon,
-} from "@/icons";
+import { HashIcon, LockIcon, PlusIcon, SettingsIcon } from "@/icons";
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { useSidebarLayoutOptional } from "@/components/layout/sidebar-slot";
 import {
@@ -84,7 +76,6 @@ export function useNativeChatList(enabled: boolean | undefined): boolean {
   return enabled === true && getPlatform().chatList !== undefined;
 }
 
-const ENTRY_SAVED_ID = "entry:saved";
 const FOOTER_CREATE_WORKSPACE_ID = "create-workspace";
 const DOCK_MIN_WIDTH = 230;
 const DOCK_MAX_WIDTH = 400;
@@ -97,9 +88,6 @@ interface NativeChatListProps {
   /** Wide docked sidebar mode (iPad / open Duo): native owns the sidebar column and split divider. */
   docked?: boolean;
   selectedConversationId?: string | null;
-  savedActive?: boolean;
-  savedCount?: number;
-  onSelectSaved?: () => void;
   onCreateWorkspace?: () => void;
   style: SidebarStyle;
   workspaces: WorkspaceItem[];
@@ -144,54 +132,6 @@ function useVerticalBar(): boolean {
   }, []);
 
   return vertical;
-}
-
-function sidebarEntriesSection(props: NativeChatListProps): ChatListSection | null {
-  if (!props.onSelectSaved) {
-    return null;
-  }
-  const savedActive = props.savedActive === true;
-  return {
-    id: "entries",
-    rows: [
-      {
-        id: ENTRY_SAVED_ID,
-        title: t("chat.saved"),
-        glyph: iconMarkup(savedActive ? BookmarkFilledIcon : BookmarkIcon),
-        marker:
-          props.savedCount !== undefined && props.savedCount > 0
-            ? String(props.savedCount)
-            : undefined,
-        muted: false,
-        pinned: false,
-        selected: savedActive,
-        menu: false,
-      },
-    ],
-  };
-}
-
-function sidebarFilterMenu(props: NativeChatListProps): ChatListFilterMenu | undefined {
-  if (!props.onSelectSaved) {
-    return undefined;
-  }
-  const savedActive = props.savedActive === true;
-  return {
-    label: t("chat.saved"),
-    active: savedActive,
-    items: [
-      {
-        id: ENTRY_SAVED_ID,
-        label: t("chat.saved"),
-        icon: iconMarkup(savedActive ? BookmarkFilledIcon : BookmarkIcon),
-        selected: savedActive,
-        count:
-          props.savedCount !== undefined && props.savedCount > 0
-            ? String(props.savedCount)
-            : undefined,
-      },
-    ],
-  };
 }
 
 /** The Chats list handed to the native list: rows, order and strings are the
@@ -286,17 +226,13 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
     return null;
   };
 
-  const entriesSection = props.docked && !verticalBar ? sidebarEntriesSection(props) : null;
-  const listSections = [
-    ...(entriesSection ? [entriesSection] : []),
-    ...sections.map((section) =>
-      treeSectionState(
-        section,
-        props.agentsById,
-        props.docked ? (props.selectedConversationId ?? null) : null,
-      ),
+  const listSections = sections.map((section) =>
+    treeSectionState(
+      section,
+      props.agentsById,
+      props.docked ? (props.selectedConversationId ?? null) : null,
     ),
-  ];
+  );
 
   const footerAction =
     props.docked && props.onCreateWorkspace
@@ -321,10 +257,6 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
         return;
       }
       if (event.kind === "open") {
-        if (event.id === ENTRY_SAVED_ID) {
-          props.onSelectSaved?.();
-          return;
-        }
         const found = lineOf(event.id);
         if (!found) {
           return;
@@ -422,7 +354,6 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
     ),
   };
 
-  const filterMenu = props.docked && !verticalBar ? sidebarFilterMenu(props) : undefined;
   const footerAction =
     props.docked && props.onCreateWorkspace
       ? {
@@ -437,7 +368,6 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
     verticalBar,
     style: "recent",
     filters,
-    filterMenu,
     footerAction,
     sections: [section],
     loading,
@@ -447,10 +377,6 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
         return;
       }
       if (event.kind === "open") {
-        if (event.id === ENTRY_SAVED_ID) {
-          props.onSelectSaved?.();
-          return;
-        }
         const row = rows.find((candidate) => candidate.id === event.id);
         if (!row) {
           return;
@@ -650,7 +576,6 @@ function useChatListSurface(input: {
   verticalBar: boolean;
   style: ChatListState["style"];
   filters: ChatListState["filters"];
-  filterMenu?: ChatListState["filterMenu"];
   footerAction?: ChatListState["footerAction"];
   sections: ChatListSection[];
   loading: boolean;
@@ -750,7 +675,6 @@ function useChatListSurface(input: {
     ...(dock ? { dock } : {}),
     style: input.style,
     filters: input.filters,
-    ...(input.filterMenu ? { filterMenu: input.filterMenu } : {}),
     ...(input.footerAction ? { footerAction: input.footerAction } : {}),
     sections: input.sections,
     loading: input.loading,

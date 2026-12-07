@@ -38,8 +38,11 @@ export function ChatShell({
 }) {
   const compact = useCompactLayout();
   const showList = compact && isChatSidebarPage(model, content);
-  const nativeChatList = useNativeChatList(model.appSection === "chat");
-  const nativeWideSidebar = !compact && nativeChatList;
+  const showWideSidebar = !compact && model.view !== "saved";
+  const nativeChatList = useNativeChatList(
+    model.appSection === "chat" && (compact || showWideSidebar),
+  );
+  const nativeWideSidebar = showWideSidebar && nativeChatList;
   const {
     route,
     nav,
@@ -69,7 +72,7 @@ export function ChatShell({
         id: "saved",
         label: t("chat.saved"),
         icon: iconMarkup(view === "saved" ? BookmarkFilledIcon : BookmarkIcon),
-        run: () => nav.toChatSaved(),
+        run: () => (view === "saved" ? nav.toChat() : nav.toChatSaved()),
       },
     ];
   }, [compact, appSection, view, nav, locale]);
@@ -115,7 +118,7 @@ export function ChatShell({
             {nativeWideSidebar ? (
               <ChatBrowseSidebar model={model} actions={workspaceActions} fill={false} native />
             ) : (
-              (!compact || showList) && (
+              (showWideSidebar || showList) && (
                 <SidebarSlot fill={compact}>
                   <ChatBrowseSidebar
                     model={model}

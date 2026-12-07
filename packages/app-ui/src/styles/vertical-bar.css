@@ -74,7 +74,3 @@
 :root[data-vertical-bar][data-layout="regular"][data-theme] [data-section-sheet] {
   border: 0;
 }
-/* Saved and Archived ride the vertical bar (`useTitlebarActionsClaim`). */
-:root[data-vertical-bar][data-layout="regular"] [data-sidebar-entry-list] {
-  display: none;
-}

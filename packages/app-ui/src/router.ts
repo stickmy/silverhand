@@ -613,7 +613,7 @@ export function useNav() {
       go,
       toChat: () => navigate({ kind: "section", tab: "chat" }),
       toChatSearch: (seed?: Parameters<typeof routes.chatSearch>[0]) => go(routes.chatSearch(seed)),
-      toChatSaved: () => go(routes.chatSaved()),
+      toChatSaved: () => navigate({ kind: "section", tab: "chat", root: routes.chatSaved() }),
       toActivity: () => navigate({ kind: "section", tab: "activity" }),
       toWorkspace: (id: string) => go(routes.chatWorkspace(id)),
       toChannel: (workspaceId: string, conversationId: string) =>

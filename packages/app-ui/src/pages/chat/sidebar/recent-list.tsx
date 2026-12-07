@@ -48,9 +48,6 @@ export function RecentList(props: {
     threadRootId: string;
     messageId: string;
   }) => void;
-  /** Icon actions held at the end of the filter row; null where a native bar
-   *  carries them. */
-  actions: ReactNode;
   onCreateChannel: (workspaceId: string) => void;
   onOpenWorkspaceSettings: (workspaceId: string) => void;
   agentsById?: ReadonlyMap<string, AgentDto>;
@@ -79,15 +76,14 @@ export function RecentList(props: {
 
   return (
     <>
-      {/* Pinned while the list scrolls: the filter and the entries beside it are
-          how the list is steered, so they stay in reach. */}
-      {liveWorkspaces.length > 1 || props.actions || focusedWorkspace ? (
+      {/* Pinned while the list scrolls: the project filter stays in reach. */}
+      {liveWorkspaces.length > 1 || focusedWorkspace ? (
         <div
           data-recent-filter
           className="sticky top-0 z-10 shrink-0 bg-(--pane-bg,var(--bg-base)) pb-2"
         >
-          <div className="flex items-center gap-1">
-            {liveWorkspaces.length > 1 ? (
+          {liveWorkspaces.length > 1 ? (
+            <div className="flex items-center gap-1">
               <ProjectFilterStrip
                 workspaces={liveWorkspaces}
                 value={workspaceFilter}
@@ -95,11 +91,8 @@ export function RecentList(props: {
                 agentsById={props.agentsById}
                 ownerAgentAvatarUrls={props.ownerAgentAvatarUrls}
               />
-            ) : (
-              <div className="flex-1" />
-            )}
-            {props.actions}
-          </div>
+            </div>
+          ) : null}
           {/* The list has no project header, so the project in focus carries its
               own entries here, where the filter put it. */}
           {focusedWorkspace ? (

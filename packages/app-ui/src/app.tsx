@@ -253,7 +253,8 @@ function RegisteredAppShell({
   const nativeTitlebar = platform.titlebar;
   useNativeOverlayCutouts(platform.navigation?.setOverlayCutouts);
   const chromeMode = appSection === "activity" ? "activity" : "chat";
-  const sidebarToggle = hasCollapsibleSidebar(appSection);
+  const savedActive = appSection === "chat" && conversation.chat.view === "saved";
+  const sidebarToggle = hasCollapsibleSidebar(appSection) && !savedActive;
 
   // Recent rows carry a preview line, so that style keeps its own, wider width.
   const sidebarStyle = useSidebarStyle();
@@ -334,6 +335,7 @@ function RegisteredAppShell({
                     ? { label: t("ui.updateSilverhand"), onClick: openAppUpdateDialog }
                     : null
                 }
+                saved={{ active: savedActive, onSelect: nav.toChatSaved }}
                 onOpenSearch={nativeTitlebar ? () => requestOpenSearch() : undefined}
                 sidebarToggle={
                   nativeTitlebar && sidebarToggle

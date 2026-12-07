@@ -3,10 +3,9 @@ import { Brandmark } from "@/components/brand/brandmark";
 import { iconMarkup, nativeActionGroups, useNativeBar } from "@/components/layout/native-page-bar";
 import { SidebarRowsSkeleton } from "@/components/layout/sidebar-skeleton";
 import type { DirectMessageTarget } from "@/features/direct-pairs/target";
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useMemo } from "react";
 import { BookmarkIcon, PlusIcon, SearchIcon } from "@/icons";
 import type { AgentDto } from "@silverhand/shared";
-import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import {
   useAgentAvatarObjectUrls,
@@ -20,7 +19,6 @@ import { WorkspaceBranch, type WorkspaceItem } from "./workspaces-panel";
 import { FavoritesGroup } from "./favorites-panel";
 import { DirectMessagesGroup } from "./direct-messages-panel";
 import { useStarMembership } from "@/features/workspaces/favorites";
-import { OUTER_GLYPH_INSET, sidebarRowStateClass } from "../../../components/layout/sidebar-shared";
 import {
   partitionRailWorkspaces,
   type SelectedConversation,
@@ -69,16 +67,10 @@ interface ChatSidebarProps {
    *  (remembered pane restore included), STARRED never a second nav model. */
   onSelectConversation: (workspaceId: string, conversationId: string) => void;
   onCreateWorkspace: () => void;
-  /** When true, the Saved view is the active main view — channel rows
-   *  appear unselected and the Saved entry highlights instead. */
-  savedActive: boolean;
+  /** Compact mobile Chats native bar Saved entry. */
   onSelectSaved: () => void;
   /** Compact mobile Chats native bar Search entry. */
   onSelectSearch: () => void;
-  /** Live count from the saved-messages query cache. Pass undefined
-   *  on first paint (before the query resolves) so the badge stays
-   *  hidden instead of flashing 0. */
-  savedCount: number | undefined;
   /** Open a reply inside its thread — the Recent list's rows can lead there. */
   onOpenThread: (target: {
     workspaceId: string | null;
@@ -193,9 +185,6 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
         <NativeChatList
           docked
           selectedConversationId={props.selectedChannelId}
-          savedActive={props.savedActive}
-          savedCount={props.savedCount}
-          onSelectSaved={props.onSelectSaved}
           onCreateWorkspace={props.onCreateWorkspace}
           style={style}
           workspaces={props.workspaces}
@@ -258,55 +247,19 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
             className="scrollbar-hide flex min-h-0 flex-1 flex-col overflow-y-auto pb-1"
           >
             {style === "recent" ? (
-              <>
-                <RecentList
-                  workspaces={props.workspaces}
-                  selectedConversationId={props.selectedChannelId}
-                  onSelectChannel={props.onSelectChannel}
-                  onSelectDirectPair={props.onSelectDirectPair}
-                  onOpenThread={props.onOpenThread}
-                  onCreateChannel={props.onCreateChannel}
-                  onOpenWorkspaceSettings={props.onOpenWorkspaceSettings}
-                  agentsById={props.agentsById}
-                  ownerAgentAvatarUrls={ownerAgentAvatarUrls}
-                  actions={
-                    native.active ? null : (
-                      <RecentActions
-                        savedActive={props.savedActive}
-                        onSelectSaved={props.onSelectSaved}
-                        savedCount={props.savedCount}
-                      />
-                    )
-                  }
-                />
-              </>
+              <RecentList
+                workspaces={props.workspaces}
+                selectedConversationId={props.selectedChannelId}
+                onSelectChannel={props.onSelectChannel}
+                onSelectDirectPair={props.onSelectDirectPair}
+                onOpenThread={props.onOpenThread}
+                onCreateChannel={props.onCreateChannel}
+                onOpenWorkspaceSettings={props.onOpenWorkspaceSettings}
+                agentsById={props.agentsById}
+                ownerAgentAvatarUrls={ownerAgentAvatarUrls}
+              />
             ) : (
               <>
-                {native.active ? null : (
-                  <div data-sidebar-entry-list className="mb-3 space-y-1">
-                    <SidebarNavigationButton
-                      onClick={props.onSelectSaved}
-                      active={props.savedActive}
-                    >
-                      <BookmarkIcon
-                        className={cn("size-4", props.savedActive ? "fill-current" : "")}
-                      />
-                      <span>{t("chat.saved")}</span>
-                      {props.savedCount !== undefined && props.savedCount > 0 ? (
-                        <span
-                          data-sidebar-count
-                          className={cn(
-                            "text-[10px] tabular-nums",
-                            props.savedActive ? "text-text-nav-selected/70" : "text-text-muted",
-                          )}
-                        >
-                          {props.savedCount}
-                        </span>
-                      ) : null}
-                    </SidebarNavigationButton>
-                  </div>
-                )}
-
                 <SortableGroup ids={branches.map((branch) => branch.id)} onReorder={reorder}>
                   {branches.map((branch) => (
                     <SortableSidebarBranch
@@ -362,57 +315,3 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
     />
   );
 });
-
-/** Saved sits directly at the trailing end of the Recent filter row. */
-function RecentActions(props: {
-  savedActive: boolean;
-  onSelectSaved: () => void;
-  savedCount: number | undefined;
-}): JSX.Element {
-  const label =
-    props.savedCount !== undefined && props.savedCount > 0
-      ? `${t("chat.saved")} (${props.savedCount})`
-      : t("chat.saved");
-
-  return (
-    <div data-sidebar-entry-list className="flex shrink-0 items-center">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={label}
-        title={label}
-        onClick={props.onSelectSaved}
-        className={cn(props.savedActive && "bg-bg-hover text-text-primary")}
-      >
-        <BookmarkIcon className={cn("size-4", props.savedActive && "fill-current")} />
-      </Button>
-    </div>
-  );
-}
-
-interface SidebarNavigationButtonProps {
-  active: boolean | undefined;
-  onClick: () => void;
-  children: ReactNode;
-}
-
-function SidebarNavigationButton({
-  active,
-  onClick,
-  children,
-}: SidebarNavigationButtonProps): JSX.Element {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "sidebar-row-border flex w-full items-center gap-2 border h-8 text-left text-sm font-medium leading-4",
-        OUTER_GLYPH_INSET,
-        sidebarRowStateClass(active),
-      )}
-    >
-      {children}
-    </button>
-  );
-}
