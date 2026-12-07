@@ -59,9 +59,21 @@ final class SilverhandNavigationController:
   /// Native UIKit message stream per conversation pane, paired with `composers[key]`.
   private(set) var messageStreams: [String: MessageStreamView] = [:]
   var onMessageStreamEvent: (([String: Any]) -> Void)?
-  /// The compact Chats list, by its page's overlay key.
+  /// The compact or wide-docked Chats list, by its overlay key.
   private(set) var chatLists: [String: ChatListView] = [:]
+  let chatListSplitDivider = ChatListSplitDividerView()
   var onChatListEvent: (([String: Any]) -> Void)?
+  private struct ActiveSplitDrag {
+    let list: ChatListView
+    let dock: ChatListDock
+    let startWidth: CGFloat
+    let maxAllowed: CGFloat
+    var hitBound: Int
+    let streams: [MessageStreamView]
+    let composers: [ComposerView]
+  }
+  private var activeSplitDrag: ActiveSplitDrag?
+  private let splitBoundaryFeedback = UIImpactFeedbackGenerator(style: .light)
   let banner = BannerView()
   let toast = ToastView()
   /// Where the active page's bars end in the root view; a toast hangs just below.
@@ -175,6 +187,15 @@ final class SilverhandNavigationController:
     tabController.delegate = self
     pageBar.onEvent = { [weak self] event in
       self?.onPageBarEvent?(event)
+    }
+    chatListSplitDivider.onDragBegin = { [weak self] in
+      self?.beginSplitDividerDrag()
+    }
+    chatListSplitDivider.onDragChange = { [weak self] dx in
+      self?.updateSplitDividerDrag(translationX: dx)
+    }
+    chatListSplitDivider.onDragEnd = { [weak self] cancelled in
+      self?.endSplitDividerDrag(cancelled: cancelled)
     }
 
     let tabBar = tabController.tabBar
@@ -505,6 +526,7 @@ final class SilverhandNavigationController:
     for list in chatLists.values {
       list.setBlocked(isBlocked)
     }
+    syncSplitDividerVisibility()
     selectionBar.isHidden = isBlocked
   }
 
@@ -682,6 +704,13 @@ final class SilverhandNavigationController:
     }
     applyBars()
     trackPageArea()
+    if activeSplitDrag == nil {
+      for list in chatLists.values where list.isDocked && !list.isHidden {
+        if let dock = list.layoutDock, let clamped = list.clampDockWidthToHostIfNeeded() {
+          publishNativeSidebarReserved(width: clamped, gap: CGFloat(dock.gap))
+        }
+      }
+    }
     for composer in composers.values {
       composer.publishMetrics()
     }
@@ -1048,17 +1077,18 @@ final class SilverhandNavigationController:
       slot.view.insertSubview(standaloneContentView, at: 0)
     }
     contentHostSlot = slot
-    // Unscoped framed sidebars (`key = "chat-list"`) persist across wide-layout
+    // Unscoped docked sidebars (`key = "chat-list"`) persist across wide-layout
     // page switches so one ChatListView stays alive with its scroll offset and cells.
     // Reparent them beside `WKWebView` into the newly active slot in the same frame.
     for (key, list) in chatLists
-    where PageSlotKey.pageId(from: key) == nil && list.layoutFrame != nil {
+    where PageSlotKey.pageId(from: key) == nil && list.isDocked {
       if list.superview !== slot.view {
         let anchorView =
           slot.webSnapshotView ?? (contentHostSlot === slot ? activeContentView : nil)
         list.install(in: slot.view, aboveView: anchorView)
       }
     }
+    syncSplitDivider(in: slot)
     restackOverlays(in: slot)
   }
 
@@ -1083,6 +1113,9 @@ final class SilverhandNavigationController:
     }
     for stream in slotStreams where stream.streamVisible {
       slot.view.bringSubviewToFront(stream)
+    }
+    if chatListSplitDivider.superview === slot.view {
+      slot.view.bringSubviewToFront(chatListSplitDivider)
     }
     let accessory = slot.activePageBar(fallback: pageBar).accessory
     if accessory.superview === slot.view {
@@ -1647,7 +1680,8 @@ final class SilverhandNavigationController:
     let list = chatLists[state.key] ?? makeChatList(key: state.key)
     chatLists[state.key] = list
 
-    if let targetSlot = slotForOverlayKey(state.key) {
+    let targetSlot = slotForOverlayKey(state.key)
+    if let targetSlot {
       let bounds = slotContainerBounds(for: selectedTabIndex)
       if targetSlot.view.bounds.width <= 0 && bounds.width > 0 && bounds.height > 0 {
         targetSlot.view.frame = bounds
@@ -1655,15 +1689,159 @@ final class SilverhandNavigationController:
       let anchorView =
         targetSlot.webSnapshotView ?? (contentHostSlot === targetSlot ? activeContentView : nil)
       list.install(in: targetSlot.view, aboveView: anchorView)
-      restackOverlays(in: targetSlot)
       list.setTopClearance(topClearance(for: targetSlot))
       list.setBottomClearance(bottomClearance(for: targetSlot))
     }
 
     list.setBlocked(model.blocked)
     list.apply(state)
-    if state.frame == nil {
+    if let targetSlot {
+      syncSplitDivider(in: targetSlot)
+      restackOverlays(in: targetSlot)
+    } else {
+      syncSplitDividerVisibility()
+    }
+    if state.dock == nil {
       observeContentScroll()
+    } else if let dock = state.dock, dock.visible, abs(list.liveDockWidth - CGFloat(dock.width)) > 0.5,
+      activeSplitDrag == nil
+    {
+      publishNativeSidebarReserved(width: list.liveDockWidth, gap: CGFloat(dock.gap))
+    }
+  }
+
+  private func syncSplitDivider(in slot: PageSlotController) {
+    if let list = chatLists.values.first(where: { $0.superview === slot.view && $0.isDocked }),
+      let dock = list.layoutDock
+    {
+      chatListSplitDivider.install(in: slot.view, trailingOf: list, dock: dock)
+      chatListSplitDivider.isHidden = list.isHidden
+    } else if chatListSplitDivider.superview === slot.view {
+      endSplitDividerDrag(cancelled: true)
+      chatListSplitDivider.remove()
+    }
+  }
+
+  private func syncSplitDividerVisibility() {
+    if let list = chatLists.values.first(where: { $0.isDocked && $0.superview != nil }) {
+      chatListSplitDivider.isHidden = list.isHidden
+      if list.isHidden && activeSplitDrag != nil {
+        endSplitDividerDrag(cancelled: true)
+      }
+    } else {
+      chatListSplitDivider.isHidden = true
+    }
+  }
+
+  private func publishNativeSidebarReserved(width: CGFloat, gap: CGFloat) {
+    let reservedPx = Int(round(width + gap))
+    let widthPx = Int(round(width))
+    content?.webView?.evaluateJavaScript(
+      "window.__silverhandSetNativeSidebarReserved?.(\(reservedPx), \(widthPx));",
+      completionHandler: nil
+    )
+  }
+
+  func beginSplitDividerDrag() {
+    guard activeSplitDrag == nil,
+      let list = chatLists.values.first(where: { $0.isDocked && !$0.isHidden }),
+      let dock = list.layoutDock,
+      let host = list.superview
+    else {
+      return
+    }
+    let startWidth = list.liveDockWidth
+    let maxAllowed = list.maxAllowedDockWidth(for: dock, in: host)
+    let listMaxX =
+      list.frame.width > 0
+      ? list.frame.maxX
+      : (host.safeAreaInsets.left + CGFloat(dock.leading) + startWidth)
+    let oldDetailLeading = listMaxX + CGFloat(dock.gap)
+
+    var capturedStreams: [MessageStreamView] = []
+    for stream in messageStreams.values
+    where stream.superview === host && !stream.isHidden && stream.layoutFrame != nil {
+      if let left = stream.currentFrameLeft, abs(left - oldDetailLeading) <= 8 {
+        stream.beginLeadingEdgeDrag()
+        capturedStreams.append(stream)
+      }
+    }
+    var capturedComposers: [ComposerView] = []
+    for composer in composers.values
+    where composer.superview === host && !composer.isHidden && composer.state?.frame != nil {
+      if let left = composer.currentFrameLeft, abs(left - oldDetailLeading) <= 8 {
+        composer.beginLeadingEdgeDrag()
+        capturedComposers.append(composer)
+      }
+    }
+    splitBoundaryFeedback.prepare()
+    activeSplitDrag = ActiveSplitDrag(
+      list: list,
+      dock: dock,
+      startWidth: startWidth,
+      maxAllowed: maxAllowed,
+      hitBound: 0,
+      streams: capturedStreams,
+      composers: capturedComposers
+    )
+  }
+
+  func updateSplitDividerDrag(translationX: CGFloat) {
+    guard var drag = activeSplitDrag, let host = drag.list.superview else {
+      return
+    }
+    let minW = CGFloat(drag.dock.minWidth)
+    let raw = drag.startWidth + translationX
+    let nextWidth = drag.list.setLiveDockWidth(raw)
+    let boundState = raw <= minW ? -1 : (raw >= drag.maxAllowed ? 1 : 0)
+    if boundState != 0 && boundState != drag.hitBound {
+      splitBoundaryFeedback.impactOccurred(intensity: 0.45)
+    }
+    drag.hitBound = boundState
+    activeSplitDrag = drag
+
+    let delta = nextWidth - drag.startWidth
+    for stream in drag.streams {
+      stream.applyLeadingEdgeDrag(delta: delta)
+    }
+    for composer in drag.composers {
+      composer.applyLeadingEdgeDrag(delta: delta)
+    }
+    host.layoutIfNeeded()
+    publishNativeSidebarReserved(width: nextWidth, gap: CGFloat(drag.dock.gap))
+  }
+
+  func endSplitDividerDrag(cancelled: Bool) {
+    guard let drag = activeSplitDrag else {
+      return
+    }
+    activeSplitDrag = nil
+    let finalWidth: CGFloat
+    if cancelled {
+      finalWidth = drag.list.setLiveDockWidth(drag.startWidth)
+      for stream in drag.streams {
+        stream.applyLeadingEdgeDrag(delta: 0)
+      }
+      for composer in drag.composers {
+        composer.applyLeadingEdgeDrag(delta: 0)
+      }
+      drag.list.superview?.layoutIfNeeded()
+      publishNativeSidebarReserved(width: finalWidth, gap: CGFloat(drag.dock.gap))
+    } else {
+      finalWidth = drag.list.liveDockWidth
+    }
+    for stream in drag.streams {
+      stream.endLeadingEdgeDrag()
+    }
+    for composer in drag.composers {
+      composer.endLeadingEdgeDrag()
+    }
+    if !cancelled {
+      onChatListEvent?([
+        "kind": "resize",
+        "key": drag.list.key,
+        "width": Int(round(finalWidth)),
+      ])
     }
   }
 
@@ -1738,8 +1916,14 @@ final class SilverhandNavigationController:
 
   func removeChatList(key: String?) {
     for (candidate, list) in chatLists where key == nil || candidate == key {
+      if activeSplitDrag?.list === list {
+        endSplitDividerDrag(cancelled: true)
+      }
       list.remove()
       chatLists[candidate] = nil
+    }
+    if !chatLists.values.contains(where: { $0.isDocked }) {
+      chatListSplitDivider.remove()
     }
     pruneUnusedSlots()
   }

@@ -7,6 +7,7 @@ import { useCompactLayout } from "@/navigation/layout";
 import { useChatBrowse } from "./use-chat-browse";
 import { useWorkspaceActions } from "./use-workspace-actions";
 import { ChatBrowseSidebar } from "./chat-browse-sidebar";
+import { useNativeChatList } from "./sidebar/native-chat-list";
 import { WorkspaceActionDialogs } from "./workspace-action-dialogs";
 import { SectionLayer } from "@/components/layout/section-layer";
 import { SavedListView } from "@/pages/chat/saved-list-view";
@@ -38,6 +39,8 @@ export function ChatShell({
 }) {
   const compact = useCompactLayout();
   const showList = compact && isChatSidebarPage(model, content);
+  const nativeChatList = useNativeChatList(model.appSection === "chat");
+  const nativeWideSidebar = !compact && nativeChatList;
   const {
     route,
     nav,
@@ -117,15 +120,19 @@ export function ChatShell({
       {(appSection === "chat" || deferredSection === "chat") && (
         <SectionLayer visible>
           <>
-            {(!compact || showList) && (
-              <SidebarSlot fill={compact}>
-                <ChatBrowseSidebar
-                  model={model}
-                  actions={workspaceActions}
-                  fill={compact}
-                  native={appSection === "chat"}
-                />
-              </SidebarSlot>
+            {nativeWideSidebar ? (
+              <ChatBrowseSidebar model={model} actions={workspaceActions} fill={false} native />
+            ) : (
+              (!compact || showList) && (
+                <SidebarSlot fill={compact}>
+                  <ChatBrowseSidebar
+                    model={model}
+                    actions={workspaceActions}
+                    fill={compact}
+                    native={appSection === "chat"}
+                  />
+                </SidebarSlot>
+              )
             )}
             {!showList &&
               (view === "saved" ? (

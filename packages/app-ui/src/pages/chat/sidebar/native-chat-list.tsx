@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { AgentDto } from "@silverhand/shared";
 import type {
   ChatListAvatar,
+  ChatListDock,
   ChatListEvent,
   ChatListFilterMenu,
-  ChatListFrame,
   ChatListRow,
   ChatListSection,
   ChatListState,
@@ -22,7 +22,6 @@ import {
 } from "@/icons";
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { useSidebarLayoutOptional } from "@/components/layout/sidebar-slot";
-import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import {
   readSidebarSectionExpanded,
   writeSidebarSectionExpanded,
@@ -90,11 +89,16 @@ export function useNativeChatList(enabled: boolean | undefined): boolean {
 const ENTRY_SAVED_ID = "entry:saved";
 const ENTRY_ARCHIVED_ID = "entry:archived";
 const FOOTER_CREATE_WORKSPACE_ID = "create-workspace";
+const DOCK_MIN_WIDTH = 230;
+const DOCK_MAX_WIDTH = 400;
+
+interface NativeSidebarWindow extends Window {
+  __silverhandSetNativeSidebarReserved?: (reservedPx: number, widthPx: number) => void;
+}
 
 interface NativeChatListProps {
-  /** Wide docked sidebar mode (iPad / open Duo): measures `viewportRef` into `frame`. */
-  framed?: boolean;
-  viewportRef?: RefObject<HTMLDivElement | null>;
+  /** Wide docked sidebar mode (iPad / open Duo): native owns the sidebar column and split divider. */
+  docked?: boolean;
   selectedConversationId?: string | null;
   savedActive?: boolean;
   archivedActive?: boolean;
@@ -292,7 +296,7 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
     agentsById: props.agentsById,
     expanded: (persistId, fallback) =>
       expandedOverrides[persistId] ?? readSidebarSectionExpanded(persistId, fallback),
-    selectedConversationId: props.framed ? (props.selectedConversationId ?? null) : null,
+    selectedConversationId: props.docked ? (props.selectedConversationId ?? null) : null,
   });
   const lineOf = (id: string): { section: TreeSection; line: TreeLine } | null => {
     for (const section of sections) {
@@ -304,20 +308,20 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
     return null;
   };
 
-  const entriesSection = props.framed && !verticalBar ? sidebarEntriesSection(props) : null;
+  const entriesSection = props.docked && !verticalBar ? sidebarEntriesSection(props) : null;
   const listSections = [
     ...(entriesSection ? [entriesSection] : []),
     ...sections.map((section) =>
       treeSectionState(
         section,
         props.agentsById,
-        props.framed ? (props.selectedConversationId ?? null) : null,
+        props.docked ? (props.selectedConversationId ?? null) : null,
       ),
     ),
   ];
 
   const footerAction =
-    props.framed && props.onCreateWorkspace
+    props.docked && props.onCreateWorkspace
       ? {
           id: FOOTER_CREATE_WORKSPACE_ID,
           label: t("chat.newProject"),
@@ -326,8 +330,8 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
       : undefined;
 
   useChatListSurface({
-    framed: props.framed,
-    viewportRef: props.viewportRef,
+    docked: props.docked,
+    verticalBar,
     style: "tree",
     filters: [],
     footerAction,
@@ -440,13 +444,13 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
         }
       : undefined,
     rows: rows.map((row) =>
-      recentRowState(row, props.framed ? (props.selectedConversationId ?? null) : null),
+      recentRowState(row, props.docked ? (props.selectedConversationId ?? null) : null),
     ),
   };
 
-  const filterMenu = props.framed && !verticalBar ? sidebarFilterMenu(props) : undefined;
+  const filterMenu = props.docked && !verticalBar ? sidebarFilterMenu(props) : undefined;
   const footerAction =
-    props.framed && props.onCreateWorkspace
+    props.docked && props.onCreateWorkspace
       ? {
           id: FOOTER_CREATE_WORKSPACE_ID,
           label: t("chat.newProject"),
@@ -455,8 +459,8 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
       : undefined;
 
   useChatListSurface({
-    framed: props.framed,
-    viewportRef: props.viewportRef,
+    docked: props.docked,
+    verticalBar,
     style: "recent",
     filters,
     filterMenu,
@@ -516,67 +520,164 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
   return <ChatListMenu target={menu} onDone={() => setMenu(null)} {...props} />;
 }
 
-function measureFrame(el: HTMLElement | null): ChatListFrame | null {
-  if (!el) {
-    return null;
+type WideDockChrome = Omit<ChatListDock, "visible" | "width" | "minWidth" | "maxWidth">;
+
+function resolveCssVars(raw: string, style: CSSStyleDeclaration, depth = 0): string {
+  const trimmed = raw.trim();
+  if (!trimmed || depth >= 4 || !trimmed.includes("var(")) {
+    return trimmed;
   }
-  const rect = el.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) {
-    return null;
-  }
-  // Span the native scroll view across `<aside>`'s full inner width so the iOS
-  // vertical scrollbar hugs the sidebar's right edge rather than floating inside
-  // `--sidebar-inset`. Rows, pills, filters, and footer consume `inset` instead.
-  const aside = el.closest<HTMLElement>("aside[data-panel='sidebar']");
-  if (aside) {
-    const asideRect = aside.getBoundingClientRect();
-    const borderLeft = aside.clientLeft;
-    const innerLeft = asideRect.left + borderLeft;
-    const innerWidth = aside.clientWidth > 0 ? aside.clientWidth : asideRect.width - borderLeft * 2;
-    // Borderless Duo places the 1px vertical divider hairline on the trailing
-    // seam; step back 1px so the native list never covers it.
-    const seamClearance = borderLeft === 0 ? 1 : 0;
-    const width = Math.round(innerWidth) - seamClearance;
-    const inset = Math.max(0, Math.round(rect.left - innerLeft));
-    if (width > 0) {
-      return {
-        left: Math.round(innerLeft),
-        top: Math.round(rect.top),
-        width,
-        height: Math.round(rect.height),
-        ...(inset > 0 ? { inset } : {}),
-      };
-    }
-  }
-  return {
-    left: Math.round(rect.left),
-    top: Math.round(rect.top),
-    width: Math.round(rect.width),
-    height: Math.round(rect.height),
-  };
+  return trimmed.replace(
+    /var\(\s*(--[a-zA-Z0-9-_]+)\s*(?:,\s*([^)]+))?\)/g,
+    (_, name, fallback) => {
+      const resolved = style.getPropertyValue(name).trim();
+      if (resolved) {
+        return resolveCssVars(resolved, style, depth + 1);
+      }
+      return fallback ? resolveCssVars(fallback, style, depth + 1) : "";
+    },
+  );
 }
 
-function framesEqual(a: ChatListFrame | null, b: ChatListFrame | null): boolean {
-  if (a === b) {
-    return true;
+function parseCssLength(raw: string, rootFontSize: number): number | null {
+  const value = raw.trim();
+  if (!value || value === "none" || value === "initial" || value === "auto") {
+    return null;
   }
-  if (!a || !b) {
-    return false;
+  const match = /^(-?\d+(?:\.\d+)?)(px|rem)?$/i.exec(value);
+  if (!match) {
+    return null;
   }
-  return (
-    a.left === b.left &&
-    a.top === b.top &&
-    a.width === b.width &&
-    a.height === b.height &&
-    (a.inset ?? 0) === (b.inset ?? 0)
-  );
+  const numeric = Number(match[1]);
+  if (!Number.isFinite(numeric)) {
+    return null;
+  }
+  const unit = match[2]?.toLowerCase();
+  if (unit === "rem") {
+    return Math.round(numeric * rootFontSize);
+  }
+  return Math.round(numeric);
+}
+
+function parseCssBorder(
+  raw: string,
+  rootFontSize: number,
+): { width: number; color: string | undefined } {
+  const value = raw.trim();
+  if (!value || value === "none" || value === "0" || value === "0px") {
+    return { width: 0, color: undefined };
+  }
+  const match = /^(\d+(?:\.\d+)?(?:px|rem)?)\s+\w+\s+(.+)$/i.exec(value);
+  if (!match) {
+    return { width: 0, color: undefined };
+  }
+  const width = parseCssLength(match[1] ?? "", rootFontSize) ?? 0;
+  const color = match[2]?.trim() || undefined;
+  return { width, color: width > 0 ? color : undefined };
+}
+
+function readWideDockChrome(verticalBar: boolean, theme: string): WideDockChrome {
+  void theme;
+  if (typeof document === "undefined" || typeof getComputedStyle === "undefined") {
+    return {
+      leading: 0,
+      topInset: 0,
+      bottom: 0,
+      gap: 0,
+      inset: verticalBar ? 12 : 6,
+      cornerRadius: 0,
+      roundsTrailingCorners: false,
+      borderWidth: 0,
+      hairline: verticalBar,
+    };
+  }
+  const root = document.documentElement;
+  const rootStyle = getComputedStyle(root);
+  const rootFontSize = Number.parseFloat(rootStyle.fontSize) || 16;
+  const shellEl = document.querySelector<HTMLElement>(".app-shell");
+  const shellStyle = shellEl ? getComputedStyle(shellEl) : rootStyle;
+  const resolve = (prop: string) =>
+    resolveCssVars(
+      shellStyle.getPropertyValue(prop) || rootStyle.getPropertyValue(prop),
+      shellStyle,
+    );
+
+  const inset = parseCssLength(resolve("--sidebar-inset"), rootFontSize) ?? (verticalBar ? 12 : 6);
+  const hairlineColor = resolve("--border") || undefined;
+  const gripColor = resolve("--splitter-hover-bg") || hairlineColor;
+
+  if (verticalBar) {
+    return {
+      leading: 0,
+      topInset: 0,
+      bottom: 0,
+      gap: 0,
+      inset,
+      cornerRadius: 0,
+      roundsTrailingCorners: false,
+      borderWidth: 0,
+      hairline: true,
+      ...(hairlineColor ? { hairlineColor } : {}),
+      ...(gripColor ? { gripColor } : {}),
+    };
+  }
+
+  const framePadding = parseCssLength(resolve("--frame-padding"), rootFontSize) ?? 8;
+  const navRailWidth = parseCssLength(resolve("--nav-rail-width"), rootFontSize) ?? 36;
+  const gap = parseCssLength(resolve("--pane-gap"), rootFontSize) ?? 0;
+  const isUnifiedSheet = gap === 0;
+
+  if (isUnifiedSheet) {
+    const sheetEl = document.querySelector<HTMLElement>("[data-section-sheet]");
+    const sheetStyle = sheetEl ? getComputedStyle(sheetEl) : null;
+    const sheetBorder = sheetStyle
+      ? Math.round(Number.parseFloat(sheetStyle.borderTopWidth) || 0)
+      : 0;
+    const sheetRadius =
+      (sheetStyle ? Math.round(Number.parseFloat(sheetStyle.borderTopLeftRadius) || 0) : 0) ||
+      (parseCssLength(resolve("--card-radius"), rootFontSize) ?? 12);
+    return {
+      leading: framePadding * 2 + navRailWidth + sheetBorder,
+      topInset: sheetBorder,
+      bottom: framePadding + sheetBorder,
+      gap: 0,
+      inset,
+      cornerRadius: Math.max(0, sheetRadius - sheetBorder),
+      roundsTrailingCorners: false,
+      borderWidth: 0,
+      hairline: true,
+      ...(hairlineColor ? { hairlineColor } : {}),
+      ...(gripColor ? { gripColor } : {}),
+    };
+  }
+
+  const cornerRadius =
+    parseCssLength(resolve("--pane-radius"), rootFontSize) ??
+    parseCssLength(resolve("--card-radius"), rootFontSize) ??
+    0;
+  const border = parseCssBorder(resolve("--pane-border"), rootFontSize);
+
+  return {
+    leading: framePadding * 2 + navRailWidth,
+    topInset: 0,
+    bottom: framePadding,
+    gap,
+    inset,
+    cornerRadius,
+    roundsTrailingCorners: true,
+    borderWidth: border.width,
+    ...(border.color ? { borderColor: border.color } : {}),
+    hairline: false,
+    ...(hairlineColor ? { hairlineColor } : {}),
+    ...(gripColor ? { gripColor } : {}),
+  };
 }
 
 /** Sends the list to native while the page is on its stack, and routes its
  *  events back; removes it when the page goes. */
 function useChatListSurface(input: {
-  framed?: boolean;
-  viewportRef?: RefObject<HTMLDivElement | null>;
+  docked?: boolean;
+  verticalBar: boolean;
   style: ChatListState["style"];
   filters: ChatListState["filters"];
   filterMenu?: ChatListState["filterMenu"];
@@ -586,66 +687,95 @@ function useChatListSurface(input: {
   onEvent: (event: ChatListEvent) => void;
 }): void {
   const chatList = getPlatform().chatList!;
-  const framed = input.framed === true;
-  // Wide framed sidebars stay alive across channel / Saved / Archived switches
+  const docked = input.docked === true;
+  // Wide docked sidebars stay alive across channel / Saved / Archived switches
   // on the same tab. Using an unscoped key keeps one native ChatListView mounted
   // instead of tearing it down and recreating it on every page-id change.
   const scopedKey = usePageOverlayKey("chat-list");
-  const key = framed ? "chat-list" : scopedKey;
+  const key = docked ? "chat-list" : scopedKey;
   const pageLive = usePageLive();
   const covered = useStreamCovered();
   const locale = useLocale();
   const { appearance } = useAppearance();
   const sidebarLayout = useSidebarLayoutOptional();
-  const [frame, setFrame] = useState<ChatListFrame | null>(null);
-  const syncedOnce = useRef(false);
   const onEvent = useRef(input.onEvent);
   onEvent.current = input.onEvent;
+  const sidebarPin = useRef(sidebarLayout?.width.pin);
+  sidebarPin.current = sidebarLayout?.width.pin;
 
-  const sidebarOpen = !framed || sidebarLayout === null || sidebarLayout.pane.visible;
-  const sidebarSettled = !framed || sidebarLayout === null || !sidebarLayout.pane.transitioning;
+  const sidebarOpen = !docked || sidebarLayout === null || sidebarLayout.pane.visible;
+  const storedWidth = sidebarLayout?.width.width ?? (input.style === "recent" ? 320 : 240);
+  const chrome = useMemo(
+    () => (docked ? readWideDockChrome(input.verticalBar, appearance.theme) : null),
+    [docked, input.verticalBar, appearance.theme],
+  );
+  const dock: ChatListDock | undefined =
+    docked && chrome
+      ? {
+          visible: sidebarOpen,
+          width: storedWidth,
+          minWidth: DOCK_MIN_WIDTH,
+          maxWidth: DOCK_MAX_WIDTH,
+          ...chrome,
+        }
+      : undefined;
 
+  const hasDock = dock !== undefined;
+  const dockVisible = dock?.visible ?? false;
+  const dockWidth = dock?.width ?? 0;
+  const dockGap = dock?.gap ?? 0;
+
+  // Reserve the native sidebar's width + gap inside `[data-section-sheet]` without
+  // rendering a DOM `<aside>` or `<VerticalSplitter>` underneath.
   useLayoutEffect(() => {
-    if (!framed) {
-      setFrame(null);
-      return;
+    if (typeof document === "undefined") {
+      return undefined;
     }
-    const el = input.viewportRef?.current;
-    if (!el) {
-      setFrame(null);
-      return;
+    const rootStyle = document.documentElement.style;
+    if (!hasDock) {
+      rootStyle.removeProperty("--native-sidebar-reserved");
+      return undefined;
     }
-    const measure = () => {
-      const next = measureFrame(el);
-      setFrame((prev) => (framesEqual(prev, next) ? prev : next));
-    };
-    const stopGeometry = observePaneGeometry(el, measure);
-    if (typeof MutationObserver === "undefined" || typeof document === "undefined") {
-      return stopGeometry;
-    }
-    // Re-measure when native bar insets, vertical-bar side, or fold state shift the
-    // sidebar's origin without changing its own width/height.
-    const rootObserver = new MutationObserver(measure);
-    rootObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-vertical-bar", "data-layout", "data-fold", "style"],
-    });
+    const reserved = dockVisible ? dockWidth + dockGap : 0;
+    rootStyle.setProperty("--native-sidebar-reserved", `${reserved}px`);
     return () => {
-      stopGeometry();
-      rootObserver.disconnect();
+      rootStyle.removeProperty("--native-sidebar-reserved");
     };
-  }, [framed, input.viewportRef, sidebarOpen, sidebarSettled, input.style]);
+  }, [hasDock, dockVisible, dockWidth, dockGap]);
+
+  // Allow native UIKit split-divider drags to move `--native-sidebar-reserved`
+  // synchronously on every touch frame without waiting for a React render.
+  useEffect(() => {
+    if (!docked || typeof window === "undefined") {
+      return undefined;
+    }
+    const win = window as NativeSidebarWindow;
+    const apply = (reservedPx: number, widthPx: number) => {
+      const rootStyle = document.documentElement.style;
+      rootStyle.setProperty(
+        "--native-sidebar-reserved",
+        `${Math.max(0, Math.round(reservedPx))}px`,
+      );
+      if (widthPx > 0) {
+        rootStyle.setProperty("--sidebar-width", `${Math.round(widthPx)}px`);
+      }
+    };
+    win.__silverhandSetNativeSidebarReserved = apply;
+    return () => {
+      if (win.__silverhandSetNativeSidebarReserved === apply) {
+        delete win.__silverhandSetNativeSidebarReserved;
+      }
+    };
+  }, [docked]);
 
   const background = readPageBackground(appearance.theme);
   const ownsPageStack = Boolean(getPlatform().navigation?.ownsPageStack);
   const baseVisible = (pageLive || ownsPageStack) && !(pageLive && covered);
-  const visible = framed
-    ? baseVisible && sidebarOpen && sidebarSettled && frame !== null
-    : baseVisible;
+  const visible = docked ? baseVisible && sidebarOpen : baseVisible;
   const state: ChatListState = {
     key,
     visible,
-    ...(framed ? { frame } : {}),
+    ...(dock ? { dock } : {}),
     style: input.style,
     filters: input.filters,
     ...(input.filterMenu ? { filterMenu: input.filterMenu } : {}),
@@ -666,23 +796,22 @@ function useChatListSurface(input: {
 
   useEffect(() => {
     void locale;
-    // Wait until the wide sidebar pane has been measured so the list never
-    // installs full-screen over the adjacent conversation on frame 0.
-    if (framed && frame === null && !syncedOnce.current) {
-      return;
-    }
-    syncedOnce.current = true;
     void chatList.sync(JSON.parse(serialized) as ChatListState);
-  }, [chatList, serialized, locale, framed, frame]);
+  }, [chatList, serialized, locale]);
 
   useEffect(() => {
     let unsubscribe: (() => void) | null = null;
     let disposed = false;
     void chatList
       .subscribe((event) => {
-        if (event.key === key) {
-          onEvent.current(event);
+        if (event.key !== key) {
+          return;
         }
+        if (event.kind === "resize") {
+          sidebarPin.current?.(event.width, true);
+          return;
+        }
+        onEvent.current(event);
       })
       .then((off) => {
         if (disposed) {

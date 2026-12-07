@@ -302,6 +302,32 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     keyboardBottom = []
   }
 
+  private var leadingDragOrigin: (left: CGFloat, width: CGFloat)?
+  private var leadingDragDelta: CGFloat = 0
+
+  var currentFrameLeft: CGFloat? {
+    state?.frame?.left
+  }
+
+  /// Captures the current pane frame so a native split-divider drag can shift
+  /// this composer synchronously in the same UIKit pass as the sidebar.
+  func beginLeadingEdgeDrag() {
+    guard let frame = state?.frame, paneSides != nil else { return }
+    leadingDragOrigin = (frame.left, frame.width)
+    leadingDragDelta = 0
+  }
+
+  func applyLeadingEdgeDrag(delta: CGFloat) {
+    guard leadingDragOrigin != nil else { return }
+    leadingDragDelta = delta
+    placeSides()
+  }
+
+  func endLeadingEdgeDrag() {
+    leadingDragOrigin = nil
+    leadingDragDelta = 0
+  }
+
   private func placeSides() {
     guard superview != nil, let paneSides else {
       return
@@ -309,19 +335,23 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     if let frame = state?.frame {
       NSLayoutConstraint.deactivate(screenSides)
       NSLayoutConstraint.deactivate(screenJoinSides)
-      let availableWidth = max(0, frame.width - Self.inset * 2)
+      let paneLeft = leadingDragOrigin.map { $0.left + leadingDragDelta } ?? frame.left
+      let paneWidth = leadingDragOrigin.map { max(0, $0.width - leadingDragDelta) } ?? frame.width
+      let availableWidth = max(0, paneWidth - Self.inset * 2)
       if let join = state?.join {
         let pillWidth = min(availableWidth, targetJoinWidth(for: join))
-        paneSides.leading.constant = frame.left + (frame.width - pillWidth) / 2
+        paneSides.leading.constant = paneLeft + (paneWidth - pillWidth) / 2
         paneSides.width.constant = pillWidth
       } else {
-        paneSides.leading.constant = frame.left + Self.inset
+        paneSides.leading.constant = paneLeft + Self.inset
         paneSides.width.constant = availableWidth
       }
       NSLayoutConstraint.activate([paneSides.leading, paneSides.width])
       superview?.setNeedsLayout()
       return
     }
+    leadingDragOrigin = nil
+    leadingDragDelta = 0
     NSLayoutConstraint.deactivate([paneSides.leading, paneSides.width])
     if let join = state?.join {
       NSLayoutConstraint.deactivate(screenSides)

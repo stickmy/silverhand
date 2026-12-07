@@ -1,6 +1,7 @@
 import UIKit
 import XCTest
 @testable import App
+@testable import SilverhandNative
 
 @MainActor
 final class PageAccessoryTests: XCTestCase {
@@ -621,7 +622,7 @@ final class PageAccessoryTests: XCTestCase {
     }
   }
 
-  func testChatListFramedSidebarAndFoldTransition() throws {
+  func testChatListDockedSidebarAndFoldTransition() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1024, height: 768))
     let vc = UIViewController()
     window.rootViewController = vc
@@ -636,11 +637,26 @@ final class PageAccessoryTests: XCTestCase {
     list.setTopClearance(108)
     list.setBottomClearance(83)
 
-    let framedJson = """
+    let dockedJson = """
     {
       "key": "home::chat-list",
       "visible": true,
-      "frame": { "left": 68, "top": 120, "width": 260, "height": 580, "inset": 12 },
+      "dock": {
+        "visible": true,
+        "width": 260,
+        "minWidth": 230,
+        "maxWidth": 400,
+        "leading": 52,
+        "topInset": 0,
+        "bottom": 8,
+        "gap": 8,
+        "inset": 6,
+        "cornerRadius": 24,
+        "roundsTrailingCorners": true,
+        "borderWidth": 1,
+        "borderColor": "#e3e6ec",
+        "hairline": false
+      },
       "style": "tree",
       "filters": [],
       "sections": [
@@ -671,7 +687,7 @@ final class PageAccessoryTests: XCTestCase {
         }
       ],
       "loading": false,
-      "background": "#1a1d21",
+      "background": "#ffffff",
       "copy": {
         "unread": "Unread",
         "muted": "Muted",
@@ -681,17 +697,20 @@ final class PageAccessoryTests: XCTestCase {
       }
     }
     """
-    let framedState = try JSONDecoder().decode(ChatListState.self, from: Data(framedJson.utf8))
-    list.apply(framedState)
+    let dockedState = try JSONDecoder().decode(ChatListState.self, from: Data(dockedJson.utf8))
+    list.apply(dockedState)
     host.layoutIfNeeded()
 
     XCTAssertFalse(list.fillsSlot)
     XCTAssertTrue(list.clipsToBounds)
-    XCTAssertEqual(list.frame, CGRect(x: 68, y: 120, width: 260, height: 580))
-    XCTAssertEqual(list.layoutFrame?.horizontalInset, 12)
+    XCTAssertEqual(list.layer.cornerRadius, 24)
+    XCTAssertEqual(list.layer.borderWidth, 1)
+    XCTAssertEqual(list.frame, CGRect(x: 52, y: 108, width: 260, height: 768 - 108 - 8))
+    XCTAssertEqual(list.layoutDock?.horizontalInset, 6)
+    XCTAssertEqual(list.collectionView.contentInset.top, 6)
     XCTAssertEqual(list.collectionView.contentInset.bottom, 8)
-    XCTAssertNil(list.hitTest(CGPoint(x: 252, y: 200), with: nil))
-    XCTAssertNotNil(list.hitTest(CGPoint(x: 40, y: 200), with: nil))
+    XCTAssertEqual(list.collectionView.verticalScrollIndicatorInsets.top, 12)
+    XCTAssertNotNil(list.hitTest(CGPoint(x: 252, y: 200), with: nil))
     XCTAssertNil(
       list.collectionView(
         list.collectionView,
@@ -707,12 +726,27 @@ final class PageAccessoryTests: XCTestCase {
       )
     )
 
-    // Filter menu alone reserves the framed filter strip height in iPad Recent mode.
+    // Filter menu alone reserves the docked filter strip height in iPad Recent mode.
     let filterMenuJson = """
     {
       "key": "home::chat-list",
       "visible": true,
-      "frame": { "left": 68, "top": 120, "width": 260, "height": 580, "inset": 12 },
+      "dock": {
+        "visible": true,
+        "width": 260,
+        "minWidth": 230,
+        "maxWidth": 400,
+        "leading": 52,
+        "topInset": 0,
+        "bottom": 8,
+        "gap": 8,
+        "inset": 6,
+        "cornerRadius": 24,
+        "roundsTrailingCorners": true,
+        "borderWidth": 1,
+        "borderColor": "#e3e6ec",
+        "hairline": false
+      },
       "style": "recent",
       "filters": [],
       "filterMenu": {
@@ -726,7 +760,7 @@ final class PageAccessoryTests: XCTestCase {
       "footerAction": { "id": "create-workspace", "label": "New project", "icon": "plus" },
       "sections": [],
       "loading": false,
-      "background": "#1a1d21",
+      "background": "#ffffff",
       "copy": {
         "unread": "Unread",
         "muted": "Muted",
@@ -742,7 +776,7 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertEqual(list.collectionView.contentInset.top, ChatListFiltersView.framedHeight)
     XCTAssertEqual(list.collectionView.contentInset.bottom, ChatListFooterView.reservedBottom)
 
-    // Folding back to compact full-screen removes pane frame and restores fillsSlot + bar clearances.
+    // Folding back to compact full-screen removes dock chrome and restores fillsSlot + bar clearances.
     let compactJson = """
     {
       "key": "home::chat-list",
@@ -767,18 +801,22 @@ final class PageAccessoryTests: XCTestCase {
 
     XCTAssertTrue(list.fillsSlot)
     XCTAssertFalse(list.clipsToBounds)
+    XCTAssertEqual(list.layer.cornerRadius, 0)
+    XCTAssertEqual(list.layer.borderWidth, 0)
     XCTAssertEqual(list.frame, host.bounds)
     XCTAssertEqual(list.collectionView.contentInset.bottom, 99)
-    XCTAssertNotNil(list.hitTest(CGPoint(x: host.bounds.width - 2, y: 200), with: nil))
   }
 
-  func testUnscopedFramedChatListSurvivesRegularChannelSwitchWithoutTeardown() throws {
+  func testUnscopedDockedChatListReparentAndLiveSplitDrag() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1024, height: 768))
     let nav = SilverhandNavigationController(loadsWebContent: false)
     window.rootViewController = nav
     window.makeKeyAndVisible()
     defer { window.isHidden = true }
     nav.view.layoutIfNeeded()
+
+    var chatEvents: [[String: Any]] = []
+    nav.onChatListEvent = { chatEvents.append($0) }
 
     _ = nav.handleCommand(
       .bootstrap(
@@ -795,96 +833,137 @@ final class PageAccessoryTests: XCTestCase {
       )
     )
 
-    let framedJson = """
-    {
-      "key": "chat-list",
-      "visible": true,
-      "frame": { "left": 12, "top": 10, "width": 220, "height": 640 },
-      "style": "tree",
-      "filters": [],
-      "sections": [],
-      "loading": false,
-      "copy": {
-        "unread": "Unread",
-        "muted": "Muted",
-        "starred": "Starred",
-        "thread": "In a thread",
-        "loading": "Loading"
+    func makeDockJson(width: Int, withRow: Bool) -> String {
+      let sections =
+        withRow
+        ? """
+        [
+          {
+            "id": "direct",
+            "rows": [
+              { "id": "dm-1", "title": "dot", "muted": false, "pinned": false, "selected": true }
+            ]
+          }
+        ]
+        """
+        : "[]"
+      return """
+      {
+        "key": "chat-list",
+        "visible": true,
+        "dock": {
+          "visible": true,
+          "width": \(width),
+          "minWidth": 230,
+          "maxWidth": 400,
+          "leading": 0,
+          "topInset": 0,
+          "bottom": 0,
+          "gap": 0,
+          "inset": 12,
+          "cornerRadius": 0,
+          "roundsTrailingCorners": false,
+          "borderWidth": 0,
+          "hairline": true,
+          "hairlineColor": "rgba(17, 23, 37, 0.11)"
+        },
+        "style": "tree",
+        "filters": [],
+        "footerAction": { "id": "create-workspace", "label": "New project", "icon": "plus" },
+        "sections": \(sections),
+        "loading": false,
+        "copy": {
+          "unread": "Unread",
+          "muted": "Muted",
+          "starred": "Starred",
+          "thread": "In a thread",
+          "loading": "Loading"
+        }
       }
+      """
     }
-    """
-    let state = try JSONDecoder().decode(ChatListState.self, from: Data(framedJson.utf8))
+
+    let state = try JSONDecoder().decode(
+      ChatListState.self, from: Data(makeDockJson(width: 240, withRow: true).utf8))
     nav.applyChatList(state)
     let firstList = try XCTUnwrap(nav.chatLists["chat-list"])
     let firstSlot = try XCTUnwrap(nav.topSlot(in: 0))
+    firstSlot.view.layoutIfNeeded()
     XCTAssertTrue(firstList.superview === firstSlot.view)
+    XCTAssertTrue(nav.chatListSplitDivider.superview === firstSlot.view)
+    XCTAssertFalse(nav.chatListSplitDivider.isHidden)
+    XCTAssertFalse(nav.chatListSplitDivider.isHairlineHidden)
+    XCTAssertEqual(firstList.frame.width, 240)
 
     // Switching channels in regular width replaces the active PageSlotController;
-    // the unscoped framed sidebar must reparent the exact same ChatListView into
-    // the new slot in place with its frame intact.
+    // both the unscoped docked sidebar and its native divider reparent cleanly.
     _ = nav.handleCommand(
       .push(session: "s1", url: "/chat/w1/c2", showsTabBar: false)
     )
     let secondSlot = try XCTUnwrap(nav.topSlot(in: 0))
+    secondSlot.view.layoutIfNeeded()
     XCTAssertFalse(secondSlot === firstSlot)
     XCTAssertTrue(nav.chatLists["chat-list"] === firstList)
     XCTAssertTrue(firstList.superview === secondSlot.view)
-    XCTAssertEqual(firstList.frame, CGRect(x: 12, y: 10, width: 220, height: 640))
+    XCTAssertTrue(nav.chatListSplitDivider.superview === secondSlot.view)
+    XCTAssertEqual(firstList.frame.width, 240)
 
-    // Resizing the docked sidebar width must widen both the collection view cells
-    // and the floating footer capsule on the next layout pass.
-    let resizedJson = """
-    {
-      "key": "chat-list",
-      "visible": true,
-      "frame": { "left": 12, "top": 10, "width": 296, "height": 640 },
-      "style": "tree",
-      "filters": [],
-      "footerAction": { "id": "create-workspace", "label": "New project", "icon": "plus" },
-      "sections": [
-        {
-          "id": "direct",
-          "rows": [
-            { "id": "dm-1", "title": "dot", "muted": false, "pinned": false, "selected": true }
-          ]
-        }
-      ],
-      "loading": false,
-      "copy": {
-        "unread": "Unread",
-        "muted": "Muted",
-        "starred": "Starred",
-        "thread": "In a thread",
-        "loading": "Loading"
-      }
-    }
-    """
-    let initialWithRow = try JSONDecoder().decode(
-      ChatListState.self,
-      from: Data(resizedJson.replacingOccurrences(of: "296", with: "206").utf8)
+    // Mount an adjacent framed MessageStreamView right beside the sidebar.
+    let streamLayout = MessageStreamLayoutState(
+      key: "\(secondSlot.pageId)::stream",
+      frame: StreamFrame(left: 240, top: 84, width: 784, height: 620),
+      visible: true
     )
-    nav.applyChatList(initialWithRow)
+    _ = nav.applyMessageStreamLayout(streamLayout)
+    let stream = try XCTUnwrap(nav.messageStreams["\(secondSlot.pageId)::stream"])
     secondSlot.view.layoutIfNeeded()
-    firstList.layoutIfNeeded()
-    firstList.collectionView.layoutIfNeeded()
-    XCTAssertEqual(firstList.frame.width, 206)
-    XCTAssertEqual(firstList.collectionView.frame.width, 206)
-    let narrowCell = try XCTUnwrap(
-      firstList.collectionView.cellForItem(at: IndexPath(item: 0, section: 0))
-    )
-    XCTAssertEqual(narrowCell.frame.width, 206)
+    XCTAssertEqual(stream.frame.minX, 240)
+    XCTAssertEqual(stream.frame.width, 784)
 
-    let widened = try JSONDecoder().decode(ChatListState.self, from: Data(resizedJson.utf8))
-    nav.applyChatList(widened)
-    secondSlot.view.layoutIfNeeded()
-    firstList.layoutIfNeeded()
+    // Divider stays stacked above both ChatListView and MessageStreamView so its
+    // 20pt drag handle works without hitTest pass-through holes.
+    let subviews = secondSlot.view.subviews
+    XCTAssertGreaterThan(
+      subviews.firstIndex(of: nav.chatListSplitDivider) ?? -1,
+      subviews.firstIndex(of: firstList) ?? .max
+    )
+    XCTAssertGreaterThan(
+      subviews.firstIndex(of: nav.chatListSplitDivider) ?? -1,
+      subviews.firstIndex(of: stream) ?? .max
+    )
+
+    // Live drag widens the sidebar and shifts the adjacent message stream synchronously.
+    nav.beginSplitDividerDrag()
+    nav.updateSplitDividerDrag(translationX: 70)
     firstList.collectionView.layoutIfNeeded()
-    XCTAssertEqual(firstList.frame.width, 296)
-    XCTAssertEqual(firstList.collectionView.frame.width, 296)
+    XCTAssertEqual(firstList.frame.width, 310)
+    XCTAssertEqual(firstList.collectionView.frame.width, 310)
     let wideCell = try XCTUnwrap(
       firstList.collectionView.cellForItem(at: IndexPath(item: 0, section: 0))
     )
-    XCTAssertEqual(wideCell.frame.width, 296)
+    XCTAssertEqual(wideCell.frame.width, 310)
+    XCTAssertEqual(stream.frame.minX, 310)
+    XCTAssertEqual(stream.frame.width, 714)
+
+    nav.endSplitDividerDrag(cancelled: false)
+    let resizeEvent = try XCTUnwrap(chatEvents.last)
+    XCTAssertEqual(resizeEvent["kind"] as? String, "resize")
+    XCTAssertEqual(resizeEvent["width"] as? Int, 310)
+
+    // An unrelated sync arriving with the pre-drag width (240) must not snap the
+    // sidebar back before Web commits `pin(310)`.
+    let staleSync = try JSONDecoder().decode(
+      ChatListState.self, from: Data(makeDockJson(width: 240, withRow: true).utf8))
+    nav.applyChatList(staleSync)
+    secondSlot.view.layoutIfNeeded()
+    XCTAssertEqual(firstList.frame.width, 310)
+
+    // A genuine width change (e.g. Tree → Recent switch to 340) adopts the new width.
+    let styleSwitch = try JSONDecoder().decode(
+      ChatListState.self, from: Data(makeDockJson(width: 340, withRow: true).utf8))
+    nav.applyChatList(styleSwitch)
+    secondSlot.view.layoutIfNeeded()
+    XCTAssertEqual(firstList.frame.width, 340)
   }
 
   func testCreateSheetPresenterAndConfirmDialogPresentation() throws {

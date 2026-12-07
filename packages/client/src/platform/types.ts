@@ -1680,32 +1680,56 @@ export interface ChatListFilterMenu {
   items: ChatListFilterMenuItem[];
 }
 
-export interface ChatListFrame {
-  left: number;
-  top: number;
+/** Native-owned wide-layout sidebar dock (unfolded iPhone Duo / iPad).
+ *  UIKit owns the sidebar column, its theme card chrome, and the draggable
+ *  split divider; Web reserves `padding-inline-start` via
+ *  `--native-sidebar-reserved` and renders no DOM `<aside>` or splitter. */
+export interface ChatListDock {
+  /** Whether the sidebar column is currently open. */
+  visible: boolean;
+  /** Persisted width in pt (Tree and Recent each keep their own stored width). */
   width: number;
-  height: number;
-  /** Horizontal content inset inside the framed pane (`--sidebar-inset`), so the
-   *  scroll view and scrollbar span the full sidebar width while rows/pills keep
-   *  the sidebar's visual margins. */
-  inset?: number;
+  minWidth: number;
+  maxWidth: number;
+  /** Offset from `safeArea.leading` to the sidebar's leading edge (0 on Duo; rail + padding on iPad). */
+  leading: number;
+  /** Additional top offset below the native bar (e.g. unified sheet border on iPad Iris). */
+  topInset: number;
+  /** Inset from the host bottom edge (0 on Duo; frame padding on iPad). */
+  bottom: number;
+  /** Gap between sidebar and detail column (0 on Duo / Iris; 6–8pt on card themes). */
+  gap: number;
+  /** Inner horizontal inset for rows, pills, headers, filters, and footer. */
+  inset: number;
+  /** Corner radius of the sidebar surface (0 on Duo; pane/sheet radius on iPad). */
+  cornerRadius: number;
+  /** True for standalone cards (rounds all 4 corners); false on unified sheets like Iris (left corners only). */
+  roundsTrailingCorners: boolean;
+  /** Card border width in pt (0 when borderless). */
+  borderWidth: number;
+  borderColor?: string;
+  /** Draw a 1pt vertical hairline along the trailing seam (Duo and Iris). */
+  hairline: boolean;
+  hairlineColor?: string;
+  /** Neutral grip pill color shown while dragging the native split divider. */
+  gripColor?: string;
 }
 
 /** The Chats list, drawn natively either across the compact Chats root or
- *  framed inside the docked sidebar on wide touch layouts (iPad, open Duo). */
+ *  as a native-owned docked split sidebar on wide touch layouts (iPad, open Duo). */
 export interface ChatListState {
   /** The page overlay key, which names the slot it fills. */
   key: string;
   visible: boolean;
-  /** Viewport rect when framed inside a wide sidebar; null/undefined fills the compact page. */
-  frame?: ChatListFrame | null;
+  /** Native-owned split dock specification on wide touch layouts; null/undefined fills the compact page. */
+  dock?: ChatListDock | null;
   /** `recent` draws two-line rows with pictures; `tree` single-line rows under section headers. */
   style: "tree" | "recent";
   /** Chips above the rows; empty shows none. */
   filters: ChatListFilter[];
   /** Overflow menu at the trailing end of the filter bar (Saved / Archived on iPad Recent). */
   filterMenu?: ChatListFilterMenu;
-  /** Floating primary footer button pinned at the bottom of a framed sidebar (e.g. New project). */
+  /** Floating primary footer button pinned at the bottom of a docked sidebar (e.g. New project). */
   footerAction?: ChatListAction;
   sections: ChatListSection[];
   /** Placeholder rows in place of the whole list. */
@@ -1723,7 +1747,8 @@ export type ChatListEvent =
   | { kind: "menu"; key: string; id: string; x: number; y: number }
   | { kind: "sectionMenu"; key: string; id: string; x: number; y: number }
   | { kind: "sectionAction"; key: string; section: string; id: string }
-  | { kind: "footerAction"; key: string; id: string };
+  | { kind: "footerAction"; key: string; id: string }
+  | { kind: "resize"; key: string; width: number };
 
 export interface ChatListCapability {
   /** Shows the list for `state.key`, or updates the one showing. */

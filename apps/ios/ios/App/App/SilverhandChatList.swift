@@ -23,11 +23,28 @@ struct ChatListPreview: Decodable, Hashable {
   let thread: Bool
 }
 
-struct ChatListFrame: Decodable, Equatable {
-  let left, top, width, height: Double
-  let inset: Double?
+struct ChatListDock: Decodable, Equatable {
+  let visible: Bool
+  let width: Double
+  let minWidth: Double
+  let maxWidth: Double
+  let leading: Double
+  let topInset: Double
+  let bottom: Double
+  let gap: Double
+  let inset: Double
+  let cornerRadius: Double
+  let roundsTrailingCorners: Bool
+  let borderWidth: Double
+  let borderColor: String?
+  let hairline: Bool
+  let hairlineColor: String?
+  let gripColor: String?
 
-  var horizontalInset: CGFloat { CGFloat(max(0, inset ?? 0)) }
+  var horizontalInset: CGFloat { CGFloat(max(0, inset)) }
+  /// Edge-to-edge full-height split (open iPhone Duo): top runs to y=0 and bottom
+  /// runs to host bottom, with bar clearance applied inside the scroll view.
+  var isFullBleed: Bool { bottom <= 0 && cornerRadius <= 0 && gap <= 0 }
 }
 
 struct ChatListRow: Decodable, Hashable {
@@ -99,7 +116,7 @@ struct ChatListCopy: Decodable, Hashable {
 struct ChatListState: Decodable, Equatable {
   let key: String
   let visible: Bool
-  let frame: ChatListFrame?
+  let dock: ChatListDock?
   let style: String
   let filters: [ChatListFilter]
   let filterMenu: ChatListFilterMenu?
@@ -110,8 +127,8 @@ struct ChatListState: Decodable, Equatable {
   let copy: ChatListCopy
 
   var recent: Bool { style == "recent" }
-  var framed: Bool { frame != nil }
-  var frameInset: CGFloat { frame?.horizontalInset ?? 0 }
+  var framed: Bool { dock != nil }
+  var frameInset: CGFloat { dock?.horizontalInset ?? 0 }
   var hasFilterBar: Bool { !filters.isEmpty || filterMenu != nil }
 }
 
@@ -139,8 +156,12 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private var activeMenuSession: DeferredContextMenuSession?
 
   var listVisible: Bool { state?.visible ?? false }
-  var layoutFrame: ChatListFrame? { state?.frame }
+  var layoutDock: ChatListDock? { state?.dock }
+  var isDocked: Bool { layoutDock != nil }
+  private(set) var liveDockWidth: CGFloat = 240
+  private var lastSyncedDockWidth: Double?
 
+  static let primaryMinWidth: CGFloat = 320
   private static let headerKind = UICollectionView.elementKindSectionHeader
   private static let loadingSection = "\u{1}loading"
 
@@ -150,21 +171,19 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private let filtersView = ChatListFiltersView()
   private let footerView = ChatListFooterView()
   private var listTop: NSLayoutConstraint!
+  private var collectionTop: NSLayoutConstraint!
   private var filtersHeight: NSLayoutConstraint!
   private var footerLeading: NSLayoutConstraint!
   private var footerTrailing: NSLayoutConstraint!
+  private var footerBottom: NSLayoutConstraint!
   private var screenConstraints: [NSLayoutConstraint] = []
-  private var paneConstraints:
+  private var dockConstraints:
     (
       leading: NSLayoutConstraint, top: NSLayoutConstraint,
-      width: NSLayoutConstraint, height: NSLayoutConstraint
+      bottom: NSLayoutConstraint, width: NSLayoutConstraint
     )?
-  private enum AppliedFrame: Equatable {
-    case none
-    case screen
-    case pane(ChatListFrame)
-  }
-  private var appliedFrame: AppliedFrame = .none
+  private var modeApplied: Bool = false
+  private var wasDockedApplied: Bool = false
   private var rawTopClearance: CGFloat = 0
   private var rawBottomClearance: CGFloat = 0
   private var surfaceColor: UIColor = .systemBackground
@@ -217,21 +236,24 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     // below its bar clearance: a Tab root's bar and page read as one, so rows
     // never pass under the title or the bar's buttons.
     listTop = filtersView.topAnchor.constraint(equalTo: topAnchor)
+    collectionTop = collectionView.topAnchor.constraint(equalTo: topAnchor)
     filtersHeight = filtersView.heightAnchor.constraint(equalToConstant: 0)
     footerLeading = footerView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4)
     footerTrailing = footerView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
+    footerBottom = footerView.bottomAnchor.constraint(
+      equalTo: bottomAnchor, constant: -ChatListFooterView.bottomGap)
     NSLayoutConstraint.activate([
       listTop,
+      collectionTop,
       filtersHeight,
       filtersView.leadingAnchor.constraint(equalTo: leadingAnchor),
       filtersView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      collectionView.topAnchor.constraint(equalTo: filtersView.topAnchor),
       collectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
       collectionView.trailingAnchor.constraint(equalTo: trailingAnchor),
       collectionView.bottomAnchor.constraint(equalTo: bottomAnchor),
       footerLeading,
       footerTrailing,
-      footerView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ChatListFooterView.bottomGap),
+      footerBottom,
       footerView.heightAnchor.constraint(equalToConstant: ChatListFooterView.height),
     ])
 
@@ -244,15 +266,16 @@ final class ChatListView: UIView, UICollectionViewDelegate {
 
   private func clearHostConstraints() {
     // Leaving a superview drops only constraints referencing it; self-owned
-    // width/height constraints stay active and would pin the list to its old
-    // size after reparenting.
+    // width constraints stay active and would pin the list to its old width
+    // after reparenting.
     NSLayoutConstraint.deactivate(screenConstraints)
     screenConstraints = []
-    if let p = paneConstraints {
-      NSLayoutConstraint.deactivate([p.leading, p.top, p.width, p.height])
-      paneConstraints = nil
+    if let d = dockConstraints {
+      NSLayoutConstraint.deactivate([d.leading, d.top, d.bottom, d.width])
+      dockConstraints = nil
     }
-    appliedFrame = .none
+    modeApplied = false
+    wasDockedApplied = false
   }
 
   func install(in host: UIView, aboveView: UIView?) {
@@ -279,14 +302,14 @@ final class ChatListView: UIView, UICollectionViewDelegate {
         topAnchor.constraint(equalTo: host.topAnchor),
         bottomAnchor.constraint(equalTo: host.bottomAnchor),
       ]
-      paneConstraints = (
-        leadingAnchor.constraint(equalTo: host.leadingAnchor),
+      dockConstraints = (
+        leadingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.leadingAnchor),
         topAnchor.constraint(equalTo: host.topAnchor),
-        widthAnchor.constraint(equalToConstant: 0),
-        heightAnchor.constraint(equalToConstant: 0)
+        bottomAnchor.constraint(equalTo: host.bottomAnchor),
+        widthAnchor.constraint(equalToConstant: 0)
       )
     }
-    placeFrame()
+    placeDock()
   }
 
   func remove() {
@@ -296,45 +319,122 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     removeFromSuperview()
   }
 
-  private func placeFrame() {
-    let next: AppliedFrame = layoutFrame.map { .pane($0) } ?? .screen
-    guard next != appliedFrame else {
+  func maxAllowedDockWidth(for dock: ChatListDock, in host: UIView) -> CGFloat {
+    let minW = CGFloat(dock.minWidth)
+    let maxW = CGFloat(dock.maxWidth)
+    let hostWidth = host.bounds.width
+    guard hostWidth > 0 else {
+      return maxW
+    }
+    let available = max(
+      0,
+      hostWidth - host.safeAreaInsets.left - host.safeAreaInsets.right
+        - CGFloat(dock.leading) - CGFloat(dock.gap)
+    )
+    return max(minW, min(maxW, available - Self.primaryMinWidth))
+  }
+
+  func clampedDockWidth(_ proposed: CGFloat, for dock: ChatListDock, in host: UIView) -> CGFloat {
+    let minW = CGFloat(dock.minWidth)
+    let ceiling = maxAllowedDockWidth(for: dock, in: host)
+    return round(min(max(proposed, minW), ceiling))
+  }
+
+  /// Updates the docked column width synchronously on every drag frame.
+  @discardableResult
+  func setLiveDockWidth(_ nextWidth: CGFloat) -> CGFloat {
+    guard let dock = layoutDock, let host = superview, let d = dockConstraints else {
+      return liveDockWidth
+    }
+    let clamped = clampedDockWidth(nextWidth, for: dock, in: host)
+    liveDockWidth = clamped
+    if abs(d.width.constant - clamped) > 0.5 {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      d.width.constant = clamped
+      CATransaction.commit()
+    }
+    return clamped
+  }
+
+  /// Re-clamps the docked width after a window resize or rotation; returns the
+  /// clamped width if it changed so the host can mirror it to Web.
+  func clampDockWidthToHostIfNeeded() -> CGFloat? {
+    guard let dock = layoutDock, let host = superview, let d = dockConstraints else {
+      return nil
+    }
+    let clamped = clampedDockWidth(liveDockWidth, for: dock, in: host)
+    guard abs(d.width.constant - clamped) > 0.5 else {
+      return nil
+    }
+    liveDockWidth = clamped
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    d.width.constant = clamped
+    CATransaction.commit()
+    return clamped
+  }
+
+  private func applyDockChrome(_ dock: ChatListDock?) {
+    guard let dock else {
+      clipsToBounds = false
+      layer.cornerRadius = 0
+      layer.borderWidth = 0
+      layer.borderColor = nil
       return
     }
-    appliedFrame = next
+    clipsToBounds = true
+    layer.cornerRadius = CGFloat(max(0, dock.cornerRadius))
+    layer.cornerCurve = .continuous
+    layer.maskedCorners =
+      dock.roundsTrailingCorners
+      ? [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+      : [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+    let bw = CGFloat(max(0, dock.borderWidth))
+    layer.borderWidth = bw
+    if bw > 0, let rawColor = dock.borderColor {
+      layer.borderColor = StreamColor.css(rawColor, fallback: .clear).uiColor.cgColor
+    } else {
+      layer.borderColor = nil
+    }
+  }
+
+  private func placeDock() {
+    guard let host = superview, let d = dockConstraints else {
+      return
+    }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
-    if let frame = layoutFrame, let p = paneConstraints {
-      NSLayoutConstraint.deactivate(screenConstraints)
-      let width = CGFloat(max(0, frame.width))
-      let height = CGFloat(max(0, frame.height))
-      p.leading.constant = CGFloat(frame.left)
-      p.top.constant = CGFloat(frame.top)
-      p.width.constant = width
-      p.height.constant = height
-      NSLayoutConstraint.activate([p.leading, p.top, p.width, p.height])
-      // Apply the rect immediately so synchronous slot reparenting renders on frame 0
-      // without waiting for a deferred Auto Layout pass.
-      self.frame = CGRect(x: CGFloat(frame.left), y: CGFloat(frame.top), width: width, height: height)
-      clipsToBounds = true
-    } else {
-      if let p = paneConstraints {
-        NSLayoutConstraint.deactivate([p.leading, p.top, p.width, p.height])
+    if let dock = layoutDock {
+      if lastSyncedDockWidth == nil || lastSyncedDockWidth != dock.width {
+        liveDockWidth = CGFloat(dock.width)
+        lastSyncedDockWidth = dock.width
       }
-      NSLayoutConstraint.activate(screenConstraints)
-      clipsToBounds = false
+      let width = clampedDockWidth(liveDockWidth, for: dock, in: host)
+      liveDockWidth = width
+      if !modeApplied || !wasDockedApplied {
+        NSLayoutConstraint.deactivate(screenConstraints)
+        NSLayoutConstraint.activate([d.leading, d.top, d.bottom, d.width])
+        modeApplied = true
+        wasDockedApplied = true
+      }
+      d.leading.constant = CGFloat(dock.leading)
+      d.top.constant = dock.isFullBleed ? 0 : (rawTopClearance + CGFloat(dock.topInset))
+      d.bottom.constant = -CGFloat(dock.bottom)
+      d.width.constant = width
+      applyDockChrome(dock)
+    } else {
+      lastSyncedDockWidth = nil
+      if !modeApplied || wasDockedApplied {
+        NSLayoutConstraint.deactivate([d.leading, d.top, d.bottom, d.width])
+        NSLayoutConstraint.activate(screenConstraints)
+        modeApplied = true
+        wasDockedApplied = false
+      }
+      applyDockChrome(nil)
     }
-    superview?.setNeedsLayout()
-  }
-
-  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    // Let touches along the trailing edge of a framed sidebar pass through to
-    // the web SplitterTrack for comfortable finger resizing.
-    if layoutFrame != nil, point.x > bounds.width - 10 {
-      return nil
-    }
-    return super.hitTest(point, with: event)
+    host.setNeedsLayout()
   }
 
   func setBlocked(_ next: Bool) {
@@ -344,13 +444,37 @@ final class ChatListView: UIView, UICollectionViewDelegate {
 
   func setTopClearance(_ top: CGFloat) {
     rawTopClearance = top
+    if let dock = layoutDock, !dock.isFullBleed, let d = dockConstraints {
+      let target = rawTopClearance + CGFloat(dock.topInset)
+      if abs(d.top.constant - target) > 0.5 {
+        d.top.constant = target
+      }
+    }
     applyTopClearance()
+    applyInsets()
   }
 
   private func applyTopClearance() {
-    let effective: CGFloat = layoutFrame == nil ? rawTopClearance : 0
-    if abs(listTop.constant - effective) > 0.5 {
-      listTop.constant = effective
+    let hasFilters = state?.hasFilterBar == true
+    let filterTop: CGFloat
+    let listContentTop: CGFloat
+    if let dock = layoutDock {
+      if dock.isFullBleed {
+        filterTop = rawTopClearance
+        listContentTop = hasFilters ? rawTopClearance : 0
+      } else {
+        filterTop = 0
+        listContentTop = 0
+      }
+    } else {
+      filterTop = rawTopClearance
+      listContentTop = rawTopClearance
+    }
+    if abs(listTop.constant - filterTop) > 0.5 {
+      listTop.constant = filterTop
+    }
+    if abs(collectionTop.constant - listContentTop) > 0.5 {
+      collectionTop.constant = listContentTop
     }
   }
 
@@ -363,24 +487,58 @@ final class ChatListView: UIView, UICollectionViewDelegate {
 
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
-    if layoutFrame == nil {
-      applyInsets()
-    }
+    applyInsets()
   }
 
   private func applyInsets() {
-    let framed = layoutFrame != nil
+    let dock = layoutDock
+    let framed = dock != nil
+    let hasFilters = state?.hasFilterBar == true
     let oldTop = collectionView.contentInset.top
     let barHeight = framed ? ChatListFiltersView.framedHeight : ChatListFiltersView.height
-    let top: CGFloat = (state?.hasFilterBar == true) ? barHeight : 0
-    let bottom: CGFloat =
-      framed
-      ? (state?.footerAction != nil ? ChatListFooterView.reservedBottom : 8)
-      : (max(rawBottomClearance, collectionView.safeAreaInsets.bottom) + 16)
+
+    let top: CGFloat
+    if let dock {
+      if dock.isFullBleed {
+        top = hasFilters ? barHeight : rawTopClearance
+      } else {
+        top = hasFilters ? barHeight : 6
+      }
+    } else {
+      top = hasFilters ? barHeight : 0
+    }
+
+    let safeBottom = max(collectionView.safeAreaInsets.bottom, superview?.safeAreaInsets.bottom ?? 0)
+    let footerGap: CGFloat
+    let bottom: CGFloat
+    if let dock {
+      if dock.isFullBleed {
+        footerGap = max(safeBottom, ChatListFooterView.bottomGap)
+        bottom =
+          state?.footerAction != nil
+          ? (ChatListFooterView.height + footerGap + 12)
+          : max(safeBottom, 8)
+      } else {
+        footerGap = ChatListFooterView.bottomGap
+        bottom = state?.footerAction != nil ? ChatListFooterView.reservedBottom : 8
+      }
+    } else {
+      footerGap = ChatListFooterView.bottomGap
+      bottom = max(rawBottomClearance, safeBottom) + 16
+    }
+
+    if abs(footerBottom.constant - (-footerGap)) > 0.5 {
+      footerBottom.constant = -footerGap
+    }
+
     let inset = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
+    let cornerClear: CGFloat =
+      (dock != nil && dock!.cornerRadius > 10) ? CGFloat(dock!.cornerRadius * 0.5) : 0
+    let indicatorInset = UIEdgeInsets(
+      top: max(top, cornerClear), left: 0, bottom: max(bottom, cornerClear), right: 0)
     let wasAtTop = abs(collectionView.contentOffset.y + oldTop) < 1
     collectionView.contentInset = inset
-    collectionView.verticalScrollIndicatorInsets = inset
+    collectionView.verticalScrollIndicatorInsets = indicatorInset
     if oldTop != top && wasAtTop {
       collectionView.contentOffset = CGPoint(x: 0, y: -top)
     }
@@ -388,7 +546,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
 
   private func updateVisibility() {
     let wasHidden = isHidden
-    isHidden = blocked || !(state?.visible ?? false)
+    isHidden = blocked || !(state?.visible ?? false) || (layoutDock?.visible == false)
     if wasHidden && !isHidden {
       if !filtersView.isHidden {
         filtersView.rebuildGlass()
@@ -410,7 +568,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     let parsed = next.background.map { StreamColor.css($0, fallback: .clear) }
     surfaceColor = parsed.flatMap { $0.a > 0 ? $0.uiColor : nil } ?? .systemBackground
     backgroundColor = surfaceColor
-    placeFrame()
+    placeDock()
     applyTopClearance()
     updateVisibility()
 
@@ -656,7 +814,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     else {
       return
     }
-    if layoutFrame == nil, let row = rows[item] {
+    if layoutDock == nil, let row = rows[item] {
       onOpenSeed?(Self.openSeed(for: row))
     }
     emit(["kind": "open", "id": id])
@@ -731,7 +889,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     }
     // Target `contentView` rather than `cell` so `selectedBackgroundView` never
     // tints the lifted Liquid Glass platter gray.
-    let framed = layoutFrame != nil
+    let framed = layoutDock != nil
     let pillInset: CGFloat = framed ? (state?.frameInset ?? 0) : 8
     let parameters = UIPreviewParameters()
     parameters.backgroundColor = surfaceColor
@@ -1759,7 +1917,7 @@ final class ChatListFiltersView: UIView {
 @MainActor
 final class ChatListFooterView: UIView {
   static let height: CGFloat = 44
-  static let bottomGap: CGFloat = 6
+  static let bottomGap: CGFloat = 12
   /// Clears the floating 44pt capsule, its bottom gap, and 12pt of breathing room.
   static let reservedBottom: CGFloat = height + bottomGap + 12
 
@@ -1834,5 +1992,145 @@ final class ChatListFooterView: UIView {
       created.trailingAnchor.constraint(equalTo: trailingAnchor),
     ])
     button = created
+  }
+}
+
+/// Native split divider sitting on the trailing seam of a docked `ChatListView`.
+/// Owns both the 1pt hairline (Duo / Iris) and the UIKit pan gesture so dragging
+/// resizes the sidebar and adjacent native panes synchronously without a Web
+/// `<VerticalSplitter>` underneath.
+@MainActor
+final class ChatListSplitDividerView: UIView {
+  static let hitWidth: CGFloat = 20
+
+  var onDragBegin: (() -> Void)?
+  var onDragChange: ((CGFloat) -> Void)?
+  var onDragEnd: ((Bool) -> Void)?
+
+  private let hairlineView = UIView()
+  private let gripView = UIView()
+  private var hostConstraints: [NSLayoutConstraint] = []
+  private var centerXConstraint: NSLayoutConstraint?
+  private weak var anchoredList: ChatListView?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .clear
+    isExclusiveTouch = true
+
+    hairlineView.translatesAutoresizingMaskIntoConstraints = false
+    hairlineView.isUserInteractionEnabled = false
+    hairlineView.backgroundColor = .separator
+    addSubview(hairlineView)
+
+    gripView.translatesAutoresizingMaskIntoConstraints = false
+    gripView.isUserInteractionEnabled = false
+    gripView.backgroundColor = .tertiaryLabel
+    gripView.layer.cornerRadius = 2
+    gripView.alpha = 0
+    addSubview(gripView)
+
+    NSLayoutConstraint.activate([
+      hairlineView.centerXAnchor.constraint(equalTo: centerXAnchor),
+      hairlineView.topAnchor.constraint(equalTo: topAnchor),
+      hairlineView.bottomAnchor.constraint(equalTo: bottomAnchor),
+      hairlineView.widthAnchor.constraint(equalToConstant: 1),
+      gripView.centerXAnchor.constraint(equalTo: centerXAnchor),
+      gripView.centerYAnchor.constraint(equalTo: centerYAnchor),
+      gripView.widthAnchor.constraint(equalToConstant: 4),
+      gripView.heightAnchor.constraint(equalToConstant: 32),
+    ])
+
+    let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+    pan.maximumNumberOfTouches = 1
+    addGestureRecognizer(pan)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  var isHairlineHidden: Bool { hairlineView.isHidden }
+
+  func install(in host: UIView, trailingOf list: ChatListView, dock: ChatListDock) {
+    if superview !== host || anchoredList !== list {
+      clearHostConstraints()
+      removeFromSuperview()
+      translatesAutoresizingMaskIntoConstraints = false
+      host.addSubview(self)
+      let centerX = centerXAnchor.constraint(
+        equalTo: list.trailingAnchor, constant: CGFloat(dock.gap) / 2)
+      let constraints = [
+        centerX,
+        topAnchor.constraint(equalTo: list.topAnchor),
+        bottomAnchor.constraint(equalTo: list.bottomAnchor),
+        widthAnchor.constraint(equalToConstant: Self.hitWidth),
+      ]
+      NSLayoutConstraint.activate(constraints)
+      hostConstraints = constraints
+      centerXConstraint = centerX
+      anchoredList = list
+    } else {
+      centerXConstraint?.constant = CGFloat(dock.gap) / 2
+    }
+
+    hairlineView.isHidden = !dock.hairline
+    if let raw = dock.hairlineColor {
+      let parsed = StreamColor.css(raw, fallback: .clear)
+      hairlineView.backgroundColor = parsed.a > 0 ? parsed.uiColor : .separator
+    } else {
+      hairlineView.backgroundColor = .separator
+    }
+
+    if let raw = dock.gripColor {
+      let parsed = StreamColor.css(raw, fallback: .clear)
+      gripView.backgroundColor = parsed.a > 0 ? parsed.uiColor : .tertiaryLabel
+    } else {
+      gripView.backgroundColor = .tertiaryLabel
+    }
+  }
+
+  func remove() {
+    clearHostConstraints()
+    anchoredList = nil
+    setGripVisible(false, animated: false)
+    removeFromSuperview()
+  }
+
+  private func clearHostConstraints() {
+    NSLayoutConstraint.deactivate(hostConstraints)
+    hostConstraints = []
+    centerXConstraint = nil
+  }
+
+  func setGripVisible(_ visible: Bool, animated: Bool) {
+    let target: CGFloat = visible ? 1 : 0
+    guard abs(gripView.alpha - target) > 0.01 else {
+      return
+    }
+    if !animated {
+      gripView.alpha = target
+      return
+    }
+    UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+      self.gripView.alpha = target
+    }
+  }
+
+  @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+    switch pan.state {
+    case .began:
+      setGripVisible(true, animated: true)
+      onDragBegin?()
+    case .changed:
+      let dx = pan.translation(in: superview ?? self).x
+      onDragChange?(dx)
+    case .ended:
+      setGripVisible(false, animated: true)
+      onDragEnd?(false)
+    case .cancelled, .failed:
+      setGripVisible(false, animated: true)
+      onDragEnd?(true)
+    default:
+      break
+    }
   }
 }

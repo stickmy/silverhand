@@ -31,7 +31,7 @@ extension MessageStreamView: NativeSlotSurface {
 }
 
 extension ChatListView: NativeSlotSurface {
-  var fillsSlot: Bool { layoutFrame == nil && listVisible }
+  var fillsSlot: Bool { layoutDock == nil && listVisible }
   var scrollView: UIScrollView { collectionView }
   var drivesTopBar: Bool { false }
 }

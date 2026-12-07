@@ -489,6 +489,36 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   }
 
   private var appliedFrame: AppliedFrame = .none
+  private var leadingDragOrigin: (left: CGFloat, width: CGFloat)?
+  private var leadingDragDelta: CGFloat = 0
+
+  var currentFrameLeft: CGFloat? {
+    guard layoutFrame != nil else { return nil }
+    return paneConstraints?.leading.constant ?? layoutFrame.map { CGFloat($0.left) }
+  }
+
+  /// Captures the current pane leading/width so a native split-divider drag can
+  /// resize this stream synchronously in the same UIKit pass as the sidebar.
+  func beginLeadingEdgeDrag() {
+    guard layoutFrame != nil, let p = paneConstraints else { return }
+    leadingDragOrigin = (p.leading.constant, p.width.constant)
+    leadingDragDelta = 0
+  }
+
+  func applyLeadingEdgeDrag(delta: CGFloat) {
+    guard let origin = leadingDragOrigin, let p = paneConstraints else { return }
+    leadingDragDelta = delta
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    p.leading.constant = origin.left + delta
+    p.width.constant = max(0, origin.width - delta)
+    CATransaction.commit()
+  }
+
+  func endLeadingEdgeDrag() {
+    leadingDragOrigin = nil
+    leadingDragDelta = 0
+  }
 
   private func placeFrame() {
     let next: AppliedFrame = layoutFrame.map { .pane($0) } ?? .screen
@@ -499,12 +529,19 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     defer { CATransaction.commit() }
     if let frame = layoutFrame, let p = paneConstraints {
       NSLayoutConstraint.deactivate(screenConstraints)
-      p.leading.constant = CGFloat(frame.left)
+      if let origin = leadingDragOrigin {
+        p.leading.constant = origin.left + leadingDragDelta
+        p.width.constant = max(0, origin.width - leadingDragDelta)
+      } else {
+        p.leading.constant = CGFloat(frame.left)
+        p.width.constant = CGFloat(max(0, frame.width))
+      }
       p.top.constant = CGFloat(frame.top)
-      p.width.constant = CGFloat(max(0, frame.width))
       p.height.constant = CGFloat(max(0, frame.height))
       NSLayoutConstraint.activate([p.leading, p.top, p.width, p.height])
     } else {
+      leadingDragOrigin = nil
+      leadingDragDelta = 0
       if let p = paneConstraints {
         NSLayoutConstraint.deactivate([p.leading, p.top, p.width, p.height])
       }

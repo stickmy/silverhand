@@ -113,6 +113,12 @@
   mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5lh), transparent);
 }
 
+/* When iOS hosts the wide Chats sidebar natively, the sheet reserves its
+   column width + gap directly without rendering a DOM `<aside>` underneath. */
+[data-section-sheet] {
+  padding-inline-start: var(--native-sidebar-reserved, 0px);
+}
+
 /* Shared surface geometry; theme corner overrides still adapt to the app frame. */
 .nav-rail,
 [data-panel],
