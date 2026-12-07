@@ -34,7 +34,7 @@ import { toast } from "@/lib/toast";
 import { useStreamCovered } from "@/lib/stream-cover-scope";
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { usePaneOverlayMode } from "@/components/layout/pane-overlay-state";
-import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
+import { measurePaneRect, observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import { useCompactLayout } from "@/navigation/layout";
 import { usePageLive, usePageOverlayKey } from "@/navigation/page-stack";
 import { getPlatform } from "@/platform";
@@ -89,7 +89,7 @@ function measureFrame(el: HTMLElement | null): StreamFrame | null {
   if (!el) {
     return null;
   }
-  const rect = el.getBoundingClientRect();
+  const rect = measurePaneRect(el);
   if (rect.width <= 0 || rect.height <= 0) {
     return null;
   }

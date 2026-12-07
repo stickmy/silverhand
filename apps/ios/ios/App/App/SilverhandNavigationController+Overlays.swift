@@ -357,6 +357,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     let composer = composers[state.key] ?? makeComposer()
     composers[state.key] = composer
     if let targetSlot = slotForOverlayKey(state.key) {
+      let reparented = composer.superview !== targetSlot.view
       let bounds = slotContainerBounds(for: selectedTabIndex)
       if targetSlot.view.bounds.width <= 0 && bounds.width > 0 && bounds.height > 0 {
         targetSlot.view.frame = bounds
@@ -369,7 +370,9 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
       composer.setSteppedAside(selectionStepsAside)
       composer.setBlocked(model.blocked)
       composer.apply(state)
-      restackOverlays(in: targetSlot)
+      if isNewComposer || reparented {
+        restackOverlays(in: targetSlot)
+      }
       if isNewComposer, let frame = state.frame,
         isSidePaneGeometry(frameLeft: frame.left, in: targetSlot)
       {
@@ -432,10 +435,14 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
   func applyMessageStreamLayout(_ state: MessageStreamLayoutState) -> Int {
     let isNewStream = messageStreams[state.key] == nil
     let stream = messageStreams[state.key] ?? makeMessageStream(key: state.key)
+    let wasVisible = stream.streamVisible && !stream.isHidden
+    let previousSuperview = stream.superview
     messageStreams[state.key] = stream
 
     if let targetSlot = mountSlotSurface(stream, forKey: state.key) {
-      restackOverlays(in: targetSlot)
+      if isNewStream || previousSuperview !== targetSlot.view || wasVisible != state.visible {
+        restackOverlays(in: targetSlot)
+      }
       if stream.bounds.width <= 0 {
         targetSlot.view.layoutIfNeeded()
       }
@@ -689,6 +696,8 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
   func applyChannelHeader(_ state: ChannelHeaderState) {
     let isNewHeader = channelHeaders[state.key] == nil
     let header = channelHeaders[state.key] ?? makeChannelHeader(key: state.key)
+    let wasVisible = (header.state?.visible ?? false) && !header.isHidden
+    let previousSuperview = header.superview
     channelHeaders[state.key] = header
 
     if let targetSlot = slotForOverlayKey(state.key) {
@@ -699,7 +708,6 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
       let anchorView =
         targetSlot.webSnapshotView ?? (contentHostSlot === targetSlot ? activeContentView : nil)
       header.install(in: targetSlot.view, aboveView: anchorView)
-      restackOverlays(in: targetSlot)
     }
 
     header.setBlocked(model.blocked)
@@ -707,7 +715,9 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     if let targetSlot = ownerSlot(forOverlayView: header, key: state.key) {
       syncMessageStreamHeaderClearances(in: targetSlot)
       syncPaneDividers(in: targetSlot)
-      restackOverlays(in: targetSlot)
+      if isNewHeader || previousSuperview !== targetSlot.view || wasVisible != state.visible {
+        restackOverlays(in: targetSlot)
+      }
       if isNewHeader, state.visible, header.isSidePaneHeader,
         hasVisiblePrimaryChannelHeader(in: targetSlot, excluding: state.key)
       {

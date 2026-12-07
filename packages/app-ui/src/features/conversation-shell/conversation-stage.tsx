@@ -20,6 +20,7 @@ import { PANE_BG } from "@/components/layout/pane-chrome";
 import { PaneOverlayModeProvider } from "@/components/layout/pane-overlay-state";
 import { PaneMovableProvider, type PaneMovable } from "@/components/layout/side-panel-header";
 import { SplitterTrack } from "@/components/layout/splitter-track";
+import { measurePaneRect } from "@/hooks/observe-pane-geometry";
 import { useResizableWidth } from "@/hooks/use-resizable-width";
 import { ConversationViewSkeleton } from "@/features/conversation-shell/components/conversation-view-skeleton";
 import { cn } from "@/lib/cn";
@@ -79,6 +80,7 @@ export function ConversationStage({
   }>({ storageKey, panes: new Map() });
   const [exitingPanes, setExitingPanes] = useState<ExitingPaneEntry[]>([]);
   const [enteringKeys, setEnteringKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const enterTimersRef = useRef<Map<string, number>>(new Map());
   const exitTimersRef = useRef<Map<string, number>>(new Map());
   const exitSeqRef = useRef(0);
 
@@ -95,6 +97,10 @@ export function ConversationStage({
     const sameStage = prev.storageKey === storageKey;
 
     if (!animateSidePanes || !sameStage) {
+      for (const timer of enterTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      enterTimersRef.current.clear();
       for (const timer of exitTimersRef.current.values()) {
         window.clearTimeout(timer);
       }
@@ -104,8 +110,32 @@ export function ConversationStage({
     } else {
       const added = keys.filter((k) => !prev.panes.has(k));
       if (added.length > 0) {
-        setEnteringKeys(new Set(added));
+        setEnteringKeys((current) => {
+          const next = new Set(current);
+          for (const key of added) {
+            next.add(key);
+          }
+          return next;
+        });
         setExitingPanes((list) => list.filter((item) => !added.includes(item.key)));
+        for (const key of added) {
+          const prior = enterTimersRef.current.get(key);
+          if (prior !== undefined) {
+            window.clearTimeout(prior);
+          }
+          const timer = window.setTimeout(() => {
+            enterTimersRef.current.delete(key);
+            setEnteringKeys((current) => {
+              if (!current.has(key)) {
+                return current;
+              }
+              const next = new Set(current);
+              next.delete(key);
+              return next;
+            });
+          }, WIDE_PANE_EXIT_MS);
+          enterTimersRef.current.set(key, timer);
+        }
       }
       const removed: ExitingPaneEntry[] = [];
       for (const [key, entry] of prev.panes) {
@@ -141,7 +171,7 @@ export function ConversationStage({
       const slotEl = rowRef.current?.querySelector<HTMLElement>(
         `[data-pane-slot="${CSS.escape(key)}"] [data-pane-clip="side"]`,
       );
-      const rect = slotEl?.getBoundingClientRect();
+      const rect = slotEl ? measurePaneRect(slotEl) : undefined;
       nextMap.set(key, {
         pane,
         width: rect?.width ?? PANE_WIDTH.defaultWidth,
@@ -152,12 +182,17 @@ export function ConversationStage({
   }, [animateSidePanes, storageKey, keys, content.panes]);
 
   useEffect(() => {
-    const timers = exitTimersRef.current;
+    const enterTimers = enterTimersRef.current;
+    const exitTimers = exitTimersRef.current;
     return () => {
-      for (const timer of timers.values()) {
+      for (const timer of enterTimers.values()) {
         window.clearTimeout(timer);
       }
-      timers.clear();
+      enterTimers.clear();
+      for (const timer of exitTimers.values()) {
+        window.clearTimeout(timer);
+      }
+      exitTimers.clear();
     };
   }, []);
 
@@ -442,7 +477,7 @@ function PaneSlot({
         gap: "var(--pane-gap)",
         transform: transform ? `translate3d(${transform.x}px, 0, 0)` : undefined,
         transition: sortable.transition,
-        zIndex: isDragging ? 1 : undefined,
+        zIndex: isDragging ? 2 : nativeWideShell ? 1 : undefined,
       }}
     >
       <SplitterTrack onPointerDown={beginResize} active={resizing} />

@@ -221,6 +221,8 @@ final class ChannelHeaderView: UIView {
   private var dragBaseWidth: CGFloat?
   private var trailingDragBaseWidth: CGFloat?
   private var lastHostBoundsWidth: CGFloat = 0
+  private var frameAnimator: UIViewPropertyAnimator?
+  private var frameAnimationGeneration: Int = 0
 
   private let edgeWashLayer = CAGradientLayer()
   private var washBaseColor: UIColor = .systemBackground
@@ -708,10 +710,18 @@ final class ChannelHeaderView: UIView {
   }
 
   func remove() {
+    cancelFrameAnimation()
     dismissMemberPicker(animated: false)
     clearHostConstraints()
     removeFromSuperview()
     state = nil
+  }
+
+  private func cancelFrameAnimation() {
+    guard let running = frameAnimator else { return }
+    frameAnimationGeneration += 1
+    frameAnimator = nil
+    running.stopAnimation(true)
   }
 
   private func clearHostConstraints() {
@@ -724,6 +734,7 @@ final class ChannelHeaderView: UIView {
   }
 
   func beginLeadingEdgeDrag() {
+    cancelFrameAnimation()
     dragBaseLeft = leadingConstraint?.constant
     dragBaseWidth = widthConstraint?.constant
   }
@@ -745,6 +756,7 @@ final class ChannelHeaderView: UIView {
   }
 
   func beginTrailingEdgeDrag() {
+    cancelFrameAnimation()
     trailingDragBaseWidth = widthConstraint?.constant
   }
 
@@ -806,8 +818,9 @@ final class ChannelHeaderView: UIView {
   // MARK: - Apply State
 
   func apply(_ next: ChannelHeaderState) {
-    let previousFrame = state?.frame
-    let wasVisible = (state?.visible ?? false) && !isHidden
+    let previous = state
+    let previousFrame = previous?.frame
+    let wasVisible = (previous?.visible ?? false) && !isHidden
     state = next
     if !isDraggingSplit {
       applyFrame(
@@ -816,6 +829,8 @@ final class ChannelHeaderView: UIView {
         animateHorizontalChange: wasVisible && next.visible
       )
     }
+
+    let paletteChanged = previous?.palette != next.palette
 
     let p = next.palette
     let bg = color(p.background, fallback: .systemBackground)
@@ -911,15 +926,20 @@ final class ChannelHeaderView: UIView {
       statusPill.isHidden = true
     }
 
-    // Member strip
-    applyMembers(
-      next.members ?? [],
-      overflowCount: next.memberOverflowCount ?? 0,
-      overflowLabel: next.memberOverflowLabel,
-      ringColor: bg,
-      badgeFill: badgeFill,
-      textColor: secondary
-    )
+    // Member strip (skip subview teardown/rebuild on geometry-only syncs)
+    if previous == nil || paletteChanged || previous?.members != next.members
+      || previous?.memberOverflowCount != next.memberOverflowCount
+      || previous?.memberOverflowLabel != next.memberOverflowLabel
+    {
+      applyMembers(
+        next.members ?? [],
+        overflowCount: next.memberOverflowCount ?? 0,
+        overflowLabel: next.memberOverflowLabel,
+        ringColor: bg,
+        badgeFill: badgeFill,
+        textColor: secondary
+      )
+    }
 
     // Add member button (lives inside memberCapsule on wide splits)
     hasAddMember = next.addMemberLabel != nil
@@ -953,26 +973,32 @@ final class ChannelHeaderView: UIView {
 
     // Trailing actions capsule
     actionsCapsule.isHidden = next.actions.isEmpty
-    applyActions(
-      next.actions,
-      tint: primary.withAlphaComponent(0.82),
-      selectedTint: primary,
-      selectedFill: glassActiveFill,
-      dotColor: unread
-    )
+    if previous == nil || paletteChanged || previous?.actions != next.actions {
+      applyActions(
+        next.actions,
+        tint: primary.withAlphaComponent(0.82),
+        selectedTint: primary,
+        selectedFill: glassActiveFill,
+        dotColor: unread
+      )
+    }
 
     // Unified Liquid Glass View Tab Platter
     let tabs = next.tabs ?? []
     if !tabs.isEmpty {
       tabStripContainer.isHidden = false
-      applyTabs(
-        tabs,
-        addTabs: next.addTabs,
-        primary: primary,
-        secondary: secondary,
-        selectedFill: glassActiveFill,
-        unread: unread
-      )
+      if previous == nil || paletteChanged || previous?.tabs != next.tabs
+        || previous?.addTabs != next.addTabs
+      {
+        applyTabs(
+          tabs,
+          addTabs: next.addTabs,
+          primary: primary,
+          secondary: secondary,
+          selectedFill: glassActiveFill,
+          unread: unread
+        )
+      }
     } else {
       tabStripContainer.isHidden = true
     }
@@ -1083,15 +1109,25 @@ final class ChannelHeaderView: UIView {
       abs(frame.height - oldFrame.height) < 1,
       abs(frame.width - oldFrame.width) >= 24 || abs(frame.left - oldFrame.left) >= 24
     {
+      cancelFrameAnimation()
+      frameAnimationGeneration += 1
+      let generation = frameAnimationGeneration
       host?.layoutIfNeeded()
       let animator = WideSplitMotion.makeAnimator { [weak self, weak host] in
-        guard let self, !self.isDraggingSplit else { return }
+        guard let self, self.frameAnimationGeneration == generation, !self.isDraggingSplit else {
+          return
+        }
         self.leadingConstraint?.constant = CGFloat(frame.left)
         self.topConstraint?.constant = CGFloat(frame.top)
         self.widthConstraint?.constant = max(0, CGFloat(frame.width))
         self.heightConstraint?.constant = targetHeight
         host?.layoutIfNeeded()
       }
+      animator.addCompletion { [weak self] _ in
+        guard let self, self.frameAnimationGeneration == generation else { return }
+        self.frameAnimator = nil
+      }
+      frameAnimator = animator
       animator.startAnimation()
       return
     }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { observePaneGeometry } from "./observe-pane-geometry";
+import { observePaneGeometry, parseTranslateX } from "./observe-pane-geometry";
 
 interface FakeMutationEntry {
   target: Element;
@@ -47,6 +47,26 @@ class FakeMutationObserver {
     this.callback([], this as unknown as MutationObserver);
   }
 }
+
+describe("parseTranslateX", () => {
+  it("returns 0 for empty, none, or unrecognized values", () => {
+    expect(parseTranslateX("")).toBe(0);
+    expect(parseTranslateX("none")).toBe(0);
+    expect(parseTranslateX("rotate(10deg)")).toBe(0);
+  });
+
+  it("extracts horizontal translation from 2D matrix()", () => {
+    expect(parseTranslateX("matrix(1, 0, 0, 1, 400, 0)")).toBe(400);
+    expect(parseTranslateX("matrix(1, 0, 0, 1, -240.5, 12)")).toBe(-240.5);
+  });
+
+  it("extracts horizontal translation from 3D matrix3d()", () => {
+    expect(parseTranslateX("matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 320, 0, 0, 1)")).toBe(320);
+    expect(parseTranslateX("matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -180.25, 0, 0, 1)")).toBe(
+      -180.25,
+    );
+  });
+});
 
 describe("observePaneGeometry", () => {
   const originalResizeObserver = globalThis.ResizeObserver;
@@ -143,19 +163,27 @@ describe("observePaneGeometry", () => {
     flushRaf();
     expect(measure).toHaveBeenCalledTimes(3);
 
+    // End of CSS entrance keyframe animation also re-measures final settled column
+    for (const fn of rowListeners.get("animationend") ?? []) {
+      fn({} as TransitionEvent);
+    }
+    flushRaf();
+    expect(measure).toHaveBeenCalledTimes(4);
+
     // Adding a new pane slot re-binds observers and re-measures
     const slotC = { id: "slotC" } as unknown as HTMLElement;
     (paneRow as unknown as { children: HTMLElement[] }).children = [slotA, slotB, slotC];
     rowObserver!.trigger();
     flushRaf();
     expect(slotObserver?.entries.map((e) => e.target)).toEqual([slotA, slotB, slotC]);
-    expect(measure).toHaveBeenCalledTimes(4);
+    expect(measure).toHaveBeenCalledTimes(5);
 
     stop();
     expect(FakeResizeObserver.instances[0]?.disconnected).toBe(true);
     expect(slotObserver?.disconnected).toBe(true);
     expect(rowObserver?.disconnected).toBe(true);
     expect(rowListeners.get("transitionend")?.size ?? 0).toBe(0);
+    expect(rowListeners.get("animationend")?.size ?? 0).toBe(0);
     expect(windowListeners.get("resize")?.size ?? 0).toBe(0);
   });
 });

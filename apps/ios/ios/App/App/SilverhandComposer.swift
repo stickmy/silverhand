@@ -308,6 +308,8 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private var trailingDragDelta: CGFloat = 0
   private var lastAppliedFrame: ComposerFrame?
   private var lastHostBoundsWidth: CGFloat = 0
+  private var sideFrameAnimator: UIViewPropertyAnimator?
+  private var sideFrameAnimationGeneration: Int = 0
 
   var isDraggingSplit: Bool {
     leadingDragOrigin != nil || trailingDragOrigin != nil
@@ -321,9 +323,17 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     state?.frame?.width
   }
 
+  private func cancelSideFrameAnimation() {
+    guard let running = sideFrameAnimator else { return }
+    sideFrameAnimationGeneration += 1
+    sideFrameAnimator = nil
+    running.stopAnimation(true)
+  }
+
   /// Captures the current pane frame so a native split-divider drag or sidebar
   /// spring toggle can shift this composer synchronously in UIKit.
   func beginLeadingEdgeDrag() {
+    cancelSideFrameAnimation()
     guard let frame = state?.frame, paneSides != nil else { return }
     leadingDragOrigin = (frame.left, frame.width)
     leadingDragDelta = 0
@@ -342,6 +352,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   }
 
   func beginTrailingEdgeDrag() {
+    cancelSideFrameAnimation()
     guard let frame = state?.frame, paneSides != nil else { return }
     trailingDragOrigin = (frame.left, frame.width)
     trailingDragDelta = 0
@@ -441,12 +452,21 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         WideSplitMotion.animationsAllowed,
         abs(frame.width - oldFrame.width) >= 24 || abs(frame.left - oldFrame.left) >= 24
       {
+        cancelSideFrameAnimation()
+        sideFrameAnimationGeneration += 1
+        let generation = sideFrameAnimationGeneration
         host.layoutIfNeeded()
         let animator = WideSplitMotion.makeAnimator { [weak self, weak host] in
-          guard let self, !self.isDraggingSplit else { return }
+          guard let self, self.sideFrameAnimationGeneration == generation, !self.isDraggingSplit
+          else { return }
           applyTarget()
           host?.layoutIfNeeded()
         }
+        animator.addCompletion { [weak self] _ in
+          guard let self, self.sideFrameAnimationGeneration == generation else { return }
+          self.sideFrameAnimator = nil
+        }
+        sideFrameAnimator = animator
         animator.startAnimation()
         return
       }

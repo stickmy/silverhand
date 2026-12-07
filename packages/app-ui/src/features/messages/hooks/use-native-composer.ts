@@ -17,7 +17,7 @@ import {
 } from "@/icons";
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { usePaneOverlayMode } from "@/components/layout/pane-overlay-state";
-import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
+import { measurePaneRect, observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import { useCompactLayout } from "@/navigation/layout";
 import { usePageLive, usePageOverlayKey } from "@/navigation/page-stack";
 import { getOptionalPlatform } from "@/platform";
@@ -75,7 +75,7 @@ function usePaneFrame(
       return;
     }
     const measure = () => {
-      const rect = pane.getBoundingClientRect();
+      const rect = measurePaneRect(pane);
       const left = Math.round(rect.left);
       const width = Math.round(rect.width);
       const bottom = Math.max(0, Math.round(window.innerHeight - rect.bottom));

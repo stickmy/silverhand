@@ -11,7 +11,7 @@ import type {
   ChannelHeaderTitleMenuItem,
 } from "@silverhand/client";
 import { usePaneOverlayMode } from "@/components/layout/pane-overlay-state";
-import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
+import { measurePaneRect, observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import { usePageOverlayKey } from "@/navigation/page-instance";
 import { usePageLive } from "@/navigation/page-stack";
 import { getPlatform } from "@/platform";
@@ -146,7 +146,7 @@ export function NativeChannelHeader(props: NativeChannelHeaderProps): JSX.Elemen
       return undefined;
     }
     const measure = () => {
-      const rect = el.getBoundingClientRect();
+      const rect = measurePaneRect(el);
       if (rect.width <= 0 || rect.height <= 0) {
         setFrame(null);
         return;

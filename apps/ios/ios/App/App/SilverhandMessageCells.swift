@@ -17,6 +17,7 @@ final class MessageRowCell: UICollectionViewCell {
   private var optionsCard: OptionsCardView?
 
   private var boundLayout: RowLayout?
+  private var boundRow: MessageRowLayout?
   private var boundMessageId = ""
   private var boundAuthorHandle = ""
   private var boundAuthorKind = ""
@@ -71,6 +72,11 @@ final class MessageRowCell: UICollectionViewCell {
     attrs  // Heights are exact; never self-size.
   }
 
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    applyHorizontalWidthDelta()
+  }
+
   func configure(
     layout: RowLayout,
     row m: MessageRowLayout,
@@ -91,8 +97,12 @@ final class MessageRowCell: UICollectionViewCell {
     applySelection(active: selectionActive, selected: selected, theme: theme)
     contentView.alpha = msg.state == "pending" ? 0.65 : 1
 
-    guard layout !== boundLayout else { return }
+    guard layout !== boundLayout else {
+      applyHorizontalWidthDelta()
+      return
+    }
     boundLayout = layout
+    boundRow = m
 
     if let dot = m.selectionDot {
       selectionDot.frame = dot
@@ -200,6 +210,35 @@ final class MessageRowCell: UICollectionViewCell {
       contentView.addSubview(view)
       extraViews.append(view)
     }
+    applyHorizontalWidthDelta()
+  }
+
+  /// Keeps right-aligned own-message bubbles and attachments anchored to the
+  /// trailing edge while the cell's width animates or is split-dragged, before
+  /// the background layout pass commits reflowed text at the resting width.
+  private func applyHorizontalWidthDelta() {
+    guard let layout = boundLayout, let m = boundRow, m.message.isOwn, bounds.width > 0 else {
+      return
+    }
+    let rawDelta = bounds.width - layout.width
+    let minOriginX = min(
+      m.bubbleFrame?.minX ?? .greatestFiniteMagnitude,
+      m.extras.map(\.frame.minX).min() ?? .greatestFiniteMagnitude
+    )
+    let dx = minOriginX < .greatestFiniteMagnitude ? max(14 - minOriginX, rawDelta) : rawDelta
+    if let bubble = m.bubbleFrame {
+      bubbleView.frame = bubble.offsetBy(dx: dx, dy: 0)
+    }
+    if !bodyView.isHidden {
+      let extent = BodyView.extent(of: m.body)
+      bodyView.frame = CGRect(
+        origin: CGPoint(x: m.bodyOrigin.x + dx, y: m.bodyOrigin.y),
+        size: extent
+      )
+    }
+    for (view, extra) in zip(extraViews, m.extras) {
+      view.frame = extra.frame.offsetBy(dx: dx, dy: 0)
+    }
   }
 
   func focusOptionsOtherField() {
@@ -255,6 +294,7 @@ final class DividerRowCell: UICollectionViewCell {
   static let reuseId = "DividerRowCell"
 
   private let canvas = StreamCanvasView()
+  private var boundLayout: RowLayout?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -264,6 +304,11 @@ final class DividerRowCell: UICollectionViewCell {
 
   required init?(coder: NSCoder) { nil }
 
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    applyHorizontalAlignment()
+  }
+
   override func preferredLayoutAttributesFitting(_ attrs: UICollectionViewLayoutAttributes)
     -> UICollectionViewLayoutAttributes
   {
@@ -271,12 +316,19 @@ final class DividerRowCell: UICollectionViewCell {
   }
 
   func configure(layout: RowLayout, divider: DividerLayout) {
-    canvas.frame = CGRect(x: 0, y: 0, width: layout.width, height: layout.height)
+    boundLayout = layout
     canvas.items = [
       .fill(divider.leftLine, divider.lineColor, 0),
       .fill(divider.rightLine, divider.lineColor, 0),
       .text(divider.label, divider.labelFrame.origin),
     ]
+    applyHorizontalAlignment()
+  }
+
+  private func applyHorizontalAlignment() {
+    guard let layout = boundLayout else { return }
+    let dx = bounds.width > 0 ? (bounds.width - layout.width) / 2 : 0
+    canvas.frame = CGRect(x: dx, y: 0, width: layout.width, height: layout.height)
   }
 }
 

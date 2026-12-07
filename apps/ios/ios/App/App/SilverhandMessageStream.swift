@@ -495,6 +495,8 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   private var appliedFrame: AppliedFrame = .none
   private var lastHostBoundsWidth: CGFloat = 0
   private var deferLayoutCommit = false
+  private var frameAnimator: UIViewPropertyAnimator?
+  private var frameAnimationGeneration: Int = 0
   private var leadingDragOrigin: (left: CGFloat, width: CGFloat)?
   private var leadingDragDelta: CGFloat = 0
   private var trailingDragOriginWidth: CGFloat?
@@ -521,15 +523,54 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
       let width = collectionView.bounds.width
       if width > 0 && abs(width - lastLayoutWidth) > 0.5 {
         lastLayoutWidth = width
-        scheduleCommit()
+        if let ctx = currentContext() {
+          let hasReadyPriority = priorityRowIds().contains { id in
+            guard let ready = validLayout(id, key: ctx.key) else { return false }
+            return ready !== displayedLayouts[id]
+          }
+          if hasReadyPriority {
+            commit(context: ctx)
+            scheduleCommit()
+          } else {
+            startCommit()
+          }
+        } else {
+          scheduleCommit()
+        }
       }
       maintainBottomPin()
     }
   }
 
+  /// Flushes visible cell subview frames inside an active UIKit animation block
+  /// so right-aligned bubbles and centered dividers interpolate in lockstep.
+  func layoutVisibleCellsForAnimation() {
+    collectionView.layoutIfNeeded()
+    for cell in collectionView.visibleCells {
+      cell.layoutIfNeeded()
+    }
+  }
+
+  /// Pre-computes CoreText layouts for visible rows at the target width off the
+  /// main thread while a split animation runs so completion commits immediately.
+  func prelayoutVisibleRowsIfNeeded() {
+    let width = collectionView.bounds.width
+    guard width > 0, abs(width - lastLayoutWidth) > 0.5 else { return }
+    startCommit()
+  }
+
+  private func cancelFrameAnimation() {
+    guard let running = frameAnimator else { return }
+    frameAnimationGeneration += 1
+    frameAnimator = nil
+    running.stopAnimation(true)
+    setDeferLayoutCommit(false)
+  }
+
   /// Captures the current pane leading/width so a native split-divider drag or
   /// sidebar spring toggle can resize this stream synchronously in UIKit.
   func beginLeadingEdgeDrag() {
+    cancelFrameAnimation()
     guard layoutFrame != nil, let p = paneConstraints else { return }
     leadingDragOrigin = (p.leading.constant, p.width.constant)
     leadingDragDelta = 0
@@ -560,6 +601,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   }
 
   func beginTrailingEdgeDrag() {
+    cancelFrameAnimation()
     guard layoutFrame != nil, let p = paneConstraints else { return }
     trailingDragOriginWidth = p.width.constant
     trailingDragDelta = 0
@@ -639,20 +681,30 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
         abs(frame.height - oldFrame.height) < 1,
         abs(frame.width - oldFrame.width) >= 24 || abs(frame.left - oldFrame.left) >= 24
       {
+        cancelFrameAnimation()
+        frameAnimationGeneration += 1
+        let generation = frameAnimationGeneration
         host?.layoutIfNeeded()
         setDeferLayoutCommit(true)
         let animator = WideSplitMotion.makeAnimator { [weak self, weak host] in
-          guard let self, let p = self.paneConstraints, !self.isDraggingSplit else { return }
+          guard let self, self.frameAnimationGeneration == generation,
+            let p = self.paneConstraints, !self.isDraggingSplit
+          else { return }
           p.leading.constant = CGFloat(frame.left)
           p.width.constant = CGFloat(max(0, frame.width))
           p.top.constant = CGFloat(frame.top)
           p.height.constant = CGFloat(max(0, frame.height))
           host?.layoutIfNeeded()
+          self.layoutVisibleCellsForAnimation()
         }
         animator.addCompletion { [weak self] _ in
-          self?.setDeferLayoutCommit(false)
+          guard let self, self.frameAnimationGeneration == generation else { return }
+          self.frameAnimator = nil
+          self.setDeferLayoutCommit(false)
         }
+        frameAnimator = animator
         animator.startAnimation()
+        prelayoutVisibleRowsIfNeeded()
         return
       }
 
@@ -888,7 +940,9 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
       request(for: id)
     }
     guard !requests.isEmpty else {
-      commit(context: ctx)
+      if !deferLayoutCommit {
+        commit(context: ctx)
+      }
       return
     }
 
@@ -909,10 +963,12 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
             self.layouts[id] = (ctx.key, layout)
           }
         }
-        if current && plan.commitEarly {
+        if current && plan.commitEarly && !self.deferLayoutCommit {
           self.commit(context: ctx)
         }
-        self.startCommit()
+        if !self.deferLayoutCommit {
+          self.startCommit()
+        }
       }
     }
   }

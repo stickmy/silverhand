@@ -355,6 +355,9 @@ final class SplitDividerCoordinator {
         header.applyLeadingEdgeDrag(delta: delta)
       }
       host?.layoutIfNeeded()
+      for stream in capturedStreams {
+        stream.layoutVisibleCellsForAnimation()
+      }
     }
 
     animator.addCompletion { [weak self] _ in
@@ -385,6 +388,9 @@ final class SplitDividerCoordinator {
       headers: capturedHeaders
     )
     animator.startAnimation()
+    for stream in capturedStreams {
+      stream.prelayoutVisibleRowsIfNeeded()
+    }
     return true
   }
 

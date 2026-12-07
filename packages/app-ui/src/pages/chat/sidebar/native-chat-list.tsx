@@ -693,10 +693,18 @@ function useChatListSurface(input: {
     if (!hasDock) {
       prevDockVisibleRef.current = null;
       root.removeAttribute("data-native-sidebar-animating");
+      root.style.removeProperty("--native-sidebar-slide-from");
       root.style.removeProperty("--native-sidebar-reserved");
       return undefined;
     }
     if (prevDockVisibleRef.current !== null && prevDockVisibleRef.current !== dockVisible) {
+      const shift = dockWidth + dockGap;
+      const slideFrom = dockVisible ? -shift : shift;
+      root.style.setProperty("--native-sidebar-slide-from", `${slideFrom}px`);
+      // Reset the attribute across a style flush if toggled mid-flight so the
+      // GPU slide keyframe restarts cleanly from the new direction.
+      root.removeAttribute("data-native-sidebar-animating");
+      void root.offsetWidth;
       root.setAttribute("data-native-sidebar-animating", "");
       if (sidebarAnimTimerRef.current !== null) {
         window.clearTimeout(sidebarAnimTimerRef.current);
@@ -704,6 +712,7 @@ function useChatListSurface(input: {
       sidebarAnimTimerRef.current = window.setTimeout(() => {
         sidebarAnimTimerRef.current = null;
         root.removeAttribute("data-native-sidebar-animating");
+        root.style.removeProperty("--native-sidebar-slide-from");
       }, 340);
     }
     prevDockVisibleRef.current = dockVisible;
@@ -720,6 +729,7 @@ function useChatListSurface(input: {
       }
       if (typeof document !== "undefined") {
         document.documentElement.style.removeProperty("--native-sidebar-reserved");
+        document.documentElement.style.removeProperty("--native-sidebar-slide-from");
         document.documentElement.removeAttribute("data-native-sidebar-dragging");
         document.documentElement.removeAttribute("data-native-sidebar-animating");
       }
