@@ -44,6 +44,14 @@
   padding-top: var(--native-bar-bottom, 0px);
   padding-bottom: max(0px, env(safe-area-inset-bottom, 0px) - 12px);
 }
+/* Native Liquid Glass pane headers already include their own 10pt top inset;
+   drop the panel's top clearance so floating (`absolute`) and in-flow
+   (`nativeFloating={false}`) headers share the exact same top baseline. */
+:root[data-vertical-bar][data-layout="regular"]
+  [data-section-sheet]
+  [data-panel]:not([data-panel] [data-panel]):has([data-native-channel-header]) {
+  padding-top: 0;
+}
 /* The filter row takes the chat header's 48px band (both panes start at the
    bar bottom above), so its chips and the conversation title share one centre
    line across the panes. */
