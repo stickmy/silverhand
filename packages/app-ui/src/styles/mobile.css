@@ -829,15 +829,10 @@
   height: 0;
 }
 
-/* The native composer (iOS) floats over the page. The message scroller ends
-   in room for it at the height its text gives it; the controls that float
+/* The native composer (iOS) floats over the page. The controls that float
    above it (activity, attachments) sit on its drawn top, above any picker
    native lists there. Native reports them per composer; the page sets them on
    the composer's pane, measured from the pane's bottom. */
-[data-native-composer-room] {
-  flex-shrink: 0;
-  height: var(--native-composer-reserve, 0px);
-}
 [data-native-composer] {
   position: relative;
   height: 0;

@@ -24,6 +24,7 @@ import { measurePaneRect } from "@/hooks/observe-pane-geometry";
 import { useResizableWidth } from "@/hooks/use-resizable-width";
 import { ConversationViewSkeleton } from "@/features/conversation-shell/components/conversation-view-skeleton";
 import { cn } from "@/lib/cn";
+import { registerNativePaneWidthPin } from "@/lib/native-split-bridge";
 import { getOptionalPlatform } from "@/platform";
 import { AttachedPane } from "./attached-pane";
 import type { ConversationContent } from "./conversation-content";
@@ -31,22 +32,6 @@ import { PrimaryPaneContent } from "./primary-pane-content";
 import { restrictToAttachedPanes, usePaneSortSensors } from "./pane-sort";
 
 const WIDE_PANE_EXIT_MS = 320;
-
-interface NativePaneWindow extends Window {
-  __silverhandSetNativePaneWidth?: (key: string, widthPx: number, done: boolean) => void;
-}
-
-const nativePaneWidthPins = new Map<string, (width: number, done?: boolean) => void>();
-
-function installNativePaneWidthBridge(): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  const win = window as NativePaneWindow;
-  win.__silverhandSetNativePaneWidth = (key, widthPx, done) => {
-    nativePaneWidthPins.get(key)?.(widthPx, done);
-  };
-}
 
 interface ExitingPaneEntry {
   id: string;
@@ -83,14 +68,6 @@ export function ConversationStage({
   const enterTimersRef = useRef<Map<string, number>>(new Map());
   const exitTimersRef = useRef<Map<string, number>>(new Map());
   const exitSeqRef = useRef(0);
-
-  useEffect(() => {
-    if (!nativeWideShell) {
-      return undefined;
-    }
-    installNativePaneWidthBridge();
-    return undefined;
-  }, [nativeWideShell]);
 
   useLayoutEffect(() => {
     const prev = previousSnapshotRef.current;
@@ -445,12 +422,7 @@ function PaneSlot({
     if (!nativeWideShell) {
       return undefined;
     }
-    nativePaneWidthPins.set(key, pin);
-    return () => {
-      if (nativePaneWidthPins.get(key) === pin) {
-        nativePaneWidthPins.delete(key);
-      }
-    };
+    return registerNativePaneWidthPin(key, pin);
   }, [nativeWideShell, key, pin]);
 
   const grip = useMemo<PaneMovable>(

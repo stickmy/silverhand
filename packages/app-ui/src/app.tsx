@@ -201,10 +201,10 @@ export function App({
  * matches the titlebar's trailing spacer so the toast's edge lines up with the
  * chrome above it.
  *
- * `mobileOffset` is spelled out because the main window has no `minWidth`:
- * under 600px sonner swaps to its mobile insets (default 16px all round) and
- * would land back on the titlebar. All four keys are set in both objects —
- * sonner only writes the keys it is given, and its mobile rules compute
+ * `mobileOffset` is spelled out in case a web viewport drops under 600px:
+ * sonner swaps to its mobile insets (default 16px all round) and would land
+ * back on the titlebar. All four keys are set in both objects — sonner only
+ * writes the keys it is given, and its mobile rules compute
  * `width: calc(100% - var(--mobile-offset-left) * 2)`, which breaks on an
  * unset var.
  */
@@ -365,12 +365,6 @@ function RegisteredAppShell({
                       : null
                   }
                   saved={{ active: savedActive, onSelect: nav.toChatSaved }}
-                  onOpenSearch={nativeTitlebar ? () => requestOpenSearch() : undefined}
-                  sidebarToggle={
-                    nativeTitlebar && sidebarToggle
-                      ? { shown: workspaceSidebarVisible, onToggle: toggleWorkspaceSidebar }
-                      : null
-                  }
                   onHoverSection={sidebarPeek.hover}
                   onHoverEnd={sidebarPeek.leave}
                   peeking={sidebarPeek.section !== null}
@@ -470,13 +464,15 @@ function RegisteredAppShell({
            * lib/toast-icons authority; only sonner's typed levels have map slots
            * here — neutral `toast()` calls pass their own icon from the same
            * table. */}
-          <Toaster
-            position="top-right"
-            theme={toasterTheme}
-            icons={toasterTypedIcons}
-            offset={TOAST_OFFSET}
-            mobileOffset={TOAST_MOBILE_OFFSET}
-          />
+          {!platform.toast ? (
+            <Toaster
+              position="top-right"
+              theme={toasterTheme}
+              icons={toasterTypedIcons}
+              offset={TOAST_OFFSET}
+              mobileOffset={TOAST_MOBILE_OFFSET}
+            />
+          ) : null}
 
           <AppStatusBanner />
 

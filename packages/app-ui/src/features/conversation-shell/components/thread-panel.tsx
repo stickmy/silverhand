@@ -11,7 +11,7 @@ import {
 import type { ChannelHeaderAction } from "@silverhand/client";
 import { useCompactLayout } from "@/navigation/layout";
 import { getPlatform } from "@/platform";
-import { NativeChannelHeader } from "./channel-view/native-channel-header";
+import { NativeChannelHeader } from "@/components/layout/native-channel-header";
 import { useSearchHotkey } from "@/features/search/use-search-hotkey";
 import type { SearchScope } from "@/features/search/search-scope";
 import { Composer } from "@/features/messages/components/composer";

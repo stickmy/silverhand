@@ -31,7 +31,7 @@
   },
   "packages/app-ui/src/features/conversation-shell/components/channel-view.tsx": {
     "react-hooks/exhaustive-deps": {
-      "count": 4
+      "count": 3
     }
   },
   "packages/app-ui/src/features/conversation-shell/components/channel-view/channel-attachment-tab.tsx": {
@@ -194,11 +194,6 @@
     }
   },
   "packages/app-ui/src/pages/agent/agent-sidebar-shell.tsx": {
-    "silverhand/stable-hook-default": {
-      "count": 1
-    }
-  },
-  "packages/app-ui/src/pages/chat/archived-channels-panel.tsx": {
     "silverhand/stable-hook-default": {
       "count": 1
     }

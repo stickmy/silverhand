@@ -6,10 +6,7 @@ import {
   ChatsIcon,
   ComputerIcon,
   MembersIcon,
-  SearchIcon,
   SettingsIcon,
-  SidebarCloseIcon,
-  SidebarOpenIcon,
   TaskIcon,
 } from "@/icons";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -49,10 +46,6 @@ interface NavRailProps {
   update?: { label: string; onClick: () => void } | null;
   /** Saved messages entry placed below Computers. */
   saved?: { active: boolean; onSelect: () => void };
-  /** Global search entry below Saved when the platform omits a top titlebar (iPad). */
-  onOpenSearch?: () => void;
-  /** Browse-sidebar toggle above Settings when the platform omits a top titlebar (iPad). */
-  sidebarToggle?: { shown: boolean; onToggle: () => void } | null;
   /** Hover of a section button; drives the hidden sidebar's peek. */
   onHoverSection?: (section: AppSection) => void;
   onHoverEnd?: () => void;
@@ -125,8 +118,6 @@ export function NavRail({
   dots,
   update,
   saved,
-  onOpenSearch,
-  sidebarToggle,
   onHoverSection,
   onHoverEnd,
   peeking = false,
@@ -203,27 +194,6 @@ export function NavRail({
           </Tooltip>
         ) : null}
 
-        {onOpenSearch ? (
-          <Tooltip open={peeking ? false : undefined}>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                aria-label={t("common.search")}
-                onClick={onOpenSearch}
-                onPointerEnter={(event) => {
-                  if (event.pointerType !== "touch") {
-                    onHoverEnd?.();
-                  }
-                }}
-                className="nav-rail__item flex size-(--nav-rail-width) shrink-0 items-center justify-center transition-colors"
-              >
-                <SearchIcon className="size-[18px]" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">⌘K</TooltipContent>
-          </Tooltip>
-        ) : null}
-
         <div className="mt-auto flex flex-col items-center gap-2">
           {update ? (
             <button
@@ -235,32 +205,6 @@ export function NavRail({
             >
               <ArrowDownToLineIcon className="size-[18px]" />
             </button>
-          ) : null}
-
-          {sidebarToggle ? (
-            <Tooltip open={peeking ? false : undefined}>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={sidebarToggle.shown ? t("ui.hideSidebar") : t("ui.showSidebar")}
-                  aria-pressed={sidebarToggle.shown}
-                  onClick={sidebarToggle.onToggle}
-                  onPointerEnter={(event) => {
-                    if (event.pointerType !== "touch") {
-                      onHoverEnd?.();
-                    }
-                  }}
-                  className="nav-rail__item flex size-(--nav-rail-width) shrink-0 items-center justify-center transition-colors"
-                >
-                  {sidebarToggle.shown ? (
-                    <SidebarCloseIcon className="size-[18px]" />
-                  ) : (
-                    <SidebarOpenIcon className="size-[18px]" />
-                  )}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="right">{t("ui.sidebarShortcut")}</TooltipContent>
-            </Tooltip>
           ) : null}
 
           <button

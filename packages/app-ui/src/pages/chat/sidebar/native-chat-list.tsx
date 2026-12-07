@@ -10,6 +10,7 @@ import type {
   ChatListState,
 } from "@silverhand/client";
 import { HashIcon, LockIcon, PlusIcon, SettingsIcon } from "@/icons";
+import { registerNativeSidebarSplitCallbacks } from "@/lib/native-split-bridge";
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { useSidebarLayoutOptional } from "@/components/layout/sidebar-slot";
 import {
@@ -79,11 +80,6 @@ export function useNativeChatList(enabled: boolean | undefined): boolean {
 const FOOTER_CREATE_WORKSPACE_ID = "create-workspace";
 const DOCK_MIN_WIDTH = 230;
 const DOCK_MAX_WIDTH = 400;
-
-interface NativeSidebarWindow extends Window {
-  __silverhandSetNativeSidebarReserved?: (reservedPx: number, widthPx: number) => void;
-  __silverhandSetNativeSidebarDragging?: (dragging: boolean) => void;
-}
 
 interface NativeChatListProps {
   /** Wide docked sidebar mode (iPad / open Duo): native owns the sidebar column and split divider. */
@@ -746,37 +742,28 @@ function useChatListSurface(input: {
   // Allow native UIKit split-divider drags to move `--native-sidebar-reserved`
   // synchronously on every touch frame without waiting for a React render.
   useEffect(() => {
-    if (!docked || typeof window === "undefined") {
+    if (!docked) {
       return undefined;
     }
-    const win = window as NativeSidebarWindow;
-    const apply = (reservedPx: number, widthPx: number) => {
-      const rootStyle = document.documentElement.style;
-      rootStyle.setProperty(
-        "--native-sidebar-reserved",
-        `${Math.max(0, Math.round(reservedPx))}px`,
-      );
-      if (widthPx > 0) {
-        rootStyle.setProperty("--sidebar-width", `${Math.round(widthPx)}px`);
-      }
-    };
-    const setDragging = (dragging: boolean) => {
-      if (dragging) {
-        document.documentElement.setAttribute("data-native-sidebar-dragging", "");
-      } else {
-        document.documentElement.removeAttribute("data-native-sidebar-dragging");
-      }
-    };
-    win.__silverhandSetNativeSidebarReserved = apply;
-    win.__silverhandSetNativeSidebarDragging = setDragging;
-    return () => {
-      if (win.__silverhandSetNativeSidebarReserved === apply) {
-        delete win.__silverhandSetNativeSidebarReserved;
-      }
-      if (win.__silverhandSetNativeSidebarDragging === setDragging) {
-        delete win.__silverhandSetNativeSidebarDragging;
-      }
-    };
+    return registerNativeSidebarSplitCallbacks({
+      onReserved: (reservedPx, widthPx) => {
+        const rootStyle = document.documentElement.style;
+        rootStyle.setProperty(
+          "--native-sidebar-reserved",
+          `${Math.max(0, Math.round(reservedPx))}px`,
+        );
+        if (widthPx > 0) {
+          rootStyle.setProperty("--sidebar-width", `${Math.round(widthPx)}px`);
+        }
+      },
+      onDragging: (dragging) => {
+        if (dragging) {
+          document.documentElement.setAttribute("data-native-sidebar-dragging", "");
+        } else {
+          document.documentElement.removeAttribute("data-native-sidebar-dragging");
+        }
+      },
+    });
   }, [docked]);
 
   useEffect(() => {

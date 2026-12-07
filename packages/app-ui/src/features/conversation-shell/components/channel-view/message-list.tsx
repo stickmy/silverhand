@@ -30,7 +30,6 @@ import { groupMessages, type StreamItem } from "@/features/messages/model/group-
 import { useMessageActionSurface } from "@/features/messages/hooks/use-message-action-surface";
 import { MessageActionChrome } from "@/features/messages/components/message-action-chrome";
 import type { ScreenshotHeader } from "@/features/messages/components/message-screenshot-view";
-import { NativeComposerRoom } from "@/features/messages/components/native-composer-room";
 import { MessageRowsSkeleton } from "@/features/conversation-shell/components/conversation-view-skeleton";
 import { EmptyConversation } from "./empty-conversation";
 import {
@@ -812,12 +811,7 @@ export function MessageList({
                   ) : null}
                 </>
               }
-              footer={
-                <>
-                  <div className="h-3" data-composer-activity-room />
-                  <NativeComposerRoom />
-                </>
-              }
+              footer={<div className="h-3" data-composer-activity-room />}
               initialAnchor={initialAnchor}
               // Follow new rows only at the real conversation tail: during a jump,
               // or in an around-message window, the bottom is just the last row

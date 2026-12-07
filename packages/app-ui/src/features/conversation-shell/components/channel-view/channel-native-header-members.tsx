@@ -18,11 +18,6 @@ import { presenceDotStatus, usePresenceById } from "@/features/users/presence";
 import { candidateDisplayName, candidateHandle } from "@/features/workspaces/member-search";
 import { t, useLocale } from "@/lib/i18n";
 
-export {
-  NativeChannelHeader,
-  type NativeChannelHeaderProps,
-} from "@/components/layout/native-channel-header";
-
 const NATIVE_MEMBER_CAP = 6;
 const EMPTY_AGENTS: readonly AgentDto[] = [];
 
