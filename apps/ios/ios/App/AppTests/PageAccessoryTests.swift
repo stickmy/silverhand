@@ -1496,6 +1496,10 @@ final class PageAccessoryTests: XCTestCase {
       "frame": { "left": 312, "top": 24, "width": 860, "height": 86 },
       "identity": { "kind": "glyph", "icon": "hash" },
       "title": "general",
+      "members": [
+        { "id": "a1", "kind": "agent", "label": "Doge", "initial": "D" },
+        { "id": "a2", "kind": "agent", "label": "Leo", "initial": "L" }
+      ],
       "addMemberLabel": "Add member",
       "actions": [
         { "id": "find", "label": "Search", "icon": "search" },
@@ -1529,7 +1533,22 @@ final class PageAccessoryTests: XCTestCase {
     let header = try XCTUnwrap(nav.channelHeaders[headerKey])
     XCTAssertTrue(header.superview === slot.view)
     XCTAssertFalse(header.isHidden)
+    XCTAssertTrue(header.isMemberStripVisible)
     XCTAssertEqual(header.currentFrameLeft ?? -1, 312, accuracy: 0.5)
+
+    // Narrow 3-pane split (< 440pt) hides member avatars so the title stays readable.
+    let narrowHeaderJSON = headerJSON.replacingOccurrences(
+      of: "\"width\": 860",
+      with: "\"width\": 320"
+    )
+    let narrowState = try JSONDecoder().decode(ChannelHeaderState.self, from: Data(narrowHeaderJSON.utf8))
+    nav.applyChannelHeader(narrowState)
+    slot.view.layoutIfNeeded()
+    XCTAssertFalse(header.isMemberStripVisible)
+
+    nav.applyChannelHeader(headerState)
+    slot.view.layoutIfNeeded()
+    XCTAssertTrue(header.isMemberStripVisible)
 
     nav.beginSplitDividerDrag()
     nav.updateSplitDividerDrag(translationX: 40)

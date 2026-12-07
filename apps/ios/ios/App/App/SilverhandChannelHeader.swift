@@ -108,9 +108,12 @@ final class ChannelHeaderView: UIView {
   let key: String
   var onEvent: (([String: Any]) -> Void)?
 
+  private static let minWidthForMembers: CGFloat = 440
+
   private(set) var state: ChannelHeaderState?
   private var blocked = false
   private var cutoutsActive = false
+  private var hasMemberChips = false
 
   private var leadingConstraint: NSLayoutConstraint?
   private var topConstraint: NSLayoutConstraint?
@@ -151,6 +154,15 @@ final class ChannelHeaderView: UIView {
 
   var currentFrameLeft: CGFloat? {
     leadingConstraint?.constant
+  }
+
+  var isMemberStripVisible: Bool {
+    !memberStripStack.isHidden
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    updateResponsiveChrome()
   }
 
   init(key: String) {
@@ -603,6 +615,7 @@ final class ChannelHeaderView: UIView {
     }
 
     updateVisibility()
+    updateResponsiveChrome()
   }
 
   private func applyFrame(_ frame: ChannelHeaderFrame) {
@@ -618,6 +631,14 @@ final class ChannelHeaderView: UIView {
     isHidden = !shown
   }
 
+  private func updateResponsiveChrome() {
+    let effectiveWidth = bounds.width > 0 ? bounds.width : CGFloat(state?.frame.width ?? 0)
+    // Hide the member avatar strip in narrow multi-pane splits (e.g. 3-column Duo)
+    // so the channel title stays readable instead of truncating to 2 letters.
+    memberStripStack.isHidden = !hasMemberChips || effectiveWidth < Self.minWidthForMembers
+    trailingActionsStack.spacing = effectiveWidth < 380 ? 2 : 4
+  }
+
   private func applyMembers(
     _ members: [ChannelHeaderMemberState],
     overflowCount: Int,
@@ -630,11 +651,11 @@ final class ChannelHeaderView: UIView {
       memberStripStack.removeArrangedSubview(subview)
       subview.removeFromSuperview()
     }
-    guard !members.isEmpty || overflowCount > 0 else {
+    hasMemberChips = !members.isEmpty || overflowCount > 0
+    guard hasMemberChips else {
       memberStripStack.isHidden = true
       return
     }
-    memberStripStack.isHidden = false
 
     for member in members.prefix(6) {
       let chip = ChannelHeaderMemberButton(size: 22)
