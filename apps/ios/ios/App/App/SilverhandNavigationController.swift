@@ -99,6 +99,7 @@ final class SilverhandNavigationController:
   var pendingTransitionBarRefresh = false
   var pendingBadges: (session: String, values: [Bool])?
   var pendingPushBarSeed: ChatListOpenSeed?
+  private var pendingTabSelectTransition: NativeNavigationTransition?
   /// Tracks which `PageBar` last wrote into each `UINavigationItem` (all 4 Tab
   /// root slots share `tabController.navigationItem` in compact horizontal mode).
   var lastBarOwnerByItem: [ObjectIdentifier: ObjectIdentifier] = [:]
@@ -822,7 +823,10 @@ final class SilverhandNavigationController:
       return false
     }
     if selectedTabIndex != model.activeTab {
-      selectedTabIndex = model.activeTab
+      // Let UIKit perform the selection so iOS 26 runs its native Liquid Glass
+      // sliding-lens transition on both the bottom bar and Duo vertical bar.
+      pendingTabSelectTransition = transition
+      return true
     }
     reconcileTab(
       tabIndex: model.activeTab,
@@ -837,6 +841,26 @@ final class SilverhandNavigationController:
       "snapshot": currentSnapshot().toDictionary(),
     ])
     return false
+  }
+
+  func tabBarController(
+    _ tabBarController: UITabBarController,
+    didSelect viewController: UIViewController
+  ) {
+    let transition = pendingTabSelectTransition ?? .tabSwitch
+    pendingTabSelectTransition = nil
+    reconcileTab(
+      tabIndex: model.activeTab,
+      transition: transition,
+      allowAnimation: transition == .pop
+    )
+    updateTabBarVisibility()
+    applyBars()
+    observeContentScroll()
+    onNavigationEvent?([
+      "kind": "snapshot",
+      "snapshot": currentSnapshot().toDictionary(),
+    ])
   }
 
   // MARK: - Session
@@ -866,6 +890,7 @@ final class SilverhandNavigationController:
   private func resetUIState(forSession _: String, force _: Bool) {
     pendingBadges = nil
     pendingPushBarSeed = nil
+    pendingTabSelectTransition = nil
     cutoutCoordinator.clear()
     applyOverlayCutouts()
     lastBarOwnerByItem.removeAll()

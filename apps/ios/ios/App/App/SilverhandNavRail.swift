@@ -46,13 +46,21 @@ final class NavRailView: UIView {
 
   private let topCapsule = LiquidGlassCapsuleView(axis: .vertical)
   private let bottomCapsule = LiquidGlassCapsuleView(axis: .vertical)
+  private let topSelectionLens = LiquidGlassSelectionLensView(axis: .vertical)
+  private let bottomSelectionLens = LiquidGlassSelectionLensView(axis: .vertical)
   private let topStack = UIStackView()
   private let bottomStack = UIStackView()
   private let topDivider = UIView()
   private var buttonsById: [String: NavRailItemButton] = [:]
   private var orderedTopIds: [String] = []
   private var orderedBottomIds: [String] = []
+  private var selectedItemId: String?
   private let haptic = UIImpactFeedbackGenerator(style: .light)
+
+  private static let nonSelectableIds: Set<String> = [
+    "search",
+    "sidebar-toggle",
+  ]
 
   private var leadingConstraint: NSLayoutConstraint?
   private var topConstraint: NSLayoutConstraint?
@@ -90,7 +98,9 @@ final class NavRailView: UIView {
     topDivider.heightAnchor.constraint(equalToConstant: 1.0 / UIScreen.main.scale).isActive = true
     topDivider.widthAnchor.constraint(equalToConstant: 20).isActive = true
 
+    topCapsule.contentView.addSubview(topSelectionLens)
     topCapsule.contentView.addSubview(topStack)
+    bottomCapsule.contentView.addSubview(bottomSelectionLens)
     bottomCapsule.contentView.addSubview(bottomStack)
     addSubview(topCapsule)
     addSubview(bottomCapsule)
@@ -148,6 +158,7 @@ final class NavRailView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     updateSafeInsets()
+    syncSelectionLensesLayout()
   }
 
   private func updateSafeInsets() {
@@ -203,6 +214,9 @@ final class NavRailView: UIView {
     clearHostConstraints()
     removeFromSuperview()
     state = nil
+    selectedItemId = nil
+    topSelectionLens.hide(animated: false)
+    bottomSelectionLens.hide(animated: false)
   }
 
   private func clearHostConstraints() {
@@ -225,6 +239,7 @@ final class NavRailView: UIView {
   }
 
   func apply(_ next: NavRailState) {
+    let hadState = state != nil
     state = next
     applyFrame(next.frame)
     backgroundColor = .clear
@@ -244,6 +259,14 @@ final class NavRailView: UIView {
       button.removeFromSuperview()
       buttonsById[id] = nil
     }
+
+    let nextSelectedId = next.items.first(where: { $0.selected == true })?.id
+    let selectionChanged = nextSelectedId != selectedItemId
+    selectedItemId = nextSelectedId
+
+    topCapsule.layoutIfNeeded()
+    bottomCapsule.layoutIfNeeded()
+    updateSelectionLenses(animated: hadState && selectionChanged)
 
     updateVisibility()
   }
@@ -331,12 +354,67 @@ final class NavRailView: UIView {
     let button = NavRailItemButton()
     button.addAction(
       UIAction { [weak self] _ in
-        self?.haptic.impactOccurred(intensity: 0.45)
-        self?.onEvent?(["kind": "select", "id": id])
+        guard let self else { return }
+        self.haptic.impactOccurred(intensity: 0.45)
+        if !Self.nonSelectableIds.contains(id), self.selectedItemId != id {
+          self.selectedItemId = id
+          for (buttonId, candidate) in self.buttonsById {
+            candidate.setSelectedVisual(buttonId == id, animated: true)
+          }
+          self.topCapsule.layoutIfNeeded()
+          self.bottomCapsule.layoutIfNeeded()
+          self.updateSelectionLenses(animated: true)
+        }
+        self.onEvent?(["kind": "select", "id": id])
       },
       for: .touchUpInside
     )
     return button
+  }
+
+  private func buttonFrame(for id: String, in capsule: LiquidGlassCapsuleView) -> CGRect? {
+    guard let button = buttonsById[id], button.isDescendant(of: capsule.contentView) else {
+      return nil
+    }
+    let rect = button.convert(button.bounds, to: capsule.contentView)
+    guard rect.width > 0, rect.height > 0 else {
+      return nil
+    }
+    return rect
+  }
+
+  private func updateSelectionLenses(animated: Bool) {
+    guard let id = selectedItemId else {
+      topSelectionLens.hide(animated: animated)
+      bottomSelectionLens.hide(animated: animated)
+      return
+    }
+    if let topFrame = buttonFrame(for: id, in: topCapsule) {
+      topSelectionLens.move(to: topFrame, animated: animated)
+      bottomSelectionLens.hide(animated: animated)
+    } else if let bottomFrame = buttonFrame(for: id, in: bottomCapsule) {
+      bottomSelectionLens.move(to: bottomFrame, animated: animated)
+      topSelectionLens.hide(animated: animated)
+    }
+  }
+
+  private func syncSelectionLensesLayout() {
+    guard let id = selectedItemId else {
+      return
+    }
+    if let topFrame = buttonFrame(for: id, in: topCapsule) {
+      if topSelectionLens.isHidden {
+        topSelectionLens.move(to: topFrame, animated: false)
+      } else {
+        topSelectionLens.syncFrameIfIdle(topFrame)
+      }
+    } else if let bottomFrame = buttonFrame(for: id, in: bottomCapsule) {
+      if bottomSelectionLens.isHidden {
+        bottomSelectionLens.move(to: bottomFrame, animated: false)
+      } else {
+        bottomSelectionLens.syncFrameIfIdle(bottomFrame)
+      }
+    }
   }
 }
 
@@ -403,19 +481,23 @@ private final class NavRailItemButton: UIButton {
 
     let dotColor = StreamColor.css(palette.dot, fallback: .clear)
 
-    // Soft translucent inner glass lens matching iOS 26 Tab Bar, Duo system
-    // vertical bar, and ChannelHeader active capsules.
-    let selectedFill = UIColor { traits in
-      if traits.userInterfaceStyle == .dark {
-        return UIColor.white.withAlphaComponent(0.18)
-      }
-      return UIColor.label.withAlphaComponent(0.09)
-    }
-    backgroundColor = selected ? selectedFill : .clear
+    backgroundColor = .clear
     iconView.image = BarGlyphs.image(item.icon, size: 17)
     iconView.tintColor = selected ? .label : .label.withAlphaComponent(0.62)
 
     dotView.backgroundColor = dotColor.a > 0 ? dotColor.uiColor : .systemRed
     dotView.isHidden = item.dot != true
+  }
+
+  func setSelectedVisual(_ selected: Bool, animated: Bool) {
+    accessibilityTraits = selected ? [.button, .selected] : [.button]
+    let tint: UIColor = selected ? .label : .label.withAlphaComponent(0.62)
+    if animated && UIView.areAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled {
+      UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+        self.iconView.tintColor = tint
+      }
+    } else {
+      iconView.tintColor = tint
+    }
   }
 }

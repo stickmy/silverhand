@@ -231,7 +231,10 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertEqual(nav.interactivePopGestureRecognizer?.isEnabled, true)
 
     if let tasksTabVC = nav.tabController.viewControllers?[2] {
-      _ = nav.tabBarController(nav.tabController, shouldSelect: tasksTabVC)
+      let allowed = nav.tabBarController(nav.tabController, shouldSelect: tasksTabVC)
+      XCTAssertTrue(allowed)
+      nav.tabController.selectedViewController = tasksTabVC
+      nav.tabBarController(nav.tabController, didSelect: tasksTabVC)
       XCTAssertEqual(nav.selectedTabIndex, 2)
       XCTAssertEqual(events.last?["kind"] as? String, "snapshot")
       let snap = events.last?["snapshot"] as? [String: Any]

@@ -187,7 +187,11 @@ final class NetworkAcceptanceTests: XCTestCase {
         }.compactMap { $0.rootViewController as? SilverhandNavigationController }.first)
       let tabs = navigationHost.tabController
       func selectTab(_ index: Int) {
-        _ = tabs.delegate?.tabBarController?(tabs, shouldSelect: tabs.viewControllers![index])
+        let vc = tabs.viewControllers![index]
+        if tabs.delegate?.tabBarController?(tabs, shouldSelect: vc) == true {
+          tabs.selectedViewController = vc
+          tabs.delegate?.tabBarController?(tabs, didSelect: vc)
+        }
       }
 
       for _ in 0..<100 {
