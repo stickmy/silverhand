@@ -18,6 +18,8 @@ import { createIOSComposer } from "./composer";
 import { createIOSMessageStream } from "./message-stream";
 import { createIOSChatList } from "./chat-list";
 import { createIOSMePage } from "./me-page";
+import { createIOSNavRail } from "./nav-rail";
+import { createIOSChannelHeader } from "./channel-header";
 import { createIOSSelectionBar } from "./selection-bar";
 import { createIOSFiles, encodeBytes } from "./files";
 import { createIOSAuthScreen } from "./auth-screen";
@@ -79,6 +81,8 @@ export function createIOSPlatform(
     messageStream: createIOSMessageStream(bridge),
     chatList: createIOSChatList(bridge),
     mePage: createIOSMePage(bridge),
+    navRail: createIOSNavRail(bridge),
+    channelHeader: createIOSChannelHeader(bridge),
     selectionBar: createIOSSelectionBar(bridge),
     banner: createIOSBanner(bridge),
     toast: createIOSToast(bridge),

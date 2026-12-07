@@ -113,6 +113,20 @@ extension ComposerView: NativeOverlaySurface {
   }
 }
 
+extension NavRailView: NativeOverlaySurface {
+  var overlayKey: String { "nav-rail" }
+  var overlayBand: SlotOverlayBand { .baseSurface }
+
+  func applySlotClearance(top _: CGFloat, bottom _: CGFloat) {}
+}
+
+extension ChannelHeaderView: NativeOverlaySurface {
+  var overlayKey: String { key }
+  var overlayBand: SlotOverlayBand { .pageAccessory }
+
+  func applySlotClearance(top _: CGFloat, bottom _: CGFloat) {}
+}
+
 /// One page slot inside native iOS's authoritative `UINavigationController` stack (Option C).
 ///
 /// Each pushed page gets its own `PageSlotController` hosting any native overlays

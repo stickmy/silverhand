@@ -6,12 +6,17 @@ import {
   AttachmentIcon,
   CloseIcon,
   FilterIcon,
+  HashIcon,
   MoreIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
   ThreadIcon,
 } from "@/icons";
+import type { ChannelHeaderAction, ChannelHeaderState, ChannelHeaderTab } from "@silverhand/client";
+import { getPlatform } from "@/platform";
+import { channelInitial } from "@/features/conversations/components/channel-avatar";
+import { NativeChannelHeader, useNativeHeaderMembers } from "./channel-view/native-channel-header";
 import { Composer } from "@/features/messages/components/composer";
 import { SelectionQuoteToolbar } from "@/features/messages/components/selection-quote-toolbar";
 import { ChannelJoinBar } from "@/features/messages/components/channel-join-bar";
@@ -792,6 +797,135 @@ function ActiveChannelView({
     },
   });
   const nativeHeader = native.active;
+  const wideNativeHeader = !compact && !nativeHeader && getPlatform().channelHeader !== undefined;
+  const [nativeAddMemberAnchor, setNativeAddMemberAnchor] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+  const nativeHeaderMembers = useNativeHeaderMembers({
+    enabled: wideNativeHeader && rosterTarget !== null,
+    channelId: conversation.id,
+    agentRuntime: channelAgentRuntime,
+  });
+
+  const wideHeaderIdentity = useMemo<ChannelHeaderState["identity"]>(() => {
+    if (showThreadHeader) {
+      return { kind: "glyph", icon: iconMarkup(ThreadIcon) };
+    }
+    if (paneCaps.headerIdentity === "counterpart" && counterpart) {
+      return {
+        kind: "avatar",
+        ...(counterpart.status === "active" && counterpart.avatar_url
+          ? { image: counterpart.avatar_url }
+          : {}),
+        initial: channelInitial(conversation.title),
+      };
+    }
+    if (paneCaps.headerIdentity === "channel_hash") {
+      return { kind: "glyph", icon: iconMarkup(HashIcon) };
+    }
+    return { kind: "glyph", icon: "" };
+  }, [showThreadHeader, paneCaps.headerIdentity, counterpart, conversation.title]);
+
+  const wideHeaderActions = useMemo<ChannelHeaderAction[]>(() => {
+    void locale;
+    const list: ChannelHeaderAction[] = [];
+    if (findAvailable) {
+      list.push({
+        id: "find",
+        label: t("conversationShell.searchThisChannel"),
+        icon: iconMarkup(SearchIcon),
+      });
+    }
+    if (onToggleThreadsList && gate.allowMemberEffects) {
+      list.push({
+        id: "threads",
+        label: hasFollowedThreadUnread
+          ? t("conversationShell.threadsUnread")
+          : t("conversationShell.threads"),
+        icon: iconMarkup(ThreadIcon),
+        selected: threadsListActive,
+        dot: hasFollowedThreadUnread,
+      });
+    }
+    if (onToggleFilesList && gate.allowMemberEffects) {
+      list.push({
+        id: "files",
+        label: t("conversationShell.attachments"),
+        icon: iconMarkup(AttachmentIcon),
+        selected: filesListActive,
+      });
+    }
+    if (canOpenSettings) {
+      list.push({
+        id: "settings",
+        label: t("conversationShell.channelSettings"),
+        icon: iconMarkup(SettingsIcon),
+        selected: settingsActive,
+      });
+    }
+    if (onCloseChild) {
+      list.push({
+        id: "close",
+        label: closeLabel,
+        icon: iconMarkup(CloseIcon),
+      });
+    }
+    return list;
+  }, [
+    locale,
+    findAvailable,
+    onToggleThreadsList,
+    gate.allowMemberEffects,
+    hasFollowedThreadUnread,
+    threadsListActive,
+    onToggleFilesList,
+    filesListActive,
+    canOpenSettings,
+    settingsActive,
+    onCloseChild,
+    closeLabel,
+  ]);
+
+  const wideHeaderTabs = useMemo<ChannelHeaderTab[] | undefined>(() => {
+    void locale;
+    if (!viewTabsShown) {
+      return undefined;
+    }
+    return tabController.tabs.map((tab) => {
+      const key = tabKey(tab);
+      const { icon, label } = tabPresentation(tab);
+      const unread = tab.kind === "panel" && tab.panel === "threads" && hasFollowedThreadUnread;
+      return {
+        id: key,
+        label,
+        icon: iconMarkup(icon),
+        selected: key === tabController.activeKey,
+        dot: unread,
+        ...(tab.kind === "attachment"
+          ? { inlineCloseLabel: t("conversationShell.remove") }
+          : isRemovable(tab)
+            ? { removeLabel: t("conversationShell.remove") }
+            : {}),
+      };
+    });
+  }, [locale, viewTabsShown, tabController.tabs, tabController.activeKey, hasFollowedThreadUnread]);
+
+  const wideHeaderAddTabs = useMemo(() => {
+    void locale;
+    if (!viewTabsShown || addablePanels.length === 0) {
+      return undefined;
+    }
+    return {
+      label: t("conversationShell.addAView"),
+      items: addablePanels.map((panel) => ({
+        id: panel,
+        label: panelPresentation()[panel].label,
+        icon: iconMarkup(panelPresentation()[panel].icon),
+      })),
+    };
+  }, [locale, viewTabsShown, addablePanels]);
+
   useTabCycleShortcut(
     findRootRef,
     viewTabsShown && !nativeHeader,
@@ -812,6 +946,99 @@ function ActiveChannelView({
           <FloatingPaneChrome clearance="scroller">
             {nativeHeader ? (
               native.clearance
+            ) : wideNativeHeader ? (
+              <>
+                <NativeChannelHeader
+                  headerKey={`channel:${conversation.id}`}
+                  identity={wideHeaderIdentity}
+                  title={
+                    showThreadHeader ? (parentTitle ?? conversation.title) : conversation.title
+                  }
+                  subtitle={
+                    !showThreadHeader && parentTitle
+                      ? t("conversationShell.threadOf", { title: parentTitle })
+                      : undefined
+                  }
+                  titleInteractive={!showThreadHeader && openCounterpart !== null}
+                  statusPill={
+                    isArchived
+                      ? { label: t("conversationShell.archived"), tone: "accent" }
+                      : closed
+                        ? { label: t("conversationShell.closed2"), tone: "neutral" }
+                        : undefined
+                  }
+                  linkAction={
+                    showThreadHeader && onJumpToOriginal && anchorMessageId
+                      ? { id: "jump-source", label: t("conversationShell.viewInChannel") }
+                      : undefined
+                  }
+                  members={nativeHeaderMembers.members}
+                  memberOverflowCount={nativeHeaderMembers.overflowCount}
+                  memberOverflowLabel={t("conversationShell.channelSettings")}
+                  addMemberLabel={
+                    addMemberWorkspaceId !== null ? t("conversations.addMember") : undefined
+                  }
+                  actions={wideHeaderActions}
+                  tabs={wideHeaderTabs}
+                  addTabs={wideHeaderAddTabs}
+                  onEvent={(event) => {
+                    if (event.kind === "title") {
+                      openCounterpart?.run();
+                    } else if (event.kind === "member") {
+                      if (event.memberKind === "agent") {
+                        nav.openAgentPanel(event.id);
+                      } else {
+                        nav.openHumanPanel(event.id);
+                      }
+                    } else if (event.kind === "memberOverflow") {
+                      nav.openChannelSettings(conversation.id);
+                    } else if (event.kind === "addMember") {
+                      setNativeAddMemberAnchor({ x: event.x, y: event.y });
+                    } else if (event.kind === "linkAction" && event.id === "jump-source") {
+                      if (anchorMessageId) {
+                        onJumpToOriginal?.(anchorMessageId);
+                      }
+                    } else if (event.kind === "action") {
+                      if (event.id === "find") {
+                        openChannelSearch();
+                      } else if (event.id === "threads") {
+                        onToggleThreadsList?.();
+                      } else if (event.id === "files") {
+                        onToggleFilesList?.();
+                      } else if (event.id === "settings") {
+                        if (settingsActive) {
+                          nav.closeChannelSettings();
+                        } else {
+                          nav.openChannelSettings(conversation.id);
+                        }
+                      } else if (event.id === "close") {
+                        onCloseChild?.();
+                      }
+                    } else if (event.kind === "tab") {
+                      tabController.setActive(event.id);
+                    } else if (event.kind === "closeTab") {
+                      tabController.closeTab(event.id);
+                    } else if (event.kind === "addTab") {
+                      if (event.id === "attachments" || event.id === "threads") {
+                        handleAddPanel(event.id);
+                      }
+                    }
+                  }}
+                />
+                {addMemberWorkspaceId !== null && nativeAddMemberAnchor ? (
+                  <AddConversationMemberPopover
+                    workspaceId={addMemberWorkspaceId}
+                    conversationId={conversation.id}
+                    open
+                    anchor={nativeAddMemberAnchor}
+                    onOpenChange={(open) => {
+                      if (!open) {
+                        setNativeAddMemberAnchor(null);
+                      }
+                    }}
+                  />
+                ) : null}
+              </>
             ) : (
               <header
                 data-conversation-header
@@ -1032,7 +1259,7 @@ function ActiveChannelView({
           drops from `top-12` to clear the h-12 header PLUS the strip. Strip
           height is the single `--conversation-tab-strip-height` authority the bar
           itself reads, so the two never drift. */}
-            {viewTabsShown && !nativeHeader ? (
+            {viewTabsShown && !nativeHeader && !wideNativeHeader ? (
               <ConversationTabBar
                 tabs={tabController.tabs}
                 activeKey={tabController.activeKey}

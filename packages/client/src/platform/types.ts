@@ -854,6 +854,8 @@ export interface ClientPlatform {
   messageStream?: MessageStreamCapability;
   chatList?: ChatListCapability;
   mePage?: MePageCapability;
+  navRail?: NavRailCapability;
+  channelHeader?: ChannelHeaderCapability;
   selectionBar?: SelectionBarCapability;
   banner?: BannerCapability;
   toast?: ToastCapability;
@@ -1820,4 +1822,127 @@ export interface MePageCapability {
   sync(state: MePageState): Promise<void>;
   remove(key: string): Promise<void>;
   subscribe(handler: (event: MePageEvent) => void): Promise<() => void>;
+}
+
+export interface NavRailItem {
+  id: string;
+  label: string;
+  icon: string;
+  selected?: boolean;
+  dot?: boolean;
+  placement: "top" | "bottom";
+}
+
+export interface NavRailPalette {
+  background: string;
+  icon: string;
+  activeIcon: string;
+  activeFill: string;
+  dot: string;
+  itemRadius: number;
+}
+
+export interface NavRailState {
+  visible: boolean;
+  frame: { left: number; top: number; width: number; height: number };
+  items: NavRailItem[];
+  palette: NavRailPalette;
+}
+
+export type NavRailEvent = { kind: "select"; id: string };
+
+/** Native iPad wide navigation rail hosted in the outer native shell. */
+export interface NavRailCapability {
+  sync(state: NavRailState): Promise<void>;
+  remove(): Promise<void>;
+  subscribe(handler: (event: NavRailEvent) => void): Promise<() => void>;
+}
+
+export interface ChannelHeaderMember {
+  id: string;
+  kind: "agent" | "human";
+  label: string;
+  avatar?: string;
+  initial: string;
+  statusColor?: string;
+}
+
+export interface ChannelHeaderAction {
+  id: string;
+  label: string;
+  icon: string;
+  selected?: boolean;
+  dot?: boolean;
+  disabled?: boolean;
+}
+
+export interface ChannelHeaderTab {
+  id: string;
+  label: string;
+  icon: string;
+  selected: boolean;
+  dot?: boolean;
+  inlineCloseLabel?: string;
+  removeLabel?: string;
+}
+
+export interface ChannelHeaderAddTabMenu {
+  label: string;
+  items: Array<{ id: string; label: string; icon: string }>;
+}
+
+export interface ChannelHeaderPalette {
+  background: string;
+  border: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  accent: string;
+  unread: string;
+  hoverFill: string;
+  badgeFill: string;
+  accentBadgeFill: string;
+  topLeadingRadius: number;
+  topTrailingRadius: number;
+  borderWidth: number;
+}
+
+export interface ChannelHeaderState {
+  key: string;
+  visible: boolean;
+  frame: { left: number; top: number; width: number; height: number };
+  backLabel?: string;
+  identity: { kind: "glyph"; icon: string } | { kind: "avatar"; image?: string; initial: string };
+  title: string;
+  subtitle?: string;
+  titleInteractive?: boolean;
+  statusPill?: { label: string; tone: "neutral" | "accent" };
+  linkAction?: { id: string; label: string };
+  members?: ChannelHeaderMember[];
+  memberOverflowCount?: number;
+  memberOverflowLabel?: string;
+  addMemberLabel?: string;
+  actions: ChannelHeaderAction[];
+  tabs?: ChannelHeaderTab[];
+  addTabs?: ChannelHeaderAddTabMenu;
+  palette: ChannelHeaderPalette;
+}
+
+export type ChannelHeaderEvent =
+  | { kind: "back"; key: string }
+  | { kind: "title"; key: string }
+  | { kind: "member"; key: string; memberKind: "agent" | "human"; id: string }
+  | { kind: "memberOverflow"; key: string }
+  | { kind: "addMember"; key: string; x: number; y: number }
+  | { kind: "linkAction"; key: string; id: string }
+  | { kind: "action"; key: string; id: string }
+  | { kind: "tab"; key: string; id: string }
+  | { kind: "closeTab"; key: string; id: string }
+  | { kind: "addTab"; key: string; id: string };
+
+/** Native wide channel/thread pane header + view tab strip for iPad and open Duo. */
+export interface ChannelHeaderCapability {
+  sync(state: ChannelHeaderState): Promise<void>;
+  remove(key: string): Promise<void>;
+  subscribe(handler: (event: ChannelHeaderEvent) => void): Promise<() => void>;
 }

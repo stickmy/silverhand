@@ -44,14 +44,17 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
       slot.view.insertSubview(standaloneContentView, at: 0)
     }
     contentHostSlot = slot
-    // Unscoped docked sidebars (`key = "chat-list"`) persist across wide-layout
-    // page switches so one ChatListView stays alive with its scroll offset and cells.
+    // Unscoped docked sidebars (`key = "chat-list"`) and the iPad native rail
+    // persist across wide-layout page switches so they stay alive with no flicker.
     // Reparent them beside `WKWebView` into the newly active slot in the same frame.
+    let anchorView =
+      slot.webSnapshotView ?? (contentHostSlot === slot ? activeContentView : nil)
+    if let navRail, navRail.superview !== slot.view {
+      navRail.install(in: slot.view, aboveView: anchorView)
+    }
     for (key, list) in chatLists
     where PageSlotKey.pageId(from: key) == nil && list.isDocked {
       if list.superview !== slot.view {
-        let anchorView =
-          slot.webSnapshotView ?? (contentHostSlot === slot ? activeContentView : nil)
         list.install(in: slot.view, aboveView: anchorView)
       }
     }
@@ -105,6 +108,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     if accessory.superview === slot.view {
       slot.view.bringSubviewToFront(accessory)
     }
+    bringSurfaces(.pageAccessory)
 
     bringSurfaces(.composer)
 
@@ -169,7 +173,8 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     splitDividerCoordinator.beginDrag(
       chatLists: chatLists,
       messageStreams: messageStreams,
-      composers: composers
+      composers: composers,
+      channelHeaders: channelHeaders
     )
   }
 
@@ -489,6 +494,83 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     for (candidate, page) in mePages where key == nil || candidate == key {
       page.remove()
       mePages[candidate] = nil
+    }
+    pruneUnusedSlots()
+  }
+
+  // MARK: - Nav Rail (iPad Wide Shell)
+
+  func applyNavRail(_ state: NavRailState) {
+    let rail = navRail ?? makeNavRail()
+    navRail = rail
+
+    if let targetSlot = contentHostSlot ?? topSlot(in: selectedTabIndex) {
+      let bounds = slotContainerBounds(for: selectedTabIndex)
+      if targetSlot.view.bounds.width <= 0 && bounds.width > 0 && bounds.height > 0 {
+        targetSlot.view.frame = bounds
+      }
+      let anchorView =
+        targetSlot.webSnapshotView ?? (contentHostSlot === targetSlot ? activeContentView : nil)
+      rail.install(in: targetSlot.view, aboveView: anchorView)
+      restackOverlays(in: targetSlot)
+    }
+
+    rail.setBlocked(model.blocked)
+    rail.apply(state)
+    if cutoutCoordinator.hasCutouts {
+      applyOverlayCutouts()
+    }
+  }
+
+  private func makeNavRail() -> NavRailView {
+    let rail = NavRailView()
+    rail.onEvent = { [weak self] event in
+      self?.onNavRailEvent?(event)
+    }
+    return rail
+  }
+
+  func removeNavRail() {
+    navRail?.remove()
+    navRail = nil
+  }
+
+  // MARK: - Channel Header (iPad / Open Duo Wide Channel Shell)
+
+  func applyChannelHeader(_ state: ChannelHeaderState) {
+    let header = channelHeaders[state.key] ?? makeChannelHeader(key: state.key)
+    channelHeaders[state.key] = header
+
+    if let targetSlot = slotForOverlayKey(state.key) {
+      let bounds = slotContainerBounds(for: selectedTabIndex)
+      if targetSlot.view.bounds.width <= 0 && bounds.width > 0 && bounds.height > 0 {
+        targetSlot.view.frame = bounds
+      }
+      let anchorView =
+        targetSlot.webSnapshotView ?? (contentHostSlot === targetSlot ? activeContentView : nil)
+      header.install(in: targetSlot.view, aboveView: anchorView)
+      restackOverlays(in: targetSlot)
+    }
+
+    header.setBlocked(model.blocked)
+    header.apply(state)
+    if cutoutCoordinator.hasCutouts {
+      applyOverlayCutouts()
+    }
+  }
+
+  private func makeChannelHeader(key: String) -> ChannelHeaderView {
+    let header = ChannelHeaderView(key: key)
+    header.onEvent = { [weak self] event in
+      self?.onChannelHeaderEvent?(event)
+    }
+    return header
+  }
+
+  func removeChannelHeader(key: String?) {
+    for (candidate, header) in channelHeaders where key == nil || candidate == key {
+      header.remove()
+      channelHeaders[candidate] = nil
     }
     pruneUnusedSlots()
   }

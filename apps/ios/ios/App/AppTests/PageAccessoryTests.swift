@@ -1411,4 +1411,147 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertNil(nav.mePages[key])
     XCTAssertNil(page.superview)
   }
+
+  func testNativeWideNavRailAndChannelHeaderSyncSplitDragAndCutouts() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1180, height: 820))
+    let nav = SilverhandNavigationController(loadsWebContent: false)
+    window.rootViewController = nav
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+
+    _ = nav.handleCommand(
+      .bootstrap(
+        session: "s1",
+        initialUrl: "/chat/w1/c1",
+        initialPageId: "p-wide",
+        tab: "chat",
+        showsTabBar: false,
+        compact: false,
+        leaveGuarded: false,
+        blocked: false,
+        modalVersion: 0,
+        dark: false
+      )
+    )
+    let slot = try XCTUnwrap(nav.topSlot(in: 0))
+
+    let railJSON = """
+    {
+      "visible": true,
+      "frame": { "left": 8, "top": 24, "width": 36, "height": 788 },
+      "items": [
+        { "id": "chat", "label": "Chats", "icon": "chats", "selected": true, "dot": true, "placement": "top" },
+        { "id": "settings", "label": "Settings", "icon": "settings", "selected": false, "placement": "bottom" }
+      ],
+      "palette": {
+        "background": "#ffffff",
+        "icon": "#525252",
+        "activeIcon": "#171717",
+        "activeFill": "#f0f0f0",
+        "dot": "#ef4444",
+        "itemRadius": 8
+      }
+    }
+    """
+    let railState = try JSONDecoder().decode(NavRailState.self, from: Data(railJSON.utf8))
+    nav.applyNavRail(railState)
+    let rail = try XCTUnwrap(nav.navRail)
+    XCTAssertTrue(rail.superview === slot.view)
+    XCTAssertFalse(rail.isHidden)
+
+    let chatListJSON = """
+    {
+      "key": "chat-list",
+      "visible": true,
+      "dock": {
+        "visible": true,
+        "width": 260,
+        "minWidth": 230,
+        "maxWidth": 400,
+        "leading": 52,
+        "topInset": 0,
+        "bottom": 8,
+        "gap": 0,
+        "inset": 8,
+        "cornerRadius": 12,
+        "roundsTrailingCorners": false,
+        "borderWidth": 0,
+        "hairline": true
+      },
+      "style": "tree",
+      "filters": [],
+      "sections": [],
+      "loading": false,
+      "copy": { "unread": "unread", "muted": "muted", "starred": "starred", "thread": "thread", "loading": "loading" }
+    }
+    """
+    let chatListState = try JSONDecoder().decode(ChatListState.self, from: Data(chatListJSON.utf8))
+    nav.applyChatList(chatListState)
+
+    let headerKey = "\(slot.pageId)::ch-header:channel:c1"
+    let headerJSON = """
+    {
+      "key": "\(headerKey)",
+      "visible": true,
+      "frame": { "left": 312, "top": 24, "width": 860, "height": 86 },
+      "identity": { "kind": "glyph", "icon": "hash" },
+      "title": "general",
+      "addMemberLabel": "Add member",
+      "actions": [
+        { "id": "find", "label": "Search", "icon": "search" },
+        { "id": "settings", "label": "Settings", "icon": "settings" }
+      ],
+      "tabs": [
+        { "id": "chat", "label": "Chat", "icon": "chats", "selected": true },
+        { "id": "tasks", "label": "Tasks", "icon": "task", "selected": false }
+      ],
+      "palette": {
+        "background": "#ffffff",
+        "border": "#e5e5e5",
+        "textPrimary": "#171717",
+        "textSecondary": "#525252",
+        "textMuted": "#737373",
+        "accent": "#2563eb",
+        "unread": "#ef4444",
+        "hoverFill": "#f0f0f0",
+        "badgeFill": "#f5f5f5",
+        "accentBadgeFill": "#dbeafe",
+        "topLeadingRadius": 0,
+        "topTrailingRadius": 12,
+        "borderWidth": 0
+      }
+    }
+    """
+    let headerState = try JSONDecoder().decode(ChannelHeaderState.self, from: Data(headerJSON.utf8))
+    nav.applyChannelHeader(headerState)
+    slot.view.layoutIfNeeded()
+
+    let header = try XCTUnwrap(nav.channelHeaders[headerKey])
+    XCTAssertTrue(header.superview === slot.view)
+    XCTAssertFalse(header.isHidden)
+    XCTAssertEqual(header.currentFrameLeft ?? -1, 312, accuracy: 0.5)
+
+    nav.beginSplitDividerDrag()
+    nav.updateSplitDividerDrag(translationX: 40)
+    XCTAssertEqual(header.currentFrameLeft ?? -1, 352, accuracy: 0.5)
+    nav.endSplitDividerDrag(cancelled: true)
+    XCTAssertEqual(header.currentFrameLeft ?? -1, 312, accuracy: 0.5)
+
+    nav.setOverlayCutouts([
+      OverlayCutout(rect: CGRect(x: 20, y: 20, width: 420, height: 300), radius: 12)
+    ])
+    XCTAssertFalse(rail.isUserInteractionEnabled)
+    XCTAssertFalse(header.isUserInteractionEnabled)
+    XCTAssertNotNil(header.layer.mask)
+
+    nav.setOverlayCutouts([])
+    XCTAssertTrue(rail.isUserInteractionEnabled)
+    XCTAssertTrue(header.isUserInteractionEnabled)
+    XCTAssertNil(header.layer.mask)
+
+    nav.removeChannelHeader(key: headerKey)
+    nav.removeNavRail()
+    XCTAssertNil(nav.channelHeaders[headerKey])
+    XCTAssertNil(nav.navRail)
+  }
 }

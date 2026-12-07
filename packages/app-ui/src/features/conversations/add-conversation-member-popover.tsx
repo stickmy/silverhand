@@ -11,6 +11,7 @@ import { useAddConversationMember } from "./use-add-conversation-member";
 import { useAgents } from "@/features/agents/hooks/hooks";
 import { useUsers } from "@/features/users/hooks";
 import { t, useLocale } from "@/lib/i18n";
+import { useStreamCover } from "@/lib/stream-cover-scope";
 
 export interface AddConversationMemberPopoverProps {
   workspaceId: string;
@@ -23,6 +24,10 @@ interface AddConversationMemberPopoverOptions extends AddConversationMemberPopov
   align?: "start" | "center" | "end";
   modal?: boolean;
   widthClass?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Viewport coordinates used when opened from a native header button. */
+  anchor?: { x: number; y: number } | null;
 }
 
 /**
@@ -77,22 +82,46 @@ export function AddConversationMemberPopover({
   align = "end",
   modal = false,
   widthClass = "w-[260px]",
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
+  anchor,
 }: AddConversationMemberPopoverOptions): JSX.Element {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const onOpenChange = controlledOnOpenChange ?? setUncontrolledOpen;
+  useStreamCover(open);
+
   return (
-    <Popover.Root modal={modal}>
-      <Popover.Trigger asChild>
-        {trigger ?? (
-          <button
-            type="button"
-            aria-label={t("conversations.addMemberToThis")}
-            title={t("conversations.addMember")}
-            data-member-chip="add"
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-(--control-radius) border-0 bg-transparent p-0 text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
-          >
-            <PlusIcon className="size-3.5" />
-          </button>
-        )}
-      </Popover.Trigger>
+    <Popover.Root open={open} onOpenChange={onOpenChange} modal={modal}>
+      {anchor ? (
+        <Popover.Anchor asChild>
+          <span
+            aria-hidden
+            style={{
+              position: "fixed",
+              left: anchor.x,
+              top: anchor.y,
+              width: 1,
+              height: 1,
+              pointerEvents: "none",
+            }}
+          />
+        </Popover.Anchor>
+      ) : (
+        <Popover.Trigger asChild>
+          {trigger ?? (
+            <button
+              type="button"
+              aria-label={t("conversations.addMemberToThis")}
+              title={t("conversations.addMember")}
+              data-member-chip="add"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-(--control-radius) border-0 bg-transparent p-0 text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+            >
+              <PlusIcon className="size-3.5" />
+            </button>
+          )}
+        </Popover.Trigger>
+      )}
       <Popover.Portal>
         <Popover.Content
           align={align}

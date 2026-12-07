@@ -13,6 +13,8 @@ import type {
   MessageStreamLayoutAck,
   ChatListEvent,
   MePageEvent,
+  NavRailEvent,
+  ChannelHeaderEvent,
   ContextMenu,
   ContextMenuChoice,
   TitlebarEvent,
@@ -87,6 +89,12 @@ export interface NativeBridge {
   /** The native Me tab page for page overlay `key`, sent whole as JSON. */
   mePageSync(input: { json: string }): Promise<void>;
   mePageRemove(input: { key: string }): Promise<void>;
+  /** The native iPad wide navigation rail, sent whole as JSON. */
+  navRailSync(input: { json: string }): Promise<void>;
+  navRailRemove(): Promise<void>;
+  /** The native wide channel/thread pane header + view tab strip, sent whole as JSON. */
+  channelHeaderSync(input: { json: string }): Promise<void>;
+  channelHeaderRemove(input: { key: string }): Promise<void>;
   /** Shows a read-only selectable native text sheet for partial text selection. */
   messageStreamSelectText(input: {
     text: string;
@@ -209,6 +217,14 @@ export interface NativeBridge {
   addListener(
     event: "mePage",
     handler: (event: MePageEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: "navRail",
+    handler: (event: NavRailEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: "channelHeader",
+    handler: (event: ChannelHeaderEvent) => void,
   ): Promise<PluginListenerHandle>;
   addListener(
     event: "selectionBar",

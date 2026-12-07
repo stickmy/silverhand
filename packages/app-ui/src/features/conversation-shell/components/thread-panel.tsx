@@ -1,6 +1,17 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { paneChrome } from "@/components/layout/pane-chrome";
-import { ArrowUpRightIcon, BellIcon, BellOffIcon, SearchIcon, ThreadIcon } from "@/icons";
+import {
+  ArrowUpRightIcon,
+  BellIcon,
+  BellOffIcon,
+  CloseIcon,
+  SearchIcon,
+  ThreadIcon,
+} from "@/icons";
+import type { ChannelHeaderAction } from "@silverhand/client";
+import { useCompactLayout } from "@/navigation/layout";
+import { getPlatform } from "@/platform";
+import { NativeChannelHeader } from "./channel-view/native-channel-header";
 import { useSearchHotkey } from "@/features/search/use-search-hotkey";
 import type { SearchScope } from "@/features/search/search-scope";
 import { Composer } from "@/features/messages/components/composer";
@@ -331,7 +342,44 @@ export function ThreadPanel({
   });
 
   const following = followers.data && canParticipate ? viewerFollowing : null;
+  const compact = useCompactLayout();
+  const wideNativeHeader = !compact && getPlatform().channelHeader !== undefined;
   const locale = useLocale();
+  const wideHeaderActions = useMemo<ChannelHeaderAction[]>(() => {
+    void locale;
+    const list: ChannelHeaderAction[] = [];
+    if (findAvailable) {
+      list.push({
+        id: "find",
+        label: t("conversationShell.searchThisThread"),
+        icon: iconMarkup(SearchIcon),
+      });
+    }
+    if (following !== null) {
+      list.push({
+        id: "follow",
+        label: following
+          ? t("conversationShell.unfollowThread")
+          : t("conversationShell.followThread"),
+        icon: iconMarkup(following ? BellOffIcon : BellIcon),
+        selected: following,
+        disabled: followPending,
+      });
+    }
+    if (onViewInChannel) {
+      list.push({
+        id: "view",
+        label: t("conversationShell.viewInChannel2"),
+        icon: iconMarkup(ArrowUpRightIcon),
+      });
+    }
+    list.push({
+      id: "close",
+      label: t("common.close"),
+      icon: iconMarkup(CloseIcon),
+    });
+    return list;
+  }, [locale, findAvailable, following, followPending, onViewInChannel]);
   const nativeBar = useMemo<PageBarDeclaration>(() => {
     const actions = [
       findAvailable
@@ -379,93 +427,119 @@ export function ThreadPanel({
         className="relative flex h-full min-h-0 w-full flex-col overflow-hidden"
         style={paneChrome}
       >
-        <SidePanelHeader
-          onClose={onClose}
-          onBack={onBack}
-          nativeBar={nativeBar}
-          nativeHandlers={{
-            action: ({ id }) => {
-              if (id === "find") {
-                openThreadSearch();
-              } else if (id === "follow") {
-                toggleFollow();
-              } else if (id === "view") {
-                onViewInChannel?.();
-              }
-            },
-          }}
-          actions={
-            <>
-              {findAvailable ? (
-                <button
-                  type="button"
-                  data-sticker
-                  data-sticker-size="md"
-                  data-sticker-tone="neutral"
-                  onClick={openThreadSearch}
-                  aria-label={t("conversationShell.searchThisThread")}
-                  title={t("conversationShell.searchThisThread")}
-                  className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-                >
-                  <SearchIcon className="size-3.5" />
-                </button>
-              ) : null}
-              {followers.data && canParticipate ? (
-                <button
-                  type="button"
-                  data-sticker
-                  data-sticker-size="md"
-                  data-sticker-tone="neutral"
-                  aria-label={
-                    viewerFollowing
-                      ? t("conversationShell.unfollowThread")
-                      : t("conversationShell.followThread")
-                  }
-                  aria-pressed={viewerFollowing}
-                  title={
-                    viewerFollowing
-                      ? t("conversationShell.unfollowThread")
-                      : t("conversationShell.followThread")
-                  }
-                  onClick={toggleFollow}
-                  disabled={followPending}
-                  className={
-                    "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) hover:bg-bg-hover disabled:opacity-50 " +
-                    (viewerFollowing
-                      ? "text-text-primary hover:text-text-primary"
-                      : "text-text-secondary hover:text-text-primary")
-                  }
-                >
-                  {viewerFollowing ? (
-                    <BellOffIcon className="size-3.5" />
-                  ) : (
-                    <BellIcon className="size-3.5" />
-                  )}
-                </button>
-              ) : null}
-              {onViewInChannel ? (
-                <button
-                  type="button"
-                  data-sticker
-                  data-sticker-size="md"
-                  data-sticker-tone="neutral"
-                  aria-label={t("conversationShell.viewInChannel2")}
-                  title={t("conversationShell.viewInChannel2")}
-                  onClick={onViewInChannel}
-                  className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-                >
-                  <ArrowUpRightIcon className="size-3.5" />
-                </button>
-              ) : null}
-            </>
-          }
-        >
-          <SidePanelHeaderTitle
-            icon={<ThreadIcon className="size-3.5 shrink-0 text-text-muted" />}
+        {wideNativeHeader ? (
+          <NativeChannelHeader
+            headerKey={`thread:${rootMessageId}`}
+            backLabel={onBack ? t("common.back") : undefined}
+            identity={{ kind: "glyph", icon: iconMarkup(ThreadIcon) }}
             title={t("conversationShell.thread")}
             subtitle={t("conversationShell.threadReplies", { count: replyCount })}
+            actions={wideHeaderActions}
+            onEvent={(event) => {
+              if (event.kind === "back") {
+                onBack?.();
+              } else if (event.kind === "action") {
+                if (event.id === "find") {
+                  openThreadSearch();
+                } else if (event.id === "follow") {
+                  toggleFollow();
+                } else if (event.id === "view") {
+                  onViewInChannel?.();
+                } else if (event.id === "close") {
+                  onClose();
+                }
+              }
+            }}
           />
-        </SidePanelHeader>
+        ) : (
+          <SidePanelHeader
+            onClose={onClose}
+            onBack={onBack}
+            nativeBar={nativeBar}
+            nativeHandlers={{
+              action: ({ id }) => {
+                if (id === "find") {
+                  openThreadSearch();
+                } else if (id === "follow") {
+                  toggleFollow();
+                } else if (id === "view") {
+                  onViewInChannel?.();
+                }
+              },
+            }}
+            actions={
+              <>
+                {findAvailable ? (
+                  <button
+                    type="button"
+                    data-sticker
+                    data-sticker-size="md"
+                    data-sticker-tone="neutral"
+                    onClick={openThreadSearch}
+                    aria-label={t("conversationShell.searchThisThread")}
+                    title={t("conversationShell.searchThisThread")}
+                    className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                  >
+                    <SearchIcon className="size-3.5" />
+                  </button>
+                ) : null}
+                {followers.data && canParticipate ? (
+                  <button
+                    type="button"
+                    data-sticker
+                    data-sticker-size="md"
+                    data-sticker-tone="neutral"
+                    aria-label={
+                      viewerFollowing
+                        ? t("conversationShell.unfollowThread")
+                        : t("conversationShell.followThread")
+                    }
+                    aria-pressed={viewerFollowing}
+                    title={
+                      viewerFollowing
+                        ? t("conversationShell.unfollowThread")
+                        : t("conversationShell.followThread")
+                    }
+                    onClick={toggleFollow}
+                    disabled={followPending}
+                    className={
+                      "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) hover:bg-bg-hover disabled:opacity-50 " +
+                      (viewerFollowing
+                        ? "text-text-primary hover:text-text-primary"
+                        : "text-text-secondary hover:text-text-primary")
+                    }
+                  >
+                    {viewerFollowing ? (
+                      <BellOffIcon className="size-3.5" />
+                    ) : (
+                      <BellIcon className="size-3.5" />
+                    )}
+                  </button>
+                ) : null}
+                {onViewInChannel ? (
+                  <button
+                    type="button"
+                    data-sticker
+                    data-sticker-size="md"
+                    data-sticker-tone="neutral"
+                    aria-label={t("conversationShell.viewInChannel2")}
+                    title={t("conversationShell.viewInChannel2")}
+                    onClick={onViewInChannel}
+                    className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                  >
+                    <ArrowUpRightIcon className="size-3.5" />
+                  </button>
+                ) : null}
+              </>
+            }
+          >
+            <SidePanelHeaderTitle
+              icon={<ThreadIcon className="size-3.5 shrink-0 text-text-muted" />}
+              title={t("conversationShell.thread")}
+              subtitle={t("conversationShell.threadReplies", { count: replyCount })}
+            />
+          </SidePanelHeader>
+        )}
 
         {rootCtx.isError ? (
           // Root unavailable (404 / legacy thread target / fetch failure).

@@ -12,6 +12,7 @@ final class SplitDividerCoordinator {
     var hitBound: Int
     let streams: [MessageStreamView]
     let composers: [ComposerView]
+    let headers: [ChannelHeaderView]
   }
 
   let divider = ChatListSplitDividerView()
@@ -68,7 +69,8 @@ final class SplitDividerCoordinator {
   func beginDrag(
     chatLists: [String: ChatListView],
     messageStreams: [String: MessageStreamView],
-    composers: [String: ComposerView]
+    composers: [String: ComposerView],
+    channelHeaders: [String: ChannelHeaderView]
   ) {
     guard activeDrag == nil,
       let list = chatLists.values.first(where: { $0.isDocked && !$0.isHidden }),
@@ -101,6 +103,14 @@ final class SplitDividerCoordinator {
         capturedComposers.append(composer)
       }
     }
+    var capturedHeaders: [ChannelHeaderView] = []
+    for header in channelHeaders.values
+    where header.superview === host && !header.isHidden {
+      if let left = header.currentFrameLeft, abs(left - oldDetailLeading) <= 8 {
+        header.beginLeadingEdgeDrag()
+        capturedHeaders.append(header)
+      }
+    }
     boundaryFeedback.prepare()
     activeDrag = ActiveDrag(
       list: list,
@@ -109,7 +119,8 @@ final class SplitDividerCoordinator {
       maxAllowed: maxAllowed,
       hitBound: 0,
       streams: capturedStreams,
-      composers: capturedComposers
+      composers: capturedComposers,
+      headers: capturedHeaders
     )
   }
 
@@ -137,6 +148,9 @@ final class SplitDividerCoordinator {
     for composer in drag.composers {
       composer.applyLeadingEdgeDrag(delta: delta)
     }
+    for header in drag.headers {
+      header.applyLeadingEdgeDrag(delta: delta)
+    }
     host.layoutIfNeeded()
     publishReserved(nextWidth, CGFloat(drag.dock.gap))
   }
@@ -159,6 +173,9 @@ final class SplitDividerCoordinator {
       for composer in drag.composers {
         composer.applyLeadingEdgeDrag(delta: 0)
       }
+      for header in drag.headers {
+        header.applyLeadingEdgeDrag(delta: 0)
+      }
       drag.list.superview?.layoutIfNeeded()
       publishReserved(finalWidth, CGFloat(drag.dock.gap))
     } else {
@@ -169,6 +186,9 @@ final class SplitDividerCoordinator {
     }
     for composer in drag.composers {
       composer.endLeadingEdgeDrag()
+    }
+    for header in drag.headers {
+      header.endLeadingEdgeDrag()
     }
     if !cancelled {
       onResize?(drag.list.key, Int(round(finalWidth)))

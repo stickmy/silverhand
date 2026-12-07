@@ -65,6 +65,12 @@ final class SilverhandNavigationController:
   /// The native Me tab page, by its overlay key.
   var mePages: [String: MePageView] = [:]
   var onMePageEvent: (([String: Any]) -> Void)?
+  /// Native iPad wide navigation rail hosted across wide slots.
+  var navRail: NavRailView?
+  var onNavRailEvent: (([String: Any]) -> Void)?
+  /// Native wide channel / thread pane headers, by overlay key.
+  var channelHeaders: [String: ChannelHeaderView] = [:]
+  var onChannelHeaderEvent: (([String: Any]) -> Void)?
 
   let splitDividerCoordinator = SplitDividerCoordinator()
   var chatListSplitDivider: ChatListSplitDividerView {
@@ -197,10 +203,13 @@ final class SilverhandNavigationController:
     var surfaces: [any NativeOverlaySurface] = []
     surfaces.reserveCapacity(
       chatLists.count + mePages.count + messageStreams.count + composers.count
+        + channelHeaders.count + (navRail == nil ? 0 : 1)
     )
+    if let navRail { surfaces.append(navRail) }
     for list in chatLists.values { surfaces.append(list) }
     for page in mePages.values { surfaces.append(page) }
     for stream in messageStreams.values { surfaces.append(stream) }
+    for header in channelHeaders.values { surfaces.append(header) }
     for composer in composers.values { surfaces.append(composer) }
     return surfaces
   }
@@ -839,6 +848,8 @@ final class SilverhandNavigationController:
     removeMessageStream(key: nil)
     removeChatList(key: nil)
     removeMePage(key: nil)
+    removeNavRail()
+    removeChannelHeader(key: nil)
     removeSelectionBar(key: nil)
     banner.dismiss()
     toast.dismiss()

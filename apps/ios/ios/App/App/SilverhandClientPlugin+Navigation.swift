@@ -40,6 +40,12 @@ extension SilverhandClientPlugin {
     host.onMePageEvent = { [weak self] event in
       self?.notifyListeners("mePage", data: event)
     }
+    host.onNavRailEvent = { [weak self] event in
+      self?.notifyListeners("navRail", data: event)
+    }
+    host.onChannelHeaderEvent = { [weak self] event in
+      self?.notifyListeners("channelHeader", data: event)
+    }
     host.onPageBarEvent = { [weak self] event in
       self?.notifyListeners("pageBar", data: event)
     }
@@ -154,6 +160,41 @@ extension SilverhandClientPlugin {
     let key = call.getString("key")
     onMain {
       self.navigationHost?.removeMePage(key: key)
+      call.resolve()
+    }
+  }
+
+  @objc public func navRailSync(_ call: CAPPluginCall) {
+    syncJSONSurface(
+      NavRailState.self,
+      from: call,
+      invalidMessage: "Invalid nav rail state"
+    ) { host, state in
+      host.applyNavRail(state)
+    }
+  }
+
+  @objc public func navRailRemove(_ call: CAPPluginCall) {
+    onMain {
+      self.navigationHost?.removeNavRail()
+      call.resolve()
+    }
+  }
+
+  @objc public func channelHeaderSync(_ call: CAPPluginCall) {
+    syncJSONSurface(
+      ChannelHeaderState.self,
+      from: call,
+      invalidMessage: "Invalid channel header state"
+    ) { host, state in
+      host.applyChannelHeader(state)
+    }
+  }
+
+  @objc public func channelHeaderRemove(_ call: CAPPluginCall) {
+    let key = call.getString("key")
+    onMain {
+      self.navigationHost?.removeChannelHeader(key: key)
       call.resolve()
     }
   }

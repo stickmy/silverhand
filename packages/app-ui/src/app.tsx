@@ -31,6 +31,7 @@ import { Titlebar } from "@/components/layout/titlebar";
 import { TitlebarSearch, type TitlebarSearchNav } from "@/features/search/titlebar-search";
 import { requestOpenSearch } from "@/features/search/search-scope";
 import { NativeTitlebar } from "@/features/app-shell/native-titlebar";
+import { NativeNavRail } from "@/features/app-shell/native-nav-rail";
 import { useNativeOverlayCutouts } from "@/lib/stream-cover-scope";
 import { useAppearance } from "@/features/appearance/use-appearance";
 import {
@@ -326,42 +327,70 @@ function RegisteredAppShell({
               gap: "var(--frame-padding, 0)",
             }}
           >
-            {!compact && (
-              <NavRail
-                current={appSection}
-                dots={navRailDots}
-                update={
-                  hasActionableUpdate(appUpdateState)
-                    ? { label: t("ui.updateSilverhand"), onClick: openAppUpdateDialog }
-                    : null
-                }
-                saved={{ active: savedActive, onSelect: nav.toChatSaved }}
-                onOpenSearch={nativeTitlebar ? () => requestOpenSearch() : undefined}
-                sidebarToggle={
-                  nativeTitlebar && sidebarToggle
-                    ? { shown: workspaceSidebarVisible, onToggle: toggleWorkspaceSidebar }
-                    : null
-                }
-                onHoverSection={sidebarPeek.hover}
-                onHoverEnd={sidebarPeek.leave}
-                peeking={sidebarPeek.section !== null}
-                onChange={(section) => {
-                  if (section === "chat") {
-                    nav.toChat();
-                  } else if (section === "activity") {
-                    nav.toActivity();
-                  } else if (section === "tasks") {
-                    nav.toTasks();
-                  } else if (
-                    section === "members" ||
-                    section === "settings" ||
-                    section === "computers"
-                  ) {
-                    nav.toUtilitySection(section);
+            {!compact &&
+              (platform.navRail ? (
+                <NativeNavRail
+                  current={appSection}
+                  dots={navRailDots}
+                  saved={{ active: savedActive, onSelect: nav.toChatSaved }}
+                  onOpenSearch={nativeTitlebar ? () => requestOpenSearch() : undefined}
+                  sidebarToggle={
+                    nativeTitlebar && sidebarToggle
+                      ? { shown: workspaceSidebarVisible, onToggle: toggleWorkspaceSidebar }
+                      : null
                   }
-                }}
-              />
-            )}
+                  onChange={(section) => {
+                    if (section === "chat") {
+                      nav.toChat();
+                    } else if (section === "activity") {
+                      nav.toActivity();
+                    } else if (section === "tasks") {
+                      nav.toTasks();
+                    } else if (
+                      section === "members" ||
+                      section === "settings" ||
+                      section === "computers"
+                    ) {
+                      nav.toUtilitySection(section);
+                    }
+                  }}
+                />
+              ) : (
+                <NavRail
+                  current={appSection}
+                  dots={navRailDots}
+                  update={
+                    hasActionableUpdate(appUpdateState)
+                      ? { label: t("ui.updateSilverhand"), onClick: openAppUpdateDialog }
+                      : null
+                  }
+                  saved={{ active: savedActive, onSelect: nav.toChatSaved }}
+                  onOpenSearch={nativeTitlebar ? () => requestOpenSearch() : undefined}
+                  sidebarToggle={
+                    nativeTitlebar && sidebarToggle
+                      ? { shown: workspaceSidebarVisible, onToggle: toggleWorkspaceSidebar }
+                      : null
+                  }
+                  onHoverSection={sidebarPeek.hover}
+                  onHoverEnd={sidebarPeek.leave}
+                  peeking={sidebarPeek.section !== null}
+                  onChange={(section) => {
+                    if (section === "chat") {
+                      nav.toChat();
+                    } else if (section === "activity") {
+                      nav.toActivity();
+                    } else if (section === "tasks") {
+                      nav.toTasks();
+                    } else if (
+                      section === "members" ||
+                      section === "settings" ||
+                      section === "computers"
+                    ) {
+                      nav.toUtilitySection(section);
+                    }
+                  }}
+                />
+              ))}
             <div
               data-section-sheet=""
               className="flex min-w-0 flex-1"
