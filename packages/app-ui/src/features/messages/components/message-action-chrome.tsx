@@ -1,4 +1,4 @@
-import { useMemo, type ReactElement } from "react";
+import { useMemo, type ReactElement, type RefObject } from "react";
 import { SelectionToolbar } from "@/features/messages/components/selection-toolbar";
 import { ImagePreviewModal } from "@/features/messages/components/image-preview-modal";
 import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
@@ -35,6 +35,7 @@ export function MessageActionChrome({
   workspaceId,
   conversationId,
   selectionKey,
+  hostRef,
   header,
 }: {
   surface: MessageActionSurface;
@@ -50,6 +51,8 @@ export function MessageActionChrome({
   /** Names this pane's selection apart from another pane's on the same
    *  conversation (the channel and its open thread). */
   selectionKey: string;
+  /** Element inside the pane for wide-layout native selection bar framing. */
+  hostRef?: RefObject<HTMLElement | null>;
   header: ScreenshotHeader | null;
 }): ReactElement {
   // The screenshot byline resolves each selected author's avatar bytes STRICTLY
@@ -75,6 +78,7 @@ export function MessageActionChrome({
   const authorUserAvatarUrls = useUserAvatarObjectUrls(avatarSources.users);
   const nativeBar = useNativeSelectionBar({
     key: selectionKey,
+    host: hostRef,
     active: surface.selection.active,
     count: surface.selection.count,
     busy: surface.imagePreviewOpen,

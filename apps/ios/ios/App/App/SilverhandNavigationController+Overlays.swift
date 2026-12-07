@@ -119,9 +119,6 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     if cutoutCoordinator.shadowView.superview === slot.view {
       slot.view.bringSubviewToFront(cutoutCoordinator.shadowView)
     }
-    if selectionBar.superview === slot.view {
-      slot.view.bringSubviewToFront(selectionBar)
-    }
     syncMessageStreamHeaderClearances(in: slot)
   }
 
@@ -214,6 +211,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
       paneKey: paneKey,
       messageStreams: messageStreams,
       composers: composers,
+      selectionBars: selectionBars,
       channelHeaders: channelHeaders
     )
   }
@@ -256,6 +254,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
       chatLists: chatLists,
       messageStreams: messageStreams,
       composers: composers,
+      selectionBars: selectionBars,
       channelHeaders: channelHeaders
     )
   }
@@ -364,10 +363,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
       }
       composer.install(in: targetSlot.view, area: targetSlot.view.safeAreaLayoutGuide)
       composer.topLimit = topClearance(for: targetSlot)
-      let selectionStepsAside =
-        selectionBar.state != nil
-        && PageSlotKey.pageId(from: selectionBar.state?.key ?? "") == ownerPageId
-      composer.setSteppedAside(selectionStepsAside)
+      composer.setSteppedAside(isComposerSteppedAside(forKey: state.key))
       composer.setBlocked(model.blocked)
       composer.apply(state)
       if isNewComposer || reparented {
@@ -381,7 +377,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     } else {
       composer.install(in: view, area: pageArea)
       composer.setBlocked(model.blocked)
-      composer.setSteppedAside(selectionBar.state != nil)
+      composer.setSteppedAside(isComposerSteppedAside(forKey: state.key))
       composer.apply(state)
     }
     if cutoutCoordinator.hasCutouts {
@@ -561,6 +557,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
         in: targetSlot.view,
         messageStreams: messageStreams,
         composers: composers,
+        selectionBars: selectionBars,
         channelHeaders: channelHeaders
       )
     }
@@ -793,33 +790,80 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
 
   // MARK: - Selection Bar
 
+  private func isComposerSteppedAside(forKey composerKey: String) -> Bool {
+    if selectionBars[composerKey] != nil {
+      return true
+    }
+    let ownerPageId = PageSlotKey.pageId(from: composerKey)
+    return selectionBars.values.contains { bar in
+      guard let state = bar.state, state.frame == nil else {
+        return false
+      }
+      return ownerPageId == nil || PageSlotKey.pageId(from: state.key) == ownerPageId
+    }
+  }
+
+  private func syncComposersSteppedAside() {
+    for (composerKey, composer) in composers {
+      composer.setSteppedAside(isComposerSteppedAside(forKey: composerKey))
+    }
+  }
+
+  private func makeSelectionBar() -> SelectionBarView {
+    let bar = SelectionBarView()
+    bar.onEvent = { [weak self] event in
+      self?.onSelectionBarEvent?(event)
+    }
+    return bar
+  }
+
   func showSelectionBar(_ state: SelectionBarState) {
     let ownerPageId = PageSlotKey.pageId(from: state.key)
-    if let targetSlot = slotForOverlayKey(state.key) {
-      selectionBar.install(in: targetSlot.view, area: targetSlot.view.safeAreaLayoutGuide)
-      selectionBar.isHidden = model.blocked
-      selectionBar.apply(state)
-      restackOverlays(in: targetSlot)
-    } else {
-      selectionBar.install(in: view, area: pageArea)
-      selectionBar.isHidden = model.blocked
-      selectionBar.apply(state)
-    }
-    for (key, composer) in composers {
-      let samePage = ownerPageId == nil || PageSlotKey.pageId(from: key) == ownerPageId
-      if samePage {
-        composer.setSteppedAside(true)
+    if state.frame == nil {
+      for (key, other) in selectionBars where key != state.key {
+        if other.state?.frame == nil && PageSlotKey.pageId(from: key) == ownerPageId {
+          other.remove()
+          selectionBars[key] = nil
+        }
       }
+    }
+
+    let isNewBar = selectionBars[state.key] == nil
+    let bar = selectionBars[state.key] ?? makeSelectionBar()
+    selectionBars[state.key] = bar
+
+    if let targetSlot = slotForOverlayKey(state.key) {
+      let reparented = bar.superview !== targetSlot.view
+      let bounds = slotContainerBounds(for: selectedTabIndex)
+      if targetSlot.view.bounds.width <= 0 && bounds.width > 0 && bounds.height > 0 {
+        targetSlot.view.frame = bounds
+      }
+      bar.install(in: targetSlot.view, area: targetSlot.view.safeAreaLayoutGuide)
+      bar.setBlocked(model.blocked)
+      bar.apply(state)
+      if isNewBar || reparented {
+        restackOverlays(in: targetSlot)
+      }
+    } else {
+      bar.install(in: view, area: pageArea)
+      bar.setBlocked(model.blocked)
+      bar.apply(state)
+    }
+
+    syncComposersSteppedAside()
+    if cutoutCoordinator.hasCutouts {
+      applyOverlayCutouts()
     }
   }
 
   func removeSelectionBar(key: String?) {
-    guard selectionBar.state != nil, key == nil || selectionBar.state?.key == key else {
-      return
+    for (candidate, bar) in selectionBars where key == nil || candidate == key {
+      selectionBars[candidate] = nil
+      bar.remove()
     }
-    selectionBar.remove()
-    for composer in composers.values {
-      composer.setSteppedAside(false)
+    syncComposersSteppedAside()
+    if cutoutCoordinator.hasCutouts {
+      applyOverlayCutouts()
     }
   }
 }

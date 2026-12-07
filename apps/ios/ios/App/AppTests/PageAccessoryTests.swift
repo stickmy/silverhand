@@ -1742,4 +1742,100 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertNil(nav.splitDividerCoordinator.paneDividers["settings.c1"])
     nav.removeChannelHeader(key: primaryKey)
   }
+
+  func testWideSelectionBarFramesPaneAndStepsAsideMatchingComposerOnly() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1200, height: 900))
+    let nav = SilverhandNavigationController(loadsWebContent: false)
+    window.rootViewController = nav
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+
+    _ = nav.handleCommand(
+      .bootstrap(
+        session: "s-selection",
+        initialUrl: "/chat/w/w1/c/c1?pane=thread.t1",
+        initialPageId: "p-wide",
+        tab: "chat",
+        showsTabBar: false,
+        compact: false,
+        leaveGuarded: false,
+        blocked: false,
+        modalVersion: 0,
+        dark: false
+      )
+    )
+    let slot = try XCTUnwrap(nav.topSlot(in: 0))
+    slot.view.frame = CGRect(x: 0, y: 0, width: 1200, height: 900)
+    slot.view.layoutIfNeeded()
+
+    let primaryKey = "\(slot.pageId)::channel:c1"
+    let sideKey = "\(slot.pageId)::thread:t1"
+    let primaryFrame = ComposerFrame(left: 340, width: 480, bottom: 20)
+    let sideFrame = ComposerFrame(left: 830, width: 358, bottom: 20)
+
+    nav.showComposer(
+      ComposerState(
+        key: primaryKey,
+        placeholder: "Message",
+        enabled: true,
+        canSend: false,
+        sendLabel: "Send",
+        addLabel: "Add",
+        accessoryHeight: 0,
+        add: [],
+        picker: nil,
+        activity: nil,
+        join: nil,
+        frame: primaryFrame
+      )
+    )
+    nav.showComposer(
+      ComposerState(
+        key: sideKey,
+        placeholder: "Reply",
+        enabled: true,
+        canSend: false,
+        sendLabel: "Send",
+        addLabel: "Add",
+        accessoryHeight: 0,
+        add: [],
+        picker: nil,
+        activity: nil,
+        join: nil,
+        frame: sideFrame
+      )
+    )
+
+    let primaryComposer = try XCTUnwrap(nav.composers[primaryKey])
+    let sideComposer = try XCTUnwrap(nav.composers[sideKey])
+    XCTAssertFalse(primaryComposer.isHidden)
+    XCTAssertFalse(sideComposer.isHidden)
+
+    nav.showSelectionBar(
+      SelectionBarState(
+        key: primaryKey,
+        count: "2 selected",
+        cancelLabel: "Cancel",
+        copyLabel: "Copy Markdown",
+        saveLabel: "Save image",
+        enabled: true,
+        busy: false,
+        frame: primaryFrame
+      )
+    )
+    slot.view.layoutIfNeeded()
+
+    let bar = try XCTUnwrap(nav.selectionBars[primaryKey])
+    XCTAssertTrue(primaryComposer.isHidden)
+    XCTAssertFalse(sideComposer.isHidden)
+    XCTAssertEqual(bar.frame.minX, primaryFrame.left + 12, accuracy: 0.5)
+    XCTAssertEqual(bar.frame.width, primaryFrame.width - 24, accuracy: 0.5)
+    XCTAssertEqual(bar.frame.maxY, slot.view.bounds.height - (primaryFrame.bottom + 12), accuracy: 0.5)
+
+    nav.removeSelectionBar(key: primaryKey)
+    XCTAssertNil(nav.selectionBars[primaryKey])
+    XCTAssertFalse(primaryComposer.isHidden)
+    XCTAssertFalse(sideComposer.isHidden)
+    nav.removeComposer(key: nil)
+  }
 }

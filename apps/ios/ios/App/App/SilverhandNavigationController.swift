@@ -82,7 +82,8 @@ final class SilverhandNavigationController:
   let toast = ToastView()
   /// Where the active page's bars end in the root view; a toast hangs just below.
   var barsBottom: CGFloat = 0
-  let selectionBar = SelectionBarView()
+  var selectionBars: [String: SelectionBarView] = [:]
+  var onSelectionBarEvent: (([String: Any]) -> Void)?
   /// Emits `NativeNavigationEvent` (`snapshot` / `backBlocked`) to Web.
   var onNavigationEvent: (([String: Any]) -> Void)?
 
@@ -203,7 +204,7 @@ final class SilverhandNavigationController:
     var surfaces: [any NativeOverlaySurface] = []
     surfaces.reserveCapacity(
       chatLists.count + mePages.count + messageStreams.count + composers.count
-        + channelHeaders.count + (navRail == nil ? 0 : 1)
+        + selectionBars.count + channelHeaders.count + (navRail == nil ? 0 : 1)
     )
     if let navRail { surfaces.append(navRail) }
     for list in chatLists.values { surfaces.append(list) }
@@ -211,6 +212,7 @@ final class SilverhandNavigationController:
     for stream in messageStreams.values { surfaces.append(stream) }
     for header in channelHeaders.values { surfaces.append(header) }
     for composer in composers.values { surfaces.append(composer) }
+    for bar in selectionBars.values { surfaces.append(bar) }
     return surfaces
   }
 
@@ -622,7 +624,6 @@ final class SilverhandNavigationController:
       surface.setBlocked(isBlocked)
     }
     syncSplitDividerVisibility()
-    selectionBar.isHidden = isBlocked
     applyOverlayCutouts()
   }
 

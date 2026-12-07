@@ -722,6 +722,7 @@ export function MessageList({
           workspaceId={workspaceId}
           conversationId={channelId}
           selectionKey={streamKey}
+          hostRef={viewportRef}
           header={exportHeader}
         />
         <div ref={viewportRef} className="relative min-h-0 min-w-0 flex-1">

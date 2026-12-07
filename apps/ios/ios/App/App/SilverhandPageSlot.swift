@@ -127,6 +127,13 @@ extension ChannelHeaderView: NativeOverlaySurface {
   func applySlotClearance(top _: CGFloat, bottom _: CGFloat) {}
 }
 
+extension SelectionBarView: NativeOverlaySurface {
+  var overlayKey: String { state?.key ?? "" }
+  var overlayBand: SlotOverlayBand { .composer }
+
+  func applySlotClearance(top _: CGFloat, bottom _: CGFloat) {}
+}
+
 /// One page slot inside native iOS's authoritative `UINavigationController` stack (Option C).
 ///
 /// Each pushed page gets its own `PageSlotController` hosting any native overlays

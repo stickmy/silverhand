@@ -1197,10 +1197,11 @@ export interface ComposerCapability {
   setText(input: { key: string; text: string; caret: number; focus: boolean }): Promise<void>;
   subscribe(handler: (event: ComposerEvent) => void): Promise<() => void>;
 }
-/** The compact layout's message-selection actions, drawn natively in the
- * composer's place while messages are selected; the composer steps aside
- * until the bar is removed. The page keeps the selection and every string.
- * `key` names the pane the selection belongs to. */
+/** Message-selection actions drawn natively on iOS in the composer's place
+ * while messages are selected; the matching composer steps aside until the bar
+ * is removed. The page keeps the selection and every string. `key` names the
+ * pane the selection belongs to; omit `frame` in the compact layout to span
+ * the screen, or supply the pane bounds in wide layouts. */
 export interface SelectionBarState {
   key: string;
   /** How many are selected, as the page words it. */
@@ -1212,6 +1213,8 @@ export interface SelectionBarState {
   enabled: boolean;
   /** The image is rendering: Save shows it is at work. */
   busy: boolean;
+  /** The pane it belongs to, in window CSS pixels; absent in compact layout. */
+  frame?: { left: number; width: number; bottom: number };
 }
 export type SelectionBarEvent = { kind: "cancel" | "copy" | "save"; key: string };
 export interface SelectionBarCapability {

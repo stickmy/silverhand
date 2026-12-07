@@ -165,6 +165,7 @@ final class SplitDividerCoordinator {
     var hitBound: Int
     let streams: [MessageStreamView]
     let composers: [ComposerView]
+    let selectionBars: [SelectionBarView]
     let headers: [ChannelHeaderView]
   }
 
@@ -175,6 +176,7 @@ final class SplitDividerCoordinator {
     let list: ChatListView
     let streams: [MessageStreamView]
     let composers: [ComposerView]
+    let selectionBars: [SelectionBarView]
     let headers: [ChannelHeaderView]
   }
 
@@ -189,9 +191,11 @@ final class SplitDividerCoordinator {
     var lastRightWidth: CGFloat
     let leftStreams: [MessageStreamView]
     let leftComposers: [ComposerView]
+    let leftSelectionBars: [SelectionBarView]
     let leftHeaders: [ChannelHeaderView]
     let rightStreams: [MessageStreamView]
     let rightComposers: [ComposerView]
+    let rightSelectionBars: [SelectionBarView]
     let rightHeaders: [ChannelHeaderView]
   }
 
@@ -290,6 +294,7 @@ final class SplitDividerCoordinator {
     in host: UIView,
     messageStreams: [String: MessageStreamView],
     composers: [String: ComposerView],
+    selectionBars: [String: SelectionBarView] = [:],
     channelHeaders: [String: ChannelHeaderView]
   ) -> Bool {
     guard host.window != nil, WideSplitMotion.animationsAllowed else {
@@ -327,6 +332,14 @@ final class SplitDividerCoordinator {
         capturedComposers.append(composer)
       }
     }
+    var capturedSelectionBars: [SelectionBarView] = []
+    for bar in selectionBars.values
+    where bar.superview === host && !bar.isHidden && bar.state?.frame != nil {
+      if let left = bar.currentFrameLeft, abs(left - expectedPrimaryLeading) <= 12 {
+        bar.beginLeadingEdgeDrag()
+        capturedSelectionBars.append(bar)
+      }
+    }
     var capturedHeaders: [ChannelHeaderView] = []
     for header in channelHeaders.values
     where header.superview === host && !header.isHidden {
@@ -361,6 +374,9 @@ final class SplitDividerCoordinator {
       for composer in capturedComposers {
         composer.applyLeadingEdgeDrag(delta: delta)
       }
+      for bar in capturedSelectionBars {
+        bar.applyLeadingEdgeDrag(delta: delta)
+      }
       for header in capturedHeaders {
         header.applyLeadingEdgeDrag(delta: delta)
       }
@@ -383,6 +399,9 @@ final class SplitDividerCoordinator {
       for composer in capturedComposers {
         composer.endLeadingEdgeDrag()
       }
+      for bar in capturedSelectionBars {
+        bar.endLeadingEdgeDrag()
+      }
       for header in capturedHeaders {
         header.endLeadingEdgeDrag()
       }
@@ -395,6 +414,7 @@ final class SplitDividerCoordinator {
       list: list,
       streams: capturedStreams,
       composers: capturedComposers,
+      selectionBars: capturedSelectionBars,
       headers: capturedHeaders
     )
     animator.startAnimation()
@@ -419,6 +439,9 @@ final class SplitDividerCoordinator {
     for composer in running.composers {
       composer.endLeadingEdgeDrag()
     }
+    for bar in running.selectionBars {
+      bar.endLeadingEdgeDrag()
+    }
     for header in running.headers {
       header.endLeadingEdgeDrag()
     }
@@ -430,6 +453,7 @@ final class SplitDividerCoordinator {
     chatLists: [String: ChatListView],
     messageStreams: [String: MessageStreamView],
     composers: [String: ComposerView],
+    selectionBars: [String: SelectionBarView] = [:],
     channelHeaders: [String: ChannelHeaderView]
   ) {
     cancelSidebarToggle()
@@ -464,6 +488,14 @@ final class SplitDividerCoordinator {
         capturedComposers.append(composer)
       }
     }
+    var capturedSelectionBars: [SelectionBarView] = []
+    for bar in selectionBars.values
+    where bar.superview === host && !bar.isHidden && bar.state?.frame != nil {
+      if let left = bar.currentFrameLeft, abs(left - oldDetailLeading) <= 8 {
+        bar.beginLeadingEdgeDrag()
+        capturedSelectionBars.append(bar)
+      }
+    }
     var capturedHeaders: [ChannelHeaderView] = []
     for header in channelHeaders.values
     where header.superview === host && !header.isHidden {
@@ -481,6 +513,7 @@ final class SplitDividerCoordinator {
       hitBound: 0,
       streams: capturedStreams,
       composers: capturedComposers,
+      selectionBars: capturedSelectionBars,
       headers: capturedHeaders
     )
   }
@@ -509,6 +542,9 @@ final class SplitDividerCoordinator {
     for composer in drag.composers {
       composer.applyLeadingEdgeDrag(delta: delta)
     }
+    for bar in drag.selectionBars {
+      bar.applyLeadingEdgeDrag(delta: delta)
+    }
     for header in drag.headers {
       header.applyLeadingEdgeDrag(delta: delta)
     }
@@ -534,6 +570,9 @@ final class SplitDividerCoordinator {
       for composer in drag.composers {
         composer.applyLeadingEdgeDrag(delta: 0)
       }
+      for bar in drag.selectionBars {
+        bar.applyLeadingEdgeDrag(delta: 0)
+      }
       for header in drag.headers {
         header.applyLeadingEdgeDrag(delta: 0)
       }
@@ -547,6 +586,9 @@ final class SplitDividerCoordinator {
     }
     for composer in drag.composers {
       composer.endLeadingEdgeDrag()
+    }
+    for bar in drag.selectionBars {
+      bar.endLeadingEdgeDrag()
     }
     for header in drag.headers {
       header.endLeadingEdgeDrag()
@@ -628,6 +670,7 @@ final class SplitDividerCoordinator {
     paneKey: String,
     messageStreams: [String: MessageStreamView],
     composers: [String: ComposerView],
+    selectionBars: [String: SelectionBarView] = [:],
     channelHeaders: [String: ChannelHeaderView]
   ) {
     guard activePaneDrag == nil, let paneDivider = paneDividers[paneKey],
@@ -691,6 +734,22 @@ final class SplitDividerCoordinator {
       }
     }
 
+    var leftSelectionBars: [SelectionBarView] = []
+    var rightSelectionBars: [SelectionBarView] = []
+    for bar in selectionBars.values
+    where bar.superview === host && !bar.isHidden && bar.state?.frame != nil {
+      guard let bLeft = bar.currentFrameLeft, let bWidth = bar.currentFrameWidth else {
+        continue
+      }
+      if abs((bLeft + bWidth) - seamX) <= 18 {
+        bar.beginTrailingEdgeDrag()
+        leftSelectionBars.append(bar)
+      } else if abs(bLeft - seamX) <= 18 {
+        bar.beginLeadingEdgeDrag()
+        rightSelectionBars.append(bar)
+      }
+    }
+
     var leftHeaders: [ChannelHeaderView] = []
     if let leftHeader {
       leftHeader.beginTrailingEdgeDrag()
@@ -712,9 +771,11 @@ final class SplitDividerCoordinator {
       lastRightWidth: rightWidth,
       leftStreams: leftStreams,
       leftComposers: leftComposers,
+      leftSelectionBars: leftSelectionBars,
       leftHeaders: leftHeaders,
       rightStreams: rightStreams,
       rightComposers: rightComposers,
+      rightSelectionBars: rightSelectionBars,
       rightHeaders: rightHeaders
     )
   }
@@ -743,9 +804,11 @@ final class SplitDividerCoordinator {
     drag.divider.applyDragOffset(clampedDelta)
     for stream in drag.leftStreams { stream.applyTrailingEdgeDrag(delta: clampedDelta) }
     for composer in drag.leftComposers { composer.applyTrailingEdgeDrag(delta: clampedDelta) }
+    for bar in drag.leftSelectionBars { bar.applyTrailingEdgeDrag(delta: clampedDelta) }
     for header in drag.leftHeaders { header.applyTrailingEdgeDrag(delta: clampedDelta) }
     for stream in drag.rightStreams { stream.applyLeadingEdgeDrag(delta: clampedDelta) }
     for composer in drag.rightComposers { composer.applyLeadingEdgeDrag(delta: clampedDelta) }
+    for bar in drag.rightSelectionBars { bar.applyLeadingEdgeDrag(delta: clampedDelta) }
     for header in drag.rightHeaders { header.applyLeadingEdgeDrag(delta: clampedDelta) }
 
     host.layoutIfNeeded()
@@ -766,18 +829,22 @@ final class SplitDividerCoordinator {
       drag.divider.applyDragOffset(0)
       for stream in drag.leftStreams { stream.applyTrailingEdgeDrag(delta: 0) }
       for composer in drag.leftComposers { composer.applyTrailingEdgeDrag(delta: 0) }
+      for bar in drag.leftSelectionBars { bar.applyTrailingEdgeDrag(delta: 0) }
       for header in drag.leftHeaders { header.applyTrailingEdgeDrag(delta: 0) }
       for stream in drag.rightStreams { stream.applyLeadingEdgeDrag(delta: 0) }
       for composer in drag.rightComposers { composer.applyLeadingEdgeDrag(delta: 0) }
+      for bar in drag.rightSelectionBars { bar.applyLeadingEdgeDrag(delta: 0) }
       for header in drag.rightHeaders { header.applyLeadingEdgeDrag(delta: 0) }
       drag.divider.superview?.layoutIfNeeded()
     }
     drag.divider.endDragOffset()
     for stream in drag.leftStreams { stream.endTrailingEdgeDrag() }
     for composer in drag.leftComposers { composer.endTrailingEdgeDrag() }
+    for bar in drag.leftSelectionBars { bar.endTrailingEdgeDrag() }
     for header in drag.leftHeaders { header.endTrailingEdgeDrag() }
     for stream in drag.rightStreams { stream.endLeadingEdgeDrag() }
     for composer in drag.rightComposers { composer.endLeadingEdgeDrag() }
+    for bar in drag.rightSelectionBars { bar.endLeadingEdgeDrag() }
     for header in drag.rightHeaders { header.endLeadingEdgeDrag() }
 
     publishPaneWidth(paneKey, Int(round(finalWidth)), true)

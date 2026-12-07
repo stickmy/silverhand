@@ -31,6 +31,9 @@ extension SilverhandClientPlugin {
     host.onComposerEvent = { [weak self] event in
       self?.notifyListeners("composer", data: event)
     }
+    host.onSelectionBarEvent = { [weak self] event in
+      self?.notifyListeners("selectionBar", data: event)
+    }
     host.onMessageStreamEvent = { [weak self] event in
       self?.notifyListeners("messageStream", data: event)
     }
@@ -467,19 +470,23 @@ extension SilverhandClientPlugin {
       call.reject("Missing selection bar state")
       return
     }
+    let frame = (state["frame"] as? JSObject).map {
+      ComposerFrame(
+        left: ($0["left"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0,
+        width: ($0["width"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0,
+        bottom: ($0["bottom"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0
+      )
+    }
     let next = SelectionBarState(
       key: key, count: state["count"] as? String ?? "",
       cancelLabel: state["cancelLabel"] as? String ?? "",
       copyLabel: state["copyLabel"] as? String ?? "",
       saveLabel: state["saveLabel"] as? String ?? "",
-      enabled: state["enabled"] as? Bool ?? false, busy: state["busy"] as? Bool ?? false)
-    Task { @MainActor [self] in
-      if let host = navigationHost {
-        host.selectionBar.onEvent = { [weak self] event in
-          self?.notifyListeners("selectionBar", data: event)
-        }
-        host.showSelectionBar(next)
-      }
+      enabled: state["enabled"] as? Bool ?? false,
+      busy: state["busy"] as? Bool ?? false,
+      frame: frame)
+    onMain {
+      self.navigationHost?.showSelectionBar(next)
       call.resolve()
     }
   }
