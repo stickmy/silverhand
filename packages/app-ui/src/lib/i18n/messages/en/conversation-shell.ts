@@ -85,6 +85,8 @@ export const conversationShell = {
   chat: "Chat",
   tasks: "Tasks",
   addAView: "Add a view",
+  movePaneLeft: "Move left",
+  movePaneRight: "Move right",
   noMessagesYet: "No messages yet",
   loadingEarlierMessages: "Loading earlier messages",
   jumpToLatest: "Jump to latest",

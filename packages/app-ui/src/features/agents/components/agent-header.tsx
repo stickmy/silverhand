@@ -173,6 +173,12 @@ export function AgentHeader({
       {compact ? (
         <SidePanelHeader
           onClose={onClose}
+          nativeIdentity={{
+            kind: "avatar",
+            ...(agent.avatar_url ? { image: agent.avatar_url } : {}),
+            initial: displayName.slice(0, 1).toUpperCase(),
+          }}
+          nativeFloating={false}
           nativeBar={{
             title: displayName,
             subtitle: presenceDisplay?.a11yLabel,

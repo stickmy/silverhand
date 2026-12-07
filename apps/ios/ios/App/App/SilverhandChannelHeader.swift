@@ -15,6 +15,12 @@ struct ChannelHeaderIdentityState: Decodable, Equatable {
   let initial: String?
 }
 
+struct ChannelHeaderTitleMenuItem: Decodable, Equatable {
+  let id: String
+  let label: String
+  let icon: String?
+}
+
 struct ChannelHeaderStatusPill: Decodable, Equatable {
   let label: String
   let tone: String
@@ -89,6 +95,7 @@ struct ChannelHeaderState: Decodable, Equatable {
   let title: String
   let subtitle: String?
   let titleInteractive: Bool?
+  let titleMenu: [ChannelHeaderTitleMenuItem]?
   let statusPill: ChannelHeaderStatusPill?
   let linkAction: ChannelHeaderLinkAction?
   let members: [ChannelHeaderMemberState]?
@@ -101,19 +108,107 @@ struct ChannelHeaderState: Decodable, Equatable {
   let palette: ChannelHeaderPaletteState
 }
 
-/// Native wide-layout channel / thread pane top chrome (48pt header bar + optional
-/// 38pt horizontal view tab strip) for iPad and unfolded iPhone Duo.
+/// Untinted iOS 26 Liquid Glass capsule (`UIGlassEffect(style: .regular)`) with
+/// automatic flat-glass recovery when re-entering view after being hidden/off-window.
+@MainActor
+final class LiquidGlassCapsuleView: UIView {
+  enum Axis {
+    case horizontal
+    case vertical
+  }
+
+  private let axis: Axis
+  private let effectView: UIVisualEffectView
+  private var glassStale = false
+
+  var contentView: UIView {
+    effectView.contentView
+  }
+
+  override var isHidden: Bool {
+    didSet {
+      if isHidden {
+        glassStale = true
+      } else if window != nil && glassStale {
+        rebuildGlass()
+      }
+    }
+  }
+
+  init(axis: Axis = .horizontal) {
+    self.axis = axis
+    if #available(iOS 26.0, *) {
+      effectView = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+    } else {
+      effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+    }
+    super.init(frame: .zero)
+    translatesAutoresizingMaskIntoConstraints = false
+    clipsToBounds = false
+    backgroundColor = .clear
+
+    effectView.translatesAutoresizingMaskIntoConstraints = false
+    effectView.clipsToBounds = true
+    effectView.layer.cornerCurve = .continuous
+    if #unavailable(iOS 26.0) {
+      effectView.layer.borderWidth = 1.0 / UIScreen.main.scale
+      effectView.layer.borderColor = UIColor.separator.cgColor
+    }
+    addSubview(effectView)
+    NSLayoutConstraint.activate([
+      effectView.topAnchor.constraint(equalTo: topAnchor),
+      effectView.bottomAnchor.constraint(equalTo: bottomAnchor),
+      effectView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      effectView.trailingAnchor.constraint(equalTo: trailingAnchor),
+    ])
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) is not supported")
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let side = axis == .horizontal ? bounds.height : bounds.width
+    effectView.layer.cornerRadius = max(0, side / 2)
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window == nil {
+      glassStale = true
+    } else if !isHidden && glassStale {
+      rebuildGlass()
+    }
+  }
+
+  func rebuildGlass() {
+    if #available(iOS 26.0, *) {
+      effectView.effect = nil
+      effectView.effect = UIGlassEffect(style: .regular)
+    }
+    glassStale = false
+  }
+}
+
+/// Native wide-layout floating Liquid Glass pane top chrome (56pt floating capsule
+/// row + optional 44pt unified glass view tab platter) shared by primary channels,
+/// threads, and wide side panels on iPad and unfolded iPhone Duo.
 @MainActor
 final class ChannelHeaderView: UIView {
   let key: String
   var onEvent: (([String: Any]) -> Void)?
 
+  static let headerOnlyHeight: CGFloat = 56
+  static let headerWithTabsHeight: CGFloat = 100
   private static let minWidthForMembers: CGFloat = 440
 
   private(set) var state: ChannelHeaderState?
   private var blocked = false
   private var cutoutsActive = false
   private var hasMemberChips = false
+  private var hasAddMember = false
+  private var titleMenuItems: [ChannelHeaderTitleMenuItem] = []
 
   private var leadingConstraint: NSLayoutConstraint?
   private var topConstraint: NSLayoutConstraint?
@@ -122,28 +217,46 @@ final class ChannelHeaderView: UIView {
   private var dragBaseLeft: CGFloat?
   private var dragBaseWidth: CGFloat?
 
+  private let edgeWashLayer = CAGradientLayer()
+  private var washBaseColor: UIColor = .systemBackground
+
   private let rootStack = UIStackView()
   private let headerBar = UIView()
-  private let headerBottomHairline = UIView()
+  private let headerRowStack = UIStackView()
+  private let leadingContainer = UIView()
   private let leadingStack = UIStackView()
-  private let backButton = ChannelHeaderIconButton(size: 28, iconSize: 15)
-  private let titleButton = UIButton(type: .system)
+
+  private let backCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  private let backButton = ChannelHeaderIconButton(size: 34, iconSize: 15)
+
+  private let titleCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  private let titleButton = ChannelHeaderTitleControl()
   private let titleStack = UIStackView()
   private let identityGlyphView = UIImageView()
   private let identityAvatarView = ChannelHeaderAvatarView(size: 24)
   private let titleLabel = UILabel()
   private let subtitleLabel = UILabel()
   private let statusPill = ChannelHeaderPillLabel()
+  private var titleLeadingConstraint: NSLayoutConstraint!
+
+  private let memberCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  private let memberClusterStack = UIStackView()
   private let memberStripStack = UIStackView()
-  private let addMemberButton = ChannelHeaderIconButton(size: 24, iconSize: 13)
+  private let addMemberButton = ChannelHeaderIconButton(size: 26, iconSize: 13)
+
+  private let linkActionCapsule = LiquidGlassCapsuleView(axis: .horizontal)
   private let linkActionButton = UIButton(type: .system)
+
+  private let actionsCapsule = LiquidGlassCapsuleView(axis: .horizontal)
   private let trailingActionsStack = UIStackView()
 
   private let tabStripContainer = UIView()
   private let tabScrollView = UIScrollView()
+  private let tabRowStack = UIStackView()
+  private let tabsPlatterCapsule = LiquidGlassCapsuleView(axis: .horizontal)
   private let tabStack = UIStackView()
-  private let tabAddButton = ChannelHeaderIconButton(size: 26, iconSize: 13)
-  private let tabBottomHairline = UIView()
+  private let tabAddCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  private let tabAddButton = ChannelHeaderIconButton(size: 30, iconSize: 14)
 
   private var actionButtonsById: [String: ChannelHeaderIconButton] = [:]
   private var orderedActionIds: [String] = []
@@ -157,20 +270,71 @@ final class ChannelHeaderView: UIView {
   }
 
   var isMemberStripVisible: Bool {
-    !memberStripStack.isHidden
+    !memberCapsule.isHidden
+  }
+
+  var isTabPlatterVisible: Bool {
+    !tabStripContainer.isHidden
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    // Extend wash 14pt past the header chrome so scrolled content feathers out
+    // smoothly without a hard bottom seam.
+    edgeWashLayer.frame = CGRect(
+      x: 0,
+      y: 0,
+      width: bounds.width,
+      height: bounds.height + 14
+    )
+    CATransaction.commit()
     updateResponsiveChrome()
+  }
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard !isHidden, isUserInteractionEnabled, alpha > 0.01 else {
+      return nil
+    }
+    let interactiveCapsules: [UIView] = [
+      backCapsule,
+      titleCapsule,
+      memberCapsule,
+      linkActionCapsule,
+      actionsCapsule,
+    ]
+    for capsule in interactiveCapsules where !capsule.isHidden {
+      let local = convert(point, to: capsule)
+      if capsule.bounds.contains(local), let hit = capsule.hitTest(local, with: event) {
+        return hit
+      }
+    }
+    if !tabStripContainer.isHidden {
+      let tabTargets: [UIView] = [tabsPlatterCapsule, tabAddCapsule]
+      for target in tabTargets where !target.isHidden {
+        let local = convert(point, to: target)
+        if target.bounds.contains(local) {
+          let scrollPoint = convert(point, to: tabScrollView)
+          return tabScrollView.hitTest(scrollPoint, with: event)
+        }
+      }
+    }
+    // Pass touches in transparent gaps straight through to the scroller underneath.
+    return nil
   }
 
   init(key: String) {
     self.key = key
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
-    clipsToBounds = true
-    layer.cornerCurve = .continuous
+    clipsToBounds = false
+    backgroundColor = .clear
+
+    edgeWashLayer.startPoint = CGPoint(x: 0.5, y: 0)
+    edgeWashLayer.endPoint = CGPoint(x: 0.5, y: 1)
+    edgeWashLayer.locations = [0.0, 0.55, 1.0]
+    layer.addSublayer(edgeWashLayer)
 
     setupLayout()
   }
@@ -193,45 +357,49 @@ final class ChannelHeaderView: UIView {
       rootStack.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
 
-    // Header row (48pt)
+    // Row 1: Floating Liquid Glass Header Bar (56pt = 10pt top + 40pt pills + 6pt bottom)
     headerBar.translatesAutoresizingMaskIntoConstraints = false
-    headerBar.heightAnchor.constraint(equalToConstant: 48).isActive = true
+    headerBar.heightAnchor.constraint(equalToConstant: Self.headerOnlyHeight).isActive = true
+
+    headerRowStack.axis = .horizontal
+    headerRowStack.alignment = .center
+    headerRowStack.spacing = 8
+    headerRowStack.translatesAutoresizingMaskIntoConstraints = false
+    headerBar.addSubview(headerRowStack)
+
+    NSLayoutConstraint.activate([
+      headerRowStack.topAnchor.constraint(equalTo: headerBar.topAnchor, constant: 10),
+      headerRowStack.leadingAnchor.constraint(equalTo: headerBar.leadingAnchor, constant: 12),
+      headerRowStack.trailingAnchor.constraint(equalTo: headerBar.trailingAnchor, constant: -12),
+      headerRowStack.heightAnchor.constraint(equalToConstant: 40),
+    ])
+
+    leadingContainer.translatesAutoresizingMaskIntoConstraints = false
+    leadingContainer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    leadingContainer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
     leadingStack.axis = .horizontal
     leadingStack.alignment = .center
     leadingStack.spacing = 8
     leadingStack.translatesAutoresizingMaskIntoConstraints = false
-
-    trailingActionsStack.axis = .horizontal
-    trailingActionsStack.alignment = .center
-    trailingActionsStack.spacing = 4
-    trailingActionsStack.translatesAutoresizingMaskIntoConstraints = false
-    trailingActionsStack.setContentHuggingPriority(.required, for: .horizontal)
-    trailingActionsStack.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-    headerBottomHairline.translatesAutoresizingMaskIntoConstraints = false
-
-    headerBar.addSubview(leadingStack)
-    headerBar.addSubview(trailingActionsStack)
-    headerBar.addSubview(headerBottomHairline)
+    leadingContainer.addSubview(leadingStack)
 
     NSLayoutConstraint.activate([
-      leadingStack.leadingAnchor.constraint(equalTo: headerBar.leadingAnchor, constant: 16),
-      leadingStack.centerYAnchor.constraint(equalTo: headerBar.centerYAnchor),
-      leadingStack.trailingAnchor.constraint(
-        lessThanOrEqualTo: trailingActionsStack.leadingAnchor,
-        constant: -10
-      ),
-      trailingActionsStack.trailingAnchor.constraint(equalTo: headerBar.trailingAnchor, constant: -12),
-      trailingActionsStack.centerYAnchor.constraint(equalTo: headerBar.centerYAnchor),
-      headerBottomHairline.leadingAnchor.constraint(equalTo: headerBar.leadingAnchor),
-      headerBottomHairline.trailingAnchor.constraint(equalTo: headerBar.trailingAnchor),
-      headerBottomHairline.bottomAnchor.constraint(equalTo: headerBar.bottomAnchor),
-      headerBottomHairline.heightAnchor.constraint(equalToConstant: 1.0 / UIScreen.main.scale),
+      leadingStack.topAnchor.constraint(equalTo: leadingContainer.topAnchor),
+      leadingStack.bottomAnchor.constraint(equalTo: leadingContainer.bottomAnchor),
+      leadingStack.leadingAnchor.constraint(equalTo: leadingContainer.leadingAnchor),
+      leadingStack.trailingAnchor.constraint(lessThanOrEqualTo: leadingContainer.trailingAnchor),
     ])
 
-    // Back button
-    backButton.isHidden = true
+    // Back circular glass capsule (40x40)
+    backCapsule.isHidden = true
+    backCapsule.contentView.addSubview(backButton)
+    NSLayoutConstraint.activate([
+      backCapsule.widthAnchor.constraint(equalToConstant: 40),
+      backCapsule.heightAnchor.constraint(equalToConstant: 40),
+      backButton.centerXAnchor.constraint(equalTo: backCapsule.contentView.centerXAnchor),
+      backButton.centerYAnchor.constraint(equalTo: backCapsule.contentView.centerYAnchor),
+    ])
     backButton.addAction(
       UIAction { [weak self] _ in
         guard let self else { return }
@@ -240,18 +408,23 @@ final class ChannelHeaderView: UIView {
       },
       for: .touchUpInside
     )
-    leadingStack.addArrangedSubview(backButton)
+    leadingStack.addArrangedSubview(backCapsule)
 
-    // Title cluster
+    // Title identity glass capsule (40pt tall)
+    titleCapsule.heightAnchor.constraint(equalToConstant: 40).isActive = true
+    titleCapsule.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+
     titleButton.translatesAutoresizingMaskIntoConstraints = false
-    titleButton.addAction(
-      UIAction { [weak self] _ in
-        guard let self, self.state?.titleInteractive == true else { return }
-        self.haptic.impactOccurred(intensity: 0.4)
-        self.onEvent?(["kind": "title", "key": self.key])
-      },
-      for: .touchUpInside
-    )
+    titleButton.onTap = { [weak self] in
+      guard let self, self.state?.titleInteractive == true else { return }
+      self.haptic.impactOccurred(intensity: 0.4)
+      self.onEvent?(["kind": "title", "key": self.key])
+    }
+    titleButton.onMenuSelect = { [weak self] id in
+      guard let self else { return }
+      self.haptic.impactOccurred(intensity: 0.4)
+      self.onEvent?(["kind": "titleMenu", "key": self.key, "id": id])
+    }
 
     titleStack.axis = .horizontal
     titleStack.alignment = .center
@@ -261,47 +434,62 @@ final class ChannelHeaderView: UIView {
 
     identityGlyphView.contentMode = .scaleAspectFit
     identityGlyphView.translatesAutoresizingMaskIntoConstraints = false
-    identityGlyphView.widthAnchor.constraint(equalToConstant: 16).isActive = true
-    identityGlyphView.heightAnchor.constraint(equalToConstant: 16).isActive = true
+    identityGlyphView.widthAnchor.constraint(equalToConstant: 15).isActive = true
+    identityGlyphView.heightAnchor.constraint(equalToConstant: 15).isActive = true
 
-    titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+    titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
     titleLabel.lineBreakMode = .byTruncatingTail
     titleLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
-    titleStack.addArrangedSubview(identityGlyphView)
-    titleStack.addArrangedSubview(identityAvatarView)
-    titleStack.addArrangedSubview(titleLabel)
-    titleButton.addSubview(titleStack)
-    NSLayoutConstraint.activate([
-      titleStack.topAnchor.constraint(equalTo: titleButton.topAnchor, constant: 4),
-      titleStack.bottomAnchor.constraint(equalTo: titleButton.bottomAnchor, constant: -4),
-      titleStack.leadingAnchor.constraint(equalTo: titleButton.leadingAnchor),
-      titleStack.trailingAnchor.constraint(equalTo: titleButton.trailingAnchor),
-    ])
-    leadingStack.addArrangedSubview(titleButton)
-
-    // Subtitle
     subtitleLabel.font = .systemFont(ofSize: 12, weight: .regular)
     subtitleLabel.lineBreakMode = .byTruncatingTail
     subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     subtitleLabel.isHidden = true
-    leadingStack.addArrangedSubview(subtitleLabel)
 
-    // Status pill
     statusPill.isHidden = true
     statusPill.setContentCompressionResistancePriority(.required, for: .horizontal)
-    leadingStack.addArrangedSubview(statusPill)
 
-    // Member strip
+    titleStack.addArrangedSubview(identityGlyphView)
+    titleStack.addArrangedSubview(identityAvatarView)
+    titleStack.addArrangedSubview(titleLabel)
+    titleStack.addArrangedSubview(subtitleLabel)
+    titleStack.addArrangedSubview(statusPill)
+
+    titleButton.addSubview(titleStack)
+    titleCapsule.contentView.addSubview(titleButton)
+
+    titleLeadingConstraint = titleStack.leadingAnchor.constraint(
+      equalTo: titleButton.leadingAnchor,
+      constant: 12
+    )
+    NSLayoutConstraint.activate([
+      titleButton.topAnchor.constraint(equalTo: titleCapsule.contentView.topAnchor),
+      titleButton.bottomAnchor.constraint(equalTo: titleCapsule.contentView.bottomAnchor),
+      titleButton.leadingAnchor.constraint(equalTo: titleCapsule.contentView.leadingAnchor),
+      titleButton.trailingAnchor.constraint(equalTo: titleCapsule.contentView.trailingAnchor),
+
+      titleLeadingConstraint,
+      titleStack.trailingAnchor.constraint(equalTo: titleButton.trailingAnchor, constant: -14),
+      titleStack.centerYAnchor.constraint(equalTo: titleButton.centerYAnchor),
+    ])
+    leadingStack.addArrangedSubview(titleCapsule)
+
+    // Wide-only member strip glass capsule (36pt tall)
+    memberCapsule.isHidden = true
+    memberCapsule.heightAnchor.constraint(equalToConstant: 36).isActive = true
+    memberCapsule.setContentHuggingPriority(.required, for: .horizontal)
+    memberCapsule.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    memberClusterStack.axis = .horizontal
+    memberClusterStack.alignment = .center
+    memberClusterStack.spacing = 4
+    memberClusterStack.translatesAutoresizingMaskIntoConstraints = false
+
     memberStripStack.axis = .horizontal
     memberStripStack.alignment = .center
-    memberStripStack.spacing = 4
+    memberStripStack.spacing = -5
     memberStripStack.setContentHuggingPriority(.required, for: .horizontal)
-    memberStripStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    memberStripStack.isHidden = true
-    leadingStack.addArrangedSubview(memberStripStack)
 
-    // Add member button
     addMemberButton.isHidden = true
     addMemberButton.addAction(
       UIAction { [weak self] _ in
@@ -321,12 +509,31 @@ final class ChannelHeaderView: UIView {
       },
       for: .touchUpInside
     )
-    leadingStack.addArrangedSubview(addMemberButton)
 
-    // Inline link action (e.g. "View in channel")
-    linkActionButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
-    linkActionButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-    linkActionButton.isHidden = true
+    memberClusterStack.addArrangedSubview(memberStripStack)
+    memberClusterStack.addArrangedSubview(addMemberButton)
+    memberCapsule.contentView.addSubview(memberClusterStack)
+    NSLayoutConstraint.activate([
+      memberClusterStack.leadingAnchor.constraint(
+        equalTo: memberCapsule.contentView.leadingAnchor,
+        constant: 6
+      ),
+      memberClusterStack.trailingAnchor.constraint(
+        equalTo: memberCapsule.contentView.trailingAnchor,
+        constant: -6
+      ),
+      memberClusterStack.centerYAnchor.constraint(equalTo: memberCapsule.contentView.centerYAnchor),
+    ])
+    leadingStack.addArrangedSubview(memberCapsule)
+
+    // Inline link action glass capsule (e.g. "View in channel")
+    linkActionCapsule.isHidden = true
+    linkActionCapsule.heightAnchor.constraint(equalToConstant: 36).isActive = true
+    linkActionCapsule.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    linkActionButton.translatesAutoresizingMaskIntoConstraints = false
+    linkActionButton.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .medium)
+    linkActionButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
     linkActionButton.addAction(
       UIAction { [weak self] _ in
         guard let self, let id = self.activeLinkActionId else { return }
@@ -335,32 +542,96 @@ final class ChannelHeaderView: UIView {
       },
       for: .touchUpInside
     )
-    leadingStack.addArrangedSubview(linkActionButton)
+    linkActionCapsule.contentView.addSubview(linkActionButton)
+    NSLayoutConstraint.activate([
+      linkActionButton.topAnchor.constraint(equalTo: linkActionCapsule.contentView.topAnchor),
+      linkActionButton.bottomAnchor.constraint(equalTo: linkActionCapsule.contentView.bottomAnchor),
+      linkActionButton.leadingAnchor.constraint(equalTo: linkActionCapsule.contentView.leadingAnchor),
+      linkActionButton.trailingAnchor.constraint(equalTo: linkActionCapsule.contentView.trailingAnchor),
+    ])
+    leadingStack.addArrangedSubview(linkActionCapsule)
 
-    // View tab strip row (38pt)
+    // Grouped trailing actions glass capsule (40pt tall)
+    actionsCapsule.heightAnchor.constraint(equalToConstant: 40).isActive = true
+    actionsCapsule.setContentHuggingPriority(.required, for: .horizontal)
+    actionsCapsule.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    trailingActionsStack.axis = .horizontal
+    trailingActionsStack.alignment = .center
+    trailingActionsStack.spacing = 1
+    trailingActionsStack.translatesAutoresizingMaskIntoConstraints = false
+    actionsCapsule.contentView.addSubview(trailingActionsStack)
+    NSLayoutConstraint.activate([
+      trailingActionsStack.leadingAnchor.constraint(
+        equalTo: actionsCapsule.contentView.leadingAnchor,
+        constant: 3
+      ),
+      trailingActionsStack.trailingAnchor.constraint(
+        equalTo: actionsCapsule.contentView.trailingAnchor,
+        constant: -3
+      ),
+      trailingActionsStack.centerYAnchor.constraint(equalTo: actionsCapsule.contentView.centerYAnchor),
+    ])
+
+    headerRowStack.addArrangedSubview(leadingContainer)
+    headerRowStack.addArrangedSubview(actionsCapsule)
+
+    // Row 2: Unified Liquid Glass View Tab Platter (44pt = 2pt top + 36pt platter + 6pt bottom)
     tabStripContainer.translatesAutoresizingMaskIntoConstraints = false
-    tabStripContainer.heightAnchor.constraint(equalToConstant: 38).isActive = true
+    tabStripContainer.heightAnchor.constraint(equalToConstant: Self.headerWithTabsHeight - Self.headerOnlyHeight).isActive = true
     tabStripContainer.isHidden = true
 
     tabScrollView.translatesAutoresizingMaskIntoConstraints = false
     tabScrollView.showsHorizontalScrollIndicator = false
     tabScrollView.showsVerticalScrollIndicator = false
     tabScrollView.alwaysBounceHorizontal = true
-    tabScrollView.contentInset = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+    tabScrollView.clipsToBounds = false
+    tabScrollView.contentInset = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+
+    tabRowStack.axis = .horizontal
+    tabRowStack.alignment = .center
+    tabRowStack.spacing = 8
+    tabRowStack.translatesAutoresizingMaskIntoConstraints = false
+
+    tabsPlatterCapsule.heightAnchor.constraint(equalToConstant: 36).isActive = true
 
     tabStack.axis = .horizontal
     tabStack.alignment = .fill
     tabStack.spacing = 2
     tabStack.translatesAutoresizingMaskIntoConstraints = false
+    tabsPlatterCapsule.contentView.addSubview(tabStack)
 
+    NSLayoutConstraint.activate([
+      tabStack.topAnchor.constraint(equalTo: tabsPlatterCapsule.contentView.topAnchor, constant: 3),
+      tabStack.bottomAnchor.constraint(
+        equalTo: tabsPlatterCapsule.contentView.bottomAnchor,
+        constant: -3
+      ),
+      tabStack.leadingAnchor.constraint(
+        equalTo: tabsPlatterCapsule.contentView.leadingAnchor,
+        constant: 3
+      ),
+      tabStack.trailingAnchor.constraint(
+        equalTo: tabsPlatterCapsule.contentView.trailingAnchor,
+        constant: -3
+      ),
+    ])
+
+    tabAddCapsule.isHidden = true
     tabAddButton.showsMenuAsPrimaryAction = true
-    tabAddButton.isHidden = true
+    tabAddCapsule.contentView.addSubview(tabAddButton)
+    NSLayoutConstraint.activate([
+      tabAddCapsule.widthAnchor.constraint(equalToConstant: 36),
+      tabAddCapsule.heightAnchor.constraint(equalToConstant: 36),
+      tabAddButton.centerXAnchor.constraint(equalTo: tabAddCapsule.contentView.centerXAnchor),
+      tabAddButton.centerYAnchor.constraint(equalTo: tabAddCapsule.contentView.centerYAnchor),
+    ])
 
-    tabBottomHairline.translatesAutoresizingMaskIntoConstraints = false
+    tabRowStack.addArrangedSubview(tabsPlatterCapsule)
+    tabRowStack.addArrangedSubview(tabAddCapsule)
 
-    tabScrollView.addSubview(tabStack)
+    tabScrollView.addSubview(tabRowStack)
     tabStripContainer.addSubview(tabScrollView)
-    tabStripContainer.addSubview(tabBottomHairline)
 
     NSLayoutConstraint.activate([
       tabScrollView.topAnchor.constraint(equalTo: tabStripContainer.topAnchor),
@@ -368,16 +639,11 @@ final class ChannelHeaderView: UIView {
       tabScrollView.trailingAnchor.constraint(equalTo: tabStripContainer.trailingAnchor),
       tabScrollView.bottomAnchor.constraint(equalTo: tabStripContainer.bottomAnchor),
 
-      tabStack.topAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.topAnchor),
-      tabStack.leadingAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.leadingAnchor),
-      tabStack.trailingAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.trailingAnchor),
-      tabStack.bottomAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.bottomAnchor),
-      tabStack.heightAnchor.constraint(equalTo: tabScrollView.frameLayoutGuide.heightAnchor),
-
-      tabBottomHairline.leadingAnchor.constraint(equalTo: tabStripContainer.leadingAnchor),
-      tabBottomHairline.trailingAnchor.constraint(equalTo: tabStripContainer.trailingAnchor),
-      tabBottomHairline.bottomAnchor.constraint(equalTo: tabStripContainer.bottomAnchor),
-      tabBottomHairline.heightAnchor.constraint(equalToConstant: 1.0 / UIScreen.main.scale),
+      tabRowStack.leadingAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.leadingAnchor),
+      tabRowStack.trailingAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.trailingAnchor),
+      tabRowStack.topAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.topAnchor, constant: 2),
+      tabRowStack.bottomAnchor.constraint(equalTo: tabScrollView.contentLayoutGuide.bottomAnchor, constant: -6),
+      tabRowStack.heightAnchor.constraint(equalToConstant: 36),
     ])
 
     rootStack.addArrangedSubview(headerBar)
@@ -400,7 +666,7 @@ final class ChannelHeaderView: UIView {
     let leading = leadingAnchor.constraint(equalTo: host.leadingAnchor)
     let top = topAnchor.constraint(equalTo: host.topAnchor)
     let width = widthAnchor.constraint(equalToConstant: 0)
-    let height = heightAnchor.constraint(equalToConstant: 48)
+    let height = heightAnchor.constraint(equalToConstant: Self.headerOnlyHeight)
     leadingConstraint = leading
     topConstraint = top
     widthConstraint = width
@@ -464,46 +730,43 @@ final class ChannelHeaderView: UIView {
 
     let p = next.palette
     let bg = color(p.background, fallback: .systemBackground)
-    let border = color(p.border, fallback: .separator)
     let primary = color(p.textPrimary, fallback: .label)
     let secondary = color(p.textSecondary, fallback: .secondaryLabel)
     let muted = color(p.textMuted, fallback: .tertiaryLabel)
     let accent = color(p.accent, fallback: .systemBlue)
     let unread = color(p.unread, fallback: .systemRed)
-    let hoverFill = color(p.hoverFill, fallback: .secondarySystemFill)
     let badgeFill = color(p.badgeFill, fallback: .secondarySystemFill)
     let accentBadgeFill = color(p.accentBadgeFill, fallback: .tintColor.withAlphaComponent(0.14))
 
-    backgroundColor = bg
-    let maxRadius = CGFloat(max(p.topLeadingRadius, p.topTrailingRadius))
-    layer.cornerRadius = maxRadius
-    var corners: CACornerMask = []
-    if p.topLeadingRadius > 0 { corners.insert(.layerMinXMinYCorner) }
-    if p.topTrailingRadius > 0 { corners.insert(.layerMaxXMinYCorner) }
-    layer.maskedCorners = corners
+    washBaseColor = bg
+    updateEdgeWash()
 
-    headerBottomHairline.backgroundColor = border
-    tabBottomHairline.backgroundColor = border
+    let glassActiveFill = UIColor { traits in
+      if traits.userInterfaceStyle == .dark {
+        return UIColor.white.withAlphaComponent(0.16)
+      }
+      return UIColor.label.withAlphaComponent(0.09)
+    }
 
-    // Back button
+    // Back circular glass capsule
     if let backLabel = next.backLabel {
-      backButton.isHidden = false
+      backCapsule.isHidden = false
       backButton.apply(
         icon: "chevron-left",
         label: backLabel,
         selected: false,
         dot: false,
         disabled: false,
-        tint: secondary,
+        tint: primary,
         selectedTint: primary,
-        selectedFill: hoverFill,
+        selectedFill: glassActiveFill,
         dotColor: unread
       )
     } else {
-      backButton.isHidden = true
+      backCapsule.isHidden = true
     }
 
-    // Identity + title
+    // Identity + title inside glass capsule
     if next.identity.kind == "avatar" {
       identityGlyphView.isHidden = true
       identityAvatarView.isHidden = false
@@ -513,17 +776,27 @@ final class ChannelHeaderView: UIView {
         background: badgeFill,
         textColor: secondary
       )
+      titleLeadingConstraint.constant = 8
     } else {
       identityAvatarView.isHidden = true
-      let glyphName = next.identity.icon ?? "hash"
+      let glyphName = next.identity.icon ?? ""
       identityGlyphView.isHidden = glyphName.isEmpty
-      identityGlyphView.image = BarGlyphs.image(glyphName, size: 16)
-      identityGlyphView.tintColor = muted
+      if !glyphName.isEmpty {
+        identityGlyphView.image = BarGlyphs.image(glyphName, size: 15)
+        identityGlyphView.tintColor = secondary
+      }
+      titleLeadingConstraint.constant = glyphName.isEmpty ? 14 : 12
     }
+
     titleLabel.text = next.title
     titleLabel.textColor = primary
-    titleButton.isUserInteractionEnabled = next.titleInteractive == true
+    titleMenuItems = next.titleMenu ?? []
+    let hasMenu = !titleMenuItems.isEmpty
+    titleButton.interactiveTap = next.titleInteractive == true
+    titleButton.menuItems = titleMenuItems
+    titleButton.isUserInteractionEnabled = next.titleInteractive == true || hasMenu
     titleButton.accessibilityLabel = next.title
+    titleButton.accessibilityTraits = next.titleInteractive == true ? .button : .header
 
     // Subtitle
     if let subtitle = next.subtitle, !subtitle.isEmpty {
@@ -559,7 +832,8 @@ final class ChannelHeaderView: UIView {
       textColor: secondary
     )
 
-    // Add member button
+    // Add member button (lives inside memberCapsule on wide splits)
+    hasAddMember = next.addMemberLabel != nil
     if let addLabel = next.addMemberLabel {
       addMemberButton.isHidden = false
       addMemberButton.apply(
@@ -568,36 +842,37 @@ final class ChannelHeaderView: UIView {
         selected: false,
         dot: false,
         disabled: false,
-        tint: muted,
+        tint: secondary,
         selectedTint: primary,
-        selectedFill: hoverFill,
+        selectedFill: glassActiveFill,
         dotColor: unread
       )
     } else {
       addMemberButton.isHidden = true
     }
 
-    // Link action
+    // Link action glass pill
     if let link = next.linkAction {
       activeLinkActionId = link.id
       linkActionButton.setTitle(link.label, for: .normal)
       linkActionButton.setTitleColor(accent, for: .normal)
-      linkActionButton.isHidden = false
+      linkActionCapsule.isHidden = false
     } else {
       activeLinkActionId = nil
-      linkActionButton.isHidden = true
+      linkActionCapsule.isHidden = true
     }
 
-    // Trailing actions
+    // Trailing actions capsule
+    actionsCapsule.isHidden = next.actions.isEmpty
     applyActions(
       next.actions,
-      tint: secondary,
+      tint: primary.withAlphaComponent(0.82),
       selectedTint: primary,
-      selectedFill: hoverFill,
+      selectedFill: glassActiveFill,
       dotColor: unread
     )
 
-    // View tabs
+    // Unified Liquid Glass View Tab Platter
     let tabs = next.tabs ?? []
     if !tabs.isEmpty {
       tabStripContainer.isHidden = false
@@ -606,8 +881,7 @@ final class ChannelHeaderView: UIView {
         addTabs: next.addTabs,
         primary: primary,
         secondary: secondary,
-        muted: muted,
-        hoverFill: hoverFill,
+        selectedFill: glassActiveFill,
         unread: unread
       )
     } else {
@@ -618,11 +892,28 @@ final class ChannelHeaderView: UIView {
     updateResponsiveChrome()
   }
 
+  private func updateEdgeWash() {
+    let resolved = washBaseColor.resolvedColor(with: traitCollection)
+    edgeWashLayer.colors = [
+      resolved.withAlphaComponent(0.92).cgColor,
+      resolved.withAlphaComponent(0.66).cgColor,
+      resolved.withAlphaComponent(0.0).cgColor,
+    ]
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+      updateEdgeWash()
+    }
+  }
+
   private func applyFrame(_ frame: ChannelHeaderFrame) {
     leadingConstraint?.constant = CGFloat(frame.left)
     topConstraint?.constant = CGFloat(frame.top)
     widthConstraint?.constant = max(0, CGFloat(frame.width))
-    let expectedHeight: CGFloat = (state?.tabs?.isEmpty == false) ? 86 : 48
+    let expectedHeight: CGFloat =
+      (state?.tabs?.isEmpty == false) ? Self.headerWithTabsHeight : Self.headerOnlyHeight
     heightConstraint?.constant = max(expectedHeight, CGFloat(frame.height))
   }
 
@@ -633,10 +924,11 @@ final class ChannelHeaderView: UIView {
 
   private func updateResponsiveChrome() {
     let effectiveWidth = bounds.width > 0 ? bounds.width : CGFloat(state?.frame.width ?? 0)
-    // Hide the member avatar strip in narrow multi-pane splits (e.g. 3-column Duo)
-    // so the channel title stays readable instead of truncating to 2 letters.
-    memberStripStack.isHidden = !hasMemberChips || effectiveWidth < Self.minWidthForMembers
-    trailingActionsStack.spacing = effectiveWidth < 380 ? 2 : 4
+    // Hide the member glass capsule on narrow multi-pane splits (e.g. 3-column Duo)
+    // so the title glass capsule stays readable without crowding.
+    let showMembers = (hasMemberChips || hasAddMember) && effectiveWidth >= Self.minWidthForMembers
+    memberCapsule.isHidden = !showMembers
+    trailingActionsStack.spacing = effectiveWidth < 360 ? 0 : 1
   }
 
   private func applyMembers(
@@ -652,13 +944,13 @@ final class ChannelHeaderView: UIView {
       subview.removeFromSuperview()
     }
     hasMemberChips = !members.isEmpty || overflowCount > 0
+    memberStripStack.isHidden = !hasMemberChips
     guard hasMemberChips else {
-      memberStripStack.isHidden = true
       return
     }
 
     for member in members.prefix(6) {
-      let chip = ChannelHeaderMemberButton(size: 22)
+      let chip = ChannelHeaderMemberButton(size: 24)
       let statusColor = member.statusColor.flatMap { css -> UIColor? in
         let c = StreamColor.css(css, fallback: .clear)
         return c.a > 0 ? c.uiColor : nil
@@ -753,7 +1045,7 @@ final class ChannelHeaderView: UIView {
   }
 
   private func makeActionButton(id: String) -> ChannelHeaderIconButton {
-    let button = ChannelHeaderIconButton(size: 30, iconSize: 15)
+    let button = ChannelHeaderIconButton(size: 34, iconSize: 16)
     button.addAction(
       UIAction { [weak self] _ in
         guard let self else { return }
@@ -770,15 +1062,11 @@ final class ChannelHeaderView: UIView {
     addTabs: ChannelHeaderAddTabMenuState?,
     primary: UIColor,
     secondary: UIColor,
-    muted: UIColor,
-    hoverFill: UIColor,
+    selectedFill: UIColor,
     unread: UIColor
   ) {
     let ids = tabs.map(\.id)
-    let hasAdd = addTabs != nil && !(addTabs?.items.isEmpty ?? true)
-    let fullIds = hasAdd ? ids + ["__add__"] : ids
-
-    if fullIds != orderedTabIds {
+    if ids != orderedTabIds {
       for subview in tabStack.arrangedSubviews {
         tabStack.removeArrangedSubview(subview)
         subview.removeFromSuperview()
@@ -788,18 +1076,7 @@ final class ChannelHeaderView: UIView {
         tabButtonsById[tab.id] = button
         tabStack.addArrangedSubview(button)
       }
-      if hasAdd {
-        let addWrap = UIView()
-        addWrap.translatesAutoresizingMaskIntoConstraints = false
-        addWrap.addSubview(tabAddButton)
-        NSLayoutConstraint.activate([
-          tabAddButton.centerYAnchor.constraint(equalTo: addWrap.centerYAnchor),
-          tabAddButton.leadingAnchor.constraint(equalTo: addWrap.leadingAnchor, constant: 2),
-          tabAddButton.trailingAnchor.constraint(equalTo: addWrap.trailingAnchor, constant: -2),
-        ])
-        tabStack.addArrangedSubview(addWrap)
-      }
-      orderedTabIds = fullIds
+      orderedTabIds = ids
       let keep = Set(ids)
       for (id, button) in tabButtonsById where !keep.contains(id) {
         button.removeFromSuperview()
@@ -812,22 +1089,22 @@ final class ChannelHeaderView: UIView {
         tab: tab,
         primary: primary,
         secondary: secondary,
-        muted: muted,
+        selectedFill: selectedFill,
         unread: unread
       )
     }
 
     if let addTabs, !addTabs.items.isEmpty {
-      tabAddButton.isHidden = false
+      tabAddCapsule.isHidden = false
       tabAddButton.apply(
         icon: "plus",
         label: addTabs.label,
         selected: false,
         dot: false,
         disabled: false,
-        tint: muted,
+        tint: secondary,
         selectedTint: primary,
-        selectedFill: hoverFill,
+        selectedFill: selectedFill,
         dotColor: unread
       )
       tabAddButton.menu = UIMenu(
@@ -843,7 +1120,7 @@ final class ChannelHeaderView: UIView {
         }
       )
     } else {
-      tabAddButton.isHidden = true
+      tabAddCapsule.isHidden = true
       tabAddButton.menu = nil
     }
   }
@@ -870,6 +1147,56 @@ final class ChannelHeaderView: UIView {
 }
 
 // MARK: - Subviews
+
+@MainActor
+private final class ChannelHeaderTitleControl: UIControl {
+  var interactiveTap = false
+  var menuItems: [ChannelHeaderTitleMenuItem] = []
+  var onTap: (() -> Void)?
+  var onMenuSelect: ((String) -> Void)?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    addAction(
+      UIAction { [weak self] _ in
+        guard let self, self.interactiveTap else { return }
+        self.onTap?()
+      },
+      for: .touchUpInside
+    )
+    addInteraction(UIContextMenuInteraction(delegate: self))
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) is not supported")
+  }
+
+  override var isHighlighted: Bool {
+    didSet {
+      guard interactiveTap else { return }
+      alpha = isHighlighted ? 0.65 : 1
+    }
+  }
+
+  override func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    configurationForMenuAtLocation location: CGPoint
+  ) -> UIContextMenuConfiguration? {
+    guard !menuItems.isEmpty else {
+      return nil
+    }
+    let items = menuItems
+    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+      let actions = items.map { item in
+        let image = item.icon.flatMap { $0.isEmpty ? nil : BarGlyphs.image($0, size: 16) }
+        return UIAction(title: item.label, image: image) { _ in
+          self?.onMenuSelect?(item.id)
+        }
+      }
+      return UIMenu(children: actions)
+    }
+  }
+}
 
 @MainActor
 private final class ChannelHeaderPillLabel: UILabel {
@@ -986,6 +1313,8 @@ private final class ChannelHeaderMemberButton: UIButton {
     translatesAutoresizingMaskIntoConstraints = false
 
     avatarView.isUserInteractionEnabled = false
+    avatarView.layer.borderWidth = 1.5
+
     statusDot.translatesAutoresizingMaskIntoConstraints = false
     statusDot.isUserInteractionEnabled = false
     statusDot.layer.cornerRadius = 4
@@ -1027,6 +1356,7 @@ private final class ChannelHeaderMemberButton: UIButton {
     textColor: UIColor
   ) {
     accessibilityLabel = label
+    avatarView.layer.borderColor = ringColor.cgColor
     avatarView.apply(image: image, initial: initial, background: badgeFill, textColor: textColor)
     if let statusColor {
       statusDot.backgroundColor = statusColor
@@ -1048,7 +1378,7 @@ private final class ChannelHeaderIconButton: UIButton {
     self.iconSize = iconSize
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
-    layer.cornerRadius = 7
+    layer.cornerRadius = size / 2
     layer.cornerCurve = .continuous
 
     iconView.contentMode = .center
@@ -1070,8 +1400,8 @@ private final class ChannelHeaderIconButton: UIButton {
       iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
       dotView.widthAnchor.constraint(equalToConstant: 6),
       dotView.heightAnchor.constraint(equalToConstant: 6),
-      dotView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-      dotView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+      dotView.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+      dotView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
     ])
   }
 
@@ -1081,7 +1411,10 @@ private final class ChannelHeaderIconButton: UIButton {
 
   override var isHighlighted: Bool {
     didSet {
-      alpha = isEnabled ? (isHighlighted ? 0.6 : 1) : 0.45
+      UIView.animate(withDuration: 0.1) {
+        self.alpha = self.isEnabled ? (self.isHighlighted ? 0.6 : 1) : 0.45
+        self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.93, y: 0.93) : .identity
+      }
     }
   }
 
@@ -1118,16 +1451,17 @@ private final class ChannelHeaderTabButton: UIControl {
   private let titleLabel = UILabel()
   private let dotView = UIView()
   private let closeButton = UIButton(type: .system)
-  private let indicator = UIView()
   private var removeLabel: String?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     translatesAutoresizingMaskIntoConstraints = false
+    layer.cornerRadius = 15
+    layer.cornerCurve = .continuous
 
     contentStack.axis = .horizontal
     contentStack.alignment = .center
-    contentStack.spacing = 6
+    contentStack.spacing = 5
     contentStack.translatesAutoresizingMaskIntoConstraints = false
 
     iconView.contentMode = .scaleAspectFit
@@ -1143,9 +1477,9 @@ private final class ChannelHeaderTabButton: UIControl {
 
     dotView.translatesAutoresizingMaskIntoConstraints = false
     dotView.isUserInteractionEnabled = false
-    dotView.layer.cornerRadius = 3
-    dotView.widthAnchor.constraint(equalToConstant: 6).isActive = true
-    dotView.heightAnchor.constraint(equalToConstant: 6).isActive = true
+    dotView.layer.cornerRadius = 2.5
+    dotView.widthAnchor.constraint(equalToConstant: 5).isActive = true
+    dotView.heightAnchor.constraint(equalToConstant: 5).isActive = true
     dotView.isHidden = true
 
     closeButton.translatesAutoresizingMaskIntoConstraints = false
@@ -1159,26 +1493,18 @@ private final class ChannelHeaderTabButton: UIControl {
       for: .touchUpInside
     )
 
-    indicator.translatesAutoresizingMaskIntoConstraints = false
-    indicator.layer.cornerRadius = 1
-    indicator.isHidden = true
-
     contentStack.addArrangedSubview(iconView)
     contentStack.addArrangedSubview(titleLabel)
     contentStack.addArrangedSubview(dotView)
     contentStack.addArrangedSubview(closeButton)
 
     addSubview(contentStack)
-    addSubview(indicator)
 
     NSLayoutConstraint.activate([
-      contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-      contentStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+      heightAnchor.constraint(equalToConstant: 30),
+      contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 11),
+      contentStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -11),
       contentStack.centerYAnchor.constraint(equalTo: centerYAnchor),
-      indicator.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-      indicator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-      indicator.bottomAnchor.constraint(equalTo: bottomAnchor),
-      indicator.heightAnchor.constraint(equalToConstant: 2),
     ])
 
     addAction(
@@ -1217,27 +1543,26 @@ private final class ChannelHeaderTabButton: UIControl {
     tab: ChannelHeaderTabState,
     primary: UIColor,
     secondary: UIColor,
-    muted: UIColor,
+    selectedFill: UIColor,
     unread: UIColor
   ) {
     accessibilityLabel = tab.label
     accessibilityTraits = tab.selected ? [.button, .selected] : [.button]
+    backgroundColor = tab.selected ? selectedFill : .clear
     iconView.image = BarGlyphs.image(tab.icon, size: 14)
-    iconView.tintColor = tab.selected ? primary : muted
+    iconView.tintColor = tab.selected ? primary : secondary
     titleLabel.text = tab.label
     titleLabel.textColor = tab.selected ? primary : secondary
     titleLabel.font = .systemFont(ofSize: 13, weight: tab.selected ? .semibold : .medium)
     dotView.backgroundColor = unread
     dotView.isHidden = tab.dot != true
-    indicator.backgroundColor = primary
-    indicator.isHidden = !tab.selected
     removeLabel = tab.removeLabel
 
     let hasClose = tab.inlineCloseLabel != nil
     closeButton.isHidden = !hasClose
     if let inlineClose = tab.inlineCloseLabel {
       closeButton.setImage(BarGlyphs.image("close", size: 11), for: .normal)
-      closeButton.tintColor = muted
+      closeButton.tintColor = secondary
       closeButton.accessibilityLabel = inlineClose
     }
   }

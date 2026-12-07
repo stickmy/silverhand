@@ -959,7 +959,9 @@ function ActiveChannelView({
                       ? t("conversationShell.threadOf", { title: parentTitle })
                       : undefined
                   }
-                  titleInteractive={!showThreadHeader && openCounterpart !== null}
+                  titleInteractive={
+                    !showThreadHeader && (openCounterpart !== null || canOpenSettings)
+                  }
                   statusPill={
                     isArchived
                       ? { label: t("conversationShell.archived"), tone: "accent" }
@@ -983,7 +985,15 @@ function ActiveChannelView({
                   addTabs={wideHeaderAddTabs}
                   onEvent={(event) => {
                     if (event.kind === "title") {
-                      openCounterpart?.run();
+                      if (openCounterpart) {
+                        openCounterpart.run();
+                      } else if (canOpenSettings) {
+                        if (settingsActive) {
+                          nav.closeChannelSettings();
+                        } else {
+                          nav.openChannelSettings(conversation.id);
+                        }
+                      }
                     } else if (event.kind === "member") {
                       if (event.memberKind === "agent") {
                         nav.openAgentPanel(event.id);

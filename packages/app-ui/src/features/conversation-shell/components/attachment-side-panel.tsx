@@ -58,6 +58,8 @@ export function AttachmentSidePanel({
       <SidePanelHeader
         onClose={onClose}
         onBack={onBack}
+        nativeIdentity={{ kind: "glyph", icon: iconMarkup(DocumentIcon) }}
+        nativeFloating={false}
         nativeBar={{
           title: filename,
           titleAction: null,

@@ -1907,6 +1907,12 @@ export interface ChannelHeaderPalette {
   borderWidth: number;
 }
 
+export interface ChannelHeaderTitleMenuItem {
+  id: string;
+  label: string;
+  icon?: string;
+}
+
 export interface ChannelHeaderState {
   key: string;
   visible: boolean;
@@ -1916,6 +1922,7 @@ export interface ChannelHeaderState {
   title: string;
   subtitle?: string;
   titleInteractive?: boolean;
+  titleMenu?: ChannelHeaderTitleMenuItem[];
   statusPill?: { label: string; tone: "neutral" | "accent" };
   linkAction?: { id: string; label: string };
   members?: ChannelHeaderMember[];
@@ -1931,6 +1938,7 @@ export interface ChannelHeaderState {
 export type ChannelHeaderEvent =
   | { kind: "back"; key: string }
   | { kind: "title"; key: string }
+  | { kind: "titleMenu"; key: string; id: string }
   | { kind: "member"; key: string; memberKind: "agent" | "human"; id: string }
   | { kind: "memberOverflow"; key: string }
   | { kind: "addMember"; key: string; x: number; y: number }

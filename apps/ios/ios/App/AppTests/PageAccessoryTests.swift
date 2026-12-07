@@ -1493,9 +1493,12 @@ final class PageAccessoryTests: XCTestCase {
     {
       "key": "\(headerKey)",
       "visible": true,
-      "frame": { "left": 312, "top": 24, "width": 860, "height": 86 },
+      "frame": { "left": 312, "top": 24, "width": 860, "height": 100 },
       "identity": { "kind": "glyph", "icon": "hash" },
       "title": "general",
+      "titleMenu": [
+        { "id": "move-left", "label": "Move left", "icon": "arrow-left" }
+      ],
       "members": [
         { "id": "a1", "kind": "agent", "label": "Doge", "initial": "D" },
         { "id": "a2", "kind": "agent", "label": "Leo", "initial": "L" }
@@ -1534,7 +1537,20 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(header.superview === slot.view)
     XCTAssertFalse(header.isHidden)
     XCTAssertTrue(header.isMemberStripVisible)
+    XCTAssertTrue(header.isTabPlatterVisible)
     XCTAssertEqual(header.currentFrameLeft ?? -1, 312, accuracy: 0.5)
+
+    // Wide stream behind floating Liquid Glass header inherits exact top clearance.
+    let streamKey = "\(slot.pageId)::stream:c1"
+    _ = nav.applyMessageStreamLayout(
+      MessageStreamLayoutState(
+        key: streamKey,
+        frame: StreamFrame(left: 314, top: 24, width: 856, height: 788),
+        visible: true
+      )
+    )
+    let stream = try XCTUnwrap(nav.messageStreams[streamKey])
+    XCTAssertEqual(stream.currentHeaderTopClearance, 100, accuracy: 0.5)
 
     // Narrow 3-pane split (< 440pt) hides member avatars so the title stays readable.
     let narrowHeaderJSON = headerJSON.replacingOccurrences(
@@ -1569,6 +1585,8 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertNil(header.layer.mask)
 
     nav.removeChannelHeader(key: headerKey)
+    XCTAssertEqual(stream.currentHeaderTopClearance, 0, accuracy: 0.5)
+    nav.removeMessageStream(key: streamKey)
     nav.removeNavRail()
     XCTAssertNil(nav.channelHeaders[headerKey])
     XCTAssertNil(nav.navRail)

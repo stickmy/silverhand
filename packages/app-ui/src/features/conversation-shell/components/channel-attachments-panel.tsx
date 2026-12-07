@@ -34,6 +34,7 @@ import {
 } from "@/features/messages/model/author-presentation";
 import { useAuthorAvatarObjectUrls } from "@/features/messages/hooks/author-avatar-hooks";
 import { CollectionItemCard } from "@/components/layout/collection-item-card";
+import { iconMarkup } from "@/components/layout/native-page-bar";
 import { SidePanelHeader, SidePanelHeaderTitle } from "@/components/layout/side-panel-header";
 import {
   INITIAL_ATTACHMENTS_WINDOW,
@@ -128,6 +129,8 @@ export function ChannelAttachmentsPanel({
     >
       <SidePanelHeader
         onClose={onClose}
+        nativeIdentity={{ kind: "glyph", icon: iconMarkup(AttachmentIcon) }}
+        nativeFloating={false}
         nativeBar={{
           title: t("conversationShell.attachments"),
           subtitle: parentTitle ? `#${parentTitle}` : undefined,

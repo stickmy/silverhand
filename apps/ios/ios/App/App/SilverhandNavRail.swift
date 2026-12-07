@@ -33,7 +33,9 @@ struct NavRailState: Decodable, Equatable {
   let palette: NavRailPaletteState
 }
 
-/// Native iPad wide navigation rail rendered in the outer UIKit shell.
+/// Native iPad wide navigation rail rendered in the outer UIKit shell as two
+/// floating Liquid Glass vertical capsules (primary + utility on top; sidebar
+/// toggle + settings on bottom), mirroring iPhone Duo's system vertical bar.
 @MainActor
 final class NavRailView: UIView {
   var onEvent: (([String: Any]) -> Void)?
@@ -42,8 +44,11 @@ final class NavRailView: UIView {
   private var blocked = false
   private var cutoutsActive = false
 
+  private let topCapsule = LiquidGlassCapsuleView(axis: .vertical)
+  private let bottomCapsule = LiquidGlassCapsuleView(axis: .vertical)
   private let topStack = UIStackView()
   private let bottomStack = UIStackView()
+  private let topDivider = UIView()
   private var buttonsById: [String: NavRailItemButton] = [:]
   private var orderedTopIds: [String] = []
   private var orderedBottomIds: [String] = []
@@ -54,38 +59,90 @@ final class NavRailView: UIView {
   private var widthConstraint: NSLayoutConstraint?
   private var heightConstraint: NSLayoutConstraint?
 
+  private static let primaryTopIds: Set<String> = [
+    "chat",
+    "activity",
+    "tasks",
+    "members",
+    "computers",
+  ]
+
   override init(frame: CGRect) {
     super.init(frame: frame)
     translatesAutoresizingMaskIntoConstraints = false
     clipsToBounds = false
+    backgroundColor = .clear
 
     topStack.axis = .vertical
     topStack.alignment = .center
-    topStack.spacing = 8
+    topStack.spacing = 4
     topStack.translatesAutoresizingMaskIntoConstraints = false
 
     bottomStack.axis = .vertical
     bottomStack.alignment = .center
-    bottomStack.spacing = 8
+    bottomStack.spacing = 4
     bottomStack.translatesAutoresizingMaskIntoConstraints = false
 
-    addSubview(topStack)
-    addSubview(bottomStack)
+    topDivider.translatesAutoresizingMaskIntoConstraints = false
+    topDivider.backgroundColor = .separator
+    topDivider.heightAnchor.constraint(equalToConstant: 1.0 / UIScreen.main.scale).isActive = true
+    topDivider.widthAnchor.constraint(equalToConstant: 20).isActive = true
+
+    topCapsule.contentView.addSubview(topStack)
+    bottomCapsule.contentView.addSubview(bottomStack)
+    addSubview(topCapsule)
+    addSubview(bottomCapsule)
 
     NSLayoutConstraint.activate([
-      topStack.topAnchor.constraint(equalTo: topAnchor),
-      topStack.leadingAnchor.constraint(equalTo: leadingAnchor),
-      topStack.trailingAnchor.constraint(equalTo: trailingAnchor),
+      topCapsule.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+      topCapsule.centerXAnchor.constraint(equalTo: centerXAnchor),
 
-      bottomStack.bottomAnchor.constraint(equalTo: bottomAnchor),
-      bottomStack.leadingAnchor.constraint(equalTo: leadingAnchor),
-      bottomStack.trailingAnchor.constraint(equalTo: trailingAnchor),
-      bottomStack.topAnchor.constraint(greaterThanOrEqualTo: topStack.bottomAnchor, constant: 12),
+      topStack.topAnchor.constraint(equalTo: topCapsule.contentView.topAnchor, constant: 5),
+      topStack.bottomAnchor.constraint(equalTo: topCapsule.contentView.bottomAnchor, constant: -5),
+      topStack.leadingAnchor.constraint(equalTo: topCapsule.contentView.leadingAnchor, constant: 5),
+      topStack.trailingAnchor.constraint(
+        equalTo: topCapsule.contentView.trailingAnchor,
+        constant: -5
+      ),
+
+      bottomCapsule.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+      bottomCapsule.centerXAnchor.constraint(equalTo: centerXAnchor),
+      bottomCapsule.topAnchor.constraint(
+        greaterThanOrEqualTo: topCapsule.bottomAnchor,
+        constant: 12
+      ),
+
+      bottomStack.topAnchor.constraint(equalTo: bottomCapsule.contentView.topAnchor, constant: 5),
+      bottomStack.bottomAnchor.constraint(
+        equalTo: bottomCapsule.contentView.bottomAnchor,
+        constant: -5
+      ),
+      bottomStack.leadingAnchor.constraint(
+        equalTo: bottomCapsule.contentView.leadingAnchor,
+        constant: 5
+      ),
+      bottomStack.trailingAnchor.constraint(
+        equalTo: bottomCapsule.contentView.trailingAnchor,
+        constant: -5
+      ),
     ])
   }
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) is not supported")
+  }
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard !isHidden, isUserInteractionEnabled, alpha > 0.01 else {
+      return nil
+    }
+    for capsule in [topCapsule, bottomCapsule] where !capsule.isHidden {
+      let local = convert(point, to: capsule)
+      if capsule.bounds.contains(local), let hit = capsule.hitTest(local, with: event) {
+        return hit
+      }
+    }
+    return nil
   }
 
   func install(in host: UIView, aboveView: UIView?) {
@@ -101,7 +158,7 @@ final class NavRailView: UIView {
     }
     let leading = leadingAnchor.constraint(equalTo: host.leadingAnchor)
     let top = topAnchor.constraint(equalTo: host.topAnchor)
-    let width = widthAnchor.constraint(equalToConstant: 40)
+    let width = widthAnchor.constraint(equalToConstant: 50)
     let height = heightAnchor.constraint(equalToConstant: 0)
     leadingConstraint = leading
     topConstraint = top
@@ -141,22 +198,17 @@ final class NavRailView: UIView {
   func apply(_ next: NavRailState) {
     state = next
     applyFrame(next.frame)
-
-    let bg = StreamColor.css(next.palette.background, fallback: .clear)
-    backgroundColor = bg.a > 0 ? bg.uiColor : .clear
+    backgroundColor = .clear
 
     let topItems = next.items.filter { $0.placement != "bottom" }
     let bottomItems = next.items.filter { $0.placement == "bottom" }
-    let side = max(32, CGFloat(next.frame.width))
+    let buttonSide = min(38, max(32, CGFloat(next.frame.width) - 12))
 
-    syncStack(topStack, items: topItems, orderedIds: &orderedTopIds, side: side, palette: next.palette)
-    syncStack(
-      bottomStack,
-      items: bottomItems,
-      orderedIds: &orderedBottomIds,
-      side: side,
-      palette: next.palette
-    )
+    syncTopStack(items: topItems, side: buttonSide, palette: next.palette)
+    syncBottomStack(items: bottomItems, side: buttonSide, palette: next.palette)
+
+    topCapsule.isHidden = topItems.isEmpty
+    bottomCapsule.isHidden = bottomItems.isEmpty
 
     let activeIds = Set(next.items.map(\.id))
     for (id, button) in buttonsById where !activeIds.contains(id) {
@@ -179,25 +231,66 @@ final class NavRailView: UIView {
     isHidden = !shown
   }
 
-  private func syncStack(
-    _ stack: UIStackView,
+  private func syncTopStack(
     items: [NavRailItemState],
-    orderedIds: inout [String],
     side: CGFloat,
     palette: NavRailPaletteState
   ) {
     let ids = items.map(\.id)
-    if ids != orderedIds {
-      for subview in stack.arrangedSubviews {
-        stack.removeArrangedSubview(subview)
+    if ids != orderedTopIds {
+      for subview in topStack.arrangedSubviews {
+        topStack.removeArrangedSubview(subview)
+        subview.removeFromSuperview()
+      }
+      var insertedDivider = false
+      var sawPrimary = false
+      for item in items {
+        let isPrimary = Self.primaryTopIds.contains(item.id)
+        if !isPrimary && sawPrimary && !insertedDivider {
+          let spacer = UIView()
+          spacer.translatesAutoresizingMaskIntoConstraints = false
+          spacer.addSubview(topDivider)
+          NSLayoutConstraint.activate([
+            spacer.heightAnchor.constraint(equalToConstant: 7),
+            spacer.widthAnchor.constraint(equalToConstant: 24),
+            topDivider.centerXAnchor.constraint(equalTo: spacer.centerXAnchor),
+            topDivider.centerYAnchor.constraint(equalTo: spacer.centerYAnchor),
+          ])
+          topStack.addArrangedSubview(spacer)
+          insertedDivider = true
+        }
+        if isPrimary {
+          sawPrimary = true
+        }
+        let button = buttonsById[item.id] ?? makeButton(id: item.id)
+        buttonsById[item.id] = button
+        topStack.addArrangedSubview(button)
+      }
+      orderedTopIds = ids
+    }
+
+    for item in items {
+      buttonsById[item.id]?.apply(item: item, side: side, palette: palette)
+    }
+  }
+
+  private func syncBottomStack(
+    items: [NavRailItemState],
+    side: CGFloat,
+    palette: NavRailPaletteState
+  ) {
+    let ids = items.map(\.id)
+    if ids != orderedBottomIds {
+      for subview in bottomStack.arrangedSubviews {
+        bottomStack.removeArrangedSubview(subview)
         subview.removeFromSuperview()
       }
       for item in items {
         let button = buttonsById[item.id] ?? makeButton(id: item.id)
         buttonsById[item.id] = button
-        stack.addArrangedSubview(button)
+        bottomStack.addArrangedSubview(button)
       }
-      orderedIds = ids
+      orderedBottomIds = ids
     }
 
     for item in items {
@@ -224,8 +317,6 @@ private final class NavRailItemButton: UIButton {
   private let dotView = UIView()
   private var widthConstraint: NSLayoutConstraint!
   private var heightConstraint: NSLayoutConstraint!
-  private var activeFillColor: UIColor = .secondarySystemFill
-  private var isItemSelected = false
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -244,8 +335,8 @@ private final class NavRailItemButton: UIButton {
     addSubview(iconView)
     addSubview(dotView)
 
-    widthConstraint = widthAnchor.constraint(equalToConstant: 36)
-    heightConstraint = heightAnchor.constraint(equalToConstant: 36)
+    widthConstraint = widthAnchor.constraint(equalToConstant: 38)
+    heightConstraint = heightAnchor.constraint(equalToConstant: 38)
 
     NSLayoutConstraint.activate([
       widthConstraint,
@@ -254,8 +345,8 @@ private final class NavRailItemButton: UIButton {
       iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
       dotView.widthAnchor.constraint(equalToConstant: 6),
       dotView.heightAnchor.constraint(equalToConstant: 6),
-      dotView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-      dotView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+      dotView.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+      dotView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
     ])
   }
 
@@ -267,7 +358,7 @@ private final class NavRailItemButton: UIButton {
     didSet {
       UIView.animate(withDuration: 0.12) {
         self.alpha = self.isHighlighted ? 0.65 : 1
-        self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.94, y: 0.94) : .identity
+        self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.93, y: 0.93) : .identity
       }
     }
   }
@@ -275,25 +366,19 @@ private final class NavRailItemButton: UIButton {
   func apply(item: NavRailItemState, side: CGFloat, palette: NavRailPaletteState) {
     widthConstraint.constant = side
     heightConstraint.constant = side
-    layer.cornerRadius = CGFloat(max(6, palette.itemRadius))
+    layer.cornerRadius = side / 2
 
     let selected = item.selected == true
-    isItemSelected = selected
     accessibilityLabel = item.label
     accessibilityTraits = selected ? [.button, .selected] : [.button]
 
-    let restingColor = StreamColor.css(palette.icon, fallback: .clear)
-    let activeColor = StreamColor.css(palette.activeIcon, fallback: .clear)
-    let fillColor = StreamColor.css(palette.activeFill, fallback: .clear)
     let dotColor = StreamColor.css(palette.dot, fallback: .clear)
 
-    activeFillColor = fillColor.a > 0 ? fillColor.uiColor : .secondarySystemFill
-    backgroundColor = selected ? activeFillColor : .clear
-    iconView.image = BarGlyphs.image(item.icon, size: 18)
-    iconView.tintColor =
-      selected
-      ? (activeColor.a > 0 ? activeColor.uiColor : .label)
-      : (restingColor.a > 0 ? restingColor.uiColor : .secondaryLabel)
+    // Filled ink circle on active tab inside untinted Liquid Glass mirrors Duo's
+    // system vertical bar and stays legible across Light, Dark, and Poster.
+    backgroundColor = selected ? .label : .clear
+    iconView.image = BarGlyphs.image(item.icon, size: 17)
+    iconView.tintColor = selected ? .systemBackground : .label.withAlphaComponent(0.75)
 
     dotView.backgroundColor = dotColor.a > 0 ? dotColor.uiColor : .systemRed
     dotView.isHidden = item.dot != true

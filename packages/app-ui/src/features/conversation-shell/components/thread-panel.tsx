@@ -19,7 +19,12 @@ import { threadDraftKey } from "@/features/messages/composer-draft-cache";
 import { SelectionQuoteToolbar } from "@/features/messages/components/selection-quote-toolbar";
 import { ChannelJoinBar } from "@/features/messages/components/channel-join-bar";
 import { MessageRowsSkeleton } from "@/features/conversation-shell/components/conversation-view-skeleton";
-import { SidePanelHeader, SidePanelHeaderTitle } from "@/components/layout/side-panel-header";
+import {
+  SidePanelHeader,
+  SidePanelHeaderTitle,
+  usePaneMovable,
+} from "@/components/layout/side-panel-header";
+import { ArrowLeftIcon, ArrowRightIcon } from "@/icons";
 import { iconMarkup, type PageBarDeclaration } from "@/components/layout/native-page-bar";
 import { useMessageRenderContext } from "@/features/messages/hooks/use-message-render-context";
 import { threadClusterShowsLoader, threadReplyRows } from "../model/thread-mark-read";
@@ -418,6 +423,30 @@ export function ThreadPanel({
     };
   }, [locale, findAvailable, following, onViewInChannel, parentTitle, replyCount]);
 
+  const movable = usePaneMovable();
+  const wideTitleMenu = useMemo(() => {
+    void locale;
+    if (!wideNativeHeader || !movable) {
+      return undefined;
+    }
+    const items = [];
+    if (movable.moveLeft) {
+      items.push({
+        id: "move-left",
+        label: t("conversationShell.movePaneLeft"),
+        icon: iconMarkup(ArrowLeftIcon),
+      });
+    }
+    if (movable.moveRight) {
+      items.push({
+        id: "move-right",
+        label: t("conversationShell.movePaneRight"),
+        icon: iconMarkup(ArrowRightIcon),
+      });
+    }
+    return items.length > 0 ? items : undefined;
+  }, [locale, wideNativeHeader, movable]);
+
   return (
     <TaskRefContextProvider value={taskRefContext}>
       <aside
@@ -434,10 +463,17 @@ export function ThreadPanel({
             identity={{ kind: "glyph", icon: iconMarkup(ThreadIcon) }}
             title={t("conversationShell.thread")}
             subtitle={t("conversationShell.threadReplies", { count: replyCount })}
+            titleMenu={wideTitleMenu}
             actions={wideHeaderActions}
             onEvent={(event) => {
               if (event.kind === "back") {
                 onBack?.();
+              } else if (event.kind === "titleMenu") {
+                if (event.id === "move-left") {
+                  movable?.moveLeft?.();
+                } else if (event.id === "move-right") {
+                  movable?.moveRight?.();
+                }
               } else if (event.kind === "action") {
                 if (event.id === "find") {
                   openThreadSearch();

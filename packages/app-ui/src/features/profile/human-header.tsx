@@ -76,6 +76,11 @@ export function HumanHeader({
   return compact ? (
     <SidePanelHeader
       onClose={onClose}
+      nativeIdentity={{
+        kind: "avatar",
+        ...(user.avatar_url ? { image: user.avatar_url } : {}),
+        initial: (user.display_name || user.name).slice(0, 1).toUpperCase(),
+      }}
       nativeBar={{
         title: user.display_name || user.name,
         subtitle: humanPresenceText(presence?.presence, null, "") || undefined,

@@ -88,6 +88,8 @@ export const conversationShell: Translation<typeof en> = {
   chat: "聊天",
   tasks: "任务",
   addAView: "添加视图",
+  movePaneLeft: "向左移动",
+  movePaneRight: "向右移动",
   noMessagesYet: "还没有消息",
   loadingEarlierMessages: "正在加载更早的消息",
   jumpToLatest: "跳到最新",

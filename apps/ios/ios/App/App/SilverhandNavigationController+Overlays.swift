@@ -118,6 +118,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     if selectionBar.superview === slot.view {
       slot.view.bringSubviewToFront(selectionBar)
     }
+    syncMessageStreamHeaderClearances(in: slot)
   }
 
   // MARK: - Overlay Cutouts
@@ -344,6 +345,9 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
 
     stream.setBlocked(model.blocked)
     stream.applyLayout(state)
+    if let targetSlot = ownerSlot(forOverlayView: stream, key: state.key) {
+      syncMessageStreamHeaderClearances(in: targetSlot)
+    }
 
     if state.visible {
       composers[state.key]?.publishMetrics()
@@ -554,6 +558,9 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
 
     header.setBlocked(model.blocked)
     header.apply(state)
+    if let targetSlot = ownerSlot(forOverlayView: header, key: state.key) {
+      syncMessageStreamHeaderClearances(in: targetSlot)
+    }
     if cutoutCoordinator.hasCutouts {
       applyOverlayCutouts()
     }
@@ -568,11 +575,44 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
   }
 
   func removeChannelHeader(key: String?) {
+    var affectedSlots: [PageSlotController] = []
     for (candidate, header) in channelHeaders where key == nil || candidate == key {
+      if let slot = ownerSlot(forOverlayView: header, key: candidate) {
+        affectedSlots.append(slot)
+      }
       header.remove()
       channelHeaders[candidate] = nil
     }
+    for slot in affectedSlots {
+      syncMessageStreamHeaderClearances(in: slot)
+    }
     pruneUnusedSlots()
+  }
+
+  func syncMessageStreamHeaderClearances(in slot: PageSlotController) {
+    let slotHeaders = channelHeaders.values.filter { $0.superview === slot.view }
+    for stream in messageStreams.values where stream.superview === slot.view {
+      guard let sFrame = stream.layoutFrame else {
+        stream.setHeaderTopClearance(0)
+        continue
+      }
+      let streamMidX = CGFloat(sFrame.left + sFrame.width / 2)
+      let streamTop = CGFloat(sFrame.top)
+      var clearance: CGFloat = 0
+      for header in slotHeaders where !header.isHidden {
+        guard let hState = header.state, hState.visible else { continue }
+        let hLeft = CGFloat(hState.frame.left)
+        let hRight = CGFloat(hState.frame.left + hState.frame.width)
+        let hTop = CGFloat(hState.frame.top)
+        let hBottom = CGFloat(hState.frame.top + hState.frame.height)
+        if hLeft <= streamMidX && hRight >= streamMidX
+          && hTop <= streamTop + 8 && hBottom > streamTop
+        {
+          clearance = max(clearance, hBottom - streamTop)
+        }
+      }
+      stream.setHeaderTopClearance(clearance)
+    }
   }
 
   // MARK: - Selection Bar

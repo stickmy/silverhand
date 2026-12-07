@@ -86,7 +86,14 @@ export function ConversationStage({
           {mounted.map((key) => {
             const pane = content.panes.find((p) => paneKey(p) === key)!;
             return (
-              <PaneSlot key={key} pane={pane} storageKey={storageKey} order={keys.indexOf(key)}>
+              <PaneSlot
+                key={key}
+                pane={pane}
+                storageKey={storageKey}
+                order={keys.indexOf(key)}
+                paneCount={keys.length}
+                onMovePane={content.ctx.commands.movePane}
+              >
                 <AttachedPane pane={pane} ctx={content.ctx} />
               </PaneSlot>
             );
@@ -128,12 +135,16 @@ function PaneSlot({
   pane,
   storageKey,
   order,
+  paneCount,
+  onMovePane,
   children,
 }: {
   pane: Pane;
   storageKey: string;
   /** Place in the row. */
   order: number;
+  paneCount: number;
+  onMovePane: (key: string, index: number) => void;
   children: ReactNode;
 }): JSX.Element {
   const clip = useRef<HTMLDivElement | null>(null);
@@ -227,13 +238,19 @@ function PaneSlot({
     transition: reducedMotion ? null : { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" },
   });
   const { attributes, listeners, setActivatorNodeRef, transform, isDragging } = sortable;
-  const grip = useMemo(
+  const key = paneKey(pane);
+  const grip = useMemo<PaneMovable>(
     () => ({
       ref: setActivatorNodeRef,
       attributes,
       onKeyDown: listeners?.onKeyDown as PaneMovable["onKeyDown"],
+      paneKey: key,
+      ...(order > 0 ? { moveLeft: () => onMovePane(key, order - 1) } : {}),
+      ...(order >= 0 && order < paneCount - 1
+        ? { moveRight: () => onMovePane(key, order + 1) }
+        : {}),
     }),
-    [setActivatorNodeRef, attributes, listeners],
+    [setActivatorNodeRef, attributes, listeners, key, order, paneCount, onMovePane],
   );
 
   // The held pane itself follows the pointer, so it is the pane in every

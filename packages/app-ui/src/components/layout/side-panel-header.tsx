@@ -1,13 +1,28 @@
-import { createContext, useContext, type HTMLAttributes, type KeyboardEvent } from "react";
+import {
+  createContext,
+  useContext,
+  useId,
+  useMemo,
+  type HTMLAttributes,
+  type KeyboardEvent,
+} from "react";
+import type {
+  ChannelHeaderAction,
+  ChannelHeaderState,
+  ChannelHeaderTitleMenuItem,
+} from "@silverhand/client";
 import { useCompactLayout } from "@/navigation/layout";
 import { MobileNavigationSlot } from "@/components/layout/mobile-header-slot";
+import { NativeChannelHeader } from "@/components/layout/native-channel-header";
 import {
+  iconMarkup,
   useNativeBar,
   type PageBarDeclaration,
   type PageBarHandlers,
 } from "@/components/layout/native-page-bar";
-import { ArrowLeftIcon, CloseIcon, DragHandleIcon } from "@/icons";
-import { t } from "@/lib/i18n";
+import { ArrowLeftIcon, ArrowRightIcon, CloseIcon, DragHandleIcon } from "@/icons";
+import { t, useLocale } from "@/lib/i18n";
+import { getPlatform } from "@/platform";
 
 /**
  * The fixed-height header row shared by every right-pane side panel — the agent
@@ -36,6 +51,8 @@ export function SidePanelHeader({
   onBack,
   nativeBar = null,
   nativeHandlers = {},
+  nativeIdentity,
+  nativeFloating = true,
 }: {
   /** Leading/main header content — usually an icon + `<SidePanelHeaderTitle>`,
    *  or a custom identity block (avatar + name/description). It carries the
@@ -51,13 +68,108 @@ export function SidePanelHeader({
   /** The header as the native bar draws it; null keeps the web row. */
   nativeBar?: PageBarDeclaration | null;
   nativeHandlers?: PageBarHandlers;
+  /** Optional identity glyph or avatar shown inside the wide native Liquid Glass title pill. */
+  nativeIdentity?: ChannelHeaderState["identity"];
+  /** Float the wide native header over scrollable body content (default true). */
+  nativeFloating?: boolean;
 }): JSX.Element | null {
   const compact = useCompactLayout();
+  const locale = useLocale();
+  const fallbackId = useId();
+  const movable = useContext(PaneMovableContext);
   const closeButton = onClose ? <SidePanelCloseButton onClose={onClose} /> : null;
   const native = useNativeBar(nativeBar, nativeHandlers);
 
+  const wideNativeActive =
+    !compact && !native.active && nativeBar !== null && getPlatform().channelHeader !== undefined;
+
+  const wideActions = useMemo<ChannelHeaderAction[]>(() => {
+    void locale;
+    if (!wideNativeActive || !nativeBar) {
+      return [];
+    }
+    const list: ChannelHeaderAction[] = [];
+    for (const group of nativeBar.actions) {
+      for (const item of group) {
+        list.push({
+          id: item.id,
+          label: item.label,
+          icon: item.icon,
+          ...(item.selected ? { selected: true } : {}),
+          ...(item.dot ? { dot: true } : {}),
+        });
+      }
+    }
+    if (onClose) {
+      list.push({
+        id: "__close__",
+        label: t("common.close"),
+        icon: iconMarkup(CloseIcon),
+      });
+    }
+    return list;
+  }, [locale, wideNativeActive, nativeBar, onClose]);
+
+  const titleMenu = useMemo<ChannelHeaderTitleMenuItem[]>(() => {
+    void locale;
+    if (!wideNativeActive || !movable) {
+      return [];
+    }
+    const items: ChannelHeaderTitleMenuItem[] = [];
+    if (movable.moveLeft) {
+      items.push({
+        id: "move-left",
+        label: t("conversationShell.movePaneLeft"),
+        icon: iconMarkup(ArrowLeftIcon),
+      });
+    }
+    if (movable.moveRight) {
+      items.push({
+        id: "move-right",
+        label: t("conversationShell.movePaneRight"),
+        icon: iconMarkup(ArrowRightIcon),
+      });
+    }
+    return items;
+  }, [locale, wideNativeActive, movable]);
+
   if (native.active) {
     return native.clearance;
+  }
+
+  if (wideNativeActive && nativeBar) {
+    return (
+      <NativeChannelHeader
+        headerKey={`side:${movable?.paneKey ?? fallbackId}`}
+        backLabel={onBack ? t("common.back") : undefined}
+        identity={nativeIdentity ?? { kind: "glyph", icon: "" }}
+        title={nativeBar.title}
+        subtitle={nativeBar.subtitle}
+        titleInteractive={nativeBar.titleAction !== null && nativeHandlers.title !== undefined}
+        titleMenu={titleMenu}
+        actions={wideActions}
+        floating={nativeFloating}
+        onEvent={(event) => {
+          if (event.kind === "back") {
+            onBack?.();
+          } else if (event.kind === "title") {
+            nativeHandlers.title?.({ kind: "title" });
+          } else if (event.kind === "titleMenu") {
+            if (event.id === "move-left") {
+              movable?.moveLeft?.();
+            } else if (event.id === "move-right") {
+              movable?.moveRight?.();
+            }
+          } else if (event.kind === "action") {
+            if (event.id === "__close__") {
+              onClose?.();
+            } else {
+              nativeHandlers.action?.({ kind: "action", id: event.id });
+            }
+          }
+        }}
+      />
+    );
   }
 
   return (
@@ -145,10 +257,16 @@ export interface PaneMovable {
   ref: (node: HTMLElement | null) => void;
   attributes: HTMLAttributes<HTMLElement>;
   onKeyDown: ((event: KeyboardEvent) => void) | undefined;
+  paneKey?: string;
+  moveLeft?: () => void;
+  moveRight?: () => void;
 }
 
 const PaneMovableContext = createContext<PaneMovable | null>(null);
 export const PaneMovableProvider = PaneMovableContext.Provider;
+export function usePaneMovable(): PaneMovable | null {
+  return useContext(PaneMovableContext);
+}
 
 /** The drag hint on a movable pane's header. The whole header drags with the
  *  pointer; the grip is where the keyboard picks the pane up. */

@@ -3,6 +3,7 @@ import { plainTextFromMarkdown } from "@/lib/plain-text-from-markdown";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { paneChrome } from "@/components/layout/pane-chrome";
 import { ClockIcon, SpinnerIcon, ThreadIcon } from "@/icons";
+import { iconMarkup } from "@/components/layout/native-page-bar";
 import { SidePanelHeader, SidePanelHeaderTitle } from "@/components/layout/side-panel-header";
 import { CollectionItemCard } from "@/components/layout/collection-item-card";
 import type { StreamUnreadDto } from "@silverhand/shared";
@@ -67,6 +68,8 @@ export function ChannelThreadsPanel({
     >
       <SidePanelHeader
         onClose={onClose}
+        nativeIdentity={{ kind: "glyph", icon: iconMarkup(ThreadIcon) }}
+        nativeFloating={false}
         nativeBar={{
           title: t("conversationShell.threads"),
           subtitle: parentTitle ? `#${parentTitle}` : undefined,

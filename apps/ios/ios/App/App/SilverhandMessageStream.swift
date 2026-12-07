@@ -50,6 +50,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   private var jumpBottomConstraint: NSLayoutConstraint!
 
   private var rawTopClearance: CGFloat = 0
+  private var headerTopClearance: CGFloat = 0
   private var appliedTopClearance: CGFloat = -1
   private var bottomClearance: CGFloat = 76
   private var atBottom = true
@@ -73,7 +74,10 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   private var displayedLayouts: [String: RowLayout] = [:]
   private var lastLayoutWidth: CGFloat = 0
 
-  private var effectiveTopClearance: CGFloat { layoutFrame == nil ? rawTopClearance : 0 }
+  private var effectiveTopClearance: CGFloat {
+    layoutFrame == nil ? rawTopClearance : headerTopClearance
+  }
+  var currentHeaderTopClearance: CGFloat { headerTopClearance }
   private var hairline: CGFloat { 1 / max(1, traitCollection.displayScale) }
 
   private static let atBottomThreshold: CGFloat = 24
@@ -577,6 +581,18 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
 
   func setTopClearance(_ top: CGFloat) {
     rawTopClearance = top
+    let effective = effectiveTopClearance
+    guard abs(appliedTopClearance - effective) > 0.5 else { return }
+    appliedTopClearance = effective
+    applyContentInsets(preserveBottom: pinnedToBottom)
+  }
+
+  /// Reserves the floating wide `ChannelHeaderView` height at the top of a wide
+  /// pane stream so messages start below the glass pills and scroll behind them.
+  func setHeaderTopClearance(_ top: CGFloat) {
+    let clamped = max(0, top)
+    guard abs(headerTopClearance - clamped) > 0.5 else { return }
+    headerTopClearance = clamped
     let effective = effectiveTopClearance
     guard abs(appliedTopClearance - effective) > 0.5 else { return }
     appliedTopClearance = effective

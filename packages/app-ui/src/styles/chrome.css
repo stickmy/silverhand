@@ -538,3 +538,24 @@ html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disa
 [data-panel]:has([data-composer-activity]) [data-scroll-bottom] {
   bottom: 2.75rem;
 }
+
+/* Native iPad Liquid Glass NavRail widens the outer rail slot to hold 48pt vertical capsules. */
+html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail]) {
+  --nav-rail-width: 50px;
+}
+
+/* Floating wide Liquid Glass pane header: let WebView scrollers pass behind the
+   glass pills while keeping skeletons, error states, and overlay tabs clear. */
+[data-native-floating-header-host] {
+  position: relative;
+}
+[data-native-floating-header-host] > .overflow-y-auto,
+[data-native-floating-header-host] [data-native-header-scroller],
+[data-panel="side"][data-native-floating-header-host]:not([data-pane="thread"])
+  > :not([data-native-channel-header]) {
+  padding-top: calc(var(--native-pane-header-height, 0px) + 8px);
+  scroll-padding-top: calc(var(--native-pane-header-height, 0px) + 8px);
+}
+[data-native-floating-header-host] [data-conversation-overlay] {
+  padding-top: var(--native-pane-header-height, 0px);
+}

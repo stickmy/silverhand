@@ -7,6 +7,7 @@ import { PageSwapTransition } from "@/components/layout/page-swap";
 import { ChevronRightIcon, HashIcon, LockIcon, PowerIcon, RefreshIcon } from "@/icons";
 import type { ChannelDetailResponse } from "@silverhand/shared";
 import { paneChrome } from "@/components/layout/pane-chrome";
+import { iconMarkup } from "@/components/layout/native-page-bar";
 import { SidePanelHeader, SidePanelHeaderTitle } from "@/components/layout/side-panel-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -89,6 +90,10 @@ export function ChannelSettingsPanel({
       <SidePanelHeader
         onClose={onClose}
         onBack={onBack}
+        nativeIdentity={{
+          kind: "glyph",
+          icon: iconMarkup(detail.data?.channel.visibility === "private" ? LockIcon : HashIcon),
+        }}
         nativeBar={{
           title: membersPage
             ? t("conversationShell.members")

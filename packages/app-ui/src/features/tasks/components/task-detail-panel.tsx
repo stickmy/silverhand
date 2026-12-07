@@ -138,6 +138,7 @@ export function TaskDetailPanel({
       <SidePanelHeader
         onClose={onClose}
         actions={jumpAction}
+        nativeIdentity={{ kind: "glyph", icon: iconMarkup(TaskIcon) }}
         nativeBar={{
           title: t("tasks.task"),
           subtitle: painted ? `#${painted.task_number}` : undefined,
