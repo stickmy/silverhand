@@ -240,7 +240,7 @@ extension SilverhandClientPlugin {
       let inline = call.getString("base64").flatMap { Data(base64Encoded: $0) }
       let attachment = call.getString("attachmentId")
       guard inline != nil || attachment != nil,
-        let host = self.bridge?.viewController,
+        let host = self.navigationHost ?? self.bridge?.viewController,
         host.view.window != nil,
         host.presentedViewController == nil
       else {
@@ -269,7 +269,7 @@ extension SilverhandClientPlugin {
       guard let encoded = call.getString("base64"),
         let bytes = Data(base64Encoded: encoded),
         let image = UIImage(data: bytes),
-        let host = self.bridge?.viewController,
+        let host = self.navigationHost ?? self.bridge?.viewController,
         host.view.window != nil,
         host.presentedViewController == nil
       else {

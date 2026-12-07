@@ -27,6 +27,7 @@ final class ImagePreviewController: UIViewController, UIScrollViewDelegate,
       title: title, shareLabel: shareLabel, closeLabel: closeLabel)
     preview.finish = { finish(.success($0)) }
     let navigation = UINavigationController(rootViewController: preview)
+    navigation.overrideUserInterfaceStyle = host.overrideUserInterfaceStyle
     navigation.modalPresentationStyle = .pageSheet
     if let sheet = navigation.sheetPresentationController {
       sheet.detents = [.large()]

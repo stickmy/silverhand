@@ -237,9 +237,10 @@ export function ImagePreviewModal({
 }): JSX.Element {
   const compact = useCompactLayout();
   const { sharePngExport: shareImage, copyPngExport, savePngExport } = getPlatform().files;
-  // The compact layout on a native host shows the image in a native sheet:
-  // this renders it offscreen only, and the selection bar shows the wait.
-  const nativePreview = compact ? getPlatform().files.previewPngExport : undefined;
+  // On a native host (iOS compact and wide), show the image in the native
+  // preview sheet: this renders it offscreen only, and the selection bar shows
+  // the wait.
+  const nativePreview = getPlatform().files.previewPngExport;
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<"idle" | "rendering" | "ready" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
