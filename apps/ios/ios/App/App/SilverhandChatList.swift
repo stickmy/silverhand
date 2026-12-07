@@ -1784,6 +1784,13 @@ final class ChatListFiltersView: UIView {
     menuConfig.cornerStyle = .capsule
     menuButton.configuration = menuConfig
     menuButton.showsMenuAsPrimaryAction = true
+    menuButton.addAction(
+      UIAction { [weak self] _ in
+        guard let self, let items = self.filterMenu?.items, items.count == 1 else {
+          return
+        }
+        self.onSelectMenuItem?(items[0].id)
+      }, for: .primaryActionTriggered)
     menuButton.isHidden = true
     menuButton.translatesAutoresizingMaskIntoConstraints = false
     addSubview(menuButton)
@@ -1845,24 +1852,34 @@ final class ChatListFiltersView: UIView {
     scrollTrailingToMenu.isActive = hasMenu
     if let nextMenu {
       var config = menuButton.configuration ?? .plain()
-      config.image = BarGlyphs.image("more", size: 16)
       config.baseForegroundColor = nextMenu.active ? .label : .secondaryLabel
       config.background.backgroundColor = nextMenu.active ? .secondarySystemFill : .clear
       config.background.cornerRadius = 8
-      menuButton.configuration = config
-      menuButton.accessibilityLabel = nextMenu.label
-      menuButton.menu = UIMenu(
-        children: nextMenu.items.map { item in
-          UIAction(
-            title: item.label,
-            subtitle: item.count,
-            image: BarGlyphs.image(item.icon, size: 16),
-            state: item.selected ? .on : .off
-          ) { [weak self] _ in
-            self?.onSelectMenuItem?(item.id)
-          }
-        })
+      if nextMenu.items.count == 1, let single = nextMenu.items.first {
+        config.image = BarGlyphs.image(single.icon, size: 16)
+        menuButton.configuration = config
+        menuButton.accessibilityLabel = single.label
+        menuButton.showsMenuAsPrimaryAction = false
+        menuButton.menu = nil
+      } else {
+        config.image = BarGlyphs.image("more", size: 16)
+        menuButton.configuration = config
+        menuButton.accessibilityLabel = nextMenu.label
+        menuButton.showsMenuAsPrimaryAction = true
+        menuButton.menu = UIMenu(
+          children: nextMenu.items.map { item in
+            UIAction(
+              title: item.label,
+              subtitle: item.count,
+              image: BarGlyphs.image(item.icon, size: 16),
+              state: item.selected ? .on : .off
+            ) { [weak self] _ in
+              self?.onSelectMenuItem?(item.id)
+            }
+          })
+      }
     } else {
+      menuButton.showsMenuAsPrimaryAction = false
       menuButton.menu = nil
     }
     filterMenu = nextMenu

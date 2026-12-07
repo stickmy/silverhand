@@ -11,8 +11,6 @@ import type {
   ChatListState,
 } from "@silverhand/client";
 import {
-  ArchiveFilledIcon,
-  ArchiveIcon,
   BookmarkFilledIcon,
   BookmarkIcon,
   HashIcon,
@@ -87,7 +85,6 @@ export function useNativeChatList(enabled: boolean | undefined): boolean {
 }
 
 const ENTRY_SAVED_ID = "entry:saved";
-const ENTRY_ARCHIVED_ID = "entry:archived";
 const FOOTER_CREATE_WORKSPACE_ID = "create-workspace";
 const DOCK_MIN_WIDTH = 230;
 const DOCK_MAX_WIDTH = 400;
@@ -101,10 +98,8 @@ interface NativeChatListProps {
   docked?: boolean;
   selectedConversationId?: string | null;
   savedActive?: boolean;
-  archivedActive?: boolean;
   savedCount?: number;
   onSelectSaved?: () => void;
-  onSelectArchived?: () => void;
   onCreateWorkspace?: () => void;
   style: SidebarStyle;
   workspaces: WorkspaceItem[];
@@ -152,11 +147,10 @@ function useVerticalBar(): boolean {
 }
 
 function sidebarEntriesSection(props: NativeChatListProps): ChatListSection | null {
-  if (!props.onSelectSaved || !props.onSelectArchived) {
+  if (!props.onSelectSaved) {
     return null;
   }
   const savedActive = props.savedActive === true;
-  const archivedActive = props.archivedActive === true;
   return {
     id: "entries",
     rows: [
@@ -173,28 +167,18 @@ function sidebarEntriesSection(props: NativeChatListProps): ChatListSection | nu
         selected: savedActive,
         menu: false,
       },
-      {
-        id: ENTRY_ARCHIVED_ID,
-        title: t("common.archived"),
-        glyph: iconMarkup(archivedActive ? ArchiveFilledIcon : ArchiveIcon),
-        muted: false,
-        pinned: false,
-        selected: archivedActive,
-        menu: false,
-      },
     ],
   };
 }
 
 function sidebarFilterMenu(props: NativeChatListProps): ChatListFilterMenu | undefined {
-  if (!props.onSelectSaved || !props.onSelectArchived) {
+  if (!props.onSelectSaved) {
     return undefined;
   }
   const savedActive = props.savedActive === true;
-  const archivedActive = props.archivedActive === true;
   return {
-    label: t("chat.more"),
-    active: savedActive || archivedActive,
+    label: t("chat.saved"),
+    active: savedActive,
     items: [
       {
         id: ENTRY_SAVED_ID,
@@ -205,12 +189,6 @@ function sidebarFilterMenu(props: NativeChatListProps): ChatListFilterMenu | und
           props.savedCount !== undefined && props.savedCount > 0
             ? String(props.savedCount)
             : undefined,
-      },
-      {
-        id: ENTRY_ARCHIVED_ID,
-        label: t("common.archived"),
-        icon: iconMarkup(archivedActive ? ArchiveFilledIcon : ArchiveIcon),
-        selected: archivedActive,
       },
     ],
   };
@@ -347,10 +325,6 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
           props.onSelectSaved?.();
           return;
         }
-        if (event.id === ENTRY_ARCHIVED_ID) {
-          props.onSelectArchived?.();
-          return;
-        }
         const found = lineOf(event.id);
         if (!found) {
           return;
@@ -475,10 +449,6 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
       if (event.kind === "open") {
         if (event.id === ENTRY_SAVED_ID) {
           props.onSelectSaved?.();
-          return;
-        }
-        if (event.id === ENTRY_ARCHIVED_ID) {
-          props.onSelectArchived?.();
           return;
         }
         const row = rows.find((candidate) => candidate.id === event.id);

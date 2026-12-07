@@ -75,10 +75,9 @@ describe("parseRouteState — chat URL matrix", () => {
     expect(r.panes).toEqual([]);
   });
 
-  it("saved/search/archived chat views still parse", () => {
+  it("saved and search chat views still parse", () => {
     expect(parseRouteState("/chat/saved", "").chatView).toBe("saved");
     expect(parseRouteState("/chat/search", "").chatView).toBe("search");
-    expect(parseRouteState("/chat/archived", "").chatView).toBe("archived");
   });
 
   it("round-trips scoped mobile search routes", () => {

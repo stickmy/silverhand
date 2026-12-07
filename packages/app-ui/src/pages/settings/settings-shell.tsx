@@ -10,6 +10,7 @@ import { RangeInput } from "@/components/ui/range-input";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import {
   AppearanceIcon,
+  ArchiveIcon,
   InfoIcon,
   LanguageIcon,
   LeaveIcon,
@@ -71,6 +72,14 @@ import {
 } from "../../features/settings/model/settings-section";
 import { ConnectionPane } from "./components/connection-pane";
 import { AboutPane } from "./components/about-pane";
+import {
+  ARCHIVED_FILTER_DEFAULT,
+  ArchivedChannelsPanel,
+  type ArchivedFilterState,
+} from "./components/archived-channels-panel";
+import { useWorkspaces } from "@/features/workspaces/hooks";
+import { workspaceCapabilities } from "@/features/workspaces/workspace-capabilities";
+import { WorkspaceSettingsDialog } from "@/features/workspaces/workspace-settings-dialog";
 import { PaneHeader, PaneShell } from "@/components/layout/pane-shell";
 import { Sidebar } from "@/components/layout/sidebar";
 import { SidebarSlot } from "@/components/layout/sidebar-slot";
@@ -123,6 +132,8 @@ const THEME_META: Record<
   },
 };
 
+let sessionArchivedFilter: ArchivedFilterState = ARCHIVED_FILTER_DEFAULT;
+
 export function SettingsShell(): JSX.Element {
   const {
     appearance,
@@ -139,6 +150,12 @@ export function SettingsShell(): JSX.Element {
   const sectionParam = new URLSearchParams(location.search).get("settingsSection");
   const [rememberedSection, setRememberedSection] =
     useState<SettingsSectionId>(readSettingsSection);
+  const [archivedFilter, setArchivedFilterState] =
+    useState<ArchivedFilterState>(sessionArchivedFilter);
+  const setArchivedFilter = (next: ArchivedFilterState) => {
+    sessionArchivedFilter = next;
+    setArchivedFilterState(next);
+  };
   const section = SETTINGS_SECTIONS.includes(sectionParam as SettingsSectionId)
     ? (sectionParam as SettingsSectionId)
     : rememberedSection;
@@ -150,32 +167,35 @@ export function SettingsShell(): JSX.Element {
     persistSettingsSection(section);
   }, [section]);
 
-  const content = (
-    <PaneShell>
-      <PaneHeader icon={sectionChrome()[section].icon} title={sectionChrome()[section].label} />
+  const content =
+    section === "archived" ? (
+      <SettingsArchivedPane filter={archivedFilter} onFilterChange={setArchivedFilter} />
+    ) : (
+      <PaneShell>
+        <PaneHeader icon={sectionChrome()[section].icon} title={sectionChrome()[section].label} />
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {section === "appearance" ? (
-          <AppearancePane
-            appearance={appearance}
-            setTheme={setTheme}
-            setMarkdownFont={setMarkdownFont}
-            setMarkdownFontSize={setMarkdownFontSize}
-            resetMarkdownText={resetMarkdownText}
-            resetMarkdownFontSize={resetMarkdownFontSize}
-          />
-        ) : section === "account" ? (
-          <AccountPane />
-        ) : section === "language" ? (
-          <LanguagePane />
-        ) : section === "about" ? (
-          <AboutPane />
-        ) : (
-          <ConnectionPane />
-        )}
-      </div>
-    </PaneShell>
-  );
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {section === "appearance" ? (
+            <AppearancePane
+              appearance={appearance}
+              setTheme={setTheme}
+              setMarkdownFont={setMarkdownFont}
+              setMarkdownFontSize={setMarkdownFontSize}
+              resetMarkdownText={resetMarkdownText}
+              resetMarkdownFontSize={resetMarkdownFontSize}
+            />
+          ) : section === "account" ? (
+            <AccountPane />
+          ) : section === "language" ? (
+            <LanguagePane />
+          ) : section === "about" ? (
+            <AboutPane />
+          ) : (
+            <ConnectionPane />
+          )}
+        </div>
+      </PaneShell>
+    );
   if (compact)
     return sectionParam ? (
       content
@@ -245,8 +265,54 @@ const sectionChrome = (): Record<SettingsSectionId, { label: string; icon: React
     label: t("settings.sections.connection"),
     icon: <ServerIcon className="size-3.5" />,
   },
+  archived: {
+    label: t("settings.sections.archived"),
+    icon: <ArchiveIcon className="size-3.5" />,
+  },
   about: { label: t("settings.sections.about"), icon: <InfoIcon className="size-3.5" /> },
 });
+
+function SettingsArchivedPane({
+  filter,
+  onFilterChange,
+}: {
+  filter: ArchivedFilterState;
+  onFilterChange: (next: ArchivedFilterState) => void;
+}): JSX.Element {
+  const nav = useNav();
+  const { data: workspaces = [] } = useWorkspaces();
+  const [settingsWorkspaceId, setSettingsWorkspaceId] = useState<string | null>(null);
+  const settingsWorkspace = settingsWorkspaceId
+    ? (workspaces.find((w) => w.id === settingsWorkspaceId) ?? null)
+    : null;
+
+  return (
+    <>
+      <ArchivedChannelsPanel
+        workspaces={workspaces}
+        filter={filter}
+        onFilterChange={onFilterChange}
+        onOpenChannel={(workspaceId, channelId) => nav.toChannel(workspaceId, channelId)}
+        onOpenWorkspace={(workspaceId) => nav.toWorkspace(workspaceId)}
+        onOpenWorkspaceSettings={setSettingsWorkspaceId}
+      />
+      <WorkspaceSettingsDialog
+        key={settingsWorkspaceId ?? "closed"}
+        open={settingsWorkspaceId !== null && settingsWorkspace !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSettingsWorkspaceId(null);
+          }
+        }}
+        workspaceId={settingsWorkspace?.id ?? null}
+        workspaceName={settingsWorkspace?.name ?? null}
+        capabilities={workspaceCapabilities(settingsWorkspace)}
+        archivedAt={settingsWorkspace?.archived_at ?? null}
+        onDeleted={() => setSettingsWorkspaceId(null)}
+      />
+    </>
+  );
+}
 
 function SettingsRailNav({
   section,

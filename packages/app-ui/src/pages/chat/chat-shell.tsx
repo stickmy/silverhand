@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { ArchiveFilledIcon, ArchiveIcon, BookmarkFilledIcon, BookmarkIcon } from "@/icons";
+import { BookmarkFilledIcon, BookmarkIcon } from "@/icons";
 import { iconMarkup, type NativeBarAction } from "@/components/layout/native-page-bar";
 import { useTitlebarActionsClaim } from "@/components/layout/titlebar-actions";
 import { t, useLocale } from "@/lib/i18n";
@@ -12,7 +12,6 @@ import { WorkspaceActionDialogs } from "./workspace-action-dialogs";
 import { SectionLayer } from "@/components/layout/section-layer";
 import { SavedListView } from "@/pages/chat/saved-list-view";
 import { MobileSearchPage } from "@/pages/chat/mobile-search-page";
-import { ArchivedChannelsPanel } from "@/pages/chat/archived-channels-panel";
 import { SidebarSlot } from "@/components/layout/sidebar-slot";
 import type { ChatShellModel } from "@/features/conversation-shell/conversation-shell-models";
 import type { ConversationContent } from "@/features/conversation-shell/conversation-content";
@@ -50,17 +49,16 @@ export function ChatShell({
     workspaces,
     resolveNavWorkspaceId,
     deferredSection,
-    handleSelectWorkspace,
     handleJumpToMessage,
   } = model;
 
   const workspaceActions = useWorkspaceActions(workspaces, selectedWorkspaceId);
-  const { savedFilter, setSavedFilter, archivedFilter, setArchivedFilter } = useChatBrowse();
+  const { savedFilter, setSavedFilter } = useChatBrowse();
   const locale = useLocale();
 
-  // Beside a vertical native bar (open iPhone Duo), Saved and Archived move
-  // out of the left sidebar onto the right vertical bar. View switches swap to
-  // filled glyphs instead of `isSelected` (which fills a solid black disc).
+  // Beside a vertical native bar (open iPhone Duo), Saved moves out of the
+  // left sidebar onto the right vertical bar. View switches swap to a filled
+  // glyph instead of `isSelected` (which fills a solid black disc).
   const sectionTitlebarActions = useMemo<NativeBarAction[] | null>(() => {
     void locale;
     if (compact || appSection !== "chat") {
@@ -72,12 +70,6 @@ export function ChatShell({
         label: t("chat.saved"),
         icon: iconMarkup(view === "saved" ? BookmarkFilledIcon : BookmarkIcon),
         run: () => nav.toChatSaved(),
-      },
-      {
-        id: "archived",
-        label: t("common.archived"),
-        icon: iconMarkup(view === "archived" ? ArchiveFilledIcon : ArchiveIcon),
-        run: () => nav.toChatArchived(),
       },
     ];
   }, [compact, appSection, view, nav, locale]);
@@ -147,21 +139,6 @@ export function ChatShell({
                   nav={mobileSearchNav}
                   initialScope={route.searchScope}
                   initialQuery={route.searchQuery ?? undefined}
-                />
-              ) : view === "archived" ? (
-                <ArchivedChannelsPanel
-                  workspaces={workspaces}
-                  filter={archivedFilter}
-                  onFilterChange={setArchivedFilter}
-                  onOpenChannel={(workspaceId, channelId) => {
-                    const navWorkspaceId = resolveNavWorkspaceId(workspaceId, channelId);
-                    if (!navWorkspaceId) {
-                      return;
-                    }
-                    nav.toChannel(navWorkspaceId, channelId);
-                  }}
-                  onOpenWorkspace={handleSelectWorkspace}
-                  onOpenWorkspaceSettings={workspaceActions.setWorkspaceSettingsId}
                 />
               ) : (
                 <>

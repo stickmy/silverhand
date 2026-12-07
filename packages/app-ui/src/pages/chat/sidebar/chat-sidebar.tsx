@@ -4,8 +4,7 @@ import { iconMarkup, nativeActionGroups, useNativeBar } from "@/components/layou
 import { SidebarRowsSkeleton } from "@/components/layout/sidebar-skeleton";
 import type { DirectMessageTarget } from "@/features/direct-pairs/target";
 import { memo, useMemo, type ReactNode } from "react";
-import { ArchiveIcon, BookmarkIcon, MoreIcon, PlusIcon, SearchIcon } from "@/icons";
-import { AppDropdownMenu, AppDropdownMenuItem } from "@/components/menus/app-context-menu";
+import { BookmarkIcon, PlusIcon, SearchIcon } from "@/icons";
 import type { AgentDto } from "@silverhand/shared";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
@@ -74,9 +73,6 @@ interface ChatSidebarProps {
    *  appear unselected and the Saved entry highlights instead. */
   savedActive: boolean;
   onSelectSaved: () => void;
-  /** Dedicated archived-channel index view under the chat section. */
-  archivedActive: boolean;
-  onSelectArchived: () => void;
   /** Compact mobile Chats native bar Search entry. */
   onSelectSearch: () => void;
   /** Live count from the saved-messages query cache. Pass undefined
@@ -149,7 +145,7 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
   const style = useSidebarStyle();
   // The compact list is the Chats root, titled like the other Tab roots. Its
   // bar takes the list's entries too, each in reach rather than behind a menu:
-  // Search, Saved and Archived in one capsule, New project in its own.
+  // Search and Saved in one capsule, New project in its own.
   const [chatsBar, chatsBarHandlers] = nativeActionGroups(
     {
       title: t("chat.chats"),
@@ -173,13 +169,6 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
           icon: iconMarkup(BookmarkIcon),
           primary: true,
           run: props.onSelectSaved,
-        },
-        {
-          id: "archived",
-          label: t("common.archived"),
-          icon: iconMarkup(ArchiveIcon),
-          primary: true,
-          run: props.onSelectArchived,
         },
       ],
       [
@@ -205,10 +194,8 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
           docked
           selectedConversationId={props.selectedChannelId}
           savedActive={props.savedActive}
-          archivedActive={props.archivedActive}
           savedCount={props.savedCount}
           onSelectSaved={props.onSelectSaved}
-          onSelectArchived={props.onSelectArchived}
           onCreateWorkspace={props.onCreateWorkspace}
           style={style}
           workspaces={props.workspaces}
@@ -288,8 +275,6 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
                         savedActive={props.savedActive}
                         onSelectSaved={props.onSelectSaved}
                         savedCount={props.savedCount}
-                        archivedActive={props.archivedActive}
-                        onSelectArchived={props.onSelectArchived}
                       />
                     )
                   }
@@ -318,14 +303,6 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
                           {props.savedCount}
                         </span>
                       ) : null}
-                    </SidebarNavigationButton>
-
-                    <SidebarNavigationButton
-                      onClick={props.onSelectArchived}
-                      active={props.archivedActive}
-                    >
-                      <ArchiveIcon className="size-4" />
-                      <span>{t("common.archived")}</span>
                     </SidebarNavigationButton>
                   </div>
                 )}
@@ -386,50 +363,30 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
   );
 });
 
-/** Saved and Archived wait in the menu on the filter row. */
+/** Saved sits directly at the trailing end of the Recent filter row. */
 function RecentActions(props: {
   savedActive: boolean;
   onSelectSaved: () => void;
   savedCount: number | undefined;
-  archivedActive: boolean;
-  onSelectArchived: () => void;
 }): JSX.Element {
-  const elsewhere = props.savedActive || props.archivedActive;
+  const label =
+    props.savedCount !== undefined && props.savedCount > 0
+      ? `${t("chat.saved")} (${props.savedCount})`
+      : t("chat.saved");
 
   return (
     <div data-sidebar-entry-list className="flex shrink-0 items-center">
-      <AppDropdownMenu
-        trigger={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={t("chat.more")}
-            title={t("chat.more")}
-            className={cn(elsewhere && "bg-bg-hover text-text-primary")}
-          >
-            <MoreIcon className="size-4" />
-          </Button>
-        }
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        title={label}
+        onClick={props.onSelectSaved}
+        className={cn(props.savedActive && "bg-bg-hover text-text-primary")}
       >
-        <AppDropdownMenuItem
-          icon={<BookmarkIcon className="size-3.5" />}
-          trailing={
-            props.savedCount !== undefined && props.savedCount > 0 ? (
-              <span className="tabular-nums text-text-muted">{props.savedCount}</span>
-            ) : undefined
-          }
-          onSelect={props.onSelectSaved}
-        >
-          {t("chat.saved")}
-        </AppDropdownMenuItem>
-        <AppDropdownMenuItem
-          icon={<ArchiveIcon className="size-3.5" />}
-          onSelect={props.onSelectArchived}
-        >
-          {t("common.archived")}
-        </AppDropdownMenuItem>
-      </AppDropdownMenu>
+        <BookmarkIcon className={cn("size-4", props.savedActive && "fill-current")} />
+      </Button>
     </div>
   );
 }

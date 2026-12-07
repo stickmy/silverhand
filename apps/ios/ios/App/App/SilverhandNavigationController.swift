@@ -1884,8 +1884,6 @@ final class SilverhandNavigationController:
     switch path {
     case "/chat/saved":
       title = NativeCopy.saved
-    case "/chat/archived":
-      title = NativeCopy.archived
     case "/chat/search":
       title = NativeCopy.search
     case "/members":

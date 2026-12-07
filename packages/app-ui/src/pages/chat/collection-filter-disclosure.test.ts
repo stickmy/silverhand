@@ -2,7 +2,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { SavedListView, SAVED_FILTER_DEFAULT } from "./saved-list-view";
-import { ArchivedChannelsPanel, ARCHIVED_FILTER_DEFAULT } from "./archived-channels-panel";
 import { t } from "@/lib/i18n";
 
 const state = vi.hoisted(() => ({ compact: true }));
@@ -24,11 +23,6 @@ vi.mock("@/features/messages/hooks/author-avatar-hooks", () => ({
 vi.mock("@/features/messages/saved", () => ({
   useSavedMessages: () => ({ data: [], isLoading: false }),
   useUnsaveMessage: () => ({}),
-}));
-vi.mock("@/features/workspaces/hooks", () => ({
-  useArchivedChannelsIndex: () => ({ data: [], isLoading: false, isFetching: true }),
-  useArchiveChannel: () => ({}),
-  useArchiveWorkspace: () => ({}),
 }));
 
 beforeEach(() => {
@@ -60,19 +54,4 @@ it("preserves Saved's original no-collection behavior and desktop visibility", (
   expect(html).toContain(`aria-label="${t("ui.filters.label")}"`);
   expect(html).not.toContain(`aria-label="${t("ui.filters.label")}" hidden=`);
   expect(html.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0]).not.toContain("aria-controls=");
-});
-
-it("starts Archived with its compact filters collapsed", () => {
-  const html = renderToStaticMarkup(
-    createElement(ArchivedChannelsPanel, {
-      workspaces: [],
-      filter: ARCHIVED_FILTER_DEFAULT,
-      onFilterChange: vi.fn(),
-      onOpenChannel: vi.fn(),
-      onOpenWorkspace: vi.fn(),
-      onOpenWorkspaceSettings: vi.fn(),
-    }),
-  );
-  expect(html).toContain(`aria-label="${t("ui.filters.show")}"`);
-  expect(html).toContain(`aria-label="${t("ui.filters.label")}" hidden=""`);
 });

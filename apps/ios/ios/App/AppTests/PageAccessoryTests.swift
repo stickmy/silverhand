@@ -564,7 +564,6 @@ final class PageAccessoryTests: XCTestCase {
 
     let cases: [(url: String, expected: String)] = [
       ("/chat/saved", "Saved"),
-      ("/chat/archived", "Archived"),
       ("/chat/search", "Search"),
       ("/chat/search?q=hello&conversation=ch-1", "Search"),
     ]

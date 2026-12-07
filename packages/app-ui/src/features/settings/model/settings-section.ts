@@ -1,10 +1,17 @@
-export type SettingsSection = "account" | "language" | "appearance" | "connection" | "about";
+export type SettingsSection =
+  | "account"
+  | "language"
+  | "appearance"
+  | "connection"
+  | "archived"
+  | "about";
 
 export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
   "account",
   "language",
   "appearance",
   "connection",
+  "archived",
   "about",
 ];
 

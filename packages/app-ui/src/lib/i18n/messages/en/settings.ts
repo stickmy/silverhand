@@ -15,6 +15,7 @@ export const settings = {
   sections: {
     about: "About",
     account: "Account",
+    archived: "Archived",
     language: "Language",
     connection: "Connection",
     appearance: "Appearance",

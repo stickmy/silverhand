@@ -18,6 +18,7 @@ export const settings: Translation<typeof en> = {
   sections: {
     about: "关于",
     account: "账号",
+    archived: "已归档",
     language: "语言",
     connection: "连接",
     appearance: "外观",

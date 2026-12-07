@@ -42,7 +42,7 @@ const RETIRED_HOOK = /data-(?:list-row|thread-row|attachment-row)(?![-\w])/g;
 
 const CONSUMERS = [
   "../../pages/chat/saved-list-view.tsx",
-  "../../pages/chat/archived-channels-panel.tsx",
+  "../../pages/settings/components/archived-channels-panel.tsx",
   "../../pages/activity/activity-view.tsx",
   "../../features/conversation-shell/components/channel-threads-panel.tsx",
   "../../features/conversation-shell/components/channel-attachments-panel.tsx",

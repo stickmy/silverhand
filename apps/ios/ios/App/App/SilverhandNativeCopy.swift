@@ -39,7 +39,6 @@ enum NativeCopy {
   static var use: String { pick("Use", "使用") }
   static var none: String { pick("None", "无") }
   static var saved: String { pick("Saved", "已收藏") }
-  static var archived: String { pick("Archived", "已归档") }
   static var search: String { pick("Search", "搜索") }
   static var members: String { pick("Members", "成员") }
   static var computers: String { pick("Computers", "电脑") }

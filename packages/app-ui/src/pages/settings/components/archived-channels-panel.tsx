@@ -32,7 +32,7 @@ import {
   type DateFilterValue,
 } from "@/components/ui/date-filter-select";
 import { ArchivedListSkeleton } from "./archived-list-skeleton";
-import { FloatingPaneChrome, PaneHeader, PaneShell } from "../../components/layout/pane-shell";
+import { FloatingPaneChrome, PaneHeader, PaneShell } from "@/components/layout/pane-shell";
 import { t } from "@/lib/i18n";
 
 /** Archived-view filter selection. Lifted to App so it survives pane
@@ -47,6 +47,8 @@ export const ARCHIVED_FILTER_DEFAULT: ArchivedFilterState = {
   workspace: "all",
   date: "all",
 };
+
+const EMPTY_AGENTS: AgentDto[] = [];
 
 interface ArchivedChannelsPanelProps {
   workspaces: WorkspaceListItem[];
@@ -106,7 +108,7 @@ export function ArchivedChannelsPanel({
   // Identity for the workspace rows: an agent space shows its owning agent's
   // avatar, the same primitive the rail shows — this view REPLACES the sidebar's
   // archived group, so it must not degrade one to the generic glyph.
-  const { data: agents = [] } = useAgents();
+  const { data: agents = EMPTY_AGENTS } = useAgents();
   const agentsById = useMemo(
     () => new Map<string, AgentDto>(agents.map((a) => [a.id, a])),
     [agents],
