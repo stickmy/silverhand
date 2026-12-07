@@ -23,20 +23,20 @@ const EMPTY_HUMANS: WorkspaceHumanMemberDto[] = [];
 const ASSIGNABLE_ROLES: readonly Exclude<WorkspaceRole, "owner">[] = ["admin", "member"];
 const TRANSFER_OWNER = "transfer-owner";
 
-const roleLabel = (): Record<WorkspaceRole, string> => ({
+export const roleLabel = (): Record<WorkspaceRole, string> => ({
   owner: t("workspaces.owner"),
   admin: t("workspaces.admin"),
   member: t("workspaces.member"),
 });
 
-function viewerRoleLabel(role: WorkspaceRole | null | undefined): string {
+export function viewerRoleLabel(role: WorkspaceRole | null | undefined): string {
   return role ? roleLabel()[role] : t("workspaces.nonMember");
 }
 
 /** Turn a PATCH failure into an operator-facing message. The backend gates
  *  on owner (403) and rejects owner-involving changes (400); both must be
  *  visible even though the front-end also gates. */
-function describeRoleSaveError(err: unknown): string {
+export function describeRoleSaveError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.kind === "backend_unreachable") return t("workspaces.updateFailedCannotReach");
     if (err.status === 403) return t("workspaces.youDontHavePermission");

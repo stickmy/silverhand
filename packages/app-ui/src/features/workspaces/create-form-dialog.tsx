@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type FormEvent, type JSX } from "react";
+import { useMemo, type FormEvent, type JSX } from "react";
 import type { CreateSheetEvent, CreateSheetMember, CreateSheetState } from "@silverhand/client";
 import type { ConversationVisibility } from "@silverhand/shared";
 import { CloseIcon, type LockIcon } from "@/icons";
@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useNativeSheetBridge } from "@/components/ui/native-sheet-bridge";
 import { Input, Label } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
@@ -97,21 +98,19 @@ export function CreateFormDialog({
 }: CreateFormDialogProps): JSX.Element | null {
   const createSheet = getOptionalPlatform()?.createSheet;
   const locale = useLocale();
-  const ownsSheetRef = useRef(false);
-  const lastSerializedRef = useRef<string | null>(null);
 
   const sheetMembers = useMemo(
     () => (createSheet && members ? memberCandidatesToSheetMembers(members.candidates) : []),
     [createSheet, members],
   );
 
-  const serialized = useMemo(() => {
+  const sheetState = useMemo<CreateSheetState | null>(() => {
     void locale;
     if (!createSheet || !open) {
       return null;
     }
 
-    const state: CreateSheetState = {
+    return {
       kind,
       title,
       subtitle,
@@ -154,7 +153,7 @@ export function CreateFormDialog({
               searchPlaceholder: t("conversationShell.searchMembers"),
               emptyLabel: members.emptyLabel,
               clearLabel: t("computers.clearAll"),
-              doneLabel: t("tasks.done"),
+              doneLabel: t("common.done"),
               candidates: sheetMembers,
               selectedIds: members.selected,
             },
@@ -162,8 +161,6 @@ export function CreateFormDialog({
         : {}),
       error: error ?? undefined,
     };
-
-    return JSON.stringify(state);
   }, [
     createSheet,
     open,
@@ -186,102 +183,26 @@ export function CreateFormDialog({
     error,
   ]);
 
-  const handlersRef = useRef({
-    onNameChange: nameField.onChange,
-    onNameBlur: nameField.availability?.markTouched,
-    onVisibilityChange: visibility?.onChange,
-    onMembersChange: members?.onChange,
-    onSubmit,
-    onDismiss: onDismiss ?? (() => onOpenChange(false)),
-  });
-  handlersRef.current = {
-    onNameChange: nameField.onChange,
-    onNameBlur: nameField.availability?.markTouched,
-    onVisibilityChange: visibility?.onChange,
-    onMembersChange: members?.onChange,
-    onSubmit,
-    onDismiss: onDismiss ?? (() => onOpenChange(false)),
+  const handleNativeEvent = (event: CreateSheetEvent): void => {
+    if (event.kind === "nameChange") {
+      nameField.onChange(event.value);
+    } else if (event.kind === "nameBlur") {
+      nameField.availability?.markTouched();
+    } else if (event.kind === "visibilityChange") {
+      if (event.id === "private" || event.id === "public") {
+        visibility?.onChange(event.id);
+      }
+    } else if (event.kind === "membersChange") {
+      members?.onChange(event.ids);
+    } else if (event.kind === "submit") {
+      nameField.onChange(event.name);
+      void onSubmit(event.name);
+    } else if (event.kind === "dismiss") {
+      (onDismiss ?? (() => onOpenChange(false)))();
+    }
   };
 
-  useEffect(() => {
-    if (!createSheet) {
-      return;
-    }
-    if (!open || serialized === null) {
-      // Only hide when THIS mounted instance opened the sheet, so sibling
-      // create dialogs mounted together never close each other.
-      if (ownsSheetRef.current) {
-        ownsSheetRef.current = false;
-        lastSerializedRef.current = null;
-        void createSheet.hide();
-      }
-      return;
-    }
-    if (lastSerializedRef.current === serialized) {
-      return;
-    }
-
-    ownsSheetRef.current = true;
-    lastSerializedRef.current = serialized;
-    void createSheet.show(JSON.parse(serialized) as CreateSheetState);
-  }, [createSheet, open, serialized]);
-
-  useEffect(() => {
-    if (!createSheet || !open) {
-      return;
-    }
-
-    let unsubscribe: (() => void) | null = null;
-    let disposed = false;
-
-    const handleEvent = (event: CreateSheetEvent): void => {
-      if (disposed) {
-        return;
-      }
-      const handlers = handlersRef.current;
-      if (event.kind === "nameChange") {
-        handlers.onNameChange(event.value);
-      } else if (event.kind === "nameBlur") {
-        handlers.onNameBlur?.();
-      } else if (event.kind === "visibilityChange") {
-        if (event.id === "private" || event.id === "public") {
-          handlers.onVisibilityChange?.(event.id);
-        }
-      } else if (event.kind === "membersChange") {
-        handlers.onMembersChange?.(event.ids);
-      } else if (event.kind === "submit") {
-        handlers.onNameChange(event.name);
-        void handlers.onSubmit(event.name);
-      } else if (event.kind === "dismiss") {
-        handlers.onDismiss();
-      }
-    };
-
-    void createSheet.subscribe(handleEvent).then((off) => {
-      if (disposed) {
-        off();
-      } else {
-        unsubscribe = off;
-      }
-    });
-
-    return () => {
-      disposed = true;
-      unsubscribe?.();
-    };
-  }, [createSheet, open]);
-
-  useEffect(() => {
-    return () => {
-      if (createSheet && ownsSheetRef.current) {
-        ownsSheetRef.current = false;
-        lastSerializedRef.current = null;
-        void createSheet.hide();
-      }
-    };
-  }, [createSheet]);
-
-  if (createSheet) {
+  if (useNativeSheetBridge(createSheet, open, sheetState, handleNativeEvent)) {
     return null;
   }
 

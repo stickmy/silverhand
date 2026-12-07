@@ -4,6 +4,7 @@ import type { Translation } from "../../translate";
 export const common: Translation<typeof en> = {
   cancel: "取消",
   close: "关闭",
+  done: "完成",
   save: "保存",
   back: "返回",
   retry: "重试",

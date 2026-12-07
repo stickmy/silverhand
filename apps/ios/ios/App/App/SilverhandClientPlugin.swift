@@ -13,7 +13,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "upload",
     "openSocket", "sendSocket", "closeSocket", "openExternal", "appVersion",
     "navigationCommand", "navigationDidCommitPage", "navigationReset",
-    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "chatListSync", "chatListRemove", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "confirmDialogShow", "createSheetShow", "createSheetHide", "contextMenuAvailable", "contextMenuShow",
+    "navigationBadges", "navigationAvatar", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "chatListSync", "chatListRemove", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "confirmDialogShow", "createSheetShow", "createSheetHide", "projectSettingsSheetShow", "projectSettingsSheetHide", "contextMenuAvailable", "contextMenuShow",
   ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
   @MainActor private var session: ClientSession?
@@ -249,6 +249,44 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         self.createSheet.hide()
+        call.resolve()
+      }
+    }
+  }
+
+  @MainActor private lazy var projectSettingsSheet: ProjectSettingsSheetPresenter = {
+    let presenter = ProjectSettingsSheetPresenter()
+    presenter.onEvent = { [weak self] event in
+      self?.notifyListeners("projectSettingsSheet", data: event)
+    }
+    return presenter
+  }()
+
+  @objc func projectSettingsSheetShow(_ call: CAPPluginCall) {
+    guard let json = call.getString("json"),
+      let data = json.data(using: .utf8),
+      let state = try? JSONDecoder().decode(ProjectSettingsState.self, from: data)
+    else {
+      call.reject("Invalid project settings state")
+      return
+    }
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        guard let host = self.bridge?.viewController, host.view.window != nil,
+          self.projectSettingsSheet.show(state, from: host)
+        else {
+          call.reject("Unable to present project settings sheet")
+          return
+        }
+        call.resolve()
+      }
+    }
+  }
+
+  @objc func projectSettingsSheetHide(_ call: CAPPluginCall) {
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.projectSettingsSheet.hide()
         call.resolve()
       }
     }

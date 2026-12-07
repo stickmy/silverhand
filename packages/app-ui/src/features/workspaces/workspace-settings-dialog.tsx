@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type JSX } from "react";
 import {
   ArchiveIcon,
   GeneralSettingsIcon,
@@ -15,9 +15,11 @@ import { ConfirmButton } from "@/components/ui/confirm-button";
 import { cn } from "@/lib/cn";
 import { SidebarRow } from "@/components/layout/sidebar-shared";
 import { nameFormatMessage } from "@/features/identity/use-name-availability";
+import { getOptionalPlatform } from "@/platform";
 import { AgentPermissionsPanel } from "./agent-permissions-panel";
 import { WorkspaceMembersPanel } from "./manage-members-popover";
 import { HumanRolesPanel } from "./human-roles-panel";
+import { ProjectSettingsNativeSheet } from "./project-settings-native-sheet";
 import {
   useArchiveWorkspace,
   useDeleteWorkspace,
@@ -68,7 +70,16 @@ const navItems = (): { id: SettingsSection; label: string; icon: typeof GeneralS
   { id: "agents", label: t("workspaces.permission"), icon: ShieldCheckIcon },
 ];
 
-export function WorkspaceSettingsDialog({
+export function WorkspaceSettingsDialog(props: WorkspaceSettingsDialogProps): JSX.Element | null {
+  const nativeSheet = getOptionalPlatform()?.projectSettingsSheet;
+  if (nativeSheet) {
+    return <ProjectSettingsNativeSheet sheet={nativeSheet} {...props} />;
+  }
+
+  return <WebWorkspaceSettingsDialog {...props} />;
+}
+
+function WebWorkspaceSettingsDialog({
   open,
   onOpenChange,
   workspaceId,
@@ -379,8 +390,6 @@ function GeneralSection({
            * agent's name). A second producer must carry its own reason. */}
           {t("workspaces.anAgentSpaceTakes")}
         </p>
-      ) : canRename ? (
-        <p className="text-xs text-text-muted">{t("workspaces.renamingNotifiesOnlineAgents")}</p>
       ) : null}
 
       {nameEditable ? (

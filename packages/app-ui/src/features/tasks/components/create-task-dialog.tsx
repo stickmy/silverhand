@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import type { CreateSheetEvent, CreateSheetState } from "@silverhand/client";
 import { SpinnerIcon } from "@/icons";
 import { TASK_CONTENT_MAX_LEN, TASK_TITLE_MAX_LEN } from "@silverhand/shared";
 import {
@@ -8,13 +9,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useNativeSheetBridge } from "@/components/ui/native-sheet-bridge";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { CreateTaskChannelPicker } from "@/features/tasks/components/create-task-channel-picker";
 import { createTaskErrorMessage } from "@/features/tasks/model/create-task-error";
 import { useCreateTask } from "@/features/tasks/hooks/hooks";
 import type { ChannelOption } from "@/features/tasks/components/task-filter-bar";
-import { t } from "@/lib/i18n";
+import { t, useLocale } from "@/lib/i18n";
+import { getOptionalPlatform } from "@/platform";
 
 /**
  * The values the create form yields. The owner turns these into the create
@@ -95,7 +98,7 @@ export function CreateTaskDialog({
   onOpenChange,
   target,
   onSubmit,
-}: CreateTaskDialogProps): JSX.Element {
+}: CreateTaskDialogProps): JSX.Element | null {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [channelId, setChannelId] = useState("");
@@ -138,12 +141,15 @@ export function CreateTaskDialog({
 
   const canSubmit = title.trim().length > 0 && conversationId !== "";
 
-  const submit = async (): Promise<void> => {
-    if (!canSubmit || submitting) return;
+  const submitValues = async (rawTitle: string, rawBody: string): Promise<void> => {
+    const trimmed = rawTitle.trim();
+    if (!trimmed || conversationId === "" || submitting) {
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
-      await onSubmit({ title: title.trim(), body, conversationId });
+      await onSubmit({ title: trimmed, body: rawBody, conversationId });
     } catch (e) {
       // Failure PRESERVES the draft: show the error and stay open, never reset
       // or close. A rejected create is an expected path here — the picker lists
@@ -159,6 +165,114 @@ export function CreateTaskDialog({
     setSubmitting(false);
     onOpenChange(false);
   };
+
+  const createSheet = getOptionalPlatform()?.createSheet;
+  const locale = useLocale();
+
+  const nativeChannelOptions = useMemo(() => {
+    if (!createSheet || target.kind !== "pick") {
+      return [];
+    }
+    const byWorkspace = new Map<
+      string,
+      { group: ChannelOption["group"]; items: ChannelOption[] }
+    >();
+    for (const o of target.channelOptions) {
+      let bucket = byWorkspace.get(o.workspaceId);
+      if (!bucket) {
+        bucket = { group: o.group, items: [] };
+        byWorkspace.set(o.workspaceId, bucket);
+      }
+      bucket.items.push(o);
+    }
+    const sorted = [...byWorkspace.values()].sort((a, b) =>
+      a.group === b.group ? 0 : a.group === "workspace" ? -1 : 1,
+    );
+    return sorted.flatMap((bucket) =>
+      bucket.items.map((o) => ({
+        id: o.id,
+        label: o.label,
+        group: o.sublabel ?? "",
+      })),
+    );
+  }, [createSheet, target]);
+
+  const nativeSheetState = useMemo<CreateSheetState | null>(() => {
+    void locale;
+    if (!createSheet || !open) {
+      return null;
+    }
+
+    return {
+      kind: "new-task",
+      title: t("tasks.newTask"),
+      cancelLabel: t("common.cancel"),
+      submitLabel: t("tasks.createTask"),
+      submittingLabel: t("tasks.createTask"),
+      submitting,
+      canSubmit: !submitting && conversationId !== "",
+      nameField: {
+        label: t("tasks.title"),
+        placeholder: t("tasks.title"),
+        value: title,
+        maxLength: TASK_TITLE_MAX_LEN,
+      },
+      ...(target.kind === "pick"
+        ? {
+            channelPicker: {
+              label: t("tasks.channel"),
+              placeholder: t("tasks.selectAChannel"),
+              pickerTitle: t("tasks.selectAChannel"),
+              searchPlaceholder: t("tasks.searchChannels"),
+              emptyLabel: t("tasks.noMatches"),
+              selectedId: channelId,
+              options: nativeChannelOptions,
+            },
+          }
+        : {}),
+      descriptionField: {
+        label: t("tasks.description"),
+        value: body,
+        maxLength: TASK_CONTENT_MAX_LEN,
+      },
+      error: error ?? undefined,
+    };
+  }, [
+    createSheet,
+    open,
+    locale,
+    submitting,
+    conversationId,
+    title,
+    target.kind,
+    channelId,
+    nativeChannelOptions,
+    body,
+    error,
+  ]);
+
+  const handleNativeEvent = (event: CreateSheetEvent): void => {
+    if (event.kind === "nameChange") {
+      setTitle(event.value);
+    } else if (event.kind === "channelChange") {
+      setChannelId(event.id);
+    } else if (event.kind === "descriptionChange") {
+      setBody(event.value);
+    } else if (event.kind === "submit") {
+      const nextBody = event.description ?? body;
+      setTitle(event.name);
+      setBody(nextBody);
+      void submitValues(event.name, nextBody);
+    } else if (event.kind === "dismiss") {
+      if (!submitting) {
+        onOpenChange(false);
+      }
+    }
+  };
+
+  if (useNativeSheetBridge(createSheet, open, nativeSheetState, handleNativeEvent)) {
+    return null;
+  }
 
   return (
     <Dialog
@@ -177,7 +291,7 @@ export function CreateTaskDialog({
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            void submit();
+            void submitValues(title, body);
           }}
         >
           <div className="flex flex-col gap-1.5">

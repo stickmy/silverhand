@@ -125,8 +125,6 @@ export const workspaces = {
   projectSettings: "Project Settings",
   permissionTarget: "Permission target",
   anAgentSpaceTakes: "An agent space takes its name from its agent and cannot be renamed.",
-  renamingNotifiesOnlineAgents:
-    "Renaming notifies online agents to update old name references in MEMORY.",
   archiveProject: "Archive project",
   collapsedIntoTheSidebar: "Collapsed into the sidebar Archived group; still accessible.",
   collapseIntoTheSidebar:

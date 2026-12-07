@@ -914,4 +914,120 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertEqual(alert.preferredAction?.title, "Leave project")
     alert.dismiss(animated: false)
   }
+
+  func testNewTaskCreateSheetAndProjectSettingsSheetPresentation() throws {
+    let taskWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+    let taskHost = UIViewController()
+    taskHost.overrideUserInterfaceStyle = .dark
+    taskWindow.rootViewController = taskHost
+    taskWindow.makeKeyAndVisible()
+    defer { taskWindow.isHidden = true }
+
+    let taskJson = """
+    {
+      "kind": "new-task",
+      "title": "New task",
+      "cancelLabel": "Cancel",
+      "submitLabel": "Create task",
+      "submittingLabel": "Create task",
+      "submitting": false,
+      "canSubmit": true,
+      "nameField": {
+        "label": "Title",
+        "placeholder": "Title",
+        "value": "",
+        "maxLength": 200
+      },
+      "channelPicker": {
+        "label": "Channel",
+        "placeholder": "Select a channel",
+        "pickerTitle": "Select a channel",
+        "searchPlaceholder": "Search channels",
+        "emptyLabel": "No matches",
+        "selectedId": "ch-1",
+        "options": [
+          { "id": "ch-1", "label": "general", "group": "silverhand" }
+        ]
+      },
+      "descriptionField": {
+        "label": "Description",
+        "value": "",
+        "maxLength": 8000
+      }
+    }
+    """
+    let taskState = try JSONDecoder().decode(CreateSheetState.self, from: Data(taskJson.utf8))
+    let createPresenter = CreateSheetPresenter()
+    XCTAssertTrue(createPresenter.show(taskState, from: taskHost))
+    let taskPresented = try XCTUnwrap(taskHost.presentedViewController)
+    XCTAssertEqual(taskPresented.overrideUserInterfaceStyle, .dark)
+    createPresenter.hide()
+
+    let settingsWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+    let settingsHost = UIViewController()
+    settingsHost.overrideUserInterfaceStyle = .dark
+    settingsWindow.rootViewController = settingsHost
+    settingsWindow.makeKeyAndVisible()
+    defer { settingsWindow.isHidden = true }
+
+    let settingsJson = """
+    {
+      "workspaceId": "w1",
+      "title": "Project Settings",
+      "doneLabel": "Done",
+      "initialSection": "general",
+      "general": {
+        "sectionLabel": "General",
+        "nameLabel": "Name",
+        "namePlaceholder": "my-frontend",
+        "name": "silverhand",
+        "nameEditable": true,
+        "saveLabel": "Save",
+        "savingLabel": "Saving…",
+        "renamePending": false
+      },
+      "members": {
+        "navLabel": "Members",
+        "title": "Members",
+        "emptyLabel": "No members yet",
+        "loading": false,
+        "removeLabel": "Remove",
+        "removePending": false,
+        "items": [
+          {
+            "id": "a1",
+            "kind": "agent",
+            "name": "Norman",
+            "handle": "Norman",
+            "canRemove": true,
+            "avatar": { "initial": "N" }
+          }
+        ]
+      }
+    }
+    """
+    let settingsState = try JSONDecoder().decode(
+      ProjectSettingsState.self,
+      from: Data(settingsJson.utf8)
+    )
+    let settingsPresenter = ProjectSettingsSheetPresenter()
+    XCTAssertTrue(settingsPresenter.show(settingsState, from: settingsHost))
+    let settingsPresented = try XCTUnwrap(settingsHost.presentedViewController)
+    XCTAssertEqual(settingsPresented.overrideUserInterfaceStyle, .dark)
+    XCTAssertFalse(settingsPresented.isModalInPresentation)
+
+    let busyState = try JSONDecoder().decode(
+      ProjectSettingsState.self,
+      from: Data(
+        settingsJson.replacingOccurrences(
+          of: "\"renamePending\": false",
+          with: "\"renamePending\": true"
+        ).utf8
+      )
+    )
+    XCTAssertTrue(settingsPresenter.show(busyState, from: settingsHost))
+    XCTAssertTrue(settingsHost.presentedViewController === settingsPresented)
+    XCTAssertTrue(settingsPresented.isModalInPresentation)
+    settingsPresenter.hide()
+  }
 }

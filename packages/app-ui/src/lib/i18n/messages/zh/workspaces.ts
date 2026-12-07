@@ -127,7 +127,6 @@ export const workspaces: Translation<typeof en> = {
   projectSettings: "项目设置",
   permissionTarget: "权限对象",
   anAgentSpaceTakes: "Agent 空间以其 agent 命名，无法改名。",
-  renamingNotifiesOnlineAgents: "改名后会通知在线的 agent 更新 MEMORY 中对旧名称的引用。",
   archiveProject: "归档项目",
   collapsedIntoTheSidebar: "已收进侧边栏的「已归档」分组，仍可访问。",
   collapseIntoTheSidebar: "收进侧边栏的「已归档」分组，保留全部内容，可随时恢复。",

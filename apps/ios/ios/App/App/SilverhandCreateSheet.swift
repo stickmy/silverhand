@@ -31,8 +31,32 @@ struct CreateSheetNameField: Decodable, Hashable {
   let label: String
   let placeholder: String
   let value: String
+  let maxLength: Int?
   let checking: Bool?
   let hint: CreateSheetNameHint?
+}
+
+struct CreateSheetChannelOption: Decodable, Identifiable, Hashable {
+  let id: String
+  let label: String
+  let group: String
+}
+
+struct CreateSheetChannelPicker: Decodable, Hashable {
+  let label: String
+  let placeholder: String
+  let pickerTitle: String
+  let searchPlaceholder: String
+  let emptyLabel: String
+  let selectedId: String
+  let options: [CreateSheetChannelOption]
+}
+
+struct CreateSheetDescriptionField: Decodable, Hashable {
+  let label: String
+  let placeholder: String?
+  let value: String
+  let maxLength: Int?
 }
 
 struct CreateSheetVisibility: Decodable, Hashable {
@@ -65,6 +89,8 @@ struct CreateSheetState: Decodable, Equatable {
   let nameField: CreateSheetNameField
   let visibility: CreateSheetVisibility?
   let members: CreateSheetMembers?
+  let channelPicker: CreateSheetChannelPicker?
+  let descriptionField: CreateSheetDescriptionField?
   let error: String?
 }
 
@@ -74,11 +100,13 @@ struct CreateSheetState: Decodable, Equatable {
 final class CreateSheetModel: ObservableObject {
   @Published var state: CreateSheetState
   @Published var localName: String
+  @Published var localDescription: String
   let send: ([String: Any]) -> Void
 
   init(state: CreateSheetState, send: @escaping ([String: Any]) -> Void) {
     self.state = state
     self.localName = state.nameField.value
+    self.localDescription = state.descriptionField?.value ?? ""
     self.send = send
   }
 
@@ -87,6 +115,7 @@ final class CreateSheetModel: ObservableObject {
     state = next
     if kindChanged {
       localName = next.nameField.value
+      localDescription = next.descriptionField?.value ?? ""
     }
   }
 }
@@ -192,8 +221,10 @@ private struct CreateSheetView: View {
   private var state: CreateSheetState { model.state }
 
   private var canSubmitNow: Bool {
-    !state.submitting
+    let hasChannel = state.channelPicker.map { !$0.selectedId.isEmpty } ?? true
+    return !state.submitting
       && state.canSubmit
+      && hasChannel
       && !model.localName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
@@ -201,11 +232,17 @@ private struct CreateSheetView: View {
     NavigationView {
       Form {
         nameSection
+        if let channelPicker = state.channelPicker {
+          channelPickerSection(channelPicker)
+        }
         if let visibility = state.visibility {
           visibilitySection(visibility)
         }
         if let members = state.members {
           membersSection(members)
+        }
+        if let descriptionField = state.descriptionField {
+          descriptionSection(descriptionField)
         }
         if let error = state.error, !error.isEmpty {
           Section {
@@ -266,12 +303,17 @@ private struct CreateSheetView: View {
       HStack(spacing: 8) {
         TextField(state.nameField.placeholder, text: $model.localName)
           .focused($nameFocused)
-          .textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
+          .textInputAutocapitalization(state.kind == "new-task" ? .sentences : .never)
+          .autocorrectionDisabled(state.kind != "new-task")
           .submitLabel(.done)
           .disabled(state.submitting)
           .onChange(of: model.localName) { value in
-            model.send(["kind": "nameChange", "value": value])
+            var clamped = value
+            if let limit = state.nameField.maxLength, clamped.count > limit {
+              clamped = String(clamped.prefix(limit))
+              model.localName = clamped
+            }
+            model.send(["kind": "nameChange", "value": clamped])
           }
           .onSubmit {
             if canSubmitNow {
@@ -395,9 +437,157 @@ private struct CreateSheetView: View {
     }
   }
 
+  private func channelPickerSection(_ picker: CreateSheetChannelPicker) -> some View {
+    let selected = picker.options.first { $0.id == picker.selectedId }
+
+    return Section(picker.label) {
+      NavigationLink {
+        CreateSheetChannelPickerView(model: model)
+      } label: {
+        HStack(spacing: 8) {
+          if let selected {
+            if let glyph = BarGlyphs.image("hash", size: 15) {
+              Image(uiImage: glyph)
+                .renderingMode(.template)
+                .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+              Text(selected.label)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+              if !selected.group.isEmpty {
+                Text(selected.group)
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+                  .lineLimit(1)
+              }
+            }
+          } else {
+            Text(picker.placeholder)
+              .foregroundStyle(.secondary)
+          }
+        }
+      }
+      .disabled(state.submitting)
+    }
+  }
+
+  private func descriptionSection(_ field: CreateSheetDescriptionField) -> some View {
+    Section(field.label) {
+      ZStack(alignment: .topLeading) {
+        if model.localDescription.isEmpty, let placeholder = field.placeholder, !placeholder.isEmpty {
+          Text(placeholder)
+            .foregroundColor(Color(uiColor: .placeholderText))
+            .padding(.top, 8)
+            .padding(.leading, 4)
+            .allowsHitTesting(false)
+        }
+        TextEditor(text: $model.localDescription)
+          .frame(minHeight: 112)
+          .disabled(state.submitting)
+          .onChange(of: model.localDescription) { value in
+            var clamped = value
+            if let limit = field.maxLength, clamped.count > limit {
+              clamped = String(clamped.prefix(limit))
+              model.localDescription = clamped
+            }
+            model.send(["kind": "descriptionChange", "value": clamped])
+          }
+      }
+    }
+  }
+
   private func submit() {
     nameFocused = false
-    model.send(["kind": "submit", "name": model.localName])
+    var payload: [String: Any] = ["kind": "submit", "name": model.localName]
+    if state.descriptionField != nil {
+      payload["description"] = model.localDescription
+    }
+    model.send(payload)
+  }
+}
+
+/// Reusable searchable single-select channel picker grouped by project / agent space.
+struct CreateSheetChannelPickerView: View {
+  @ObservedObject var model: CreateSheetModel
+  @Environment(\.dismiss) private var dismiss
+  @State private var query = ""
+
+  private var picker: CreateSheetChannelPicker? { model.state.channelPicker }
+
+  private var groupedOptions: [(group: String, items: [CreateSheetChannelOption])] {
+    guard let picker else {
+      return []
+    }
+    let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let filtered = needle.isEmpty
+      ? picker.options
+      : picker.options.filter {
+        $0.label.lowercased().contains(needle) || $0.group.lowercased().contains(needle)
+      }
+    var order: [String] = []
+    var buckets: [String: [CreateSheetChannelOption]] = [:]
+    for item in filtered {
+      if buckets[item.group] == nil {
+        order.append(item.group)
+      }
+      buckets[item.group, default: []].append(item)
+    }
+    return order.map { ($0, buckets[$0] ?? []) }
+  }
+
+  var body: some View {
+    List {
+      if groupedOptions.isEmpty {
+        Text(picker?.emptyLabel ?? "")
+          .foregroundStyle(.secondary)
+      } else {
+        ForEach(groupedOptions, id: \.group) { section in
+          Section(section.group) {
+            ForEach(section.items) { option in
+              let isSelected = option.id == picker?.selectedId
+              Button {
+                model.send(["kind": "channelChange", "id": option.id])
+                dismiss()
+              } label: {
+                HStack(spacing: 10) {
+                  if let glyph = BarGlyphs.image("hash", size: 15) {
+                    Image(uiImage: glyph)
+                      .renderingMode(.template)
+                      .foregroundStyle(.secondary)
+                  }
+                  Text(option.label)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                  Spacer()
+                  if isSelected {
+                    Image(systemName: "checkmark")
+                      .font(.body.weight(.semibold))
+                      .foregroundStyle(.primary)
+                  }
+                }
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+          }
+        }
+      }
+    }
+    .searchable(
+      text: $query,
+      placement: .navigationBarDrawer(displayMode: .always),
+      prompt: picker?.searchPlaceholder ?? ""
+    )
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .principal) {
+        Text(picker?.pickerTitle ?? "")
+          .font(.headline)
+          .lineLimit(1)
+      }
+    }
   }
 }
 

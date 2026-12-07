@@ -281,11 +281,35 @@ export interface CreateSheetVisibilityOption {
   icon: string;
 }
 
-/** Native SwiftUI form sheet for creating a project or channel. The web page
- *  owns validation, member pools, API calls and copy; native keeps local text
- *  editing responsive and reports changes / submit / dismiss back as events. */
+export interface CreateSheetChannelOption {
+  id: string;
+  label: string;
+  /** Group section header (workspace name or agent space name), ordered by first appearance. */
+  group: string;
+}
+
+export interface CreateSheetChannelPicker {
+  label: string;
+  placeholder: string;
+  pickerTitle: string;
+  searchPlaceholder: string;
+  emptyLabel: string;
+  selectedId: string;
+  options: CreateSheetChannelOption[];
+}
+
+export interface CreateSheetDescriptionField {
+  label: string;
+  placeholder?: string;
+  value: string;
+  maxLength?: number;
+}
+
+/** Native SwiftUI form sheet for creating a project, channel, or task. The web
+ *  page owns validation, candidate pools, API calls and copy; native keeps
+ *  local text editing responsive and reports changes / submit / dismiss back. */
 export interface CreateSheetState {
-  kind: "new-project" | "new-channel";
+  kind: "new-project" | "new-channel" | "new-task";
   title: string;
   subtitle?: string;
   cancelLabel: string;
@@ -297,6 +321,7 @@ export interface CreateSheetState {
     label: string;
     placeholder: string;
     value: string;
+    maxLength?: number;
     checking?: boolean;
     hint?: { text: string; tone: "muted" | "error" | "ok" };
   };
@@ -316,6 +341,8 @@ export interface CreateSheetState {
     candidates: CreateSheetMember[];
     selectedIds: string[];
   };
+  channelPicker?: CreateSheetChannelPicker;
+  descriptionField?: CreateSheetDescriptionField;
   error?: string;
 }
 
@@ -324,13 +351,199 @@ export type CreateSheetEvent =
   | { kind: "nameBlur" }
   | { kind: "visibilityChange"; id: string }
   | { kind: "membersChange"; ids: string[] }
-  | { kind: "submit"; name: string }
+  | { kind: "channelChange"; id: string }
+  | { kind: "descriptionChange"; value: string }
+  | { kind: "submit"; name: string; description?: string }
   | { kind: "dismiss" };
 
 export interface CreateSheetCapability {
   show(state: CreateSheetState): Promise<void>;
   hide(): Promise<void>;
   subscribe(handler: (event: CreateSheetEvent) => void): Promise<() => void>;
+}
+
+export interface ProjectSettingsAvatar {
+  image?: string;
+  initial: string;
+}
+
+export interface ProjectSettingsConfirmCopy {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  destructive: boolean;
+}
+
+export interface ProjectSettingsMemberRow {
+  id: string;
+  kind: "agent" | "human";
+  name: string;
+  handle: string;
+  roleLabel?: string;
+  canRemove: boolean;
+  avatar?: ProjectSettingsAvatar;
+}
+
+export interface ProjectSettingsAddCandidate {
+  id: string;
+  kind: "agent" | "human";
+  name: string;
+  handle: string;
+  group: string;
+  avatar?: ProjectSettingsAvatar;
+}
+
+export interface ProjectSettingsCapabilityItem {
+  key: string;
+  label: string;
+  hint: string;
+  highlighted?: boolean;
+}
+
+export interface ProjectSettingsCapabilityGroup {
+  id: string;
+  label: string;
+  items: ProjectSettingsCapabilityItem[];
+}
+
+export interface ProjectSettingsAgentPermissionsRow {
+  id: string;
+  name: string;
+  handle: string;
+  avatar?: ProjectSettingsAvatar;
+  canEdit: boolean;
+  loading: boolean;
+  loadError?: string;
+  granted: string[];
+  summary?: string;
+}
+
+export interface ProjectSettingsHumanRoleRow {
+  userId: string;
+  name: string;
+  handle: string;
+  avatar?: ProjectSettingsAvatar;
+  role: "owner" | "admin" | "member";
+  roleLabel: string;
+  editable: boolean;
+  transferConfirm?: ProjectSettingsConfirmCopy;
+}
+
+/** Native SwiftUI Project Settings sheet (inset grouped Form with drill-down
+ *  views for Members, Agent Permissions, and Human Roles). */
+export interface ProjectSettingsState {
+  workspaceId: string;
+  title: string;
+  doneLabel: string;
+  initialSection: "general" | "members" | "agents";
+  focusAgentId?: string;
+  general: {
+    sectionLabel: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    name: string;
+    nameEditable: boolean;
+    nameFootnote?: string;
+    saveLabel: string;
+    savingLabel: string;
+    renamePending: boolean;
+    renameError?: string;
+    archive?: {
+      title: string;
+      description: string;
+      buttonLabel: string;
+      pendingLabel: string;
+      pending: boolean;
+    };
+    deleteAction?: {
+      title: string;
+      description: string;
+      buttonLabel: string;
+      pendingLabel: string;
+      pending: boolean;
+      confirm: ProjectSettingsConfirmCopy;
+    };
+    leaveAction?: {
+      title: string;
+      description: string;
+      buttonLabel: string;
+      pendingLabel: string;
+      pending: boolean;
+      confirm: ProjectSettingsConfirmCopy;
+    };
+  };
+  members?: {
+    navLabel: string;
+    title: string;
+    emptyLabel: string;
+    loading: boolean;
+    removeLabel: string;
+    removePending: boolean;
+    items: ProjectSettingsMemberRow[];
+    add?: {
+      buttonLabel: string;
+      pickerTitle: string;
+      searchPlaceholder: string;
+      emptyLabel: string;
+      pending: boolean;
+      candidates: ProjectSettingsAddCandidate[];
+    };
+    error?: string;
+  };
+  permissions?: {
+    sectionLabel: string;
+    agentsNavLabel: string;
+    humansNavLabel: string;
+    agentsTitle: string;
+    humansTitle: string;
+    agentsEmptyLabel: string;
+    humansEmptyLabel: string;
+    loading: boolean;
+    loadError?: string;
+    retryLabel: string;
+    readOnlyAgentNotice: string;
+    readOnlyHumanNotice: string;
+    saveLabel: string;
+    savingLabel: string;
+    cancelLabel: string;
+    capabilitySaving: boolean;
+    capabilityError?: string;
+    capabilityNotice?: string;
+    capabilityGroups: ProjectSettingsCapabilityGroup[];
+    agents: ProjectSettingsAgentPermissionsRow[];
+    selectedAgentId?: string;
+    humans: {
+      viewerIsOwner: boolean;
+      pending: boolean;
+      error?: string;
+      notice?: string;
+      roleOptions: { value: "admin" | "member"; label: string }[];
+      transferLabel: string;
+      items: ProjectSettingsHumanRoleRow[];
+    };
+  };
+}
+
+export type ProjectSettingsEvent =
+  | { kind: "rename"; name: string }
+  | { kind: "toggleArchive" }
+  | { kind: "deleteProject" }
+  | { kind: "leaveProject" }
+  | { kind: "addMember"; memberKind: "agent" | "human"; id: string }
+  | { kind: "removeMember"; memberKind: "agent" | "human"; id: string }
+  | { kind: "openMember"; memberKind: "agent" | "human"; id: string }
+  | { kind: "selectPermissionAgent"; agentId: string }
+  | { kind: "saveAgentCapabilities"; agentId: string; capabilities: string[] }
+  | { kind: "retryPermissions" }
+  | { kind: "updateHumanRole"; userId: string; role: "admin" | "member" }
+  | { kind: "transferOwnership"; userId: string }
+  | { kind: "dismiss" };
+
+export interface ProjectSettingsSheetCapability {
+  show(state: ProjectSettingsState): Promise<void>;
+  hide(): Promise<void>;
+  subscribe(handler: (event: ProjectSettingsEvent) => void): Promise<() => void>;
 }
 
 /** The phone's signed-out screen, drawn natively: a welcome scene with the
@@ -487,6 +700,7 @@ export interface ClientPlatform {
   filterSheet?: FilterSheetCapability;
   confirmDialog?: ConfirmDialogCapability;
   createSheet?: CreateSheetCapability;
+  projectSettingsSheet?: ProjectSettingsSheetCapability;
   /** The system menu bar item lists conversations with unread messages. */
   menuBar?: MenuBarCapability;
   /** Present only where the app can update itself. */

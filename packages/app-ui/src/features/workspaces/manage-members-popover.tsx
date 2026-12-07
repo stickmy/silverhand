@@ -281,7 +281,7 @@ export function WorkspaceMembersPanel({
  * Prefer the backend's structured error code when present; fall
  * back to status / generic text otherwise.
  */
-function formatAddError(err: unknown): string {
+export function formatAddError(err: unknown): string {
   if (err instanceof ApiError) {
     const { code, detail } = parseApiErrorBody(err.body);
     // #task:1681 — the picker only offers the viewer's own agents, so this is
@@ -313,7 +313,7 @@ function formatAddError(err: unknown): string {
  * 403 would read as "you lack a role", which is the wrong diagnosis
  * (#task:1683).
  */
-function formatRemoveAgentError(err: unknown): string {
+export function formatRemoveAgentError(err: unknown): string {
   if (err instanceof ApiError) {
     const { code } = parseApiErrorBody(err.body);
     if (code === "agent_not_owned") {
@@ -333,7 +333,7 @@ function formatRemoveAgentError(err: unknown): string {
  * (`owner_removal_unsupported`) should be unreachable — they are mapped
  * anyway as a backstop in case state is stale.
  */
-function formatRemoveHumanError(err: unknown): string {
+export function formatRemoveHumanError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.kind === "backend_unreachable") return t("workspaces.removeFailedCannotReach");
     if (err.status === 403) return t("workspaces.youDoNotHave3");

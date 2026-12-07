@@ -1,6 +1,7 @@
 export const common = {
   cancel: "Cancel",
   close: "Close",
+  done: "Done",
   save: "Save",
   back: "Back",
   retry: "Retry",

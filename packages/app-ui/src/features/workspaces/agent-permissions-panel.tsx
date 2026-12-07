@@ -33,7 +33,7 @@ function setEq(a: Set<string>, b: Set<string>): boolean {
 /** Turn a PUT failure into an operator-facing message. The backend gates
  *  edits on the human role (403) and rejects unknown buckets via the enum
  *  (400) — both must be visible even though the front-end also gates. */
-function describeSaveError(err: unknown): string {
+export function describeSaveError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.kind === "backend_unreachable") return t("workspaces.saveFailedCannotReach");
     if (err.status === 403) return t("workspaces.youDontHaveEdit");
