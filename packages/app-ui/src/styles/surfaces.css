@@ -114,9 +114,19 @@
 }
 
 /* When iOS hosts the wide Chats sidebar natively, the sheet reserves its
-   column width + gap directly without rendering a DOM `<aside>` underneath. */
+   column width + gap directly without rendering a DOM `<aside>` underneath.
+   Match `WideSplitMotion` (320ms cubic-bezier(0.22, 1, 0.36, 1)) only during
+   explicit sidebar toggles while keeping tab switches and finger drags 0ms. */
 [data-section-sheet] {
   padding-inline-start: var(--native-sidebar-reserved, 0px);
+}
+html[data-native-sidebar-animating]:not([data-native-sidebar-dragging]) [data-section-sheet] {
+  transition: padding-inline-start 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-native-sidebar-animating] [data-section-sheet] {
+    transition: none;
+  }
 }
 
 /* Shared surface geometry; theme corner overrides still adapt to the app frame. */

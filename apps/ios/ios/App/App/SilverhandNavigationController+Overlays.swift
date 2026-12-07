@@ -104,6 +104,10 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     if chatListSplitDivider.superview === slot.view {
       slot.view.bringSubviewToFront(chatListSplitDivider)
     }
+    for paneDivider in splitDividerCoordinator.paneDividers.values
+    where paneDivider.superview === slot.view {
+      slot.view.bringSubviewToFront(paneDivider)
+    }
     let accessory = slot.activePageBar(fallback: pageBar).accessory
     if accessory.superview === slot.view {
       slot.view.bringSubviewToFront(accessory)
@@ -170,7 +174,84 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     )
   }
 
+  func publishNativeSidebarDragging(_ dragging: Bool) {
+    content?.webView?.evaluateJavaScript(
+      "window.__silverhandSetNativeSidebarDragging?.(\(dragging ? "true" : "false"));",
+      completionHandler: nil
+    )
+  }
+
+  func publishNativePaneWidth(paneKey: String, widthPx: Int, done: Bool) {
+    guard let data = try? JSONEncoder().encode(paneKey),
+      let encodedKey = String(data: data, encoding: .utf8)
+    else {
+      return
+    }
+    content?.webView?.evaluateJavaScript(
+      "window.__silverhandSetNativePaneWidth?.(\(encodedKey), \(widthPx), \(done ? "true" : "false"));",
+      completionHandler: nil
+    )
+  }
+
+  func syncPaneDividers(in slot: PageSlotController) {
+    splitDividerCoordinator.syncPaneDividers(
+      in: slot,
+      channelHeaders: channelHeaders,
+      onDragBegin: { [weak self] paneKey in
+        self?.beginPaneSplitDrag(paneKey: paneKey)
+      },
+      onDragChange: { [weak self] paneKey, dx in
+        self?.updatePaneSplitDrag(paneKey: paneKey, translationX: dx)
+      },
+      onDragEnd: { [weak self] paneKey, cancelled in
+        self?.endPaneSplitDrag(paneKey: paneKey, cancelled: cancelled)
+      }
+    )
+  }
+
+  func beginPaneSplitDrag(paneKey: String) {
+    splitDividerCoordinator.beginPaneDrag(
+      paneKey: paneKey,
+      messageStreams: messageStreams,
+      composers: composers,
+      channelHeaders: channelHeaders
+    )
+  }
+
+  func updatePaneSplitDrag(paneKey: String, translationX: CGFloat) {
+    splitDividerCoordinator.updatePaneDrag(
+      paneKey: paneKey,
+      translationX: translationX,
+      publishPaneWidth: publishNativePaneWidth
+    )
+  }
+
+  func endPaneSplitDrag(paneKey: String, cancelled: Bool) {
+    splitDividerCoordinator.endPaneDrag(
+      paneKey: paneKey,
+      cancelled: cancelled,
+      publishPaneWidth: publishNativePaneWidth
+    )
+  }
+
+  private func hasVisiblePrimaryChannelHeader(in slot: PageSlotController, excluding key: String? = nil) -> Bool {
+    channelHeaders.values.contains { header in
+      header.superview === slot.view && header.key != key && !header.isHidden
+        && !header.isSidePaneHeader && header.state?.visible == true
+    }
+  }
+
+  private func isSidePaneGeometry(frameLeft: CGFloat, in slot: PageSlotController) -> Bool {
+    channelHeaders.values.contains { header in
+      guard header.superview === slot.view, !header.isHidden, !header.isSidePaneHeader,
+        let left = header.currentFrameLeft, let width = header.currentFrameWidth
+      else { return false }
+      return frameLeft >= left + width - 16
+    }
+  }
+
   func beginSplitDividerDrag() {
+    publishNativeSidebarDragging(true)
     splitDividerCoordinator.beginDrag(
       chatLists: chatLists,
       messageStreams: messageStreams,
@@ -198,6 +279,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
         ])
       }
     )
+    publishNativeSidebarDragging(false)
   }
 
   // MARK: - Composer Gestures
@@ -271,6 +353,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
       }
     }
 
+    let isNewComposer = composers[state.key] == nil
     let composer = composers[state.key] ?? makeComposer()
     composers[state.key] = composer
     if let targetSlot = slotForOverlayKey(state.key) {
@@ -287,6 +370,11 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
       composer.setBlocked(model.blocked)
       composer.apply(state)
       restackOverlays(in: targetSlot)
+      if isNewComposer, let frame = state.frame,
+        isSidePaneGeometry(frameLeft: frame.left, in: targetSlot)
+      {
+        composer.animateSidePaneEntrance(slideWidth: frame.width)
+      }
     } else {
       composer.install(in: view, area: pageArea)
       composer.setBlocked(model.blocked)
@@ -316,8 +404,20 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
 
   func removeComposer(key: String?) {
     for (candidate, composer) in composers where key == nil || candidate == key {
-      composer.remove()
       composers[candidate] = nil
+      if key != nil,
+        let frame = composer.state?.frame,
+        let slot = ownerSlot(forOverlayView: composer, key: candidate),
+        composer.superview === slot.view,
+        !composer.isHidden,
+        isSidePaneGeometry(frameLeft: frame.left, in: slot)
+      {
+        composer.animateSidePaneExit(slideWidth: max(frame.width, 320)) {
+          composer.remove()
+        }
+      } else {
+        composer.remove()
+      }
     }
     pruneUnusedSlots()
   }
@@ -330,6 +430,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
 
   @discardableResult
   func applyMessageStreamLayout(_ state: MessageStreamLayoutState) -> Int {
+    let isNewStream = messageStreams[state.key] == nil
     let stream = messageStreams[state.key] ?? makeMessageStream(key: state.key)
     messageStreams[state.key] = stream
 
@@ -347,6 +448,11 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     stream.applyLayout(state)
     if let targetSlot = ownerSlot(forOverlayView: stream, key: state.key) {
       syncMessageStreamHeaderClearances(in: targetSlot)
+      if isNewStream, state.visible, let frame = state.frame,
+        isSidePaneGeometry(frameLeft: CGFloat(frame.left), in: targetSlot)
+      {
+        stream.animateSidePaneEntrance(slideWidth: CGFloat(frame.width))
+      }
     }
 
     if state.visible {
@@ -397,8 +503,20 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
 
   func removeMessageStream(key: String?) {
     for (candidate, stream) in messageStreams where key == nil || candidate == key {
-      stream.remove()
       messageStreams[candidate] = nil
+      if key != nil,
+        let frame = stream.layoutFrame,
+        let slot = ownerSlot(forOverlayView: stream, key: candidate),
+        stream.superview === slot.view,
+        !stream.isHidden,
+        isSidePaneGeometry(frameLeft: CGFloat(frame.left), in: slot)
+      {
+        stream.animateSidePaneExit(slideWidth: max(CGFloat(frame.width), 320)) {
+          stream.remove()
+        }
+      } else {
+        stream.remove()
+      }
     }
     pruneUnusedSlots()
   }
@@ -406,21 +524,48 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
   // MARK: - Chat List
 
   func applyChatList(_ state: ChatListState) {
-    let list = chatLists[state.key] ?? makeChatList(key: state.key)
+    let existing = chatLists[state.key]
+    let previousDock = existing?.layoutDock
+    let wasDockedVisible =
+      splitDividerCoordinator.activeSidebarToggleTarget
+      ?? ((existing?.isDocked == true) && (existing?.isHidden == false))
+
+    let list = existing ?? makeChatList(key: state.key)
     chatLists[state.key] = list
 
+    let sameHost = existing != nil && list.superview != nil
     let targetSlot = mountSlotSurface(list, forKey: state.key)
     if let targetSlot {
       list.setTopClearance(topClearance(for: targetSlot))
       list.setBottomClearance(bottomClearance(for: targetSlot))
     }
 
+    let nextDockedVisible =
+      state.dock != nil && state.visible && (state.dock?.visible ?? false) && !model.blocked
+    var animatedToggle = false
+    if sameHost, let targetSlot, list.superview === targetSlot.view,
+      previousDock != nil, let nextDock = state.dock,
+      wasDockedVisible != nextDockedVisible
+    {
+      animatedToggle = splitDividerCoordinator.animateSidebarToggle(
+        list: list,
+        targetVisible: nextDockedVisible,
+        dock: nextDock,
+        in: targetSlot.view,
+        messageStreams: messageStreams,
+        composers: composers,
+        channelHeaders: channelHeaders
+      )
+    }
+
     list.setBlocked(model.blocked)
     list.apply(state)
     if let targetSlot {
-      syncSplitDivider(in: targetSlot)
+      if !animatedToggle {
+        syncSplitDivider(in: targetSlot)
+      }
       restackOverlays(in: targetSlot)
-    } else {
+    } else if !animatedToggle {
       syncSplitDividerVisibility()
     }
     if state.dock == nil {
@@ -542,6 +687,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
   // MARK: - Channel Header (iPad / Open Duo Wide Channel Shell)
 
   func applyChannelHeader(_ state: ChannelHeaderState) {
+    let isNewHeader = channelHeaders[state.key] == nil
     let header = channelHeaders[state.key] ?? makeChannelHeader(key: state.key)
     channelHeaders[state.key] = header
 
@@ -560,6 +706,13 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     header.apply(state)
     if let targetSlot = ownerSlot(forOverlayView: header, key: state.key) {
       syncMessageStreamHeaderClearances(in: targetSlot)
+      syncPaneDividers(in: targetSlot)
+      restackOverlays(in: targetSlot)
+      if isNewHeader, state.visible, header.isSidePaneHeader,
+        hasVisiblePrimaryChannelHeader(in: targetSlot, excluding: state.key)
+      {
+        header.animateSidePaneEntrance(slideWidth: CGFloat(state.frame.width))
+      }
     }
     if cutoutCoordinator.hasCutouts {
       applyOverlayCutouts()
@@ -578,14 +731,26 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
   func removeChannelHeader(key: String?) {
     var affectedSlots: [PageSlotController] = []
     for (candidate, header) in channelHeaders where key == nil || candidate == key {
-      if let slot = ownerSlot(forOverlayView: header, key: candidate) {
+      let slot = ownerSlot(forOverlayView: header, key: candidate)
+      if let slot {
         affectedSlots.append(slot)
       }
-      header.remove()
       channelHeaders[candidate] = nil
+      if key != nil, header.isSidePaneHeader, !header.isHidden, let slot,
+        header.superview === slot.view,
+        hasVisiblePrimaryChannelHeader(in: slot, excluding: candidate)
+      {
+        let slideWidth = max(header.bounds.width, CGFloat(header.state?.frame.width ?? 320))
+        header.animateSidePaneExit(slideWidth: slideWidth) {
+          header.remove()
+        }
+      } else {
+        header.remove()
+      }
     }
     for slot in affectedSlots {
       syncMessageStreamHeaderClearances(in: slot)
+      syncPaneDividers(in: slot)
     }
     pruneUnusedSlots()
   }

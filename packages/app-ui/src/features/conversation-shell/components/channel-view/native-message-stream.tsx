@@ -33,6 +33,7 @@ import { t, useLocale } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { useStreamCovered } from "@/lib/stream-cover-scope";
 import { iconMarkup } from "@/components/layout/native-page-bar";
+import { usePaneOverlayMode } from "@/components/layout/pane-overlay-state";
 import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import { useCompactLayout } from "@/navigation/layout";
 import { usePageLive, usePageOverlayKey } from "@/navigation/page-stack";
@@ -220,6 +221,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   const locale = useLocale();
   const compact = useCompactLayout();
   const pageLive = usePageLive();
+  const overlayMode = usePaneOverlayMode();
   const ownsPageStack = Boolean(getPlatform().navigation?.ownsPageStack);
   const overlayKey = usePageOverlayKey(streamKey);
   const covered = useStreamCovered();
@@ -486,9 +488,16 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   const supportsOverlayCutouts = Boolean(getPlatform().navigation?.setOverlayCutouts);
   const activeCovered = pageLive && covered && !supportsOverlayCutouts;
   const visible =
-    surfaceActive && stackMounted && !activeCovered && (compact || wideFrame !== null);
+    overlayMode === "active" &&
+    surfaceActive &&
+    stackMounted &&
+    !activeCovered &&
+    (compact || wideFrame !== null);
 
   useEffect(() => {
+    if (overlayMode === "exiting") {
+      return undefined;
+    }
     const engine = createStreamSync(overlayKey, stream);
     syncRef.current = engine;
     appliedAnchorKeyRef.current = null;
@@ -496,7 +505,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
       engine.dispose();
       syncRef.current = null;
     };
-  }, [stream, overlayKey]);
+  }, [stream, overlayKey, overlayMode]);
 
   useEffect(() => {
     syncRef.current?.setLayout({

@@ -304,13 +304,25 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
 
   private var leadingDragOrigin: (left: CGFloat, width: CGFloat)?
   private var leadingDragDelta: CGFloat = 0
+  private var trailingDragOrigin: (left: CGFloat, width: CGFloat)?
+  private var trailingDragDelta: CGFloat = 0
+  private var lastAppliedFrame: ComposerFrame?
+  private var lastHostBoundsWidth: CGFloat = 0
+
+  var isDraggingSplit: Bool {
+    leadingDragOrigin != nil || trailingDragOrigin != nil
+  }
 
   var currentFrameLeft: CGFloat? {
     state?.frame?.left
   }
 
-  /// Captures the current pane frame so a native split-divider drag can shift
-  /// this composer synchronously in the same UIKit pass as the sidebar.
+  var currentFrameWidth: CGFloat? {
+    state?.frame?.width
+  }
+
+  /// Captures the current pane frame so a native split-divider drag or sidebar
+  /// spring toggle can shift this composer synchronously in UIKit.
   func beginLeadingEdgeDrag() {
     guard let frame = state?.frame, paneSides != nil else { return }
     leadingDragOrigin = (frame.left, frame.width)
@@ -320,38 +332,134 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   func applyLeadingEdgeDrag(delta: CGFloat) {
     guard leadingDragOrigin != nil else { return }
     leadingDragDelta = delta
-    placeSides()
+    placeSides(animateHorizontalChange: false)
   }
 
   func endLeadingEdgeDrag() {
     leadingDragOrigin = nil
     leadingDragDelta = 0
+    placeSides(animateHorizontalChange: false)
   }
 
-  private func placeSides() {
-    guard superview != nil, let paneSides else {
+  func beginTrailingEdgeDrag() {
+    guard let frame = state?.frame, paneSides != nil else { return }
+    trailingDragOrigin = (frame.left, frame.width)
+    trailingDragDelta = 0
+  }
+
+  func applyTrailingEdgeDrag(delta: CGFloat) {
+    guard trailingDragOrigin != nil else { return }
+    trailingDragDelta = delta
+    placeSides(animateHorizontalChange: false)
+  }
+
+  func endTrailingEdgeDrag() {
+    trailingDragOrigin = nil
+    trailingDragDelta = 0
+    placeSides(animateHorizontalChange: false)
+  }
+
+  func animateSidePaneEntrance(slideWidth: CGFloat) {
+    guard WideSplitMotion.animationsAllowed, slideWidth > 1, let host = superview,
+      host.window != nil
+    else {
       return
     }
+    host.layoutIfNeeded()
+    transform = CGAffineTransform(translationX: slideWidth, y: 0)
+    let animator = WideSplitMotion.makeAnimator { [weak self] in
+      self?.transform = .identity
+    }
+    animator.startAnimation()
+  }
+
+  func animateSidePaneExit(slideWidth: CGFloat, completion: @escaping () -> Void) {
+    guard WideSplitMotion.animationsAllowed, slideWidth > 1, let host = superview,
+      host.window != nil
+    else {
+      completion()
+      return
+    }
+    isUserInteractionEnabled = false
+    let animator = WideSplitMotion.makeAnimator { [weak self] in
+      self?.transform = CGAffineTransform(translationX: slideWidth, y: 0)
+    }
+    animator.addCompletion { _ in
+      completion()
+    }
+    animator.startAnimation()
+  }
+
+  private func placeSides(animateHorizontalChange: Bool = false) {
+    guard let host = superview, let paneSides else {
+      return
+    }
+    let hostWidth = host.bounds.width
+    let sameHostWidth = hostWidth > 0 && abs(hostWidth - lastHostBoundsWidth) < 0.5
+    defer {
+      if hostWidth > 0 {
+        lastHostBoundsWidth = hostWidth
+      }
+    }
+
     if let frame = state?.frame {
+      let oldFrame = lastAppliedFrame
+      lastAppliedFrame = frame
       NSLayoutConstraint.deactivate(screenSides)
       NSLayoutConstraint.deactivate(screenJoinSides)
-      let paneLeft = leadingDragOrigin.map { $0.left + leadingDragDelta } ?? frame.left
-      let paneWidth = leadingDragOrigin.map { max(0, $0.width - leadingDragDelta) } ?? frame.width
-      let availableWidth = max(0, paneWidth - Self.inset * 2)
-      if let join = state?.join {
-        let pillWidth = min(availableWidth, targetJoinWidth(for: join))
-        paneSides.leading.constant = paneLeft + (paneWidth - pillWidth) / 2
-        paneSides.width.constant = pillWidth
+      let paneLeft: CGFloat
+      let paneWidth: CGFloat
+      if let origin = leadingDragOrigin {
+        paneLeft = origin.left + leadingDragDelta
+        paneWidth = max(0, origin.width - leadingDragDelta)
+      } else if let origin = trailingDragOrigin {
+        paneLeft = origin.left
+        paneWidth = max(0, origin.width + trailingDragDelta)
       } else {
-        paneSides.leading.constant = paneLeft + Self.inset
-        paneSides.width.constant = availableWidth
+        paneLeft = frame.left
+        paneWidth = frame.width
       }
-      NSLayoutConstraint.activate([paneSides.leading, paneSides.width])
-      superview?.setNeedsLayout()
+      let availableWidth = max(0, paneWidth - Self.inset * 2)
+      let applyTarget = {
+        if let join = self.state?.join {
+          let pillWidth = min(availableWidth, self.targetJoinWidth(for: join))
+          paneSides.leading.constant = paneLeft + (paneWidth - pillWidth) / 2
+          paneSides.width.constant = pillWidth
+        } else {
+          paneSides.leading.constant = paneLeft + Self.inset
+          paneSides.width.constant = availableWidth
+        }
+        NSLayoutConstraint.activate([paneSides.leading, paneSides.width])
+      }
+
+      if let oldFrame,
+        animateHorizontalChange,
+        !isDraggingSplit,
+        !isHidden,
+        sameHostWidth,
+        host.window != nil,
+        WideSplitMotion.animationsAllowed,
+        abs(frame.width - oldFrame.width) >= 24 || abs(frame.left - oldFrame.left) >= 24
+      {
+        host.layoutIfNeeded()
+        let animator = WideSplitMotion.makeAnimator { [weak self, weak host] in
+          guard let self, !self.isDraggingSplit else { return }
+          applyTarget()
+          host?.layoutIfNeeded()
+        }
+        animator.startAnimation()
+        return
+      }
+
+      applyTarget()
+      host.setNeedsLayout()
       return
     }
+    lastAppliedFrame = nil
     leadingDragOrigin = nil
     leadingDragDelta = 0
+    trailingDragOrigin = nil
+    trailingDragDelta = 0
     NSLayoutConstraint.deactivate([paneSides.leading, paneSides.width])
     if let join = state?.join {
       NSLayoutConstraint.deactivate(screenSides)
@@ -361,7 +469,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       NSLayoutConstraint.deactivate(screenJoinSides)
       NSLayoutConstraint.activate(screenSides)
     }
-    superview?.setNeedsLayout()
+    host.setNeedsLayout()
   }
 
   private func placeBottom() {
@@ -511,7 +619,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       setComposeControls(hidden: true)
     }
     styleJoin(join, enabled: next.enabled)
-    placeSides()
+    placeSides(animateHorizontalChange: true)
     showPicker(nil)
     showActivity(nil)
     refresh(animated: false)
@@ -562,7 +670,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       sendButton.isHidden = false
     }
     if switchedMode || previousFrame != next.frame {
-      placeSides()
+      placeSides(animateHorizontalChange: !switchedMode && previousFrame != nil)
     }
     configureComposeControls(for: next)
     showPicker(next.picker)

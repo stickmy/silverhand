@@ -16,6 +16,7 @@ import {
   UserIcon,
 } from "@/icons";
 import { iconMarkup } from "@/components/layout/native-page-bar";
+import { usePaneOverlayMode } from "@/components/layout/pane-overlay-state";
 import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import { useCompactLayout } from "@/navigation/layout";
 import { usePageLive, usePageOverlayKey } from "@/navigation/page-stack";
@@ -203,10 +204,11 @@ export function useNativeComposer(options: NativeComposerOptions): {
   const capability = platform?.composer;
   const compact = useCompactLayout();
   const live = usePageLive();
+  const overlayMode = usePaneOverlayMode();
   const ownsPageStack = Boolean(platform?.navigation?.ownsPageStack);
   const stackMounted = live || (compact && ownsPageStack);
   const native = useNativeComposerPlatform();
-  const wanted = options.shown && stackMounted && native;
+  const wanted = overlayMode === "active" && options.shown && stackMounted && native;
   const activity = useNativeComposerActivity(
     options.conversationId,
     options.activityAgentIds,
@@ -363,10 +365,16 @@ export function useNativeJoinBar(options: NativeJoinBarOptions): void {
   const capability = platform?.composer;
   const compact = useCompactLayout();
   const live = usePageLive();
+  const overlayMode = usePaneOverlayMode();
   const ownsPageStack = Boolean(platform?.navigation?.ownsPageStack);
   const stackMounted = live || (compact && ownsPageStack);
   const native = useNativeComposerPlatform();
-  const wanted = options.shown && stackMounted && native && options.draftKey.length > 0;
+  const wanted =
+    overlayMode === "active" &&
+    options.shown &&
+    stackMounted &&
+    native &&
+    options.draftKey.length > 0;
   const key = usePageOverlayKey(options.draftKey);
   const frame = usePaneFrame(options.host, wanted);
   const shown = wanted && frame !== undefined;

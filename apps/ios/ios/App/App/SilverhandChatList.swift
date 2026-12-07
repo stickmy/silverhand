@@ -168,8 +168,11 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private var dataSource: UICollectionViewDiffableDataSource<String, ChatListItem>!
   private var rows: [ChatListItem: ChatListRow] = [:]
   private var sections: [String: ChatListSection] = [:]
+  private let contentContainer = UIView()
   private let filtersView = ChatListFiltersView()
   private let footerView = ChatListFooterView()
+  private var contentFullLeading: NSLayoutConstraint!
+  private var contentDockedWidth: NSLayoutConstraint!
   private var listTop: NSLayoutConstraint!
   private var collectionTop: NSLayoutConstraint!
   private var filtersHeight: NSLayoutConstraint!
@@ -184,6 +187,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     )?
   private var modeApplied: Bool = false
   private var wasDockedApplied: Bool = false
+  private(set) var isAnimatingDockTransition: Bool = false
   private var rawTopClearance: CGFloat = 0
   private var rawBottomClearance: CGFloat = 0
   private var surfaceColor: UIColor = .systemBackground
@@ -214,8 +218,20 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     if #available(iOS 26.0, *) {
       collectionView.topEdgeEffect.isHidden = true
     }
+    contentContainer.translatesAutoresizingMaskIntoConstraints = false
+    contentContainer.backgroundColor = .clear
+    addSubview(contentContainer)
+    contentFullLeading = contentContainer.leadingAnchor.constraint(equalTo: leadingAnchor)
+    contentDockedWidth = contentContainer.widthAnchor.constraint(equalToConstant: liveDockWidth)
+    NSLayoutConstraint.activate([
+      contentContainer.topAnchor.constraint(equalTo: topAnchor),
+      contentContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
+      contentContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
+      contentFullLeading,
+    ])
+
     collectionView.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(collectionView)
+    contentContainer.addSubview(collectionView)
     // The filter steers the list, so it stays in reach above the rows rather
     // than pinned inside them, where the system draws a scroll pocket behind it.
     filtersView.translatesAutoresizingMaskIntoConstraints = false
@@ -226,32 +242,34 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     filtersView.onSelectMenuItem = { [weak self] id in
       self?.emit(["kind": "open", "id": id])
     }
-    addSubview(filtersView)
+    contentContainer.addSubview(filtersView)
     footerView.translatesAutoresizingMaskIntoConstraints = false
     footerView.isHidden = true
     footerView.onTap = { [weak self] id in
       self?.emit(["kind": "footerAction", "id": id])
     }
-    addSubview(footerView)
+    contentContainer.addSubview(footerView)
     // The list starts at the bar's bottom edge, as the web page's scroller starts
     // below its bar clearance: a Tab root's bar and page read as one, so rows
     // never pass under the title or the bar's buttons.
-    listTop = filtersView.topAnchor.constraint(equalTo: topAnchor)
-    collectionTop = collectionView.topAnchor.constraint(equalTo: topAnchor)
+    listTop = filtersView.topAnchor.constraint(equalTo: contentContainer.topAnchor)
+    collectionTop = collectionView.topAnchor.constraint(equalTo: contentContainer.topAnchor)
     filtersHeight = filtersView.heightAnchor.constraint(equalToConstant: 0)
-    footerLeading = footerView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4)
-    footerTrailing = footerView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
+    footerLeading = footerView.leadingAnchor.constraint(
+      equalTo: contentContainer.leadingAnchor, constant: 4)
+    footerTrailing = footerView.trailingAnchor.constraint(
+      equalTo: contentContainer.trailingAnchor, constant: -4)
     footerBottom = footerView.bottomAnchor.constraint(
-      equalTo: bottomAnchor, constant: -ChatListFooterView.bottomGap)
+      equalTo: contentContainer.bottomAnchor, constant: -ChatListFooterView.bottomGap)
     NSLayoutConstraint.activate([
       listTop,
       collectionTop,
       filtersHeight,
-      filtersView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      filtersView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      collectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      collectionView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      collectionView.bottomAnchor.constraint(equalTo: bottomAnchor),
+      filtersView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
+      filtersView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
+      collectionView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
+      collectionView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
+      collectionView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor),
       footerLeading,
       footerTrailing,
       footerBottom,
@@ -349,19 +367,52 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     }
     let clamped = clampedDockWidth(nextWidth, for: dock, in: host)
     liveDockWidth = clamped
-    if abs(d.width.constant - clamped) > 0.5 {
+    if abs(d.width.constant - clamped) > 0.5 || abs(contentDockedWidth.constant - clamped) > 0.5 {
       CATransaction.begin()
       CATransaction.setDisableActions(true)
       d.width.constant = clamped
+      contentDockedWidth.constant = clamped
       CATransaction.commit()
     }
     return clamped
   }
 
+  /// Animates the outer clip width during a sidebar collapse/expand spring while
+  /// keeping `contentContainer` at `liveDockWidth` so rows glide off cleanly without re-wrapping.
+  func beginDockTransition(initialWidth: CGFloat) {
+    isAnimatingDockTransition = true
+    clipsToBounds = true
+    contentDockedWidth.constant = liveDockWidth
+    dockConstraints?.width.constant = max(0, initialWidth)
+    let wasHidden = isHidden
+    isHidden = false
+    isUserInteractionEnabled = false
+    if wasHidden {
+      if !filtersView.isHidden {
+        filtersView.rebuildGlass()
+      }
+      if !footerView.isHidden {
+        footerView.rebuildGlass()
+      }
+    }
+  }
+
+  func setAnimatedDockWidth(_ width: CGFloat) {
+    dockConstraints?.width.constant = max(0, width)
+  }
+
+  func finishDockTransition() {
+    isAnimatingDockTransition = false
+    placeDock()
+    updateVisibility()
+  }
+
   /// Re-clamps the docked width after a window resize or rotation; returns the
   /// clamped width if it changed so the host can mirror it to Web.
   func clampDockWidthToHostIfNeeded() -> CGFloat? {
-    guard let dock = layoutDock, let host = superview, let d = dockConstraints else {
+    guard !isAnimatingDockTransition, let dock = layoutDock, let host = superview,
+      let d = dockConstraints
+    else {
       return nil
     }
     let clamped = clampedDockWidth(liveDockWidth, for: dock, in: host)
@@ -372,6 +423,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     d.width.constant = clamped
+    contentDockedWidth.constant = clamped
     CATransaction.commit()
     return clamped
   }
@@ -417,22 +469,31 @@ final class ChatListView: UIView, UICollectionViewDelegate {
       if !modeApplied || !wasDockedApplied {
         NSLayoutConstraint.deactivate(screenConstraints)
         NSLayoutConstraint.activate([d.leading, d.top, d.bottom, d.width])
+        contentFullLeading.isActive = false
+        contentDockedWidth.isActive = true
         modeApplied = true
         wasDockedApplied = true
       }
+      clipsToBounds = true
+      contentDockedWidth.constant = width
       d.leading.constant = CGFloat(dock.leading)
       d.top.constant = dock.isFullBleed ? 0 : (rawTopClearance + CGFloat(dock.topInset))
       d.bottom.constant = -CGFloat(dock.bottom)
-      d.width.constant = width
+      if !isAnimatingDockTransition {
+        d.width.constant = width
+      }
       applyDockChrome(dock)
     } else {
       lastSyncedDockWidth = nil
       if !modeApplied || wasDockedApplied {
         NSLayoutConstraint.deactivate([d.leading, d.top, d.bottom, d.width])
         NSLayoutConstraint.activate(screenConstraints)
+        contentDockedWidth.isActive = false
+        contentFullLeading.isActive = true
         modeApplied = true
         wasDockedApplied = false
       }
+      clipsToBounds = false
       applyDockChrome(nil)
     }
     host.setNeedsLayout()
@@ -551,6 +612,9 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   }
 
   private func updateVisibility() {
+    guard !isAnimatingDockTransition else {
+      return
+    }
     let wasHidden = isHidden
     isHidden = blocked || !(state?.visible ?? false) || (layoutDock?.visible == false)
     isUserInteractionEnabled = !isHidden && !cutoutsActive

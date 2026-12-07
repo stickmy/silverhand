@@ -493,49 +493,179 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   }
 
   private var appliedFrame: AppliedFrame = .none
+  private var lastHostBoundsWidth: CGFloat = 0
+  private var deferLayoutCommit = false
   private var leadingDragOrigin: (left: CGFloat, width: CGFloat)?
   private var leadingDragDelta: CGFloat = 0
+  private var trailingDragOriginWidth: CGFloat?
+  private var trailingDragDelta: CGFloat = 0
+
+  var isDraggingSplit: Bool {
+    leadingDragOrigin != nil || trailingDragOriginWidth != nil
+  }
 
   var currentFrameLeft: CGFloat? {
     guard layoutFrame != nil else { return nil }
     return paneConstraints?.leading.constant ?? layoutFrame.map { CGFloat($0.left) }
   }
 
-  /// Captures the current pane leading/width so a native split-divider drag can
-  /// resize this stream synchronously in the same UIKit pass as the sidebar.
+  var currentFrameWidth: CGFloat? {
+    guard layoutFrame != nil else { return nil }
+    return paneConstraints?.width.constant ?? layoutFrame.map { CGFloat($0.width) }
+  }
+
+  func setDeferLayoutCommit(_ deferred: Bool) {
+    guard deferLayoutCommit != deferred else { return }
+    deferLayoutCommit = deferred
+    if !deferred {
+      let width = collectionView.bounds.width
+      if width > 0 && abs(width - lastLayoutWidth) > 0.5 {
+        lastLayoutWidth = width
+        scheduleCommit()
+      }
+      maintainBottomPin()
+    }
+  }
+
+  /// Captures the current pane leading/width so a native split-divider drag or
+  /// sidebar spring toggle can resize this stream synchronously in UIKit.
   func beginLeadingEdgeDrag() {
     guard layoutFrame != nil, let p = paneConstraints else { return }
     leadingDragOrigin = (p.leading.constant, p.width.constant)
     leadingDragDelta = 0
   }
 
-  func applyLeadingEdgeDrag(delta: CGFloat) {
+  func applyLeadingEdgeDrag(delta: CGFloat, animated: Bool = false) {
     guard let origin = leadingDragOrigin, let p = paneConstraints else { return }
     leadingDragDelta = delta
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    p.leading.constant = origin.left + delta
-    p.width.constant = max(0, origin.width - delta)
-    CATransaction.commit()
+    let apply = {
+      p.leading.constant = origin.left + delta
+      p.width.constant = max(0, origin.width - delta)
+    }
+    if animated {
+      apply()
+    } else {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      apply()
+      CATransaction.commit()
+    }
   }
 
   func endLeadingEdgeDrag() {
     leadingDragOrigin = nil
     leadingDragDelta = 0
+    appliedFrame = .none
+    placeFrame(animateHorizontalChange: false)
   }
 
-  private func placeFrame() {
+  func beginTrailingEdgeDrag() {
+    guard layoutFrame != nil, let p = paneConstraints else { return }
+    trailingDragOriginWidth = p.width.constant
+    trailingDragDelta = 0
+  }
+
+  func applyTrailingEdgeDrag(delta: CGFloat) {
+    guard let originWidth = trailingDragOriginWidth, let p = paneConstraints else { return }
+    trailingDragDelta = delta
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    p.width.constant = max(0, originWidth + delta)
+    CATransaction.commit()
+  }
+
+  func endTrailingEdgeDrag() {
+    trailingDragOriginWidth = nil
+    trailingDragDelta = 0
+    appliedFrame = .none
+    placeFrame(animateHorizontalChange: false)
+  }
+
+  func animateSidePaneEntrance(slideWidth: CGFloat) {
+    guard WideSplitMotion.animationsAllowed, slideWidth > 1, let host = superview,
+      host.window != nil
+    else {
+      return
+    }
+    host.layoutIfNeeded()
+    transform = CGAffineTransform(translationX: slideWidth, y: 0)
+    let animator = WideSplitMotion.makeAnimator { [weak self] in
+      self?.transform = .identity
+    }
+    animator.startAnimation()
+  }
+
+  func animateSidePaneExit(slideWidth: CGFloat, completion: @escaping () -> Void) {
+    guard WideSplitMotion.animationsAllowed, slideWidth > 1, let host = superview,
+      host.window != nil
+    else {
+      completion()
+      return
+    }
+    isUserInteractionEnabled = false
+    let animator = WideSplitMotion.makeAnimator { [weak self] in
+      self?.transform = CGAffineTransform(translationX: slideWidth, y: 0)
+    }
+    animator.addCompletion { _ in
+      completion()
+    }
+    animator.startAnimation()
+  }
+
+  private func placeFrame(animateHorizontalChange: Bool = false) {
+    let previous = appliedFrame
     let next: AppliedFrame = layoutFrame.map { .pane($0) } ?? .screen
     guard next != appliedFrame else { return }
     appliedFrame = next
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    defer { CATransaction.commit() }
+
+    let host = superview
+    let hostWidth = host?.bounds.width ?? 0
+    let sameHostWidth = hostWidth > 0 && abs(hostWidth - lastHostBoundsWidth) < 0.5
+    defer {
+      if hostWidth > 0 {
+        lastHostBoundsWidth = hostWidth
+      }
+    }
+
     if let frame = layoutFrame, let p = paneConstraints {
+      if case .pane(let oldFrame) = previous,
+        animateHorizontalChange,
+        !isDraggingSplit,
+        !isHidden,
+        sameHostWidth,
+        host?.window != nil,
+        WideSplitMotion.animationsAllowed,
+        abs(frame.top - oldFrame.top) < 1,
+        abs(frame.height - oldFrame.height) < 1,
+        abs(frame.width - oldFrame.width) >= 24 || abs(frame.left - oldFrame.left) >= 24
+      {
+        host?.layoutIfNeeded()
+        setDeferLayoutCommit(true)
+        let animator = WideSplitMotion.makeAnimator { [weak self, weak host] in
+          guard let self, let p = self.paneConstraints, !self.isDraggingSplit else { return }
+          p.leading.constant = CGFloat(frame.left)
+          p.width.constant = CGFloat(max(0, frame.width))
+          p.top.constant = CGFloat(frame.top)
+          p.height.constant = CGFloat(max(0, frame.height))
+          host?.layoutIfNeeded()
+        }
+        animator.addCompletion { [weak self] _ in
+          self?.setDeferLayoutCommit(false)
+        }
+        animator.startAnimation()
+        return
+      }
+
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      defer { CATransaction.commit() }
       NSLayoutConstraint.deactivate(screenConstraints)
       if let origin = leadingDragOrigin {
         p.leading.constant = origin.left + leadingDragDelta
         p.width.constant = max(0, origin.width - leadingDragDelta)
+      } else if let originWidth = trailingDragOriginWidth {
+        p.leading.constant = CGFloat(frame.left)
+        p.width.constant = max(0, originWidth + trailingDragDelta)
       } else {
         p.leading.constant = CGFloat(frame.left)
         p.width.constant = CGFloat(max(0, frame.width))
@@ -544,8 +674,13 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
       p.height.constant = CGFloat(max(0, frame.height))
       NSLayoutConstraint.activate([p.leading, p.top, p.width, p.height])
     } else {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      defer { CATransaction.commit() }
       leadingDragOrigin = nil
       leadingDragDelta = 0
+      trailingDragOriginWidth = nil
+      trailingDragDelta = 0
       if let p = paneConstraints {
         NSLayoutConstraint.deactivate([p.leading, p.top, p.width, p.height])
       }
@@ -571,6 +706,9 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    guard !deferLayoutCommit else {
+      return
+    }
     let width = collectionView.bounds.width
     if width > 0 && abs(width - lastLayoutWidth) > 0.5 {
       lastLayoutWidth = width
@@ -660,7 +798,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   func applyLayout(_ state: MessageStreamLayoutState) {
     let wasHidden = isHidden
     layoutState = state
-    placeFrame()
+    placeFrame(animateHorizontalChange: !wasHidden && state.visible)
     updateVisibility()
     if !isHidden && abs(appliedTopClearance - effectiveTopClearance) > 0.5 {
       appliedTopClearance = effectiveTopClearance

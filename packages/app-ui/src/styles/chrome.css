@@ -606,3 +606,34 @@ html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
 [data-native-floating-header-host] [data-conversation-overlay] {
   padding-top: var(--native-pane-header-height, 0px);
 }
+
+/* Native wide split side-panel slide-in/out matching UIKit `WideSplitMotion`
+   (`320ms cubic-bezier(0.22, 1, 0.36, 1)`), GPU transform only so WebView never reflows. */
+@keyframes wide-pane-enter {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes wide-pane-exit {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+[data-native-wide-stage] [data-pane-enter] {
+  animation: wide-pane-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+[data-native-wide-stage] [data-pane-exit] {
+  animation: wide-pane-exit 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-native-wide-stage] [data-pane-enter],
+  [data-native-wide-stage] [data-pane-exit] {
+    animation: none;
+  }
+}

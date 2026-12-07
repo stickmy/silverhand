@@ -219,6 +219,8 @@ final class ChannelHeaderView: UIView {
   private var heightConstraint: NSLayoutConstraint?
   private var dragBaseLeft: CGFloat?
   private var dragBaseWidth: CGFloat?
+  private var trailingDragBaseWidth: CGFloat?
+  private var lastHostBoundsWidth: CGFloat = 0
 
   private let edgeWashLayer = CAGradientLayer()
   private var washBaseColor: UIColor = .systemBackground
@@ -270,6 +272,30 @@ final class ChannelHeaderView: UIView {
 
   var currentFrameLeft: CGFloat? {
     leadingConstraint?.constant
+  }
+
+  var currentFrameWidth: CGFloat? {
+    widthConstraint?.constant
+  }
+
+  var isDraggingSplit: Bool {
+    dragBaseLeft != nil || trailingDragBaseWidth != nil
+  }
+
+  var isSidePaneHeader: Bool {
+    key.contains("::ch-header:side:") || key.contains("::ch-header:thread:")
+      || key.hasPrefix("ch-header:side:") || key.hasPrefix("ch-header:thread:")
+  }
+
+  /// Extracts the `PaneSlot` key when this header belongs to a wide side panel.
+  var sidePaneKey: String? {
+    if let range = key.range(of: "ch-header:side:") {
+      return String(key[range.upperBound...])
+    }
+    if key.contains("ch-header:thread:") {
+      return "threads"
+    }
+    return nil
   }
 
   var isMemberStripVisible: Bool {
@@ -713,6 +739,58 @@ final class ChannelHeaderView: UIView {
   func endLeadingEdgeDrag() {
     dragBaseLeft = nil
     dragBaseWidth = nil
+    if let frame = state?.frame {
+      applyFrame(frame, animateHorizontalChange: false)
+    }
+  }
+
+  func beginTrailingEdgeDrag() {
+    trailingDragBaseWidth = widthConstraint?.constant
+  }
+
+  func applyTrailingEdgeDrag(delta: CGFloat) {
+    guard let baseWidth = trailingDragBaseWidth else {
+      return
+    }
+    widthConstraint?.constant = max(0, baseWidth + delta)
+  }
+
+  func endTrailingEdgeDrag() {
+    trailingDragBaseWidth = nil
+    if let frame = state?.frame {
+      applyFrame(frame, animateHorizontalChange: false)
+    }
+  }
+
+  func animateSidePaneEntrance(slideWidth: CGFloat) {
+    guard WideSplitMotion.animationsAllowed, slideWidth > 1, let host = superview,
+      host.window != nil
+    else {
+      return
+    }
+    host.layoutIfNeeded()
+    transform = CGAffineTransform(translationX: slideWidth, y: 0)
+    let animator = WideSplitMotion.makeAnimator { [weak self] in
+      self?.transform = .identity
+    }
+    animator.startAnimation()
+  }
+
+  func animateSidePaneExit(slideWidth: CGFloat, completion: @escaping () -> Void) {
+    guard WideSplitMotion.animationsAllowed, slideWidth > 1, let host = superview,
+      host.window != nil
+    else {
+      completion()
+      return
+    }
+    isUserInteractionEnabled = false
+    let animator = WideSplitMotion.makeAnimator { [weak self] in
+      self?.transform = CGAffineTransform(translationX: slideWidth, y: 0)
+    }
+    animator.addCompletion { _ in
+      completion()
+    }
+    animator.startAnimation()
   }
 
   func setBlocked(_ next: Bool) {
@@ -728,9 +806,15 @@ final class ChannelHeaderView: UIView {
   // MARK: - Apply State
 
   func apply(_ next: ChannelHeaderState) {
+    let previousFrame = state?.frame
+    let wasVisible = (state?.visible ?? false) && !isHidden
     state = next
-    if dragBaseLeft == nil {
-      applyFrame(next.frame)
+    if !isDraggingSplit {
+      applyFrame(
+        next.frame,
+        previousFrame: previousFrame,
+        animateHorizontalChange: wasVisible && next.visible
+      )
     }
 
     let p = next.palette
@@ -971,13 +1055,51 @@ final class ChannelHeaderView: UIView {
     }
   }
 
-  private func applyFrame(_ frame: ChannelHeaderFrame) {
+  private func applyFrame(
+    _ frame: ChannelHeaderFrame,
+    previousFrame: ChannelHeaderFrame? = nil,
+    animateHorizontalChange: Bool = false
+  ) {
+    let host = superview
+    let hostWidth = host?.bounds.width ?? 0
+    let sameHostWidth = hostWidth > 0 && abs(hostWidth - lastHostBoundsWidth) < 0.5
+    defer {
+      if hostWidth > 0 {
+        lastHostBoundsWidth = hostWidth
+      }
+    }
+
+    let expectedHeight: CGFloat =
+      (state?.tabs?.isEmpty == false) ? Self.headerWithTabsHeight : Self.headerOnlyHeight
+    let targetHeight = max(expectedHeight, CGFloat(frame.height))
+
+    if let oldFrame = previousFrame,
+      animateHorizontalChange,
+      !isDraggingSplit,
+      sameHostWidth,
+      host?.window != nil,
+      WideSplitMotion.animationsAllowed,
+      abs(frame.top - oldFrame.top) < 1,
+      abs(frame.height - oldFrame.height) < 1,
+      abs(frame.width - oldFrame.width) >= 24 || abs(frame.left - oldFrame.left) >= 24
+    {
+      host?.layoutIfNeeded()
+      let animator = WideSplitMotion.makeAnimator { [weak self, weak host] in
+        guard let self, !self.isDraggingSplit else { return }
+        self.leadingConstraint?.constant = CGFloat(frame.left)
+        self.topConstraint?.constant = CGFloat(frame.top)
+        self.widthConstraint?.constant = max(0, CGFloat(frame.width))
+        self.heightConstraint?.constant = targetHeight
+        host?.layoutIfNeeded()
+      }
+      animator.startAnimation()
+      return
+    }
+
     leadingConstraint?.constant = CGFloat(frame.left)
     topConstraint?.constant = CGFloat(frame.top)
     widthConstraint?.constant = max(0, CGFloat(frame.width))
-    let expectedHeight: CGFloat =
-      (state?.tabs?.isEmpty == false) ? Self.headerWithTabsHeight : Self.headerOnlyHeight
-    heightConstraint?.constant = max(expectedHeight, CGFloat(frame.height))
+    heightConstraint?.constant = targetHeight
   }
 
   private func updateVisibility() {

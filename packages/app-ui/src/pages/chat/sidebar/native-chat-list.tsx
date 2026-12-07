@@ -82,6 +82,7 @@ const DOCK_MAX_WIDTH = 400;
 
 interface NativeSidebarWindow extends Window {
   __silverhandSetNativeSidebarReserved?: (reservedPx: number, widthPx: number) => void;
+  __silverhandSetNativeSidebarDragging?: (dragging: boolean) => void;
 }
 
 interface NativeChatListProps {
@@ -645,49 +646,6 @@ function useChatListSurface(input: {
   const dockWidth = dock?.width ?? 0;
   const dockGap = dock?.gap ?? 0;
 
-  // Reserve the native sidebar's width + gap inside `[data-section-sheet]` without
-  // rendering a DOM `<aside>` or `<VerticalSplitter>` underneath.
-  useLayoutEffect(() => {
-    if (typeof document === "undefined") {
-      return undefined;
-    }
-    const rootStyle = document.documentElement.style;
-    if (!hasDock) {
-      rootStyle.removeProperty("--native-sidebar-reserved");
-      return undefined;
-    }
-    const reserved = dockVisible ? dockWidth + dockGap : 0;
-    rootStyle.setProperty("--native-sidebar-reserved", `${reserved}px`);
-    return () => {
-      rootStyle.removeProperty("--native-sidebar-reserved");
-    };
-  }, [hasDock, dockVisible, dockWidth, dockGap]);
-
-  // Allow native UIKit split-divider drags to move `--native-sidebar-reserved`
-  // synchronously on every touch frame without waiting for a React render.
-  useEffect(() => {
-    if (!docked || typeof window === "undefined") {
-      return undefined;
-    }
-    const win = window as NativeSidebarWindow;
-    const apply = (reservedPx: number, widthPx: number) => {
-      const rootStyle = document.documentElement.style;
-      rootStyle.setProperty(
-        "--native-sidebar-reserved",
-        `${Math.max(0, Math.round(reservedPx))}px`,
-      );
-      if (widthPx > 0) {
-        rootStyle.setProperty("--sidebar-width", `${Math.round(widthPx)}px`);
-      }
-    };
-    win.__silverhandSetNativeSidebarReserved = apply;
-    return () => {
-      if (win.__silverhandSetNativeSidebarReserved === apply) {
-        delete win.__silverhandSetNativeSidebarReserved;
-      }
-    };
-  }, [docked]);
-
   const background = readPageBackground(appearance.theme);
   const ownsPageStack = Boolean(getPlatform().navigation?.ownsPageStack);
   const supportsOverlayCutouts = Boolean(getPlatform().navigation?.setOverlayCutouts);
@@ -714,11 +672,95 @@ function useChatListSurface(input: {
   };
   // Rows are rebuilt on every render; only a change in what they say is sent.
   const serialized = JSON.stringify(state);
+  const lastSyncedRef = useRef("");
+
+  // Send `chatList.sync` synchronously BEFORE mutating `--native-sidebar-reserved`
+  // so Capacitor's FIFO bridge delivers the sidebar toggle to UIKit before any
+  // `ResizeObserver` rect change fires for the adjacent primary column.
+  const prevDockVisibleRef = useRef<boolean | null>(null);
+  const sidebarAnimTimerRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    void locale;
+    if (serialized !== lastSyncedRef.current) {
+      lastSyncedRef.current = serialized;
+      void chatList.sync(JSON.parse(serialized) as ChatListState);
+    }
+    if (typeof document === "undefined") {
+      return undefined;
+    }
+    const root = document.documentElement;
+    if (!hasDock) {
+      prevDockVisibleRef.current = null;
+      root.removeAttribute("data-native-sidebar-animating");
+      root.style.removeProperty("--native-sidebar-reserved");
+      return undefined;
+    }
+    if (prevDockVisibleRef.current !== null && prevDockVisibleRef.current !== dockVisible) {
+      root.setAttribute("data-native-sidebar-animating", "");
+      if (sidebarAnimTimerRef.current !== null) {
+        window.clearTimeout(sidebarAnimTimerRef.current);
+      }
+      sidebarAnimTimerRef.current = window.setTimeout(() => {
+        sidebarAnimTimerRef.current = null;
+        root.removeAttribute("data-native-sidebar-animating");
+      }, 340);
+    }
+    prevDockVisibleRef.current = dockVisible;
+    const reserved = dockVisible ? dockWidth + dockGap : 0;
+    root.style.setProperty("--native-sidebar-reserved", `${reserved}px`);
+    return undefined;
+  }, [chatList, serialized, locale, hasDock, dockVisible, dockWidth, dockGap]);
 
   useEffect(() => {
-    void locale;
-    void chatList.sync(JSON.parse(serialized) as ChatListState);
-  }, [chatList, serialized, locale]);
+    return () => {
+      if (sidebarAnimTimerRef.current !== null) {
+        window.clearTimeout(sidebarAnimTimerRef.current);
+        sidebarAnimTimerRef.current = null;
+      }
+      if (typeof document !== "undefined") {
+        document.documentElement.style.removeProperty("--native-sidebar-reserved");
+        document.documentElement.removeAttribute("data-native-sidebar-dragging");
+        document.documentElement.removeAttribute("data-native-sidebar-animating");
+      }
+    };
+  }, []);
+
+  // Allow native UIKit split-divider drags to move `--native-sidebar-reserved`
+  // synchronously on every touch frame without waiting for a React render.
+  useEffect(() => {
+    if (!docked || typeof window === "undefined") {
+      return undefined;
+    }
+    const win = window as NativeSidebarWindow;
+    const apply = (reservedPx: number, widthPx: number) => {
+      const rootStyle = document.documentElement.style;
+      rootStyle.setProperty(
+        "--native-sidebar-reserved",
+        `${Math.max(0, Math.round(reservedPx))}px`,
+      );
+      if (widthPx > 0) {
+        rootStyle.setProperty("--sidebar-width", `${Math.round(widthPx)}px`);
+      }
+    };
+    const setDragging = (dragging: boolean) => {
+      if (dragging) {
+        document.documentElement.setAttribute("data-native-sidebar-dragging", "");
+      } else {
+        document.documentElement.removeAttribute("data-native-sidebar-dragging");
+      }
+    };
+    win.__silverhandSetNativeSidebarReserved = apply;
+    win.__silverhandSetNativeSidebarDragging = setDragging;
+    return () => {
+      if (win.__silverhandSetNativeSidebarReserved === apply) {
+        delete win.__silverhandSetNativeSidebarReserved;
+      }
+      if (win.__silverhandSetNativeSidebarDragging === setDragging) {
+        delete win.__silverhandSetNativeSidebarDragging;
+      }
+    };
+  }, [docked]);
 
   useEffect(() => {
     let unsubscribe: (() => void) | null = null;

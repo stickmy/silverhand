@@ -1646,4 +1646,100 @@ final class PageAccessoryTests: XCTestCase {
     let empty = ChannelHeaderMemberPickerController.filterGroups(groups, query: "nonexistent")
     XCTAssertTrue(empty.isEmpty)
   }
+
+  func testNativePaneSplitDividerSyncAndClampedDrag() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1200, height: 900))
+    let nav = SilverhandNavigationController(loadsWebContent: false)
+    window.rootViewController = nav
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+
+    _ = nav.handleCommand(
+      .bootstrap(
+        session: "pane-split-session",
+        initialUrl: "/chat/w/w1/c/c1?pane=settings.c1",
+        initialPageId: "p-split",
+        tab: "chat",
+        showsTabBar: false,
+        compact: false,
+        leaveGuarded: false,
+        blocked: false,
+        modalVersion: 0,
+        dark: false
+      )
+    )
+    let slot = try XCTUnwrap(nav.topSlot(in: 0))
+    let primaryKey = "\(slot.pageId)::ch-header:channel:c1"
+    let sideKey = "\(slot.pageId)::ch-header:side:settings.c1"
+
+    let palette = """
+      {
+        "background": "#ffffff",
+        "border": "#e5e5e5",
+        "textPrimary": "#171717",
+        "textSecondary": "#525252",
+        "textMuted": "#737373",
+        "accent": "#2563eb",
+        "unread": "#ef4444",
+        "hoverFill": "#f5f5f5",
+        "badgeFill": "#f5f5f5",
+        "accentBadgeFill": "#dbeafe",
+        "topLeadingRadius": 0,
+        "topTrailingRadius": 0,
+        "borderWidth": 0
+      }
+      """
+
+    let primaryJSON = """
+      {
+        "key": "\(primaryKey)",
+        "visible": true,
+        "frame": { "left": 300, "top": 24, "width": 500, "height": 56 },
+        "identity": { "kind": "glyph", "icon": "hash" },
+        "title": "general",
+        "actions": [],
+        "palette": \(palette)
+      }
+      """
+    let sideJSON = """
+      {
+        "key": "\(sideKey)",
+        "visible": true,
+        "frame": { "left": 800, "top": 24, "width": 400, "height": 56 },
+        "identity": { "kind": "glyph", "icon": "settings" },
+        "title": "Settings",
+        "actions": [],
+        "palette": \(palette)
+      }
+      """
+
+    let primaryState = try JSONDecoder().decode(ChannelHeaderState.self, from: Data(primaryJSON.utf8))
+    let sideState = try JSONDecoder().decode(ChannelHeaderState.self, from: Data(sideJSON.utf8))
+    nav.applyChannelHeader(primaryState)
+    nav.applyChannelHeader(sideState)
+    slot.view.layoutIfNeeded()
+
+    let primaryHeader = try XCTUnwrap(nav.channelHeaders[primaryKey])
+    let sideHeader = try XCTUnwrap(nav.channelHeaders[sideKey])
+    XCTAssertNotNil(nav.splitDividerCoordinator.paneDividers["settings.c1"])
+
+    nav.beginPaneSplitDrag(paneKey: "settings.c1")
+    nav.updatePaneSplitDrag(paneKey: "settings.c1", translationX: -80)
+    XCTAssertEqual(primaryHeader.currentFrameWidth ?? -1, 420, accuracy: 0.5)
+    XCTAssertEqual(sideHeader.currentFrameLeft ?? -1, 720, accuracy: 0.5)
+    XCTAssertEqual(sideHeader.currentFrameWidth ?? -1, 480, accuracy: 0.5)
+
+    // Clamps primary at primaryMinWidth (320pt).
+    nav.updatePaneSplitDrag(paneKey: "settings.c1", translationX: -500)
+    XCTAssertEqual(primaryHeader.currentFrameWidth ?? -1, 320, accuracy: 0.5)
+    XCTAssertEqual(sideHeader.currentFrameWidth ?? -1, 580, accuracy: 0.5)
+
+    nav.endPaneSplitDrag(paneKey: "settings.c1", cancelled: true)
+    XCTAssertEqual(primaryHeader.currentFrameWidth ?? -1, 500, accuracy: 0.5)
+    XCTAssertEqual(sideHeader.currentFrameWidth ?? -1, 400, accuracy: 0.5)
+
+    nav.removeChannelHeader(key: sideKey)
+    XCTAssertNil(nav.splitDividerCoordinator.paneDividers["settings.c1"])
+    nav.removeChannelHeader(key: primaryKey)
+  }
 }

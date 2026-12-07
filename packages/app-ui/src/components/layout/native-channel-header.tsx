@@ -10,6 +10,7 @@ import type {
   ChannelHeaderTab,
   ChannelHeaderTitleMenuItem,
 } from "@silverhand/client";
+import { usePaneOverlayMode } from "@/components/layout/pane-overlay-state";
 import { observePaneGeometry } from "@/hooks/observe-pane-geometry";
 import { usePageOverlayKey } from "@/navigation/page-instance";
 import { usePageLive } from "@/navigation/page-stack";
@@ -95,6 +96,7 @@ export function NativeChannelHeader(props: NativeChannelHeaderProps): JSX.Elemen
   const capability = getPlatform().channelHeader!;
   const scopedKey = usePageOverlayKey(`ch-header:${props.headerKey}`);
   const pageLive = usePageLive();
+  const overlayMode = usePaneOverlayMode();
   const spacerRef = useRef<HTMLDivElement | null>(null);
   const [frame, setFrame] = useState<ChannelHeaderState["frame"] | null>(null);
   const [themeTick, setThemeTick] = useState(0);
@@ -177,7 +179,7 @@ export function NativeChannelHeader(props: NativeChannelHeaderProps): JSX.Elemen
   const lastSerializedRef = useRef("");
 
   useEffect(() => {
-    if (!pageLive || !frame) {
+    if (!pageLive || overlayMode === "exiting" || !frame) {
       if (lastSerializedRef.current) {
         lastSerializedRef.current = "";
         void capability.remove(scopedKey);
@@ -187,7 +189,7 @@ export function NativeChannelHeader(props: NativeChannelHeaderProps): JSX.Elemen
 
     const state: ChannelHeaderState = {
       key: scopedKey,
-      visible: true,
+      visible: overlayMode === "active",
       frame,
       ...(props.backLabel ? { backLabel: props.backLabel } : {}),
       identity: props.identity,
@@ -218,6 +220,7 @@ export function NativeChannelHeader(props: NativeChannelHeaderProps): JSX.Elemen
     capability,
     scopedKey,
     pageLive,
+    overlayMode,
     frame,
     props.backLabel,
     props.identity,
