@@ -309,10 +309,10 @@ extension SilverhandNavigationController {
 
   func currentNavigationBarBottom() -> CGFloat {
     if titlebar.state != nil {
-      // Wide iOS renders no horizontal navigation bar: open Duo clears its
-      // rounded corners; iPad clears the status bar / window controls plus
-      // the symmetric 8pt outer frame padding.
-      return view.safeAreaInsets.top + (verticalBarEdge != nil ? 10 : 8)
+      // Wide iOS renders no horizontal navigation bar: both open Duo and iPad
+      // clear the top safe area by 10pt so NavRail, ChatList, and rounded WebView
+      // panels align along the exact same horizontal top edge.
+      return view.safeAreaInsets.top + 10
     }
     if verticalBarEdge != nil {
       return verticalBarTop + PageAccessory.titleHeight

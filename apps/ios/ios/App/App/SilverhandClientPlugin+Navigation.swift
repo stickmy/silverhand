@@ -88,7 +88,9 @@ extension SilverhandClientPlugin {
       else {
         return nil
       }
-      return StreamFrame(left: left, top: top, width: width, height: height)
+      let cornerRadius = (rect["cornerRadius"] as? NSNumber)?.doubleValue
+      return StreamFrame(
+        left: left, top: top, width: width, height: height, cornerRadius: cornerRadius)
     }
     let state = MessageStreamLayoutState(key: key, frame: frame, visible: visible)
     onMain {

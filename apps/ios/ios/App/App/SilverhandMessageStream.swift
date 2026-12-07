@@ -670,6 +670,11 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     }
 
     if let frame = layoutFrame, let p = paneConstraints {
+      let radius = CGFloat(max(0, frame.cornerRadius ?? 0))
+      if abs(layer.cornerRadius - radius) > 0.25 {
+        layer.cornerRadius = radius
+        layer.cornerCurve = .continuous
+      }
       if case .pane(let oldFrame) = previous,
         animateHorizontalChange,
         !isDraggingSplit,
@@ -736,6 +741,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
       if let p = paneConstraints {
         NSLayoutConstraint.deactivate([p.leading, p.top, p.width, p.height])
       }
+      layer.cornerRadius = 0
       NSLayoutConstraint.activate(screenConstraints)
     }
   }
@@ -791,7 +797,13 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
 
   /// Called in the same UIKit frame as the paired `ComposerView` moves.
   func updateBottomClearance(_ reserve: CGFloat, animated: Bool) {
-    let target = max(16, reserve + 12)
+    let paneGap: CGFloat
+    if let frame = layoutFrame, let host = superview, host.bounds.height > 0 {
+      paneGap = max(0, host.bounds.maxY - CGFloat(frame.top + frame.height))
+    } else {
+      paneGap = 0
+    }
+    let target = max(16, reserve - paneGap + 12)
     guard abs(bottomClearance - target) > 0.5 else { return }
     let keepBottom = pinnedToBottom
     bottomClearance = target

@@ -558,11 +558,18 @@ function readWideDockChrome(verticalBar: boolean, theme: string): WideDockChrome
     parseCssLength(resolve("--card-radius"), rootFontSize) ??
     0;
   const border = parseCssBorder(resolve("--pane-border"), rootFontSize);
+  const sheetEl = document.querySelector<HTMLElement>("[data-section-sheet]");
+  const sheetStyle = sheetEl ? getComputedStyle(sheetEl) : null;
+  const measuredLeft =
+    sheetEl && sheetEl.getBoundingClientRect().width > 0
+      ? Math.round(sheetEl.getBoundingClientRect().left)
+      : null;
+  const sheetBottom = sheetStyle ? Math.round(Number.parseFloat(sheetStyle.paddingBottom) || 0) : 0;
 
   return {
-    leading: framePadding * 2 + navRailWidth,
+    leading: measuredLeft ?? framePadding * 2 + navRailWidth,
     topInset: 0,
-    bottom: framePadding,
+    bottom: Math.max(framePadding, sheetBottom),
     gap,
     inset,
     cornerRadius,

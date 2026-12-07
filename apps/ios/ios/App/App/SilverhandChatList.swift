@@ -168,6 +168,9 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private var dataSource: UICollectionViewDiffableDataSource<String, ChatListItem>!
   private var rows: [ChatListItem: ChatListRow] = [:]
   private var sections: [String: ChatListSection] = [:]
+  private let dockBackdropView = UIVisualEffectView(
+    effect: UIBlurEffect(style: .systemChromeMaterial)
+  )
   private let contentContainer = UIView()
   private let filtersView = ChatListFiltersView()
   private let footerView = ChatListFooterView()
@@ -218,6 +221,17 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     if #available(iOS 26.0, *) {
       collectionView.topEdgeEffect.isHidden = true
     }
+    dockBackdropView.translatesAutoresizingMaskIntoConstraints = false
+    dockBackdropView.isUserInteractionEnabled = false
+    dockBackdropView.isHidden = true
+    addSubview(dockBackdropView)
+    NSLayoutConstraint.activate([
+      dockBackdropView.topAnchor.constraint(equalTo: topAnchor),
+      dockBackdropView.bottomAnchor.constraint(equalTo: bottomAnchor),
+      dockBackdropView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      dockBackdropView.trailingAnchor.constraint(equalTo: trailingAnchor),
+    ])
+
     contentContainer.translatesAutoresizingMaskIntoConstraints = false
     contentContainer.backgroundColor = .clear
     addSubview(contentContainer)
@@ -431,13 +445,22 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private func applyDockChrome(_ dock: ChatListDock?) {
     guard let dock else {
       clipsToBounds = false
+      dockBackdropView.isHidden = true
+      dockBackdropView.contentView.backgroundColor = .clear
+      backgroundColor = surfaceColor
       layer.cornerRadius = 0
       layer.borderWidth = 0
       layer.borderColor = nil
       return
     }
     clipsToBounds = true
-    layer.cornerRadius = CGFloat(max(0, dock.cornerRadius))
+    let radius = CGFloat(max(0, dock.cornerRadius))
+    let useFrostedCard = !dock.isFullBleed && radius > 0
+    dockBackdropView.isHidden = !useFrostedCard
+    dockBackdropView.contentView.backgroundColor =
+      useFrostedCard ? surfaceColor.withAlphaComponent(0.74) : .clear
+    backgroundColor = useFrostedCard ? .clear : surfaceColor
+    layer.cornerRadius = radius
     layer.cornerCurve = .continuous
     layer.maskedCorners =
       dock.roundsTrailingCorners

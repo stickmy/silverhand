@@ -93,21 +93,34 @@ function measureFrame(el: HTMLElement | null): StreamFrame | null {
   if (rect.width <= 0 || rect.height <= 0) {
     return null;
   }
-  // Keep a 2px margin off vertical pane seams so zero-gap splitters (open Duo,
-  // Iris) keep their 1px hairline and 4px drag grip unobstructed above the pane.
-  const inset = rect.width > 4 ? 2 : 0;
+  const paneEl = el.closest<HTMLElement>("[data-panel]");
+  const paneStyle =
+    paneEl && typeof getComputedStyle === "function" ? getComputedStyle(paneEl) : null;
+  const rawRadius = paneStyle ? Number.parseFloat(paneStyle.borderTopLeftRadius) || 0 : 0;
+  const rawBorder = paneStyle ? Number.parseFloat(paneStyle.borderTopWidth) || 0 : 0;
+  const cornerRadius = rawRadius > 0 ? Math.max(0, Math.round((rawRadius - rawBorder) * 2) / 2) : 0;
+  // Zero-gap splitters (open Duo, Iris) share a seam hairline so keep a 2px
+  // horizontal margin; rounded inset cards already sit inside `--pane-gap`.
+  const inset = cornerRadius > 0 ? 0 : rect.width > 4 ? 2 : 0;
   return {
     left: Math.round(rect.left) + inset,
     top: Math.round(rect.top),
     width: Math.max(0, Math.round(rect.width) - inset * 2),
     height: Math.round(rect.height),
+    ...(cornerRadius > 0 ? { cornerRadius } : {}),
   };
 }
 
 function framesEqual(a: StreamFrame | null, b: StreamFrame | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
-  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+  return (
+    a.left === b.left &&
+    a.top === b.top &&
+    a.width === b.width &&
+    a.height === b.height &&
+    (a.cornerRadius ?? 0) === (b.cornerRadius ?? 0)
+  );
 }
 
 export interface NativeMessageStreamProps {

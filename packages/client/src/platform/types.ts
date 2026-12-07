@@ -1296,6 +1296,7 @@ export interface StreamFrame {
   top: number;
   width: number;
   height: number;
+  cornerRadius?: number;
 }
 
 export interface MessageStreamPalette {

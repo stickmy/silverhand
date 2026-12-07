@@ -312,15 +312,32 @@ final class ChannelHeaderView: UIView {
     super.layoutSubviews()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    // Extend wash upward across the status-bar safe area and 14pt below the
-    // chrome so scrolled content feathers out smoothly without a hard seam.
-    let topExtend = max(0, frame.minY)
-    edgeWashLayer.frame = CGRect(
-      x: 0,
-      y: -topExtend,
-      width: bounds.width,
-      height: bounds.height + topExtend + 14
+    // Inside rounded inset cards (iPad Plan B), keep the top wash clipped inside
+    // the card's rounded top corners; on full-bleed splits (open Duo), extend it
+    // upward across the status-bar safe area.
+    let topRadius = CGFloat(
+      max(state?.palette.topLeadingRadius ?? 0, state?.palette.topTrailingRadius ?? 0)
     )
+    if topRadius > 0 {
+      edgeWashLayer.frame = CGRect(
+        x: 0,
+        y: 0,
+        width: bounds.width,
+        height: bounds.height + 14
+      )
+      edgeWashLayer.cornerRadius = topRadius
+      edgeWashLayer.cornerCurve = .continuous
+      edgeWashLayer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+    } else {
+      let topExtend = max(0, frame.minY)
+      edgeWashLayer.frame = CGRect(
+        x: 0,
+        y: -topExtend,
+        width: bounds.width,
+        height: bounds.height + topExtend + 14
+      )
+      edgeWashLayer.cornerRadius = 0
+    }
     CATransaction.commit()
     updateResponsiveChrome()
   }

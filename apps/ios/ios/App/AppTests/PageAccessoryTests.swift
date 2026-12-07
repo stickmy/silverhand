@@ -975,7 +975,7 @@ final class PageAccessoryTests: XCTestCase {
     )
     nav.applyBars()
     XCTAssertTrue(nav.isNavigationBarHidden)
-    XCTAssertEqual(nav.lastPublishedBarBottom, nav.view.safeAreaInsets.top + 8)
+    XCTAssertEqual(nav.lastPublishedBarBottom, nav.view.safeAreaInsets.top + 10)
 
     // Applying an overlay cutout masks intersecting native overlays and passes
     // touches through without hiding the live chat list or message stream.

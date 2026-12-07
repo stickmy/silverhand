@@ -6,12 +6,16 @@ public struct StreamFrame: Codable, Equatable, Sendable {
   public let top: Double
   public let width: Double
   public let height: Double
+  public let cornerRadius: Double?
 
-  public init(left: Double, top: Double, width: Double, height: Double) {
+  public init(
+    left: Double, top: Double, width: Double, height: Double, cornerRadius: Double? = nil
+  ) {
     self.left = left
     self.top = top
     self.width = width
     self.height = height
+    self.cornerRadius = cornerRadius
   }
 
   public var cgRect: CGRect {

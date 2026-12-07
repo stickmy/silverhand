@@ -131,7 +131,7 @@ export function NativeChannelHeader(props: NativeChannelHeaderProps): JSX.Elemen
     host.setAttribute("data-native-floating-header-host", "");
     host.style.setProperty(
       "--native-pane-header-height",
-      `calc(env(safe-area-inset-top, 0px) + ${reservedHeight}px)`,
+      `calc(var(--native-header-top-inset, env(safe-area-inset-top, 0px)) + ${reservedHeight}px)`,
     );
     return () => {
       host.removeAttribute("data-native-floating-header-host");
@@ -281,8 +281,14 @@ export function NativeChannelHeader(props: NativeChannelHeaderProps): JSX.Elemen
       }
       style={
         floating
-          ? { top: "env(safe-area-inset-top, 0px)", height: reservedHeight }
-          : { marginTop: "env(safe-area-inset-top, 0px)", height: reservedHeight }
+          ? {
+              top: "var(--native-header-top-inset, env(safe-area-inset-top, 0px))",
+              height: reservedHeight,
+            }
+          : {
+              marginTop: "var(--native-header-top-inset, env(safe-area-inset-top, 0px))",
+              height: reservedHeight,
+            }
       }
     />
   );

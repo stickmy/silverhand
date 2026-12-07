@@ -16,7 +16,7 @@ import { SortableContext, horizontalListSortingStrategy, useSortable } from "@dn
 import { animateLayoutChanges } from "@/components/layout/list-drag-sort";
 import { useCompactLayout } from "@/navigation/layout";
 import { paneKey, type Pane } from "@/navigation/panes";
-import { PANE_BG } from "@/components/layout/pane-chrome";
+import { PANE_BG, PANE_SHADOW } from "@/components/layout/pane-chrome";
 import { PaneOverlayModeProvider } from "@/components/layout/pane-overlay-state";
 import { PaneMovableProvider, type PaneMovable } from "@/components/layout/side-panel-header";
 import { SplitterTrack } from "@/components/layout/splitter-track";
@@ -219,8 +219,8 @@ export function ConversationStage({
     >
       <div
         data-pane-primary
-        className="order-first flex h-full flex-1 overflow-hidden"
-        style={{ minWidth: PRIMARY_MIN_WIDTH }}
+        className="order-first flex h-full flex-1"
+        style={{ minWidth: PRIMARY_MIN_WIDTH, borderRadius: "var(--pane-radius, 0px)" }}
       >
         <PrimaryPaneContent model={content.primary} />
       </div>
@@ -292,7 +292,9 @@ function ExitingPaneOverlay({
         right: entry.right,
         width: entry.width,
         background: PANE_BG,
-        borderLeft: "1px solid var(--border)",
+        borderRadius: "var(--pane-radius, 0px)",
+        border: "var(--pane-border, none)",
+        boxShadow: PANE_SHADOW,
       }}
     >
       <PaneOverlayModeProvider value="exiting">{children}</PaneOverlayModeProvider>

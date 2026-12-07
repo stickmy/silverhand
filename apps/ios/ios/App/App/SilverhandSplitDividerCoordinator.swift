@@ -37,6 +37,8 @@ final class PaneSplitDividerView: UIView {
 
   private let gripView = UIView()
   private var centerXConstraint: NSLayoutConstraint?
+  private var topConstraint: NSLayoutConstraint?
+  private var bottomConstraint: NSLayoutConstraint?
   private var hostConstraints: [NSLayoutConstraint] = []
   private var dragBaseX: CGFloat?
 
@@ -69,24 +71,30 @@ final class PaneSplitDividerView: UIView {
     fatalError("init(coder:) is not supported")
   }
 
-  func install(in host: UIView, seamX: CGFloat) {
+  func install(in host: UIView, seamX: CGFloat, topInset: CGFloat = 0, bottomInset: CGFloat = 0) {
     if superview !== host {
       clearHostConstraints()
       removeFromSuperview()
       translatesAutoresizingMaskIntoConstraints = false
       host.addSubview(self)
       let centerX = centerXAnchor.constraint(equalTo: host.leadingAnchor, constant: seamX)
+      let top = topAnchor.constraint(equalTo: host.topAnchor, constant: topInset)
+      let bottom = bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -bottomInset)
       let constraints = [
         centerX,
-        topAnchor.constraint(equalTo: host.topAnchor),
-        bottomAnchor.constraint(equalTo: host.bottomAnchor),
+        top,
+        bottom,
         widthAnchor.constraint(equalToConstant: Self.hitWidth),
       ]
       NSLayoutConstraint.activate(constraints)
       hostConstraints = constraints
       centerXConstraint = centerX
+      topConstraint = top
+      bottomConstraint = bottom
     } else if dragBaseX == nil {
       centerXConstraint?.constant = seamX
+      topConstraint?.constant = topInset
+      bottomConstraint?.constant = -bottomInset
     }
   }
 
@@ -112,6 +120,8 @@ final class PaneSplitDividerView: UIView {
     NSLayoutConstraint.deactivate(hostConstraints)
     hostConstraints = []
     centerXConstraint = nil
+    topConstraint = nil
+    bottomConstraint = nil
   }
 
   private func setGripVisible(_ visible: Bool) {
@@ -562,9 +572,24 @@ final class SplitDividerCoordinator {
     var activeKeys = Set<String>()
 
     for header in sideHeaders {
-      guard let paneKey = header.sidePaneKey, let seamX = header.currentFrameLeft, seamX > 16 else {
+      guard let paneKey = header.sidePaneKey, let rightMinX = header.currentFrameLeft, rightMinX > 16
+      else {
         continue
       }
+      let leftNeighbor = slotHeaders.first(where: { other in
+        guard other !== header,
+          let left = other.currentFrameLeft, let width = other.currentFrameWidth
+        else { return false }
+        let gap = rightMinX - (left + width)
+        return gap >= -4 && gap <= 20
+      })
+      let seamX: CGFloat
+      if let leftNeighbor, let l = leftNeighbor.currentFrameLeft, let w = leftNeighbor.currentFrameWidth {
+        seamX = (l + w + rightMinX) / 2
+      } else {
+        seamX = rightMinX
+      }
+      let topInset = max(0, CGFloat(header.state?.frame.top ?? 0))
       activeKeys.insert(paneKey)
       let paneDivider = paneDividers[paneKey] ?? makePaneDivider(
         paneKey: paneKey,
@@ -573,7 +598,7 @@ final class SplitDividerCoordinator {
         onDragEnd: onDragEnd
       )
       paneDividers[paneKey] = paneDivider
-      paneDivider.install(in: slot.view, seamX: seamX)
+      paneDivider.install(in: slot.view, seamX: seamX, topInset: topInset, bottomInset: 0)
       paneDivider.isHidden = false
     }
 
@@ -626,7 +651,7 @@ final class SplitDividerCoordinator {
       guard $0.superview === host, !$0.isHidden, $0 !== rightHeader,
         let left = $0.currentFrameLeft, let width = $0.currentFrameWidth
       else { return false }
-      return abs((left + width) - seamX) <= 12
+      return abs((left + width) - seamX) <= 18
     })
     let leftWidth = leftHeader?.currentFrameWidth ?? 0
     guard leftWidth > 0 else { return }
@@ -641,10 +666,10 @@ final class SplitDividerCoordinator {
       guard let sLeft = stream.currentFrameLeft, let sWidth = stream.currentFrameWidth else {
         continue
       }
-      if abs((sLeft + sWidth) - seamX) <= 12 {
+      if abs((sLeft + sWidth) - seamX) <= 18 {
         stream.beginTrailingEdgeDrag()
         leftStreams.append(stream)
-      } else if abs(sLeft - seamX) <= 12 {
+      } else if abs(sLeft - seamX) <= 18 {
         stream.beginLeadingEdgeDrag()
         rightStreams.append(stream)
       }
@@ -657,10 +682,10 @@ final class SplitDividerCoordinator {
       guard let cLeft = composer.currentFrameLeft, let cWidth = composer.currentFrameWidth else {
         continue
       }
-      if abs((cLeft + cWidth) - seamX) <= 12 {
+      if abs((cLeft + cWidth) - seamX) <= 18 {
         composer.beginTrailingEdgeDrag()
         leftComposers.append(composer)
-      } else if abs(cLeft - seamX) <= 12 {
+      } else if abs(cLeft - seamX) <= 18 {
         composer.beginLeadingEdgeDrag()
         rightComposers.append(composer)
       }
