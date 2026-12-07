@@ -50,7 +50,7 @@ struct MePageState: Decodable, Equatable {
 }
 
 @MainActor
-final class MePageView: UIView, NativeSlotSurface {
+final class MePageView: UIView {
   let key: String
   var onEvent: (([String: Any]) -> Void)?
 
@@ -67,12 +67,6 @@ final class MePageView: UIView, NativeSlotSurface {
   private let activityCard = MeActivityCard()
   private let groupCard = MeGroupCard()
   private var hostConstraints: [NSLayoutConstraint] = []
-
-  // MARK: - NativeSlotSurface
-
-  var scrollView: UIScrollView { contentScrollView }
-  var fillsSlot: Bool { true }
-  var drivesTopBar: Bool { false }
 
   init(key: String) {
     self.key = key

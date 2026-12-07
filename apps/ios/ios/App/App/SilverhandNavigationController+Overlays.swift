@@ -1,0 +1,527 @@
+import SilverhandNative
+import UIKit
+
+extension SilverhandNavigationController: UIGestureRecognizerDelegate {
+  // MARK: - Content Hosting & Overlay Z-Order
+
+  func ownerSlot(forOverlayView overlay: UIView, key: String) -> PageSlotController? {
+    if let pageId = PageSlotKey.pageId(from: key), let found = existingSlot(forPageId: pageId) {
+      return found
+    }
+    for tabIndex in 0..<bootstrapSlots.count where bootstrapSlots[tabIndex].view === overlay.superview {
+      return bootstrapSlots[tabIndex]
+    }
+    return topSlot(in: selectedTabIndex)
+  }
+
+  func dismissWebKeyboard() {
+    content?.view.endEditing(true)
+    content?.webView?.evaluateJavaScript(
+      "if (document.activeElement instanceof HTMLElement) { document.activeElement.blur(); }",
+      completionHandler: nil
+    )
+  }
+
+  func attachContent(to slot: PageSlotController) {
+    if let content {
+      if content.parent !== slot {
+        // Resign any outgoing Web input before moving WKWebView across slots;
+        // otherwise re-inserting it into the window flashes the keyboard back up.
+        dismissWebKeyboard()
+        content.willMove(toParent: nil)
+        content.view.removeFromSuperview()
+        content.removeFromParent()
+        slot.addChild(content)
+        content.view.frame = slot.view.bounds
+        content.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        slot.view.insertSubview(content.view, at: 0)
+        content.didMove(toParent: slot)
+      }
+    } else if let standaloneContentView, standaloneContentView.superview !== slot.view {
+      standaloneContentView.removeFromSuperview()
+      standaloneContentView.frame = slot.view.bounds
+      standaloneContentView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      slot.view.insertSubview(standaloneContentView, at: 0)
+    }
+    contentHostSlot = slot
+    // Unscoped docked sidebars (`key = "chat-list"`) persist across wide-layout
+    // page switches so one ChatListView stays alive with its scroll offset and cells.
+    // Reparent them beside `WKWebView` into the newly active slot in the same frame.
+    for (key, list) in chatLists
+    where PageSlotKey.pageId(from: key) == nil && list.isDocked {
+      if list.superview !== slot.view {
+        let anchorView =
+          slot.webSnapshotView ?? (contentHostSlot === slot ? activeContentView : nil)
+        list.install(in: slot.view, aboveView: anchorView)
+      }
+    }
+    syncSplitDivider(in: slot)
+    restackOverlays(in: slot)
+  }
+
+  @discardableResult
+  func mountSlotSurface(_ surface: any NativeSlotSurface, forKey key: String) -> PageSlotController? {
+    guard let targetSlot = slotForOverlayKey(key) else {
+      return nil
+    }
+    let bounds = slotContainerBounds(for: selectedTabIndex)
+    if targetSlot.view.bounds.width <= 0 && bounds.width > 0 && bounds.height > 0 {
+      targetSlot.view.frame = bounds
+    }
+    let anchorView =
+      targetSlot.webSnapshotView ?? (contentHostSlot === targetSlot ? activeContentView : nil)
+    surface.install(in: targetSlot.view, aboveView: anchorView)
+    return targetSlot
+  }
+
+  func restackOverlays(in slot: PageSlotController) {
+    let hostedView = activeContentView
+    if contentHostSlot === slot && hostedView.superview === slot.view {
+      slot.view.sendSubviewToBack(hostedView)
+    }
+    if let snapshot = slot.webSnapshotView, snapshot.superview === slot.view {
+      if hostedView.superview === slot.view {
+        slot.view.insertSubview(snapshot, aboveSubview: hostedView)
+      } else {
+        slot.view.sendSubviewToBack(snapshot)
+      }
+    }
+
+    let mountedSurfaces = allOverlaySurfaces.filter { $0.superview === slot.view }
+    let bringSurfaces = { (band: SlotOverlayBand) in
+      for surface in mountedSurfaces where surface.overlayBand == band {
+        surface.bringOverlayToFront(in: slot.view)
+      }
+    }
+
+    bringSurfaces(.baseSurface)
+    bringSurfaces(.hiddenStream)
+    bringSurfaces(.visibleStream)
+
+    if chatListSplitDivider.superview === slot.view {
+      slot.view.bringSubviewToFront(chatListSplitDivider)
+    }
+    let accessory = slot.activePageBar(fallback: pageBar).accessory
+    if accessory.superview === slot.view {
+      slot.view.bringSubviewToFront(accessory)
+    }
+
+    bringSurfaces(.composer)
+
+    if cutoutCoordinator.shadowView.superview === slot.view {
+      slot.view.bringSubviewToFront(cutoutCoordinator.shadowView)
+    }
+    if selectionBar.superview === slot.view {
+      slot.view.bringSubviewToFront(selectionBar)
+    }
+  }
+
+  // MARK: - Overlay Cutouts
+
+  func setOverlayCutouts(_ next: [OverlayCutout]) {
+    guard cutoutCoordinator.setCutouts(next) else {
+      return
+    }
+    applyOverlayCutouts()
+  }
+
+  func applyOverlayCutouts() {
+    let coordinateView: UIView = content?.webView ?? content?.view ?? contentHostSlot?.view ?? view
+    cutoutCoordinator.apply(
+      blocked: model.blocked,
+      coordinateView: coordinateView,
+      surfaces: allOverlaySurfaces,
+      divider: chatListSplitDivider,
+      hostSlot: contentHostSlot ?? topSlot(in: selectedTabIndex),
+      onShadowMounted: { [weak self] slot in
+        self?.restackOverlays(in: slot)
+      }
+    )
+  }
+
+  // MARK: - Split Divider
+
+  func syncSplitDivider(in slot: PageSlotController) {
+    splitDividerCoordinator.sync(
+      in: slot,
+      chatLists: chatLists,
+      publishReserved: publishNativeSidebarReserved
+    )
+  }
+
+  func syncSplitDividerVisibility() {
+    splitDividerCoordinator.syncVisibility(
+      chatLists: chatLists,
+      publishReserved: publishNativeSidebarReserved
+    )
+  }
+
+  func publishNativeSidebarReserved(width: CGFloat, gap: CGFloat) {
+    let reservedPx = Int(round(width + gap))
+    let widthPx = Int(round(width))
+    content?.webView?.evaluateJavaScript(
+      "window.__silverhandSetNativeSidebarReserved?.(\(reservedPx), \(widthPx));",
+      completionHandler: nil
+    )
+  }
+
+  func beginSplitDividerDrag() {
+    splitDividerCoordinator.beginDrag(
+      chatLists: chatLists,
+      messageStreams: messageStreams,
+      composers: composers
+    )
+  }
+
+  func updateSplitDividerDrag(translationX: CGFloat) {
+    splitDividerCoordinator.updateDrag(
+      translationX: translationX,
+      publishReserved: publishNativeSidebarReserved
+    )
+  }
+
+  func endSplitDividerDrag(cancelled: Bool) {
+    splitDividerCoordinator.endDrag(
+      cancelled: cancelled,
+      publishReserved: publishNativeSidebarReserved,
+      onResize: { [weak self] key, width in
+        self?.onChatListEvent?([
+          "kind": "resize",
+          "key": key,
+          "width": width,
+        ])
+      }
+    )
+  }
+
+  // MARK: - Composer Gestures
+
+  var editingComposer: ComposerView? {
+    composers.values.first { $0.isEditing }
+  }
+
+  @objc func pageTapped() {
+    editingComposer?.endEditing()
+  }
+
+  func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+    guard recognizer === pageTap else {
+      return true
+    }
+    guard let composer = editingComposer else {
+      return false
+    }
+    let referenceView = composer.superview ?? view!
+    return composer.endsEditing(at: recognizer.location(in: referenceView))
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+  ) -> Bool {
+    true
+  }
+
+  @objc func pageTouched(_ touch: UILongPressGestureRecognizer) {
+    switch touch.state {
+    case .began:
+      if let composer = editingComposer {
+        let referenceView = composer.superview ?? view!
+        composer.holdFocus(true, at: touch.location(in: referenceView))
+      }
+    case .ended, .cancelled, .failed:
+      for composer in composers.values {
+        composer.holdFocus(false, at: .zero)
+      }
+    default:
+      break
+    }
+  }
+
+  // MARK: - Notices
+
+  func showBanner(_ notice: BannerNotice) {
+    banner.show(notice, in: view, area: pageArea)
+  }
+
+  func showToast(_ notice: ToastNotice) {
+    toast.show(notice, in: view, area: pageArea, top: barsBottom)
+  }
+
+  // MARK: - Composer
+
+  func showComposer(_ state: ComposerState) {
+    if pageTap.view == nil, let web = content?.webView {
+      web.addGestureRecognizer(pageTap)
+      web.addGestureRecognizer(pageTouch)
+    }
+    let ownerPageId = PageSlotKey.pageId(from: state.key)
+    if state.frame == nil {
+      for (key, other) in composers where key != state.key {
+        if other.state?.frame == nil && PageSlotKey.pageId(from: key) == ownerPageId {
+          other.remove()
+          composers[key] = nil
+        }
+      }
+    }
+
+    let composer = composers[state.key] ?? makeComposer()
+    composers[state.key] = composer
+    if let targetSlot = slotForOverlayKey(state.key) {
+      let bounds = slotContainerBounds(for: selectedTabIndex)
+      if targetSlot.view.bounds.width <= 0 && bounds.width > 0 && bounds.height > 0 {
+        targetSlot.view.frame = bounds
+      }
+      composer.install(in: targetSlot.view, area: targetSlot.view.safeAreaLayoutGuide)
+      composer.topLimit = topClearance(for: targetSlot)
+      let selectionStepsAside =
+        selectionBar.state != nil
+        && PageSlotKey.pageId(from: selectionBar.state?.key ?? "") == ownerPageId
+      composer.setSteppedAside(selectionStepsAside)
+      composer.setBlocked(model.blocked)
+      composer.apply(state)
+      restackOverlays(in: targetSlot)
+    } else {
+      composer.install(in: view, area: pageArea)
+      composer.setBlocked(model.blocked)
+      composer.setSteppedAside(selectionBar.state != nil)
+      composer.apply(state)
+    }
+    if cutoutCoordinator.hasCutouts {
+      applyOverlayCutouts()
+    }
+  }
+
+  private func makeComposer() -> ComposerView {
+    let composer = ComposerView()
+    composer.onEvent = { [weak self] event in
+      if event["kind"] as? String == "metrics",
+        let key = event["key"] as? String,
+        let reserve = event["reserve"] as? CGFloat
+      {
+        self?.messageStreams[key]?.updateBottomClearance(reserve, animated: false)
+      }
+      self?.onComposerEvent?(event)
+    }
+    composer.presenter = self
+    composer.topLimit = barsBottom
+    return composer
+  }
+
+  func removeComposer(key: String?) {
+    for (candidate, composer) in composers where key == nil || candidate == key {
+      composer.remove()
+      composers[candidate] = nil
+    }
+    pruneUnusedSlots()
+  }
+
+  func setComposerText(key: String, text: String, caret: Int, focus: Bool) {
+    composers[key]?.setText(key: key, text: text, caret: caret, focus: focus)
+  }
+
+  // MARK: - Message Stream
+
+  @discardableResult
+  func applyMessageStreamLayout(_ state: MessageStreamLayoutState) -> Int {
+    let stream = messageStreams[state.key] ?? makeMessageStream(key: state.key)
+    messageStreams[state.key] = stream
+
+    if let targetSlot = mountSlotSurface(stream, forKey: state.key) {
+      restackOverlays(in: targetSlot)
+      if stream.bounds.width <= 0 {
+        targetSlot.view.layoutIfNeeded()
+      }
+      if state.visible {
+        stream.setTopClearance(topClearance(for: targetSlot))
+      }
+    }
+
+    stream.setBlocked(model.blocked)
+    stream.applyLayout(state)
+
+    if state.visible {
+      composers[state.key]?.publishMetrics()
+      if state.frame == nil {
+        observeContentScroll()
+      }
+    }
+    if cutoutCoordinator.hasCutouts {
+      applyOverlayCutouts()
+    }
+    return stream.store.revision
+  }
+
+  func applyMessageStreamContent(_ patch: MessageStreamSync) -> Bool {
+    let stream: MessageStreamView
+    if let existing = messageStreams[patch.key] {
+      stream = existing
+    } else {
+      let created = makeMessageStream(key: patch.key)
+      messageStreams[patch.key] = created
+      stream = created
+    }
+    return stream.applyContent(patch)
+  }
+
+  private func makeMessageStream(key: String) -> MessageStreamView {
+    let stream = MessageStreamView(key: key)
+    stream.onEvent = { [weak self] event in
+      self?.onMessageStreamEvent?(event)
+    }
+    stream.onCommitRows = { [weak self] in
+      self?.observeContentScroll()
+    }
+    stream.onTapBackground = { [weak self] pointInWindow in
+      guard let self, let composer = self.editingComposer else {
+        return
+      }
+      let referenceView = composer.superview ?? self.view!
+      let point = referenceView.convert(pointInWindow, from: nil)
+      if composer.endsEditing(at: point) {
+        composer.endEditing()
+      }
+    }
+    stream.presenter = self
+    return stream
+  }
+
+  func removeMessageStream(key: String?) {
+    for (candidate, stream) in messageStreams where key == nil || candidate == key {
+      stream.remove()
+      messageStreams[candidate] = nil
+    }
+    pruneUnusedSlots()
+  }
+
+  // MARK: - Chat List
+
+  func applyChatList(_ state: ChatListState) {
+    let list = chatLists[state.key] ?? makeChatList(key: state.key)
+    chatLists[state.key] = list
+
+    let targetSlot = mountSlotSurface(list, forKey: state.key)
+    if let targetSlot {
+      list.setTopClearance(topClearance(for: targetSlot))
+      list.setBottomClearance(bottomClearance(for: targetSlot))
+    }
+
+    list.setBlocked(model.blocked)
+    list.apply(state)
+    if let targetSlot {
+      syncSplitDivider(in: targetSlot)
+      restackOverlays(in: targetSlot)
+    } else {
+      syncSplitDividerVisibility()
+    }
+    if state.dock == nil {
+      observeContentScroll()
+    } else if let dock = state.dock, dock.visible, abs(list.liveDockWidth - CGFloat(dock.width)) > 0.5,
+      !splitDividerCoordinator.isDragging
+    {
+      publishNativeSidebarReserved(width: list.liveDockWidth, gap: CGFloat(dock.gap))
+    }
+    if cutoutCoordinator.hasCutouts {
+      applyOverlayCutouts()
+    }
+  }
+
+  private func makeChatList(key: String) -> ChatListView {
+    let list = ChatListView(key: key)
+    list.onEvent = { [weak self] event in
+      self?.onChatListEvent?(event)
+    }
+    list.onOpenSeed = { [weak self] seed in
+      self?.pendingPushBarSeed = seed
+    }
+    return list
+  }
+
+  /// Test hook: registers a source-row seed ahead of the next push command.
+  func seedNextPushBar(_ seed: ChatListOpenSeed) {
+    pendingPushBarSeed = seed
+  }
+
+  func removeChatList(key: String?) {
+    for (candidate, list) in chatLists where key == nil || candidate == key {
+      splitDividerCoordinator.cancelIfDragging(
+        list: list,
+        publishReserved: publishNativeSidebarReserved
+      )
+      list.remove()
+      chatLists[candidate] = nil
+    }
+    if !chatLists.values.contains(where: { $0.isDocked }) {
+      splitDividerCoordinator.remove()
+    }
+    pruneUnusedSlots()
+  }
+
+  // MARK: - Me Page
+
+  func applyMePage(_ state: MePageState) {
+    let page = mePages[state.key] ?? makeMePage(key: state.key)
+    mePages[state.key] = page
+
+    if let targetSlot = mountSlotSurface(page, forKey: state.key) {
+      page.setTopClearance(topClearance(for: targetSlot))
+      page.setBottomClearance(bottomClearance(for: targetSlot))
+      restackOverlays(in: targetSlot)
+    }
+
+    page.setBlocked(model.blocked)
+    page.apply(state)
+    observeContentScroll()
+    if cutoutCoordinator.hasCutouts {
+      applyOverlayCutouts()
+    }
+  }
+
+  private func makeMePage(key: String) -> MePageView {
+    let page = MePageView(key: key)
+    page.onEvent = { [weak self] event in
+      self?.onMePageEvent?(event)
+    }
+    return page
+  }
+
+  func removeMePage(key: String?) {
+    for (candidate, page) in mePages where key == nil || candidate == key {
+      page.remove()
+      mePages[candidate] = nil
+    }
+    pruneUnusedSlots()
+  }
+
+  // MARK: - Selection Bar
+
+  func showSelectionBar(_ state: SelectionBarState) {
+    let ownerPageId = PageSlotKey.pageId(from: state.key)
+    if let targetSlot = slotForOverlayKey(state.key) {
+      selectionBar.install(in: targetSlot.view, area: targetSlot.view.safeAreaLayoutGuide)
+      selectionBar.isHidden = model.blocked
+      selectionBar.apply(state)
+      restackOverlays(in: targetSlot)
+    } else {
+      selectionBar.install(in: view, area: pageArea)
+      selectionBar.isHidden = model.blocked
+      selectionBar.apply(state)
+    }
+    for (key, composer) in composers {
+      let samePage = ownerPageId == nil || PageSlotKey.pageId(from: key) == ownerPageId
+      if samePage {
+        composer.setSteppedAside(true)
+      }
+    }
+  }
+
+  func removeSelectionBar(key: String?) {
+    guard selectionBar.state != nil, key == nil || selectionBar.state?.key == key else {
+      return
+    }
+    selectionBar.remove()
+    for composer in composers.values {
+      composer.setSteppedAside(false)
+    }
+  }
+}

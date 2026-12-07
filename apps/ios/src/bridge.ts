@@ -66,7 +66,6 @@ export interface NativeBridge {
   overlayCutouts(input: { cutouts: OverlayCutout[] }): Promise<void>;
   /** The language the page resolved; native tabs and sheets follow it. */
   setLocale(input: { locale: "en" | "zh" }): Promise<void>;
-  /** Groups of page controls the iPhone Duo vertical bar draws. */
   /** The wide layout's native titlebar; a null state removes it. */
   titlebar(input: { state: TitlebarState | null }): Promise<void>;
   titlebarEndSearch(input: { clear: boolean }): Promise<void>;

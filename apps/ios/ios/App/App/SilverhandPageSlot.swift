@@ -13,27 +13,104 @@ enum PageSlotKey {
   }
 }
 
-/// A native view that draws its page in the web page's place (the message
-/// stream, the Chats list): it fills the slot and scrolls in `scrollView`.
+/// Z-order bands for native views mounted inside a `PageSlotController`.
+enum SlotOverlayBand: Int, Comparable {
+  case baseSurface = 0
+  case hiddenStream = 1
+  case visibleStream = 2
+  case splitChrome = 3
+  case pageAccessory = 4
+  case composer = 5
+  case cutoutShadow = 6
+  case floatingChrome = 7
+
+  static func < (lhs: Self, rhs: Self) -> Bool {
+    lhs.rawValue < rhs.rawValue
+  }
+}
+
+/// Any native overlay hosted inside a `PageSlotController` that participates in
+/// unified blocked-state, cutout masking, bar clearance, and z-order restacking.
 @MainActor
-protocol NativeSlotSurface: UIView {
+protocol NativeOverlaySurface: UIView {
+  var overlayKey: String { get }
+  var overlayBand: SlotOverlayBand { get }
+  func setBlocked(_ blocked: Bool)
+  func setCutoutsActive(_ active: Bool)
+  func applySlotClearance(top: CGFloat, bottom: CGFloat)
+  func bringOverlayToFront(in container: UIView)
+  func remove()
+}
+
+extension NativeOverlaySurface {
+  func bringOverlayToFront(in container: UIView) {
+    container.bringSubviewToFront(self)
+  }
+}
+
+/// A native view that draws its page in the web page's place (the message
+/// stream, the Chats list, the Me page): it fills the slot and scrolls in `scrollView`.
+@MainActor
+protocol NativeSlotSurface: NativeOverlaySurface {
   var fillsSlot: Bool { get }
   var scrollView: UIScrollView { get }
   /// Whether its scrolling drives the top bar. A Tab root's large title stays
   /// put while its list scrolls; only the tab bar follows.
   var drivesTopBar: Bool { get }
+  func install(in host: UIView, aboveView: UIView?)
 }
 
 extension MessageStreamView: NativeSlotSurface {
+  var overlayKey: String { key }
+  var overlayBand: SlotOverlayBand { streamVisible ? .visibleStream : .hiddenStream }
   var fillsSlot: Bool { layoutFrame == nil && streamVisible }
   var scrollView: UIScrollView { collectionView }
   var drivesTopBar: Bool { true }
+
+  func applySlotClearance(top: CGFloat, bottom _: CGFloat) {
+    if !isHidden {
+      setTopClearance(top)
+    }
+  }
 }
 
 extension ChatListView: NativeSlotSurface {
+  var overlayKey: String { key }
+  var overlayBand: SlotOverlayBand { .baseSurface }
   var fillsSlot: Bool { layoutDock == nil && listVisible }
   var scrollView: UIScrollView { collectionView }
   var drivesTopBar: Bool { false }
+
+  func applySlotClearance(top: CGFloat, bottom: CGFloat) {
+    setTopClearance(top)
+    setBottomClearance(bottom)
+  }
+}
+
+extension MePageView: NativeSlotSurface {
+  var overlayKey: String { key }
+  var overlayBand: SlotOverlayBand { .baseSurface }
+  var fillsSlot: Bool { true }
+  var scrollView: UIScrollView { contentScrollView }
+  var drivesTopBar: Bool { false }
+
+  func applySlotClearance(top: CGFloat, bottom: CGFloat) {
+    setTopClearance(top)
+    setBottomClearance(bottom)
+  }
+}
+
+extension ComposerView: NativeOverlaySurface {
+  var overlayKey: String { state?.key ?? "" }
+  var overlayBand: SlotOverlayBand { .composer }
+
+  func applySlotClearance(top: CGFloat, bottom _: CGFloat) {
+    topLimit = top
+  }
+
+  func bringOverlayToFront(in _: UIView) {
+    bringOverlayToFront()
+  }
 }
 
 /// One page slot inside native iOS's authoritative `UINavigationController` stack (Option C).
