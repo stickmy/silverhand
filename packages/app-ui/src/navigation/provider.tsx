@@ -17,7 +17,26 @@ import { Router, createPath, type Location, type To } from "react-router-dom";
 import { connectAddress } from "./address";
 import type { NavigationLaunch } from "./launch";
 import { NavigationStore, type NavigationBacking } from "./store";
+import { readLayoutClass } from "./layout";
 import type { MainTab } from "./history";
+
+/** Panes push onto the page stack only in compact layout, where each pane fills
+ *  the screen and Back pops it. In regular layout a side panel opens beside the
+ *  channel, so replacing in place preserves the active `pageId` / native slot
+ *  and avoids tearing down and recreating the channel's native overlays. */
+export function shouldReplaceNavigation(
+  options: { replace?: boolean; pane?: boolean } | undefined,
+  compact: boolean,
+): boolean {
+  return Boolean(options?.replace) && !(Boolean(options?.pane) && compact);
+}
+
+function isCompactViewport(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return readLayoutClass() === "compact";
+}
 
 export type Driver = {
   session: string;
@@ -123,7 +142,9 @@ export function NavigationProvider({
     () => ({
       session: store.session,
       go: (url, options) => {
-        run(() => store.go(url, { replace: options?.replace && !options.pane }));
+        run(() =>
+          store.go(url, { replace: shouldReplaceNavigation(options, isCompactViewport()) }),
+        );
       },
       back: () => run(store.back),
       selectTab: (tab) => {

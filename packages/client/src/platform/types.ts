@@ -1913,6 +1913,31 @@ export interface ChannelHeaderTitleMenuItem {
   icon?: string;
 }
 
+export interface ChannelHeaderMemberPickerCandidate {
+  id: string;
+  kind: "agent" | "human";
+  label: string;
+  handle: string;
+  avatar?: string;
+  initial: string;
+}
+
+export interface ChannelHeaderMemberPickerGroup {
+  label: string;
+  items: ChannelHeaderMemberPickerCandidate[];
+}
+
+export interface ChannelHeaderMemberPickerState {
+  title: string;
+  searchPlaceholder: string;
+  noMatchesLabel: string;
+  loading: boolean;
+  busy: boolean;
+  emptyHint: string;
+  error?: string;
+  groups: ChannelHeaderMemberPickerGroup[];
+}
+
 export interface ChannelHeaderState {
   key: string;
   visible: boolean;
@@ -1929,6 +1954,7 @@ export interface ChannelHeaderState {
   memberOverflowCount?: number;
   memberOverflowLabel?: string;
   addMemberLabel?: string;
+  addMemberPicker?: ChannelHeaderMemberPickerState;
   actions: ChannelHeaderAction[];
   tabs?: ChannelHeaderTab[];
   addTabs?: ChannelHeaderAddTabMenu;
@@ -1942,6 +1968,8 @@ export type ChannelHeaderEvent =
   | { kind: "member"; key: string; memberKind: "agent" | "human"; id: string }
   | { kind: "memberOverflow"; key: string }
   | { kind: "addMember"; key: string; x: number; y: number }
+  | { kind: "pickMember"; key: string; memberKind: "agent" | "human"; id: string }
+  | { kind: "dismissMemberPicker"; key: string }
   | { kind: "linkAction"; key: string; id: string }
   | { kind: "action"; key: string; id: string }
   | { kind: "tab"; key: string; id: string }

@@ -568,6 +568,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
 
   private func makeChannelHeader(key: String) -> ChannelHeaderView {
     let header = ChannelHeaderView(key: key)
+    header.presenter = self
     header.onEvent = { [weak self] event in
       self?.onChannelHeaderEvent?(event)
     }

@@ -13,10 +13,19 @@ import {
   SettingsIcon,
   ThreadIcon,
 } from "@/icons";
-import type { ChannelHeaderAction, ChannelHeaderState, ChannelHeaderTab } from "@silverhand/client";
+import type {
+  ChannelHeaderAction,
+  ChannelHeaderMemberPickerState,
+  ChannelHeaderState,
+  ChannelHeaderTab,
+} from "@silverhand/client";
 import { getPlatform } from "@/platform";
 import { channelInitial } from "@/features/conversations/components/channel-avatar";
-import { NativeChannelHeader, useNativeHeaderMembers } from "./channel-view/native-channel-header";
+import {
+  NativeAddMemberPickerSync,
+  NativeChannelHeader,
+  useNativeHeaderMembers,
+} from "./channel-view/native-channel-header";
 import { Composer } from "@/features/messages/components/composer";
 import { SelectionQuoteToolbar } from "@/features/messages/components/selection-quote-toolbar";
 import { ChannelJoinBar } from "@/features/messages/components/channel-join-bar";
@@ -798,10 +807,19 @@ function ActiveChannelView({
   });
   const nativeHeader = native.active;
   const wideNativeHeader = !compact && !nativeHeader && getPlatform().channelHeader !== undefined;
-  const [nativeAddMemberAnchor, setNativeAddMemberAnchor] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
+  const [nativeAddMemberOpen, setNativeAddMemberOpen] = useState(false);
+  const [nativeAddMemberState, setNativeAddMemberState] = useState<
+    ChannelHeaderMemberPickerState | undefined
+  >(undefined);
+  const nativeAddMemberPickRef = useRef<
+    ((kind: "agent" | "human", id: string) => Promise<void>) | null
+  >(null);
+
+  useEffect(() => {
+    setNativeAddMemberOpen(false);
+    setNativeAddMemberState(undefined);
+  }, [conversation.id, addMemberWorkspaceId, wideNativeHeader]);
+
   const nativeHeaderMembers = useNativeHeaderMembers({
     enabled: wideNativeHeader && rosterTarget !== null,
     channelId: conversation.id,
@@ -980,6 +998,11 @@ function ActiveChannelView({
                   addMemberLabel={
                     addMemberWorkspaceId !== null ? t("conversations.addMember") : undefined
                   }
+                  addMemberPicker={
+                    addMemberWorkspaceId !== null && nativeAddMemberOpen
+                      ? nativeAddMemberState
+                      : undefined
+                  }
                   actions={wideHeaderActions}
                   tabs={wideHeaderTabs}
                   addTabs={wideHeaderAddTabs}
@@ -1003,7 +1026,11 @@ function ActiveChannelView({
                     } else if (event.kind === "memberOverflow") {
                       nav.openChannelSettings(conversation.id);
                     } else if (event.kind === "addMember") {
-                      setNativeAddMemberAnchor({ x: event.x, y: event.y });
+                      setNativeAddMemberOpen((open) => !open);
+                    } else if (event.kind === "pickMember") {
+                      void nativeAddMemberPickRef.current?.(event.memberKind, event.id);
+                    } else if (event.kind === "dismissMemberPicker") {
+                      setNativeAddMemberOpen(false);
                     } else if (event.kind === "linkAction" && event.id === "jump-source") {
                       if (anchorMessageId) {
                         onJumpToOriginal?.(anchorMessageId);
@@ -1035,17 +1062,12 @@ function ActiveChannelView({
                     }
                   }}
                 />
-                {addMemberWorkspaceId !== null && nativeAddMemberAnchor ? (
-                  <AddConversationMemberPopover
+                {addMemberWorkspaceId !== null && nativeAddMemberOpen ? (
+                  <NativeAddMemberPickerSync
                     workspaceId={addMemberWorkspaceId}
                     conversationId={conversation.id}
-                    open
-                    anchor={nativeAddMemberAnchor}
-                    onOpenChange={(open) => {
-                      if (!open) {
-                        setNativeAddMemberAnchor(null);
-                      }
-                    }}
+                    pickRef={nativeAddMemberPickRef}
+                    onState={setNativeAddMemberState}
                   />
                 ) : null}
               </>

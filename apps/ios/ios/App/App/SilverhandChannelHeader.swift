@@ -102,6 +102,7 @@ struct ChannelHeaderState: Decodable, Equatable {
   let memberOverflowCount: Int?
   let memberOverflowLabel: String?
   let addMemberLabel: String?
+  let addMemberPicker: ChannelHeaderMemberPickerState?
   let actions: [ChannelHeaderActionState]
   let tabs: [ChannelHeaderTabState]?
   let addTabs: ChannelHeaderAddTabMenuState?
@@ -198,6 +199,8 @@ final class LiquidGlassCapsuleView: UIView {
 final class ChannelHeaderView: UIView {
   let key: String
   var onEvent: (([String: Any]) -> Void)?
+  weak var presenter: UIViewController?
+  private weak var memberPickerController: ChannelHeaderMemberPickerController?
 
   static let headerOnlyHeight: CGFloat = 56
   static let headerWithTabsHeight: CGFloat = 100
@@ -679,6 +682,7 @@ final class ChannelHeaderView: UIView {
   }
 
   func remove() {
+    dismissMemberPicker(animated: false)
     clearHostConstraints()
     removeFromSuperview()
     state = nil
@@ -891,6 +895,64 @@ final class ChannelHeaderView: UIView {
 
     updateVisibility()
     updateResponsiveChrome()
+    syncMemberPicker(next.addMemberPicker)
+  }
+
+  var isMemberPickerPresented: Bool {
+    memberPickerController?.presentingViewController != nil
+  }
+
+  private func syncMemberPicker(_ picker: ChannelHeaderMemberPickerState?) {
+    guard let picker, !isHidden, !blocked else {
+      dismissMemberPicker(animated: true)
+      return
+    }
+    if let existing = memberPickerController, existing.presentingViewController != nil {
+      if let host = presenter {
+        existing.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
+      }
+      existing.apply(picker)
+      return
+    }
+    guard let host = presenter, host.view.window != nil, host.presentedViewController == nil else {
+      return
+    }
+    let controller = ChannelHeaderMemberPickerController(headerKey: key, state: picker)
+    controller.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
+    controller.onPick = { [weak self] memberKind, id in
+      guard let self else { return }
+      self.onEvent?([
+        "kind": "pickMember",
+        "key": self.key,
+        "memberKind": memberKind,
+        "id": id,
+      ])
+    }
+    controller.onDismiss = { [weak self] in
+      guard let self else { return }
+      self.memberPickerController = nil
+      self.onEvent?([
+        "kind": "dismissMemberPicker",
+        "key": self.key,
+      ])
+    }
+    if let popover = controller.popoverPresentationController {
+      let anchor: UIView = (!memberCapsule.isHidden && !addMemberButton.isHidden)
+        ? addMemberButton
+        : titleCapsule
+      popover.sourceView = anchor
+      popover.sourceRect = anchor.bounds
+      popover.permittedArrowDirections = [.up, .down]
+      popover.delegate = controller
+    }
+    memberPickerController = controller
+    host.present(controller, animated: true)
+  }
+
+  private func dismissMemberPicker(animated: Bool) {
+    guard let existing = memberPickerController else { return }
+    memberPickerController = nil
+    existing.dismissProgrammatically(animated: animated)
   }
 
   private func updateEdgeWash() {
@@ -921,6 +983,9 @@ final class ChannelHeaderView: UIView {
   private func updateVisibility() {
     let shown = (state?.visible ?? false) && !blocked && (state?.frame.width ?? 0) > 0
     isHidden = !shown
+    if isHidden {
+      dismissMemberPicker(animated: false)
+    }
   }
 
   private func updateResponsiveChrome() {
@@ -1228,7 +1293,7 @@ private final class ChannelHeaderPillLabel: UILabel {
 }
 
 @MainActor
-private final class ChannelHeaderAvatarView: UIView {
+final class ChannelHeaderAvatarView: UIView {
   private let imageView = UIImageView()
   private let initialLabel = UILabel()
   private var loadedURL: String?

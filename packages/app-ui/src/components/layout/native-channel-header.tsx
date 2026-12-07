@@ -4,6 +4,7 @@ import type {
   ChannelHeaderAddTabMenu,
   ChannelHeaderEvent,
   ChannelHeaderMember,
+  ChannelHeaderMemberPickerState,
   ChannelHeaderPalette,
   ChannelHeaderState,
   ChannelHeaderTab,
@@ -72,6 +73,7 @@ export interface NativeChannelHeaderProps {
   memberOverflowCount?: number;
   memberOverflowLabel?: string;
   addMemberLabel?: string;
+  addMemberPicker?: ChannelHeaderMemberPickerState;
   actions: ChannelHeaderAction[];
   tabs?: ChannelHeaderTab[];
   addTabs?: ChannelHeaderAddTabMenu;
@@ -199,6 +201,7 @@ export function NativeChannelHeader(props: NativeChannelHeaderProps): JSX.Elemen
       ...(props.memberOverflowCount ? { memberOverflowCount: props.memberOverflowCount } : {}),
       ...(props.memberOverflowLabel ? { memberOverflowLabel: props.memberOverflowLabel } : {}),
       ...(props.addMemberLabel ? { addMemberLabel: props.addMemberLabel } : {}),
+      ...(props.addMemberPicker ? { addMemberPicker: props.addMemberPicker } : {}),
       actions: props.actions,
       ...(props.tabs && props.tabs.length > 0 ? { tabs: props.tabs } : {}),
       ...(props.addTabs && props.addTabs.items.length > 0 ? { addTabs: props.addTabs } : {}),
@@ -228,6 +231,7 @@ export function NativeChannelHeader(props: NativeChannelHeaderProps): JSX.Elemen
     props.memberOverflowCount,
     props.memberOverflowLabel,
     props.addMemberLabel,
+    props.addMemberPicker,
     props.actions,
     props.tabs,
     props.addTabs,

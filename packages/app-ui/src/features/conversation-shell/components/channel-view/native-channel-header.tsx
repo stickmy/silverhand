@@ -1,9 +1,10 @@
-import { useMemo } from "react";
-import type { ChannelHeaderMember } from "@silverhand/client";
+import { useEffect, useMemo, type MutableRefObject } from "react";
+import type { ChannelHeaderMember, ChannelHeaderMemberPickerState } from "@silverhand/client";
 import type { AgentDto, ConversationAgentRuntimeDto } from "@silverhand/shared";
 import { useAgents } from "@/features/agents/hooks/hooks";
 import { projectMemberRuntimeStatus } from "@/features/agents/model/member-runtime-status";
 import { projectPresence } from "@/features/agents/model/presence-projection";
+import { useAddConversationMemberPicker } from "@/features/conversations/add-conversation-member-popover";
 import { channelInitial } from "@/features/conversations/components/channel-avatar";
 import { useConversationMembers } from "@/features/conversations/use-conversation-members";
 import {
@@ -14,6 +15,8 @@ import {
 } from "@/features/session/hooks";
 import { useUsersById } from "@/features/users/hooks";
 import { presenceDotStatus, usePresenceById } from "@/features/users/presence";
+import { candidateDisplayName, candidateHandle } from "@/features/workspaces/member-search";
+import { t, useLocale } from "@/lib/i18n";
 
 export {
   NativeChannelHeader,
@@ -122,4 +125,69 @@ export function useNativeHeaderMembers(input: {
     usersById,
     presenceById,
   ]);
+}
+
+/**
+ * Mounted only while the native wide ChannelHeader `+` add-member popover is
+ * open so member-candidate queries stay cold while closed.
+ */
+export function NativeAddMemberPickerSync({
+  workspaceId,
+  conversationId,
+  pickRef,
+  onState,
+}: {
+  workspaceId: string;
+  conversationId: string;
+  pickRef: MutableRefObject<((kind: "agent" | "human", id: string) => Promise<void>) | null>;
+  onState: (next: ChannelHeaderMemberPickerState | undefined) => void;
+}): null {
+  const locale = useLocale();
+  const { groups, isLoading, isPending, emptyHint, error, pickById } =
+    useAddConversationMemberPicker(workspaceId, conversationId);
+
+  pickRef.current = pickById;
+
+  const pickerState = useMemo<ChannelHeaderMemberPickerState>(() => {
+    void locale;
+    return {
+      title: t("conversations.addMember"),
+      searchPlaceholder: t("workspaces.searchByNameOr"),
+      noMatchesLabel: t("workspaces.noMatches"),
+      loading: isLoading,
+      busy: isPending,
+      emptyHint,
+      ...(error ? { error } : {}),
+      groups: groups.map((group) => ({
+        label: group.label,
+        items: group.items.map((candidate) => {
+          const label = candidateDisplayName(candidate);
+          const handle = candidateHandle(candidate);
+          const avatar =
+            candidate.kind === "agent" ? candidate.agent.avatar_url : candidate.user.avatar_url;
+          return {
+            id: candidate.kind === "agent" ? candidate.agent.id : candidate.user.id,
+            kind: candidate.kind,
+            label,
+            handle,
+            ...(avatar ? { avatar } : {}),
+            initial: channelInitial(label),
+          };
+        }),
+      })),
+    };
+  }, [locale, groups, isLoading, isPending, emptyHint, error]);
+
+  useEffect(() => {
+    onState(pickerState);
+  }, [onState, pickerState]);
+
+  useEffect(() => {
+    return () => {
+      pickRef.current = null;
+      onState(undefined);
+    };
+  }, [onState, pickRef]);
+
+  return null;
 }

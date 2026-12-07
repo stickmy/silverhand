@@ -1591,4 +1591,59 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertNil(nav.channelHeaders[headerKey])
     XCTAssertNil(nav.navRail)
   }
+
+  func testNativeAddMemberPickerFilteringAndDecode() throws {
+    let groups = [
+      ChannelHeaderMemberPickerGroupState(
+        label: "Agents",
+        items: [
+          ChannelHeaderMemberPickerCandidateState(
+            id: "a1",
+            kind: "agent",
+            label: "Cindy",
+            handle: "cindy",
+            avatar: nil,
+            initial: "C"
+          ),
+          ChannelHeaderMemberPickerCandidateState(
+            id: "a2",
+            kind: "agent",
+            label: "Alice",
+            handle: "alice_bot",
+            avatar: nil,
+            initial: "A"
+          ),
+        ]
+      ),
+      ChannelHeaderMemberPickerGroupState(
+        label: "Humans",
+        items: [
+          ChannelHeaderMemberPickerCandidateState(
+            id: "u1",
+            kind: "human",
+            label: "Shiki",
+            handle: "shiki",
+            avatar: nil,
+            initial: "S"
+          )
+        ]
+      ),
+    ]
+
+    XCTAssertEqual(ChannelHeaderMemberPickerController.filterGroups(groups, query: "").count, 2)
+    XCTAssertEqual(ChannelHeaderMemberPickerController.filterGroups(groups, query: "  @  ").count, 2)
+
+    let byHandle = ChannelHeaderMemberPickerController.filterGroups(groups, query: "@ALICE")
+    XCTAssertEqual(byHandle.count, 1)
+    XCTAssertEqual(byHandle[0].label, "Agents")
+    XCTAssertEqual(byHandle[0].items.map(\.id), ["a2"])
+
+    let byHuman = ChannelHeaderMemberPickerController.filterGroups(groups, query: "shiki")
+    XCTAssertEqual(byHuman.count, 1)
+    XCTAssertEqual(byHuman[0].label, "Humans")
+    XCTAssertEqual(byHuman[0].items.map(\.id), ["u1"])
+
+    let empty = ChannelHeaderMemberPickerController.filterGroups(groups, query: "nonexistent")
+    XCTAssertTrue(empty.isEmpty)
+  }
 }

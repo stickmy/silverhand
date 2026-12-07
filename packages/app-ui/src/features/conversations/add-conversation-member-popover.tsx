@@ -24,10 +24,6 @@ interface AddConversationMemberPopoverOptions extends AddConversationMemberPopov
   align?: "start" | "center" | "end";
   modal?: boolean;
   widthClass?: string;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  /** Viewport coordinates used when opened from a native header button. */
-  anchor?: { x: number; y: number } | null;
 }
 
 /**
@@ -82,46 +78,25 @@ export function AddConversationMemberPopover({
   align = "end",
   modal = false,
   widthClass = "w-[260px]",
-  open: controlledOpen,
-  onOpenChange: controlledOnOpenChange,
-  anchor,
 }: AddConversationMemberPopoverOptions): JSX.Element {
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
-  const open = controlledOpen ?? uncontrolledOpen;
-  const onOpenChange = controlledOnOpenChange ?? setUncontrolledOpen;
+  const [open, setOpen] = useState(false);
   useStreamCover(open);
 
   return (
-    <Popover.Root open={open} onOpenChange={onOpenChange} modal={modal}>
-      {anchor ? (
-        <Popover.Anchor asChild>
-          <span
-            aria-hidden
-            style={{
-              position: "fixed",
-              left: anchor.x,
-              top: anchor.y,
-              width: 1,
-              height: 1,
-              pointerEvents: "none",
-            }}
-          />
-        </Popover.Anchor>
-      ) : (
-        <Popover.Trigger asChild>
-          {trigger ?? (
-            <button
-              type="button"
-              aria-label={t("conversations.addMemberToThis")}
-              title={t("conversations.addMember")}
-              data-member-chip="add"
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-(--control-radius) border-0 bg-transparent p-0 text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
-            >
-              <PlusIcon className="size-3.5" />
-            </button>
-          )}
-        </Popover.Trigger>
-      )}
+    <Popover.Root open={open} onOpenChange={setOpen} modal={modal}>
+      <Popover.Trigger asChild>
+        {trigger ?? (
+          <button
+            type="button"
+            aria-label={t("conversations.addMemberToThis")}
+            title={t("conversations.addMember")}
+            data-member-chip="add"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-(--control-radius) border-0 bg-transparent p-0 text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+          >
+            <PlusIcon className="size-3.5" />
+          </button>
+        )}
+      </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
           align={align}
@@ -137,19 +112,12 @@ export function AddConversationMemberPopover({
   );
 }
 
-// Body splits out so React Query hooks only mount once Radix opens
-// the popover (Content is not rendered while closed).
-export function ConversationMemberSearch({
-  workspaceId,
-  conversationId,
-  mode = "inline",
-  autoFocus = true,
-  onQueryChange,
-}: AddConversationMemberPopoverProps & {
-  mode?: "inline" | "floating";
-  autoFocus?: boolean;
-  onQueryChange?: (query: string) => void;
-}): JSX.Element {
+/**
+ * Shared candidate pool + add-member mutation state used by both Web
+ * `ConversationMemberSearch` and the native iOS wide ChannelHeader picker so
+ * eligibility and error mapping remain a single source of truth.
+ */
+export function useAddConversationMemberPicker(workspaceId: string, conversationId: string) {
   const memberLists = useWorkspaceMemberLists(workspaceId);
   // The floor (membership of this conversation) is the caller's gate; what is
   // left here is the TARGET grading: `admin` opens the people roster and other
@@ -211,13 +179,13 @@ export function ConversationMemberSearch({
     [locale, pickableAgents, pickableHumans, inConversation],
   );
 
-  const onPick = async (c: MemberCandidate): Promise<void> => {
+  const pickById = async (kind: "agent" | "human", id: string): Promise<void> => {
     setError(null);
     try {
-      if (c.kind === "agent") {
-        await addMember.mutateAsync({ kind: "agent", agent_id: c.agent.id });
+      if (kind === "agent") {
+        await addMember.mutateAsync({ kind: "agent", agent_id: id });
       } else {
-        await addMember.mutateAsync({ kind: "human", user_id: c.user.id });
+        await addMember.mutateAsync({ kind: "human", user_id: id });
       }
       // Filter immediately picks up the new member via the
       // `useConversationMembers` invalidation; no manual close.
@@ -226,11 +194,48 @@ export function ConversationMemberSearch({
     }
   };
 
+  const onPick = async (c: MemberCandidate): Promise<void> => {
+    await pickById(c.kind, c.kind === "agent" ? c.agent.id : c.user.id);
+  };
+
   const isLoading =
     !memberLists.data ||
     (canAddOthers && !humans.data) ||
     !ownedAgents.data ||
     conversationMembers.status === "loading";
+
+  const emptyHint = canAddOthers
+    ? t("conversations.everyoneIsAlreadyIn")
+    : t("conversations.youHaveNoAgents");
+
+  return {
+    groups,
+    isLoading,
+    isPending: addMember.isPending,
+    emptyHint,
+    error,
+    onPick,
+    pickById,
+  };
+}
+
+// Body splits out so React Query hooks only mount once Radix opens
+// the popover (Content is not rendered while closed).
+export function ConversationMemberSearch({
+  workspaceId,
+  conversationId,
+  mode = "inline",
+  autoFocus = true,
+  onQueryChange,
+}: AddConversationMemberPopoverProps & {
+  mode?: "inline" | "floating";
+  autoFocus?: boolean;
+  onQueryChange?: (query: string) => void;
+}): JSX.Element {
+  const { groups, isLoading, isPending, emptyHint, error, onPick } = useAddConversationMemberPicker(
+    workspaceId,
+    conversationId,
+  );
 
   return (
     <MemberCandidatePicker
@@ -239,13 +244,11 @@ export function ConversationMemberSearch({
       placeholder={onQueryChange ? t("conversations.searchMembersOrAdd") : undefined}
       groups={groups}
       onPick={(c) => void onPick(c)}
-      rowsDisabled={addMember.isPending}
+      rowsDisabled={isPending}
       autoFocus={autoFocus}
       ariaLabel={t("conversations.addMember")}
       loading={isLoading}
-      emptyHint={
-        canAddOthers ? t("conversations.everyoneIsAlreadyIn") : t("conversations.youHaveNoAgents")
-      }
+      emptyHint={emptyHint}
       footer={
         error ? (
           <div role="alert" className="text-xs text-error">

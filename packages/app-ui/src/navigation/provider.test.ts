@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { shouldReplaceNavigation } from "./provider";
 import { NavigationStore } from "./store";
 const url = (s: NavigationStore) =>
   s.getSnapshot().location.pathname + s.getSnapshot().location.search;
@@ -101,4 +102,12 @@ it("keeps every page of every Tab's stack", () => {
   s.back();
   expect(s.getSnapshot().page).toBe(channel);
   expect(s.getSnapshot().keptPages).not.toContain(settings);
+});
+
+it("pushes panes in compact layout and replaces in place in regular layout", () => {
+  expect(shouldReplaceNavigation({ replace: true, pane: true }, true)).toBe(false);
+  expect(shouldReplaceNavigation({ replace: true, pane: true }, false)).toBe(true);
+  expect(shouldReplaceNavigation({ replace: true }, true)).toBe(true);
+  expect(shouldReplaceNavigation({ replace: false, pane: false }, false)).toBe(false);
+  expect(shouldReplaceNavigation(undefined, false)).toBe(false);
 });
