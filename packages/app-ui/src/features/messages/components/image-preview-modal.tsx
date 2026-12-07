@@ -1,4 +1,4 @@
-import { prepareExportImages } from "../model/prepare-export-images";
+import { captureExportPng } from "../model/prepare-export-images";
 import { useCompactLayout } from "@/navigation/layout";
 import "./image-preview.css";
 import { getPlatform } from "@/platform";
@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@/components/ui/modal";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { CloseIcon, ShareIcon } from "@/icons";
-import { toPng } from "html-to-image";
 import { toast } from "@/lib/toast";
 import type { AgentDto, MessageDto, TaskSummaryDto, UserDto } from "@silverhand/shared";
 import { loadAttachmentBlobUrl } from "@/features/attachments/attachment-blob-cache";
@@ -292,25 +291,10 @@ export function ImagePreviewModal({
         return;
       }
       const backgroundColor = screenshotCanvasBackground(node);
-      prepareExportImages(node, EXPORT_PIXEL_RATIO)
-        .then(() => {
-          if (cancelled) return null;
-          return toPng(node, {
-            pixelRatio: EXPORT_PIXEL_RATIO,
-            // `cacheBust: true` appends `?cb=<ts>` to every <img> src so the
-            // embed pass re-fetches a clean copy. That breaks blob: URLs
-            // (avatars come through `URL.createObjectURL`) — querystrings on
-            // blob URLs make the resource non-findable. shiki
-            // `cKM3NLjAQU-idOWD` saw "渲染失败：[object Event]" because an
-            // <img> ended up with `blob:...?cb=...` and fired `onerror`.
-            // Static React tree → cache-busting buys us nothing anyway.
-            cacheBust: false,
-            // Match the rendered screenshot root instead of hard-coding
-            // white. The root itself uses theme tokens (`bg-bg-floating`);
-            // this option only fills transparent canvas edges / gaps.
-            backgroundColor,
-          });
-        })
+      captureExportPng(node, {
+        pixelRatio: EXPORT_PIXEL_RATIO,
+        backgroundColor,
+      })
         .then(async (url) => {
           if (cancelled || !url) return;
           // Strip the `data:image/png;base64,` prefix and decode to raw

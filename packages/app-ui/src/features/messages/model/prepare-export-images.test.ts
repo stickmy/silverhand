@@ -1,5 +1,9 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { prepareExportImages } from "./prepare-export-images";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  computeObjectFitRects,
+  parseRadiusValue,
+  prepareExportImages,
+} from "./prepare-export-images";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -66,3 +70,81 @@ it.each([
     expect(drawImage).toHaveBeenCalledWith(image, 0, 0, expectedWidth, expectedHeight);
   },
 );
+
+describe("computeObjectFitRects", () => {
+  it("crops wide sources horizontally for cover", () => {
+    expect(computeObjectFitRects(400, 200, 10, 20, 100, 100, "cover")).toEqual({
+      sx: 100,
+      sy: 0,
+      sw: 200,
+      sh: 200,
+      dx: 10,
+      dy: 20,
+      dw: 100,
+      dh: 100,
+    });
+  });
+
+  it("crops tall sources vertically for cover", () => {
+    expect(computeObjectFitRects(200, 400, 10, 20, 100, 100, "cover")).toEqual({
+      sx: 0,
+      sy: 100,
+      sw: 200,
+      sh: 200,
+      dx: 10,
+      dy: 20,
+      dw: 100,
+      dh: 100,
+    });
+  });
+
+  it("letterboxes portrait sources horizontally for contain", () => {
+    expect(computeObjectFitRects(300, 400, 0, 0, 200, 200, "contain")).toEqual({
+      sx: 0,
+      sy: 0,
+      sw: 300,
+      sh: 400,
+      dx: 25,
+      dy: 0,
+      dw: 150,
+      dh: 200,
+    });
+  });
+
+  it("letterboxes landscape sources vertically for contain", () => {
+    expect(computeObjectFitRects(400, 200, 10, 20, 200, 200, "contain")).toEqual({
+      sx: 0,
+      sy: 0,
+      sw: 400,
+      sh: 200,
+      dx: 10,
+      dy: 70,
+      dw: 200,
+      dh: 100,
+    });
+  });
+
+  it("fills destination directly for fill", () => {
+    expect(computeObjectFitRects(300, 200, 5, 6, 120, 160, "fill")).toEqual({
+      sx: 0,
+      sy: 0,
+      sw: 300,
+      sh: 200,
+      dx: 5,
+      dy: 6,
+      dw: 120,
+      dh: 160,
+    });
+  });
+});
+
+describe("parseRadiusValue", () => {
+  it("resolves px, percentage, and WebKit math expressions", () => {
+    expect(parseRadiusValue("6px", 32, 32)).toBe(6);
+    expect(parseRadiusValue("50%", 32, 32)).toBe(16);
+    expect(parseRadiusValue("min(6px, 25%)", 32, 32)).toBe(6);
+    expect(parseRadiusValue("min(6px, 25%)", 20, 20)).toBe(5);
+    expect(parseRadiusValue("min(6px, 25%) min(6px, 25%)", 20, 20)).toBe(5);
+    expect(parseRadiusValue("clamp(2px, 25%, 6px)", 16, 16)).toBe(4);
+  });
+});
