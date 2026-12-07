@@ -193,8 +193,8 @@ final class LiquidGlassCapsuleView: UIView {
 }
 
 /// Native wide-layout floating Liquid Glass pane top chrome (56pt floating capsule
-/// row + optional 44pt native `UISegmentedControl` view tab row) shared by primary
-/// channels, threads, and wide side panels on iPad and unfolded iPhone Duo.
+/// row + optional 44pt unified glass view tab platter) shared by primary channels,
+/// threads, and wide side panels on iPad and unfolded iPhone Duo.
 @MainActor
 final class ChannelHeaderView: UIView {
   let key: String
@@ -260,19 +260,17 @@ final class ChannelHeaderView: UIView {
   private let tabStripContainer = UIView()
   private let tabScrollView = UIScrollView()
   private let tabRowStack = UIStackView()
-  private let tabSegmentedHost = UIView()
-  private let tabSegmentedControl = ChannelHeaderSegmentedControl(frame: .zero)
-  private let tabUnreadDotOverlay = UIView()
-  private let tabCloseCapsule = LiquidGlassCapsuleView(axis: .horizontal)
-  private let tabCloseButton = ChannelHeaderIconButton(size: 30, iconSize: 13)
+  private let tabsPlatterCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  private let tabStack = UIStackView()
   private let tabAddCapsule = LiquidGlassCapsuleView(axis: .horizontal)
   private let tabAddButton = ChannelHeaderIconButton(size: 30, iconSize: 14)
 
   private var actionButtonsById: [String: ChannelHeaderIconButton] = [:]
   private var orderedActionIds: [String] = []
-  private var currentTabs: [ChannelHeaderTabState] = []
-  private var tabUnreadDotViews: [Int: UIView] = [:]
-  private var activeInlineCloseTabId: String?
+  private var tabButtonsById: [String: ChannelHeaderTabButton] = [:]
+  private var orderedTabIds: [String] = []
+  private var selectedTabId: String?
+  private var lastTabColors: (primary: UIColor, secondary: UIColor, selectedFill: UIColor)?
   private var activeLinkActionId: String?
   private let haptic = UIImpactFeedbackGenerator(style: .light)
 
@@ -344,7 +342,6 @@ final class ChannelHeaderView: UIView {
     }
     CATransaction.commit()
     updateResponsiveChrome()
-    layoutTabUnreadDots()
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -365,7 +362,7 @@ final class ChannelHeaderView: UIView {
       }
     }
     if !tabStripContainer.isHidden {
-      let tabTargets: [UIView] = [tabSegmentedHost, tabCloseCapsule, tabAddCapsule]
+      let tabTargets: [UIView] = [tabsPlatterCapsule, tabAddCapsule]
       for target in tabTargets where !target.isHidden {
         let local = convert(point, to: target)
         if target.bounds.contains(local) {
@@ -630,7 +627,7 @@ final class ChannelHeaderView: UIView {
     headerRowStack.addArrangedSubview(leadingContainer)
     headerRowStack.addArrangedSubview(actionsCapsule)
 
-    // Row 2: Native Liquid Glass UISegmentedControl View Tabs (44pt = 2pt top + 36pt control + 6pt bottom)
+    // Row 2: Unified Liquid Glass View Tab Platter (44pt = 2pt top + 36pt platter + 6pt bottom)
     tabStripContainer.translatesAutoresizingMaskIntoConstraints = false
     tabStripContainer.heightAnchor.constraint(equalToConstant: Self.headerWithTabsHeight - Self.headerOnlyHeight).isActive = true
     tabStripContainer.isHidden = true
@@ -638,8 +635,6 @@ final class ChannelHeaderView: UIView {
     tabScrollView.translatesAutoresizingMaskIntoConstraints = false
     tabScrollView.showsHorizontalScrollIndicator = false
     tabScrollView.showsVerticalScrollIndicator = false
-    // Keep bounce disabled and touch delay off so UISegmentedControl gets uninterrupted
-    // iOS 26 Liquid Glass touch-down lensing and horizontal drag-scrubbing when tabs fit.
     tabScrollView.alwaysBounceHorizontal = false
     tabScrollView.delaysContentTouches = false
     tabScrollView.clipsToBounds = false
@@ -650,60 +645,28 @@ final class ChannelHeaderView: UIView {
     tabRowStack.spacing = 8
     tabRowStack.translatesAutoresizingMaskIntoConstraints = false
 
-    tabSegmentedHost.translatesAutoresizingMaskIntoConstraints = false
-    tabSegmentedHost.backgroundColor = .clear
-    tabSegmentedHost.clipsToBounds = false
+    tabsPlatterCapsule.heightAnchor.constraint(equalToConstant: 36).isActive = true
 
-    tabSegmentedControl.translatesAutoresizingMaskIntoConstraints = false
-    tabSegmentedControl.apportionsSegmentWidthsByContent = true
-    tabSegmentedControl.addAction(
-      UIAction { [weak self] _ in
-        self?.handleSegmentedTabChanged()
-      },
-      for: .valueChanged
-    )
-    tabSegmentedControl.onRemoveSegment = { [weak self] id in
-      guard let self else { return }
-      self.haptic.impactOccurred(intensity: 0.4)
-      self.onEvent?(["kind": "closeTab", "key": self.key, "id": id])
-    }
-
-    // Keep unread indicators in a sibling overlay outside UISegmentedControl's
-    // internal view tree so iOS 26 Liquid Glass subviews remain untouched.
-    tabUnreadDotOverlay.translatesAutoresizingMaskIntoConstraints = false
-    tabUnreadDotOverlay.isUserInteractionEnabled = false
-    tabUnreadDotOverlay.backgroundColor = .clear
-
-    tabSegmentedHost.addSubview(tabSegmentedControl)
-    tabSegmentedHost.addSubview(tabUnreadDotOverlay)
+    tabStack.axis = .horizontal
+    tabStack.alignment = .fill
+    tabStack.spacing = 2
+    tabStack.translatesAutoresizingMaskIntoConstraints = false
+    tabsPlatterCapsule.contentView.addSubview(tabStack)
 
     NSLayoutConstraint.activate([
-      tabSegmentedHost.heightAnchor.constraint(equalToConstant: 36),
-      tabSegmentedControl.topAnchor.constraint(equalTo: tabSegmentedHost.topAnchor),
-      tabSegmentedControl.bottomAnchor.constraint(equalTo: tabSegmentedHost.bottomAnchor),
-      tabSegmentedControl.leadingAnchor.constraint(equalTo: tabSegmentedHost.leadingAnchor),
-      tabSegmentedControl.trailingAnchor.constraint(equalTo: tabSegmentedHost.trailingAnchor),
-      tabUnreadDotOverlay.topAnchor.constraint(equalTo: tabSegmentedHost.topAnchor),
-      tabUnreadDotOverlay.bottomAnchor.constraint(equalTo: tabSegmentedHost.bottomAnchor),
-      tabUnreadDotOverlay.leadingAnchor.constraint(equalTo: tabSegmentedHost.leadingAnchor),
-      tabUnreadDotOverlay.trailingAnchor.constraint(equalTo: tabSegmentedHost.trailingAnchor),
-    ])
-
-    tabCloseCapsule.isHidden = true
-    tabCloseButton.addAction(
-      UIAction { [weak self] _ in
-        guard let self, let id = self.activeInlineCloseTabId else { return }
-        self.haptic.impactOccurred(intensity: 0.4)
-        self.onEvent?(["kind": "closeTab", "key": self.key, "id": id])
-      },
-      for: .touchUpInside
-    )
-    tabCloseCapsule.contentView.addSubview(tabCloseButton)
-    NSLayoutConstraint.activate([
-      tabCloseCapsule.widthAnchor.constraint(equalToConstant: 36),
-      tabCloseCapsule.heightAnchor.constraint(equalToConstant: 36),
-      tabCloseButton.centerXAnchor.constraint(equalTo: tabCloseCapsule.contentView.centerXAnchor),
-      tabCloseButton.centerYAnchor.constraint(equalTo: tabCloseCapsule.contentView.centerYAnchor),
+      tabStack.topAnchor.constraint(equalTo: tabsPlatterCapsule.contentView.topAnchor, constant: 3),
+      tabStack.bottomAnchor.constraint(
+        equalTo: tabsPlatterCapsule.contentView.bottomAnchor,
+        constant: -3
+      ),
+      tabStack.leadingAnchor.constraint(
+        equalTo: tabsPlatterCapsule.contentView.leadingAnchor,
+        constant: 3
+      ),
+      tabStack.trailingAnchor.constraint(
+        equalTo: tabsPlatterCapsule.contentView.trailingAnchor,
+        constant: -3
+      ),
     ])
 
     tabAddCapsule.isHidden = true
@@ -716,8 +679,7 @@ final class ChannelHeaderView: UIView {
       tabAddButton.centerYAnchor.constraint(equalTo: tabAddCapsule.contentView.centerYAnchor),
     ])
 
-    tabRowStack.addArrangedSubview(tabSegmentedHost)
-    tabRowStack.addArrangedSubview(tabCloseCapsule)
+    tabRowStack.addArrangedSubview(tabsPlatterCapsule)
     tabRowStack.addArrangedSubview(tabAddCapsule)
 
     tabScrollView.addSubview(tabRowStack)
@@ -773,8 +735,7 @@ final class ChannelHeaderView: UIView {
     clearHostConstraints()
     removeFromSuperview()
     state = nil
-    currentTabs = []
-    activeInlineCloseTabId = nil
+    selectedTabId = nil
   }
 
   private func cancelFrameAnimation() {
@@ -1349,54 +1310,41 @@ final class ChannelHeaderView: UIView {
     selectedFill: UIColor,
     unread: UIColor
   ) {
-    let previousIds = currentTabs.map(\.id)
-    let nextIds = tabs.map(\.id)
-    currentTabs = tabs
-    tabSegmentedControl.configureTabs(tabs, primary: primary, secondary: secondary)
-
-    // Rebuild segments only when tab identity order changes; updating titles and
-    // selection in place preserves UIKit's in-flight Liquid Glass lens glide.
-    if nextIds != previousIds {
-      tabSegmentedControl.removeAllSegments()
-      for (index, tab) in tabs.enumerated() {
-        tabSegmentedControl.insertSegment(withTitle: tab.label, at: index, animated: false)
-        applySegmentWidthCap(for: tab.label, at: index)
+    let ids = tabs.map(\.id)
+    let hadTabsBefore = !orderedTabIds.isEmpty
+    let tabOrderChanged = ids != orderedTabIds
+    if tabOrderChanged {
+      for subview in tabStack.arrangedSubviews {
+        tabStack.removeArrangedSubview(subview)
+        subview.removeFromSuperview()
       }
-    } else {
-      for (index, tab) in tabs.enumerated() {
-        if tabSegmentedControl.titleForSegment(at: index) != tab.label {
-          tabSegmentedControl.setTitle(tab.label, forSegmentAt: index)
-        }
-        applySegmentWidthCap(for: tab.label, at: index)
+      for tab in tabs {
+        let button = tabButtonsById[tab.id] ?? makeTabButton(id: tab.id)
+        tabButtonsById[tab.id] = button
+        tabStack.addArrangedSubview(button)
+      }
+      orderedTabIds = ids
+      let keep = Set(ids)
+      for (id, button) in tabButtonsById where !keep.contains(id) {
+        button.removeFromSuperview()
+        tabButtonsById[id] = nil
       }
     }
 
-    let targetIndex = tabs.firstIndex(where: { $0.selected }) ?? UISegmentedControl.noSegment
-    if tabSegmentedControl.selectedSegmentIndex != targetIndex {
-      tabSegmentedControl.selectedSegmentIndex = targetIndex
-    }
+    lastTabColors = (primary: primary, secondary: secondary, selectedFill: selectedFill)
+    let nextSelectedId = tabs.first(where: { $0.selected })?.id
+    let selectionChanged = nextSelectedId != selectedTabId
+    selectedTabId = nextSelectedId
 
-    syncTabUnreadDots(tabs: tabs, unread: unread)
-
-    if let selectedTab = tabs.first(where: { $0.selected }),
-      let inlineClose = selectedTab.inlineCloseLabel
-    {
-      activeInlineCloseTabId = selectedTab.id
-      tabCloseCapsule.isHidden = false
-      tabCloseButton.apply(
-        icon: "close",
-        label: inlineClose,
-        selected: false,
-        dot: false,
-        disabled: false,
-        tint: secondary,
-        selectedTint: primary,
+    for tab in tabs {
+      tabButtonsById[tab.id]?.apply(
+        tab: tab,
+        primary: primary,
+        secondary: secondary,
         selectedFill: selectedFill,
-        dotColor: unread
+        unread: unread,
+        animated: hadTabsBefore && !tabOrderChanged
       )
-    } else {
-      activeInlineCloseTabId = nil
-      tabCloseCapsule.isHidden = true
     }
 
     if let addTabs, !addTabs.items.isEmpty {
@@ -1429,78 +1377,44 @@ final class ChannelHeaderView: UIView {
       tabAddButton.menu = nil
     }
 
-    tabStripContainer.setNeedsLayout()
-    tabStripContainer.layoutIfNeeded()
-    layoutTabUnreadDots()
-    if targetIndex != UISegmentedControl.noSegment {
-      scrollTabSegmentVisible(at: targetIndex, animated: !previousIds.isEmpty && previousIds == nextIds)
+    if let nextSelectedId, let button = tabButtonsById[nextSelectedId] {
+      tabsPlatterCapsule.layoutIfNeeded()
+      let visibleFrame = button.convert(button.bounds, to: tabScrollView).insetBy(dx: -16, dy: 0)
+      tabScrollView.scrollRectToVisible(visibleFrame, animated: hadTabsBefore && !tabOrderChanged && selectionChanged)
     }
   }
 
-  private func applySegmentWidthCap(for label: String, at index: Int) {
-    let maxWidth: CGFloat = 156
-    let measured = ceil(
-      (label as NSString).size(withAttributes: [.font: ChannelHeaderSegmentedControl.selectedFont]).width
-    ) + 28
-    let desiredWidth: CGFloat = measured > maxWidth ? maxWidth : 0
-    if abs(tabSegmentedControl.widthForSegment(at: index) - desiredWidth) > 0.5 {
-      tabSegmentedControl.setWidth(desiredWidth, forSegmentAt: index)
-    }
-  }
-
-  private func handleSegmentedTabChanged() {
-    let index = tabSegmentedControl.selectedSegmentIndex
-    guard index >= 0, index < currentTabs.count else {
-      return
-    }
-    let tab = currentTabs[index]
-    scrollTabSegmentVisible(at: index, animated: true)
-    onEvent?(["kind": "tab", "key": key, "id": tab.id])
-  }
-
-  private func syncTabUnreadDots(tabs: [ChannelHeaderTabState], unread: UIColor) {
-    var activeIndices = Set<Int>()
-    for (index, tab) in tabs.enumerated() where tab.dot == true {
-      activeIndices.insert(index)
-      let dot = tabUnreadDotViews[index] ?? {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        view.layer.cornerRadius = 2.5
-        tabUnreadDotOverlay.addSubview(view)
-        tabUnreadDotViews[index] = view
-        return view
-      }()
-      dot.backgroundColor = unread
-      dot.isHidden = false
-    }
-    for (index, dot) in tabUnreadDotViews where !activeIndices.contains(index) {
-      dot.removeFromSuperview()
-      tabUnreadDotViews[index] = nil
-    }
-  }
-
-  private func layoutTabUnreadDots() {
-    guard !tabStripContainer.isHidden, !tabUnreadDotViews.isEmpty else {
-      return
-    }
-    for (index, dot) in tabUnreadDotViews {
-      let rect = tabSegmentedControl.segmentRect(at: index)
-      guard rect.width > 0, rect.height > 0 else {
-        dot.isHidden = true
-        continue
+  private func makeTabButton(id: String) -> ChannelHeaderTabButton {
+    let button = ChannelHeaderTabButton()
+    button.onSelect = { [weak self] in
+      guard let self else { return }
+      self.haptic.impactOccurred(intensity: 0.35)
+      if self.selectedTabId != id {
+        self.selectedTabId = id
+        if let colors = self.lastTabColors {
+          for (tabId, tabButton) in self.tabButtonsById {
+            tabButton.setSelectedVisual(
+              tabId == id,
+              primary: colors.primary,
+              secondary: colors.secondary,
+              selectedFill: colors.selectedFill,
+              animated: true
+            )
+          }
+        }
+        if let selectedButton = self.tabButtonsById[id] {
+          let visibleFrame = selectedButton.convert(selectedButton.bounds, to: self.tabScrollView).insetBy(dx: -16, dy: 0)
+          self.tabScrollView.scrollRectToVisible(visibleFrame, animated: true)
+        }
       }
-      dot.isHidden = false
-      dot.frame = CGRect(x: rect.maxX - 11, y: 7, width: 5, height: 5)
+      self.onEvent?(["kind": "tab", "key": self.key, "id": id])
     }
-  }
-
-  private func scrollTabSegmentVisible(at index: Int, animated: Bool) {
-    let rect = tabSegmentedControl.segmentRect(at: index)
-    guard rect.width > 0, rect.height > 0 else {
-      return
+    button.onClose = { [weak self] in
+      guard let self else { return }
+      self.haptic.impactOccurred(intensity: 0.4)
+      self.onEvent?(["kind": "closeTab", "key": self.key, "id": id])
     }
-    let visibleFrame = tabSegmentedControl.convert(rect, to: tabScrollView).insetBy(dx: -16, dy: 0)
-    tabScrollView.scrollRectToVisible(visibleFrame, animated: animated)
+    return button
   }
 
   private func color(_ css: String, fallback: UIColor) -> UIColor {
@@ -1805,15 +1719,79 @@ private final class ChannelHeaderIconButton: UIButton {
 }
 
 @MainActor
-private final class ChannelHeaderSegmentedControl: UISegmentedControl {
-  static let normalFont = UIFont.systemFont(ofSize: 13, weight: .medium)
-  static let selectedFont = UIFont.systemFont(ofSize: 13, weight: .semibold)
+private final class ChannelHeaderTabButton: UIControl {
+  var onSelect: (() -> Void)?
+  var onClose: (() -> Void)?
 
-  var onRemoveSegment: ((String) -> Void)?
-  private var tabs: [ChannelHeaderTabState] = []
+  private let contentStack = UIStackView()
+  private let iconView = UIImageView()
+  private let titleLabel = UILabel()
+  private let dotView = UIView()
+  private let closeButton = UIButton(type: .system)
+  private var removeLabel: String?
+  private var hasAppliedSelection = false
+  private var isVisuallySelected = false
 
   override init(frame: CGRect) {
     super.init(frame: frame)
+    translatesAutoresizingMaskIntoConstraints = false
+    layer.cornerRadius = 15
+    layer.cornerCurve = .continuous
+
+    contentStack.axis = .horizontal
+    contentStack.alignment = .center
+    contentStack.spacing = 5
+    contentStack.translatesAutoresizingMaskIntoConstraints = false
+
+    iconView.contentMode = .scaleAspectFit
+    iconView.translatesAutoresizingMaskIntoConstraints = false
+    iconView.isUserInteractionEnabled = false
+    iconView.widthAnchor.constraint(equalToConstant: 14).isActive = true
+    iconView.heightAnchor.constraint(equalToConstant: 14).isActive = true
+
+    titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
+    titleLabel.lineBreakMode = .byTruncatingTail
+    titleLabel.isUserInteractionEnabled = false
+    titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    dotView.translatesAutoresizingMaskIntoConstraints = false
+    dotView.isUserInteractionEnabled = false
+    dotView.layer.cornerRadius = 2.5
+    dotView.widthAnchor.constraint(equalToConstant: 5).isActive = true
+    dotView.heightAnchor.constraint(equalToConstant: 5).isActive = true
+    dotView.isHidden = true
+
+    closeButton.translatesAutoresizingMaskIntoConstraints = false
+    closeButton.widthAnchor.constraint(equalToConstant: 18).isActive = true
+    closeButton.heightAnchor.constraint(equalToConstant: 18).isActive = true
+    closeButton.isHidden = true
+    closeButton.addAction(
+      UIAction { [weak self] _ in
+        self?.onClose?()
+      },
+      for: .touchUpInside
+    )
+
+    contentStack.addArrangedSubview(iconView)
+    contentStack.addArrangedSubview(titleLabel)
+    contentStack.addArrangedSubview(dotView)
+    contentStack.addArrangedSubview(closeButton)
+
+    addSubview(contentStack)
+
+    NSLayoutConstraint.activate([
+      heightAnchor.constraint(equalToConstant: 30),
+      contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 11),
+      contentStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -11),
+      contentStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
+
+    addAction(
+      UIAction { [weak self] _ in
+        self?.onSelect?()
+      },
+      for: .touchUpInside
+    )
     addInteraction(UIContextMenuInteraction(delegate: self))
   }
 
@@ -1821,85 +1799,103 @@ private final class ChannelHeaderSegmentedControl: UISegmentedControl {
     fatalError("init(coder:) is not supported")
   }
 
-  func configureTabs(_ tabs: [ChannelHeaderTabState], primary: UIColor, secondary: UIColor) {
-    self.tabs = tabs
-    setTitleTextAttributes(
-      [
-        .font: Self.normalFont,
-        .foregroundColor: secondary,
-      ],
-      for: .normal
-    )
-    setTitleTextAttributes(
-      [
-        .font: Self.selectedFont,
-        .foregroundColor: primary,
-      ],
-      for: .selected
-    )
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard self.point(inside: point, with: event), !isHidden, isUserInteractionEnabled else {
+      return nil
+    }
+    if !closeButton.isHidden {
+      let closePoint = convert(point, to: closeButton)
+      if closeButton.bounds.insetBy(dx: -4, dy: -4).contains(closePoint) {
+        return closeButton
+      }
+    }
+    return self
   }
 
-  func segmentRect(at targetIndex: Int) -> CGRect {
-    let count = numberOfSegments
-    guard count > 0, targetIndex >= 0, targetIndex < count, bounds.width > 0, bounds.height > 0 else {
-      return .zero
-    }
-    var widths = [CGFloat](repeating: 0, count: count)
-    var fixedSum: CGFloat = 0
-    var autoIndices: [Int] = []
-    var autoTextSum: CGFloat = 0
-
-    for index in 0..<count {
-      let explicit = widthForSegment(at: index)
-      if explicit > 0 {
-        widths[index] = explicit
-        fixedSum += explicit
-      } else {
-        let title = titleForSegment(at: index) ?? ""
-        let textWidth = ceil((title as NSString).size(withAttributes: [.font: Self.selectedFont]).width)
-        widths[index] = textWidth
-        autoIndices.append(index)
-        autoTextSum += textWidth
+  override var isHighlighted: Bool {
+    didSet {
+      UIView.animate(withDuration: 0.12) {
+        self.alpha = self.isHighlighted ? 0.65 : 1
       }
     }
-
-    if !autoIndices.isEmpty {
-      let remaining = max(0, bounds.width - fixedSum)
-      if apportionsSegmentWidthsByContent {
-        let extraPerSegment = max(0, remaining - autoTextSum) / CGFloat(autoIndices.count)
-        for index in autoIndices {
-          widths[index] += extraPerSegment
-        }
-      } else {
-        let equalWidth = remaining / CGFloat(autoIndices.count)
-        for index in autoIndices {
-          widths[index] = equalWidth
-        }
-      }
-    }
-
-    let x = widths.prefix(targetIndex).reduce(0, +)
-    return CGRect(x: x, y: 0, width: widths[targetIndex], height: bounds.height)
   }
 
-  private func segmentIndex(at point: CGPoint) -> Int? {
-    for index in 0..<numberOfSegments {
-      if segmentRect(at: index).contains(point) {
-        return index
-      }
+  func apply(
+    tab: ChannelHeaderTabState,
+    primary: UIColor,
+    secondary: UIColor,
+    selectedFill: UIColor,
+    unread: UIColor,
+    animated: Bool
+  ) {
+    accessibilityLabel = tab.label
+    iconView.image = BarGlyphs.image(tab.icon, size: 14)
+    titleLabel.text = tab.label
+    dotView.backgroundColor = unread
+    dotView.isHidden = tab.dot != true
+    removeLabel = tab.removeLabel
+
+    let hasClose = tab.inlineCloseLabel != nil
+    closeButton.isHidden = !hasClose
+    if let inlineClose = tab.inlineCloseLabel {
+      closeButton.setImage(BarGlyphs.image("close", size: 11), for: .normal)
+      closeButton.tintColor = secondary
+      closeButton.accessibilityLabel = inlineClose
     }
-    return nil
+
+    if !hasAppliedSelection || isVisuallySelected != tab.selected {
+      setSelectedVisual(
+        tab.selected,
+        primary: primary,
+        secondary: secondary,
+        selectedFill: selectedFill,
+        animated: animated && hasAppliedSelection
+      )
+    } else {
+      backgroundColor = tab.selected ? selectedFill : .clear
+      iconView.tintColor = tab.selected ? primary : secondary
+      titleLabel.textColor = tab.selected ? primary : secondary
+    }
+  }
+
+  func setSelectedVisual(
+    _ selected: Bool,
+    primary: UIColor,
+    secondary: UIColor,
+    selectedFill: UIColor,
+    animated: Bool
+  ) {
+    hasAppliedSelection = true
+    isVisuallySelected = selected
+    accessibilityTraits = selected ? [.button, .selected] : [.button]
+    let fill: UIColor = selected ? selectedFill : .clear
+    let foreground: UIColor = selected ? primary : secondary
+    let font = UIFont.systemFont(ofSize: 13, weight: selected ? .semibold : .medium)
+
+    if animated && UIView.areAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled {
+      UIView.animate(
+        withDuration: 0.16,
+        delay: 0,
+        options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]
+      ) {
+        self.backgroundColor = fill
+        self.iconView.tintColor = foreground
+        self.titleLabel.textColor = foreground
+        self.titleLabel.font = font
+      }
+    } else {
+      backgroundColor = fill
+      iconView.tintColor = foreground
+      titleLabel.textColor = foreground
+      titleLabel.font = font
+    }
   }
 
   override func contextMenuInteraction(
     _ interaction: UIContextMenuInteraction,
     configurationForMenuAtLocation location: CGPoint
   ) -> UIContextMenuConfiguration? {
-    guard let index = segmentIndex(at: location), index < tabs.count else {
-      return nil
-    }
-    let tab = tabs[index]
-    guard let removeLabel = tab.inlineCloseLabel ?? tab.removeLabel else {
+    guard let removeLabel else {
       return nil
     }
     return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
@@ -1908,7 +1904,7 @@ private final class ChannelHeaderSegmentedControl: UISegmentedControl {
         image: BarGlyphs.image("close", size: 16),
         attributes: .destructive
       ) { _ in
-        self?.onRemoveSegment?(tab.id)
+        self?.onClose?()
       }
       return UIMenu(children: [removeAction])
     }
