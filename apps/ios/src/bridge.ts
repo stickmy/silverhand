@@ -12,6 +12,7 @@ import type {
   MessageStreamLayout,
   MessageStreamLayoutAck,
   ChatListEvent,
+  MePageEvent,
   ContextMenu,
   ContextMenuChoice,
   TitlebarEvent,
@@ -84,6 +85,9 @@ export interface NativeBridge {
   /** The compact Chats list for page overlay `key`, sent whole as JSON. */
   chatListSync(input: { json: string }): Promise<void>;
   chatListRemove(input: { key: string }): Promise<void>;
+  /** The native Me tab page for page overlay `key`, sent whole as JSON. */
+  mePageSync(input: { json: string }): Promise<void>;
+  mePageRemove(input: { key: string }): Promise<void>;
   /** Shows a read-only selectable native text sheet for partial text selection. */
   messageStreamSelectText(input: {
     text: string;
@@ -202,6 +206,10 @@ export interface NativeBridge {
   addListener(
     event: "chatList",
     handler: (event: ChatListEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: "mePage",
+    handler: (event: MePageEvent) => void,
   ): Promise<PluginListenerHandle>;
   addListener(
     event: "selectionBar",

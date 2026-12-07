@@ -13,7 +13,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "upload",
     "openSocket", "sendSocket", "closeSocket", "openExternal", "appVersion",
     "navigationCommand", "navigationDidCommitPage", "navigationReset",
-    "navigationBadges", "navigationAvatar", "overlayCutouts", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "chatListSync", "chatListRemove", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "confirmDialogShow", "createSheetShow", "createSheetHide", "projectSettingsSheetShow", "projectSettingsSheetHide", "modalSheetShow", "modalSheetHide", "contextMenuAvailable", "contextMenuShow",
+    "navigationBadges", "navigationAvatar", "overlayCutouts", "setLocale", "titlebar", "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText", "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText", "chatListSync", "chatListRemove", "mePageSync", "mePageRemove", "selectionBarSync", "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng", "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide", "filterSheetShow", "filterSheetHide", "confirmDialogShow", "createSheetShow", "createSheetHide", "projectSettingsSheetShow", "projectSettingsSheetHide", "modalSheetShow", "modalSheetHide", "contextMenuAvailable", "contextMenuShow",
   ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
   @MainActor private var session: ClientSession?
@@ -478,6 +478,9 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     host.onChatListEvent = { [weak self] event in
       self?.notifyListeners("chatList", data: event)
     }
+    host.onMePageEvent = { [weak self] event in
+      self?.notifyListeners("mePage", data: event)
+    }
     host.onPageBarEvent = { [weak self] event in
       self?.notifyListeners("pageBar", data: event)
     }
@@ -579,6 +582,42 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         self.navigationHost?.removeChatList(key: key)
+        call.resolve()
+      }
+    }
+  }
+
+  @objc public func mePageSync(_ call: CAPPluginCall) {
+    guard let json = call.getString("json"),
+      let state = try? JSONDecoder().decode(MePageState.self, from: Data(json.utf8))
+    else {
+      call.reject("Invalid Me page state")
+      return
+    }
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        guard let host = self.navigationHost else {
+          call.reject("Navigation host is unavailable")
+          return
+        }
+        self.bindNavigationEvents(to: host)
+        if SilverhandMediaCache.shared.download == nil {
+          SilverhandMediaCache.shared.download = { [weak self] path in
+            guard let self else { throw URLError(.cancelled) }
+            return try await self.client().download(path: path)
+          }
+        }
+        host.applyMePage(state)
+        call.resolve()
+      }
+    }
+  }
+
+  @objc public func mePageRemove(_ call: CAPPluginCall) {
+    let key = call.getString("key")
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        self.navigationHost?.removeMePage(key: key)
         call.resolve()
       }
     }

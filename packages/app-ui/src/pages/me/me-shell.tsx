@@ -26,6 +26,7 @@ import {
 } from "@/features/session/hooks";
 import { useUsers } from "@/features/users/hooks";
 import { t } from "@/lib/i18n";
+import { NativeMePage, useNativeMePageEnabled } from "./native-me-page";
 import "./me-shell.css";
 
 /** The compact Me tab: who you are, how active you have been, then the
@@ -50,6 +51,50 @@ export function MeShell(): JSX.Element {
   const computerCount = hosts
     ? hosts.hosts.filter((host) => host.status === "active").length
     : null;
+  const nativeMe = useNativeMePageEnabled();
+
+  if (nativeMe) {
+    return (
+      <aside
+        data-panel="sidebar"
+        data-sidebar="me"
+        className="flex h-full min-w-0 flex-1 flex-col"
+        style={{ ...paneChrome, overflow: "hidden" }}
+      >
+        <PaneHeader
+          icon={<UserIcon className="size-3.5" />}
+          title={t("me.me")}
+          trailing={
+            <button
+              type="button"
+              className="glass-surface glass-round focus-outline"
+              onClick={editProfile}
+              aria-label={t("me.editProfile")}
+            >
+              <ProfileEditIcon size={20} />
+            </button>
+          }
+          nativeActions={[
+            {
+              id: "edit",
+              label: t("me.editProfile"),
+              icon: iconMarkup(ProfileEditIcon),
+              run: editProfile,
+            },
+          ]}
+        />
+        <NativeMePage
+          user={user}
+          memberCount={memberCount}
+          computerCount={computerCount}
+          onEditProfile={editProfile}
+          onOpenMembers={() => nav.toMembers()}
+          onOpenComputers={() => nav.toComputers()}
+          onOpenSettings={() => nav.toSettings()}
+        />
+      </aside>
+    );
+  }
 
   return (
     // Not `Sidebar`: its inner padding would inset the backdrop from the edges.

@@ -1326,4 +1326,89 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(presented.isModalInPresentation)
     presenter.hide()
   }
+
+  func testNativeMePageMountsAsSlotSurfaceAndRespondsToBlocking() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+    let nav = SilverhandNavigationController(loadsWebContent: false)
+    window.rootViewController = nav
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+
+    _ = nav.handleCommand(
+      .bootstrap(
+        session: "s1",
+        initialUrl: "/me",
+        initialPageId: "p-me",
+        tab: "me",
+        showsTabBar: true,
+        compact: true,
+        leaveGuarded: false,
+        blocked: false,
+        modalVersion: 0,
+        dark: false
+      )
+    )
+    let meSlot = try XCTUnwrap(nav.topSlot(in: 3))
+    let key = "\(meSlot.pageId)::me-page"
+    let json = """
+    {
+      "key": "\(key)",
+      "visible": true,
+      "user": {
+        "displayName": "Shiki",
+        "handle": "shiki",
+        "initial": "S",
+        "editLabel": "Edit profile"
+      },
+      "activity": {
+        "status": "ready",
+        "total": "42",
+        "suffix": "messages in the last year",
+        "errorLabel": "Unavailable",
+        "retryLabel": "Retry",
+        "color": "#0071e3",
+        "cells": [
+          { "date": "2026-12-01", "count": 4, "level": 1, "visible": true, "label": "Dec 1, 2026 — 4 messages", "month": "Dec" },
+          { "date": "2026-12-02", "count": 0, "level": 0, "visible": true, "label": "Dec 2, 2026 — 0 messages" },
+          { "date": "2026-12-03", "count": 12, "level": 1, "visible": true, "label": "Dec 3, 2026 — 12 messages" },
+          { "date": "2026-12-04", "count": 0, "level": 0, "visible": true, "label": "Dec 4, 2026 — 0 messages" },
+          { "date": "2026-12-05", "count": 0, "level": 0, "visible": true, "label": "Dec 5, 2026 — 0 messages" },
+          { "date": "2026-12-06", "count": 26, "level": 2, "visible": true, "label": "Dec 6, 2026 — 26 messages" },
+          { "date": "2026-12-07", "count": 0, "level": 0, "visible": true, "label": "Dec 7, 2026 — 0 messages" }
+        ]
+      },
+      "rows": [
+        { "id": "members", "title": "Members", "icon": "members", "detail": "8" },
+        { "id": "computers", "title": "Computers", "icon": "computer", "detail": "2" },
+        { "id": "settings", "title": "Settings", "icon": "settings" }
+      ]
+    }
+    """
+    let state = try JSONDecoder().decode(MePageState.self, from: Data(json.utf8))
+    nav.applyMePage(state)
+    meSlot.view.layoutIfNeeded()
+
+    let page = try XCTUnwrap(nav.mePages[key])
+    XCTAssertTrue(page.superview === meSlot.view)
+    XCTAssertFalse(page.isHidden)
+    XCTAssertTrue(page.fillsSlot)
+    XCTAssertFalse(page.drivesTopBar)
+
+    _ = nav.handleCommand(
+      .updateState(
+        session: "s1",
+        compact: true,
+        leaveGuarded: false,
+        blocked: true,
+        modalVersion: 1,
+        dark: false,
+        showsTabBar: true
+      )
+    )
+    XCTAssertTrue(page.isHidden)
+
+    nav.removeMePage(key: key)
+    XCTAssertNil(nav.mePages[key])
+    XCTAssertNil(page.superview)
+  }
 }

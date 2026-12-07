@@ -853,6 +853,7 @@ export interface ClientPlatform {
   composer?: ComposerCapability;
   messageStream?: MessageStreamCapability;
   chatList?: ChatListCapability;
+  mePage?: MePageCapability;
   selectionBar?: SelectionBarCapability;
   banner?: BannerCapability;
   toast?: ToastCapability;
@@ -1765,4 +1766,58 @@ export interface ChatListCapability {
   sync(state: ChatListState): Promise<void>;
   remove(key: string): Promise<void>;
   subscribe(handler: (event: ChatListEvent) => void): Promise<() => void>;
+}
+
+export interface MePageActivityCell {
+  date: string;
+  count: number;
+  level: number;
+  visible: boolean;
+  label: string;
+  month?: string;
+}
+
+export interface MePageActivityState {
+  status: "loading" | "ready" | "error";
+  total: string;
+  suffix: string;
+  errorLabel: string;
+  retryLabel: string;
+  /** CSS hex/rgb color for the highest intensity level (`--message-activity-color`). */
+  color: string;
+  cells: MePageActivityCell[];
+}
+
+export interface MePageRow {
+  id: "members" | "computers" | "settings";
+  title: string;
+  icon: string;
+  detail?: string;
+}
+
+export interface MePageState {
+  key: string;
+  visible: boolean;
+  /** Shown as an in-page large title when no compact native bar draws it (open Duo). */
+  headerTitle?: string;
+  user: {
+    displayName: string;
+    handle: string;
+    avatar?: string;
+    initial: string;
+    editLabel: string;
+  } | null;
+  activity: MePageActivityState | null;
+  rows: MePageRow[];
+}
+
+export type MePageEvent =
+  | { kind: "open"; key: string; id: "edit" | "members" | "computers" | "settings" }
+  | { kind: "retryActivity"; key: string };
+
+/** Native iOS Me tab page, styled in native insetGrouped iOS chrome. */
+export interface MePageCapability {
+  sync(state: MePageState): Promise<void>;
+  remove(key: string): Promise<void>;
+  subscribe(handler: (event: MePageEvent) => void): Promise<() => void>;
 }

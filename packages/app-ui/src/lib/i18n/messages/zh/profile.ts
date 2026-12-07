@@ -33,4 +33,7 @@ export const profile: Translation<typeof en> = {
   messagesInYear: {
     other: "{year} 年 {total} 条消息",
   },
+  messagesOnDate: {
+    other: "{date} {total} 条消息",
+  },
 };

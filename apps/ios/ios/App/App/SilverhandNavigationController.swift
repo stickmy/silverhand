@@ -123,6 +123,9 @@ final class SilverhandNavigationController:
   private(set) var chatLists: [String: ChatListView] = [:]
   let chatListSplitDivider = ChatListSplitDividerView()
   var onChatListEvent: (([String: Any]) -> Void)?
+  /// The native Me tab page, by its overlay key.
+  private(set) var mePages: [String: MePageView] = [:]
+  var onMePageEvent: (([String: Any]) -> Void)?
   private struct ActiveSplitDrag {
     let list: ChatListView
     let dock: ChatListDock
@@ -463,12 +466,14 @@ final class SilverhandNavigationController:
     messageStreams.values.contains { $0.superview === slot.view }
       || composers.values.contains { $0.superview === slot.view }
       || chatLists.values.contains { $0.superview === slot.view }
+      || mePages.values.contains { $0.superview === slot.view }
   }
 
   /// The native view drawing this slot's page in the web page's place: such a
   /// page needs no web snapshot, and its scroll view drives the bars.
   private func slotSurface(in slot: PageSlotController) -> NativeSlotSurface? {
-    let surfaces: [NativeSlotSurface] = Array(messageStreams.values) + Array(chatLists.values)
+    let surfaces: [NativeSlotSurface] =
+      Array(messageStreams.values) + Array(chatLists.values) + Array(mePages.values)
     return surfaces.first { $0.superview === slot.view && $0.fillsSlot }
   }
 
@@ -587,6 +592,9 @@ final class SilverhandNavigationController:
     }
     for list in chatLists.values {
       list.setBlocked(isBlocked)
+    }
+    for page in mePages.values {
+      page.setBlocked(isBlocked)
     }
     syncSplitDividerVisibility()
     selectionBar.isHidden = isBlocked
@@ -1106,6 +1114,12 @@ final class SilverhandNavigationController:
         list.setBottomClearance(bottomClearance(for: ownerSlot))
       }
     }
+    for (key, page) in mePages {
+      if let ownerSlot = ownerSlot(forOverlayView: page, key: key) {
+        page.setTopClearance(topClearance(for: ownerSlot))
+        page.setBottomClearance(bottomClearance(for: ownerSlot))
+      }
+    }
   }
 
   private func ownerSlot(forOverlayView overlay: UIView, key: String) -> PageSlotController? {
@@ -1180,6 +1194,9 @@ final class SilverhandNavigationController:
     for list in chatLists.values where list.superview === slot.view {
       slot.view.bringSubviewToFront(list)
     }
+    for page in mePages.values where page.superview === slot.view {
+      slot.view.bringSubviewToFront(page)
+    }
     let slotStreams = messageStreams.values.filter { $0.superview === slot.view }
     for stream in slotStreams where !stream.streamVisible {
       slot.view.bringSubviewToFront(stream)
@@ -1221,6 +1238,10 @@ final class SilverhandNavigationController:
     for list in chatLists.values {
       list.setCutoutsActive(hasCutouts)
       applyCutoutMask(activeCutouts, in: coordinateView, to: list)
+    }
+    for page in mePages.values {
+      page.setCutoutsActive(hasCutouts)
+      applyCutoutMask(activeCutouts, in: coordinateView, to: page)
     }
     chatListSplitDivider.isUserInteractionEnabled = !hasCutouts
     applyCutoutMask(activeCutouts, in: coordinateView, to: chatListSplitDivider)
@@ -1505,6 +1526,7 @@ final class SilverhandNavigationController:
     removeComposer(key: nil)
     removeMessageStream(key: nil)
     removeChatList(key: nil)
+    removeMePage(key: nil)
     removeSelectionBar(key: nil)
     banner.dismiss()
     toast.dismiss()
@@ -2086,6 +2108,47 @@ final class SilverhandNavigationController:
     }
     if !chatLists.values.contains(where: { $0.isDocked }) {
       chatListSplitDivider.remove()
+    }
+    pruneUnusedSlots()
+  }
+
+  func applyMePage(_ state: MePageState) {
+    let page = mePages[state.key] ?? makeMePage(key: state.key)
+    mePages[state.key] = page
+
+    if let targetSlot = slotForOverlayKey(state.key) {
+      let bounds = slotContainerBounds(for: selectedTabIndex)
+      if targetSlot.view.bounds.width <= 0 && bounds.width > 0 && bounds.height > 0 {
+        targetSlot.view.frame = bounds
+      }
+      let anchorView =
+        targetSlot.webSnapshotView ?? (contentHostSlot === targetSlot ? activeContentView : nil)
+      page.install(in: targetSlot.view, aboveView: anchorView)
+      page.setTopClearance(topClearance(for: targetSlot))
+      page.setBottomClearance(bottomClearance(for: targetSlot))
+      restackOverlays(in: targetSlot)
+    }
+
+    page.setBlocked(model.blocked)
+    page.apply(state)
+    observeContentScroll()
+    if !overlayCutouts.isEmpty {
+      applyOverlayCutouts()
+    }
+  }
+
+  private func makeMePage(key: String) -> MePageView {
+    let page = MePageView(key: key)
+    page.onEvent = { [weak self] event in
+      self?.onMePageEvent?(event)
+    }
+    return page
+  }
+
+  func removeMePage(key: String?) {
+    for (candidate, page) in mePages where key == nil || candidate == key {
+      page.remove()
+      mePages[candidate] = nil
     }
     pruneUnusedSlots()
   }

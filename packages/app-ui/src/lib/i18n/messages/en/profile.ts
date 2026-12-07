@@ -33,4 +33,8 @@ export const profile = {
     one: "{total} message in {year}",
     other: "{total} messages in {year}",
   },
+  messagesOnDate: {
+    one: "{date} — {total} message",
+    other: "{date} — {total} messages",
+  },
 } as const;

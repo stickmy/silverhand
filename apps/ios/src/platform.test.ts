@@ -31,6 +31,8 @@ function harness() {
     composerSetText: vi.fn(async () => {}),
     selectionBarSync: vi.fn(async () => {}),
     selectionBarRemove: vi.fn(async () => {}),
+    mePageSync: vi.fn(async () => {}),
+    mePageRemove: vi.fn(async () => {}),
     bannerShow: vi.fn(async () => {}),
     toastShow: vi.fn(async () => {}),
     toastDismiss: vi.fn(async () => {}),
