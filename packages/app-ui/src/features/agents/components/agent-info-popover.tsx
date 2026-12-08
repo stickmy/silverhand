@@ -475,8 +475,12 @@ function AgentManagementActions({
     stop.mutate({ agentId: agent.id });
   };
   const clear = async (): Promise<void> => {
-    await clearSession.mutateAsync(agent.id);
-    setClearDialogOpen(false);
+    try {
+      await clearSession.mutateAsync(agent.id);
+      setClearDialogOpen(false);
+    } catch {
+      // useClearAgentSession surfaces the error toast.
+    }
   };
   const remove = async (): Promise<void> => {
     try {
@@ -664,9 +668,14 @@ function DirectAgentRuntimeActions({
         variant="destructive"
         pending={pending}
         confirmDisabled={disabled}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (disabled) return;
-          clearSession.mutate(agent.id, { onSuccess: () => setClearDialogOpen(false) });
+          try {
+            await clearSession.mutateAsync(agent.id);
+            setClearDialogOpen(false);
+          } catch {
+            // useClearAgentSession surfaces the error toast.
+          }
         }}
       />
     </>

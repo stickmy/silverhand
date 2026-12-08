@@ -415,164 +415,51 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
 
 type WideDockChrome = Omit<ChatListDock, "visible" | "width" | "minWidth" | "maxWidth">;
 
-function resolveCssVars(raw: string, style: CSSStyleDeclaration, depth = 0): string {
-  const trimmed = raw.trim();
-  if (!trimmed || depth >= 4 || !trimmed.includes("var(")) {
-    return trimmed;
-  }
-  return trimmed.replace(
-    /var\(\s*(--[a-zA-Z0-9-_]+)\s*(?:,\s*([^)]+))?\)/g,
-    (_, name, fallback) => {
-      const resolved = style.getPropertyValue(name).trim();
-      if (resolved) {
-        return resolveCssVars(resolved, style, depth + 1);
-      }
-      return fallback ? resolveCssVars(fallback, style, depth + 1) : "";
-    },
-  );
-}
+/**
+ * Single TS geometry authority for native wide docked ChatList chrome.
+ * Matches `chrome.css` (Plan B iPad: 68pt NavRail, 22pt rounded cards, 10pt gap,
+ * 1pt border, 12pt minimum bottom clearance) and `vertical-bar.css` (full-bleed
+ * unfolded Duo). Swift applies `max(safeAreaInsets.bottom, dock.bottom)` for
+ * iPad home-indicator clearance.
+ */
+const DUO_DOCK_GEOMETRY = {
+  leading: 0,
+  topInset: 0,
+  bottom: 0,
+  gap: 0,
+  inset: 12,
+  cornerRadius: 0,
+  roundsTrailingCorners: false,
+  borderWidth: 0,
+  hairline: true,
+} as const;
 
-function parseCssLength(raw: string, rootFontSize: number): number | null {
-  const value = raw.trim();
-  if (!value || value === "none" || value === "initial" || value === "auto") {
-    return null;
-  }
-  const match = /^(-?\d+(?:\.\d+)?)(px|rem)?$/i.exec(value);
-  if (!match) {
-    return null;
-  }
-  const numeric = Number(match[1]);
-  if (!Number.isFinite(numeric)) {
-    return null;
-  }
-  const unit = match[2]?.toLowerCase();
-  if (unit === "rem") {
-    return Math.round(numeric * rootFontSize);
-  }
-  return Math.round(numeric);
-}
-
-function parseCssBorder(
-  raw: string,
-  rootFontSize: number,
-): { width: number; color: string | undefined } {
-  const value = raw.trim();
-  if (!value || value === "none" || value === "0" || value === "0px") {
-    return { width: 0, color: undefined };
-  }
-  const match = /^(\d+(?:\.\d+)?(?:px|rem)?)\s+\w+\s+(.+)$/i.exec(value);
-  if (!match) {
-    return { width: 0, color: undefined };
-  }
-  const width = parseCssLength(match[1] ?? "", rootFontSize) ?? 0;
-  const color = match[2]?.trim() || undefined;
-  return { width, color: width > 0 ? color : undefined };
-}
+const IPAD_DOCK_GEOMETRY = {
+  leading: 68,
+  topInset: 0,
+  bottom: 12,
+  gap: 10,
+  inset: 12,
+  cornerRadius: 22,
+  roundsTrailingCorners: true,
+  borderWidth: 1,
+  hairline: false,
+} as const;
 
 function readWideDockChrome(verticalBar: boolean, theme: string): WideDockChrome {
   void theme;
+  const base = verticalBar ? DUO_DOCK_GEOMETRY : IPAD_DOCK_GEOMETRY;
   if (typeof document === "undefined" || typeof getComputedStyle === "undefined") {
-    return {
-      leading: 0,
-      topInset: 0,
-      bottom: 0,
-      gap: 0,
-      inset: verticalBar ? 12 : 6,
-      cornerRadius: 0,
-      roundsTrailingCorners: false,
-      borderWidth: 0,
-      hairline: verticalBar,
-    };
+    return { ...base };
   }
-  const root = document.documentElement;
-  const rootStyle = getComputedStyle(root);
-  const rootFontSize = Number.parseFloat(rootStyle.fontSize) || 16;
-  const shellEl = document.querySelector<HTMLElement>(".app-shell");
-  const shellStyle = shellEl ? getComputedStyle(shellEl) : rootStyle;
-  const resolve = (prop: string) =>
-    resolveCssVars(
-      shellStyle.getPropertyValue(prop) || rootStyle.getPropertyValue(prop),
-      shellStyle,
-    );
-
-  const inset = parseCssLength(resolve("--sidebar-inset"), rootFontSize) ?? (verticalBar ? 12 : 6);
-  const hairlineColor = resolve("--border") || undefined;
-  const gripColor = resolve("--splitter-hover-bg") || hairlineColor;
-
-  if (verticalBar) {
-    return {
-      leading: 0,
-      topInset: 0,
-      bottom: 0,
-      gap: 0,
-      inset,
-      cornerRadius: 0,
-      roundsTrailingCorners: false,
-      borderWidth: 0,
-      hairline: true,
-      ...(hairlineColor ? { hairlineColor } : {}),
-      ...(gripColor ? { gripColor } : {}),
-    };
-  }
-
-  const framePadding = parseCssLength(resolve("--frame-padding"), rootFontSize) ?? 8;
-  const navRailWidth = parseCssLength(resolve("--nav-rail-width"), rootFontSize) ?? 36;
-  const gap = parseCssLength(resolve("--pane-gap"), rootFontSize) ?? 0;
-  const isUnifiedSheet = gap === 0;
-
-  if (isUnifiedSheet) {
-    const sheetEl = document.querySelector<HTMLElement>("[data-section-sheet]");
-    const sheetStyle = sheetEl ? getComputedStyle(sheetEl) : null;
-    const sheetBorder = sheetStyle
-      ? Math.round(Number.parseFloat(sheetStyle.borderTopWidth) || 0)
-      : 0;
-    const sheetRadius = sheetStyle
-      ? Math.round(Number.parseFloat(sheetStyle.borderTopLeftRadius) || 0)
-      : (parseCssLength(resolve("--card-radius"), rootFontSize) ?? 12);
-    const measuredLeft =
-      sheetEl && sheetEl.getBoundingClientRect().width > 0
-        ? Math.round(sheetEl.getBoundingClientRect().left)
-        : null;
-    const leading = (measuredLeft ?? framePadding * 2 + navRailWidth) + sheetBorder;
-    return {
-      leading,
-      topInset: sheetBorder,
-      bottom: framePadding + sheetBorder,
-      gap: 0,
-      inset,
-      cornerRadius: Math.max(0, sheetRadius - sheetBorder),
-      roundsTrailingCorners: false,
-      borderWidth: 0,
-      hairline: true,
-      ...(hairlineColor ? { hairlineColor } : {}),
-      ...(gripColor ? { gripColor } : {}),
-    };
-  }
-
-  const cornerRadius =
-    parseCssLength(resolve("--pane-radius"), rootFontSize) ??
-    parseCssLength(resolve("--card-radius"), rootFontSize) ??
-    0;
-  const border = parseCssBorder(resolve("--pane-border"), rootFontSize);
-  const sheetEl = document.querySelector<HTMLElement>("[data-section-sheet]");
-  const sheetStyle = sheetEl ? getComputedStyle(sheetEl) : null;
-  const measuredLeft =
-    sheetEl && sheetEl.getBoundingClientRect().width > 0
-      ? Math.round(sheetEl.getBoundingClientRect().left)
-      : null;
-  const sheetBottom = sheetStyle ? Math.round(Number.parseFloat(sheetStyle.paddingBottom) || 0) : 0;
+  const rootStyle = getComputedStyle(document.documentElement);
+  const borderColor = rootStyle.getPropertyValue("--border-subtle").trim() || undefined;
+  const hairlineColor = rootStyle.getPropertyValue("--border").trim() || undefined;
+  const gripColor = rootStyle.getPropertyValue("--splitter-hover-bg").trim() || hairlineColor;
 
   return {
-    leading: measuredLeft ?? framePadding * 2 + navRailWidth,
-    topInset: 0,
-    bottom: Math.max(framePadding, sheetBottom),
-    gap,
-    inset,
-    cornerRadius,
-    roundsTrailingCorners: true,
-    borderWidth: border.width,
-    ...(border.color ? { borderColor: border.color } : {}),
-    hairline: false,
+    ...base,
+    ...(!verticalBar && borderColor ? { borderColor } : {}),
     ...(hairlineColor ? { hairlineColor } : {}),
     ...(gripColor ? { gripColor } : {}),
   };
@@ -609,30 +496,11 @@ function useChatListSurface(input: {
 
   const sidebarOpen = !docked || sidebarLayout === null || sidebarLayout.pane.visible;
   const storedWidth = sidebarLayout?.width.width ?? (input.style === "recent" ? 320 : 240);
-  const [sheetMetricsTick, setSheetMetricsTick] = useState(0);
 
-  useLayoutEffect(() => {
-    if (!docked || typeof document === "undefined") {
-      return undefined;
-    }
-    const bump = () => setSheetMetricsTick((n) => n + 1);
-    bump();
-    const sheet = document.querySelector<HTMLElement>("[data-section-sheet]");
-    const rail = document.querySelector<HTMLElement>("[data-native-nav-rail]");
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(bump) : null;
-    if (sheet) ro?.observe(sheet);
-    if (rail) ro?.observe(rail);
-    window.addEventListener("resize", bump);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener("resize", bump);
-    };
-  }, [docked, input.verticalBar]);
-
-  const chrome = useMemo(() => {
-    void sheetMetricsTick;
-    return docked ? readWideDockChrome(input.verticalBar, appearance.theme) : null;
-  }, [docked, input.verticalBar, appearance.theme, sheetMetricsTick]);
+  const chrome = useMemo(
+    () => (docked ? readWideDockChrome(input.verticalBar, appearance.theme) : null),
+    [docked, input.verticalBar, appearance.theme],
+  );
   const dock: ChatListDock | undefined =
     docked && chrome
       ? {

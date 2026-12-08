@@ -1,27 +1,20 @@
 import { WorkspaceMembersSkeleton } from "./workspace-members-skeleton";
 import { useMemo, useState, type ReactNode } from "react";
 import { RemoveMemberIcon } from "@/icons";
-import type { AgentDto, WorkspaceRole } from "@silverhand/shared";
+import type { AgentDto } from "@silverhand/shared";
 import { useNav } from "@/router";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { UserAvatar } from "@/components/user-avatar";
 import { AVATAR_PX } from "@/components/avatar-scale";
-import { ApiError } from "@/lib/api";
-import { parseApiErrorBody } from "@/lib/api-error-message";
-import { useAgents } from "@/features/agents/hooks/hooks";
 import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
-import { useUsers } from "@/features/users/hooks";
 import { MemberCandidatePicker } from "./member-candidate-picker";
 import type { MemberCandidate, MemberCandidateGroup } from "./member-search";
-import {
-  useAddWorkspaceMember,
-  useWorkspaceMemberLists,
-  useRemoveWorkspaceMember,
-  useRemoveWorkspaceHumanMember,
-  type WorkspaceHumanMember,
-} from "./hooks";
+import type { WorkspaceHumanMember } from "./hooks";
+import { useWorkspaceMembersModel } from "./workspace-settings-model";
 import { t, useLocale } from "@/lib/i18n";
+
+export { canRemoveWorkspaceAgent } from "./workspace-permissions";
 
 type Candidate = MemberCandidate;
 
@@ -38,70 +31,30 @@ export function WorkspaceMembersPanel({
   onNavigate?: () => void;
 }): JSX.Element {
   const nav = useNav();
-  const { data: memberLists, isLoading: membersLoading } = useWorkspaceMemberLists(workspaceId);
-  const agentMembers = memberLists?.agents ?? [];
-  const humanMembers = memberLists?.humans ?? [];
+  const model = useWorkspaceMembersModel(workspaceId);
+  const membersLoading = model.membersQuery.isLoading;
+  const { agentMembers, humanMembers, availableAgents, availableHumans, canRemoveAgent } = model;
+  const { canAddAny, canAddHumans, canRemoveHumans } = model.permissions;
   const agentAvatarUrls = useAgentAvatarObjectUrls(agentMembers);
-  // Human avatars use the user-specific batch hook (multi-human audit
-  // 2026-06-03 #task:857 P0.8). The shape is structurally identical to
-  // the agent batch hook but lives in features/users/avatar-hooks so
-  // human-specific affordances (e.g. preferring `HumanMemberDto.avatar_url`
-  // when Cindy's backend P0 lands) stay in one place.
   const humanAvatarUrls = useUserAvatarObjectUrls(humanMembers);
-  // Agents narrowed by the backend contract, not client-side: `?scope=owned`
-  // returns only agents this viewer created (`GET /api/agents`, #task:1256),
-  // and "whose agent is mine" is defined there so desktop and CLI agree.
-  const { data: agents = [] } = useAgents({ scope: "owned" });
-  const { data: users = [] } = useUsers();
-  const addMember = useAddWorkspaceMember(workspaceId);
-  const removeMember = useRemoveWorkspaceMember(workspaceId);
-  const removeHumanMember = useRemoveWorkspaceHumanMember(workspaceId);
   const [error, setError] = useState<string | null>(null);
 
-  // Mirror the backend governance gates so members never see dead controls.
-  // The gates are per-kind AND per-verb, because the authority differs
-  // (#task:1681, #task:1683): putting an agent in and taking it back out are
-  // both its creator's call, so ANY workspace member may add their own agents
-  // and remove those same agents (`scope=owned` decides whose, on both verbs);
-  // `admin` keeps the whole agent roster, inviting a person is admin+, and
-  // removing a person is owner-only. `membersKey` invalidates on
-  // `role_changed`, so these flags re-light live after a promotion.
-  const viewerRole = memberLists?.viewerRole ?? null;
-  const canAddOwnAgents = viewerRole !== null;
-  const canAddHumans = viewerRole === "owner" || viewerRole === "admin";
-  const canRemoveHumans = viewerRole === "owner";
-  const canAddAny = canAddOwnAgents || canAddHumans;
-
-  const ownedAgentIds = useMemo(() => new Set(agents.map((a) => a.id)), [agents]);
-  const canRemoveAgent = (agentId: string): boolean =>
-    canRemoveWorkspaceAgent(viewerRole, ownedAgentIds, agentId);
-
-  const agentMemberIds = useMemo(() => new Set(agentMembers.map((m) => m.id)), [agentMembers]);
-  const humanMemberIds = useMemo(() => new Set(humanMembers.map((h) => h.id)), [humanMembers]);
-
-  // Candidate pool, grouped, agents first (shiki 2026-07-27): every human,
-  // plus ONLY the agents the viewer created. Someone else's agent is not
-  // third-party-addable — you add the human and they bring their own agents.
-  // The creator narrowing lives in the `scope=owned` query above, so a
-  // workspace role only decides which *kinds* may be added, never *whose*
-  // agents: any member gets the agent group, only admins get the human group.
   const locale = useLocale();
   const candidateGroups = useMemo<MemberCandidateGroup[]>(() => {
-    const agentItems: Candidate[] = canAddOwnAgents
-      ? agents
-          .filter((a) => !agentMemberIds.has(a.id))
-          .map((a) => ({ kind: "agent" as const, agent: a }))
-      : [];
-    const humanItems: Candidate[] = canAddHumans
-      ? users
-          .filter((u) => !humanMemberIds.has(u.id))
-          .map((u) => ({ kind: "human" as const, user: u }))
-      : [];
+    void locale;
+    const agentItems: Candidate[] = availableAgents.map((agent) => ({
+      kind: "agent" as const,
+      agent,
+    }));
+    const humanItems: Candidate[] = availableHumans.map((user) => ({
+      kind: "human" as const,
+      user,
+    }));
     return [
       { label: t("workspaces.agents"), items: agentItems },
       { label: t("workspaces.humans"), items: humanItems },
     ];
-  }, [locale, agents, users, agentMemberIds, humanMemberIds, canAddOwnAgents, canAddHumans]);
+  }, [locale, availableAgents, availableHumans]);
 
   // Flat member list (everyone currently enrolled). Agents first, then
   // humans — same ordering contract as the picker, without its labels.
@@ -114,32 +67,29 @@ export function WorkspaceMembersPanel({
 
   const onPick = async (candidate: Candidate): Promise<void> => {
     setError(null);
-    try {
-      await addMember.mutateAsync(
-        candidate.kind === "agent"
-          ? { kind: "agent", agent_id: candidate.agent.id }
-          : { kind: "human", user_id: candidate.user.id },
-      );
-    } catch (err) {
-      setError(formatAddError(err));
+    const nextError = await model.add(
+      candidate.kind === "agent"
+        ? { kind: "agent", agent_id: candidate.agent.id }
+        : { kind: "human", user_id: candidate.user.id },
+    );
+    if (nextError) {
+      setError(nextError);
     }
   };
 
   const handleRemove = async (agentId: string): Promise<void> => {
     setError(null);
-    try {
-      await removeMember.mutateAsync(agentId);
-    } catch (err) {
-      setError(formatRemoveAgentError(err));
+    const nextError = await model.removeAgent(agentId);
+    if (nextError) {
+      setError(nextError);
     }
   };
 
   const handleRemoveHuman = async (userId: string): Promise<void> => {
     setError(null);
-    try {
-      await removeHumanMember.mutateAsync(userId);
-    } catch (err) {
-      setError(formatRemoveHumanError(err));
+    const nextError = await model.removeHuman(userId);
+    if (nextError) {
+      setError(nextError);
     }
   };
 
@@ -167,7 +117,7 @@ export function WorkspaceMembersPanel({
           mode="floating"
           groups={candidateGroups}
           onPick={(c) => void onPick(c)}
-          disabled={addMember.isPending}
+          disabled={model.addPending}
           ariaLabel={canAddHumans ? t("workspaces.addMember") : t("workspaces.addAgent")}
           emptyHint={
             canAddHumans ? t("workspaces.everyoneIsAlreadyIn") : t("workspaces.youHaveNoAgents")
@@ -237,7 +187,7 @@ export function WorkspaceMembersPanel({
                         e.stopPropagation();
                         void handleRemove(m.agent.id);
                       }}
-                      disabled={removeMember.isPending}
+                      disabled={model.removeAgentPending}
                       aria-label={t("workspaces.remove")}
                       title={t("workspaces.removeMember")}
                       className="ml-auto flex size-6 items-center justify-center rounded-(--chip-radius) text-text-muted hover:text-error disabled:opacity-60"
@@ -256,7 +206,7 @@ export function WorkspaceMembersPanel({
                         e.stopPropagation();
                         void handleRemoveHuman(m.user.user_id);
                       }}
-                      disabled={removeHumanMember.isPending}
+                      disabled={model.removeHumanPending}
                       aria-label={t("workspaces.remove")}
                       title={t("workspaces.removeMember")}
                       className="ml-auto flex size-6 items-center justify-center rounded-(--chip-radius) text-text-muted hover:text-error disabled:opacity-60"
@@ -276,74 +226,6 @@ export function WorkspaceMembersPanel({
   );
 }
 
-/**
- * One-line user-facing message for workspace add-member errors.
- * Prefer the backend's structured error code when present; fall
- * back to status / generic text otherwise.
- */
-export function formatAddError(err: unknown): string {
-  if (err instanceof ApiError) {
-    const { code, detail } = parseApiErrorBody(err.body);
-    // #task:1681 — the picker only offers the viewer's own agents, so this is
-    // a backstop for a stale pool. It states the rule because the generic 403
-    // line below would read as "you lack a role", which is the wrong diagnosis:
-    // enrollment is creator-only, and NO role substitutes for it. The remedy
-    // names the creator rather than a step the reader may not be able to take
-    // (adding that creator to the workspace is itself `admin` governance), and
-    // never an admin, who collects the identical refusal here (#task:1683).
-    if (code === "agent_not_owned") {
-      return t("workspaces.youCanOnlyAdd");
-    }
-    if (err.status === 403) return t("workspaces.youDoNotHave");
-    if (err.status === 404) {
-      if (detail === "user not found") return t("workspaces.thisUserDoesNot");
-      if (detail === "agent not found") return t("workspaces.thisAgentDoesNot");
-      return t("workspaces.thisProjectDoesNot");
-    }
-    if (err.status === 400) return t("workspaces.invalidParametersPleaseRefresh");
-    return t("workspaces.addFailedStatus", { status: err.status });
-  }
-  return t("workspaces.failedToAddMember");
-}
-
-/**
- * One-line user-facing message for agent-member remove errors. The control is
- * gated to admins and to the viewer's own agents, so `agent_not_owned` is a
- * backstop for a stale pool — it still gets its own line, because the generic
- * 403 would read as "you lack a role", which is the wrong diagnosis
- * (#task:1683).
- */
-export function formatRemoveAgentError(err: unknown): string {
-  if (err instanceof ApiError) {
-    const { code } = parseApiErrorBody(err.body);
-    if (code === "agent_not_owned") {
-      return t("workspaces.youCanOnlyRemove");
-    }
-    if (err.kind === "backend_unreachable") return t("workspaces.removeFailedCannotReach");
-    if (err.status === 403) return t("workspaces.youDoNotHave2");
-    if (err.status === 404) return t("workspaces.thisMemberDoesNot");
-    return t("workspaces.removeFailedStatus", { status: err.status });
-  }
-  return t("workspaces.failedToRemoveMember");
-}
-
-/**
- * One-line user-facing message for human-member remove errors. The UI gates
- * the control to owners and hides it on the owner row, so 403 / 400
- * (`owner_removal_unsupported`) should be unreachable — they are mapped
- * anyway as a backstop in case state is stale.
- */
-export function formatRemoveHumanError(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.kind === "backend_unreachable") return t("workspaces.removeFailedCannotReach");
-    if (err.status === 403) return t("workspaces.youDoNotHave3");
-    if (err.status === 400) return t("workspaces.cannotRemoveTheProject");
-    if (err.status === 404) return t("workspaces.thisMemberDoesNot");
-    return t("workspaces.removeFailedStatus", { status: err.status });
-  }
-  return t("workspaces.failedToRemoveMember");
-}
-
 function Section({ title, children }: { title: string; children: ReactNode }): JSX.Element {
   return (
     <section className="flex flex-col gap-1.5">
@@ -357,28 +239,4 @@ function Section({ title, children }: { title: string; children: ReactNode }): J
 
 function Hint({ children }: { children: ReactNode }): JSX.Element {
   return <div className="px-1 text-xs italic text-text-muted">{children}</div>;
-}
-
-/**
- * Whether this viewer may remove THIS agent from the workspace — the mirror of
- * `DELETE /api/workspaces/:id/members/:agentId` (#task:1683). Two arms, OR'd,
- * exactly as the route has them:
- *
- *  - `admin`/`owner` govern the whole agent roster, including agents they could
- *    never have enrolled themselves;
- *  - any member may retract an agent they CREATED, because whoever may put one
- *    in must be able to take it back out without an admin.
- *
- * Ownership is the `scope=owned` id set, not a client-side derivation, and a
- * viewer of unknown role (no workspace membership resolved yet) gets nothing:
- * the row simply has no remove affordance until the role is known.
- */
-export function canRemoveWorkspaceAgent(
-  viewerRole: WorkspaceRole | null,
-  ownedAgentIds: ReadonlySet<string>,
-  agentId: string,
-): boolean {
-  if (viewerRole === null) return false;
-  if (viewerRole === "owner" || viewerRole === "admin") return true;
-  return ownedAgentIds.has(agentId);
 }

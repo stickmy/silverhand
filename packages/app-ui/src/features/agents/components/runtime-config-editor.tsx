@@ -520,7 +520,7 @@ export function RuntimeConfigEditor({
         pending={pending}
         errorMessage={switchErrorMessage}
         returnFocusRef={runtimeTriggerRef}
-        onConfirm={() => (pendingSwitch ? runSwitch(pendingSwitch) : undefined)}
+        onConfirm={() => (pendingSwitch ? runSwitch(pendingSwitch) : Promise.resolve())}
       />
     </div>
   );

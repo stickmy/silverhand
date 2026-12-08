@@ -1,24 +1,16 @@
 import type { WorkspaceRole } from "@silverhand/shared";
 
 /**
- * Renderer mirror of the backend workspace-governance gate (`canGovernWorkspace`
- * in `packages/backend/src/permissions.ts`, applied by
- * `routes/workspaces.ts` + `application/delete-workspace.ts`). Authorization
- * itself stays server-side — hiding a control is never the boundary (invariant
- * #4); these predicates only decide which affordances the Workspace Settings UI
- * renders.
+ * Renderer mirror of the backend workspace-governance gates (`canGovernWorkspace`
+ * and per-verb member gates in `routes/workspaces.ts` + `application/delete-workspace.ts`).
+ * Authorization itself stays server-side — hiding a control is never the boundary;
+ * these predicates only decide which affordances the Workspace Settings UI renders
+ * across both Web dialogs and iOS native sheets.
  *
  * FAIL-CLOSED by construction: a `null` role — the viewer is not a member, OR
  * the members query has not resolved yet — gets the least privilege, so the UI
  * never renders a writable control it then has to retract once the real role
- * arrives (#task:1772, Cindy's pin).
- *
- * The role → capability map mirrors the routes EXACTLY; if either backend gate
- * moves, change these together:
- *   - rename  (PATCH  /api/workspaces/:id)          → `canGovernWorkspace(…, 'admin')` → owner | admin
- *   - archive (PATCH  /api/workspaces/:id/archive)  → `canGovernWorkspace(…, 'owner')` → owner
- *   - delete  (DELETE /api/workspaces/:id)          → `canGovernWorkspace(…, 'owner')` → owner
- *   - leave   (POST   /api/workspaces/:id/leave)    → member-floor, owner rejected → member | admin
+ * arrives (#task:1772).
  */
 
 /** Rename is admin-or-owner (the `'admin'` threshold — owner outranks admin). */
@@ -32,13 +24,69 @@ export function canManageWorkspaceLifecycle(role: WorkspaceRole | null): boolean
   return role === "owner";
 }
 
-/** Leave is SELF-removal: any non-owner member removes themselves (member ∨
- *  admin). The owner is never a candidate — there must always be an owner and
- *  ownership transfer is unsupported, so the owner's exit is Delete, not Leave.
- *  Mirrors the backend self-leave gate (member floor, owner rejected). Null —
- *  non-member or still-loading — is fail-closed, same as the others. Leave and
- *  lifecycle-manage are complementary over any non-null role: owner deletes,
- *  everyone else leaves. */
+/** Leave is self-removal: any non-owner member removes themselves (member ∨ admin). */
 export function canLeaveWorkspace(role: WorkspaceRole | null): boolean {
   return role === "member" || role === "admin";
+}
+
+/** Any workspace member may enroll their own agents (`scope=owned`). */
+export function canAddOwnWorkspaceAgents(role: WorkspaceRole | null): boolean {
+  return role !== null;
+}
+
+/** Adding human members requires admin or owner. */
+export function canAddWorkspaceHumans(role: WorkspaceRole | null): boolean {
+  return role === "owner" || role === "admin";
+}
+
+/** Removing human members is owner-only. */
+export function canRemoveWorkspaceHumans(role: WorkspaceRole | null): boolean {
+  return role === "owner";
+}
+
+/** Reassigning human roles and transferring ownership is owner-only. */
+export function canManageWorkspaceHumanRoles(role: WorkspaceRole | null): boolean {
+  return role === "owner";
+}
+
+/**
+ * Whether this viewer may remove THIS agent from the workspace — the mirror of
+ * `DELETE /api/workspaces/:id/members/:agentId` (#task:1683):
+ *  - `admin`/`owner` govern the whole agent roster;
+ *  - any member may retract an agent they created (`scope=owned`).
+ */
+export function canRemoveWorkspaceAgent(
+  viewerRole: WorkspaceRole | null,
+  ownedAgentIds: ReadonlySet<string>,
+  agentId: string,
+): boolean {
+  if (viewerRole === null) return false;
+  if (viewerRole === "owner" || viewerRole === "admin") return true;
+  return ownedAgentIds.has(agentId);
+}
+
+export interface WorkspacePermissions {
+  canRename: boolean;
+  canManageLifecycle: boolean;
+  canLeave: boolean;
+  canAddOwnAgents: boolean;
+  canAddHumans: boolean;
+  canRemoveHumans: boolean;
+  canAddAny: boolean;
+  canManageHumanRoles: boolean;
+}
+
+export function projectWorkspacePermissions(role: WorkspaceRole | null): WorkspacePermissions {
+  const canAddOwnAgents = canAddOwnWorkspaceAgents(role);
+  const canAddHumans = canAddWorkspaceHumans(role);
+  return {
+    canRename: canRenameWorkspace(role),
+    canManageLifecycle: canManageWorkspaceLifecycle(role),
+    canLeave: canLeaveWorkspace(role),
+    canAddOwnAgents,
+    canAddHumans,
+    canRemoveHumans: canRemoveWorkspaceHumans(role),
+    canAddAny: canAddOwnAgents || canAddHumans,
+    canManageHumanRoles: canManageWorkspaceHumanRoles(role),
+  };
 }

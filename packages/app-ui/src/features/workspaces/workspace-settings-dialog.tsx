@@ -14,24 +14,12 @@ import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { cn } from "@/lib/cn";
 import { SidebarRow } from "@/components/layout/sidebar-shared";
-import { nameFormatMessage } from "@/features/identity/use-name-availability";
 import { getOptionalPlatform } from "@/platform";
 import { AgentPermissionsPanel } from "./agent-permissions-panel";
 import { WorkspaceMembersPanel } from "./manage-members-popover";
 import { HumanRolesPanel } from "./human-roles-panel";
 import { ProjectSettingsNativeSheet } from "./project-settings-native-sheet";
-import {
-  useArchiveWorkspace,
-  useDeleteWorkspace,
-  useLeaveWorkspace,
-  useRenameWorkspace,
-  useWorkspaceMemberLists,
-} from "./hooks";
-import {
-  canLeaveWorkspace,
-  canManageWorkspaceLifecycle,
-  canRenameWorkspace,
-} from "./workspace-permissions";
+import { useWorkspaceGeneralModel } from "./workspace-settings-model";
 import type { WorkspaceCapabilities } from "./workspace-capabilities";
 import { t } from "@/lib/i18n";
 
@@ -99,25 +87,16 @@ function WebWorkspaceSettingsDialog({
   const [permTab, setPermTab] = useState<PermissionTab>("agents");
   const [name, setName] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
-  const renameWorkspace = useRenameWorkspace();
-  const deleteWorkspace = useDeleteWorkspace();
-  const leaveWorkspace = useLeaveWorkspace();
-  const archiveWorkspace = useArchiveWorkspace();
-
-  // Governance affordances are driven by the server-authoritative viewer_role
-  // (the SAME source the Permission panels consume), never guessed from the
-  // owner id or local identity. Fail-closed: while the members query is
-  // unresolved `data` is undefined → role null → no write control renders, so
-  // the UI never flashes a writable control it then retracts (#task:1772). The
-  // backend gate stays the real boundary; this only decides what to show.
-  const membersQuery = useWorkspaceMemberLists(workspaceId);
-  const viewerRole = membersQuery.data?.viewerRole ?? null;
-  const canRename = canRenameWorkspace(viewerRole);
-  const canManageLifecycle = canManageWorkspaceLifecycle(viewerRole);
-  const canLeave = canLeaveWorkspace(viewerRole);
-
+  const general = useWorkspaceGeneralModel({
+    workspaceId,
+    workspaceName,
+    archivedAt,
+    onOpenChange,
+    onDeleted,
+  });
+  const { canRename, canManageLifecycle, canLeave } = general.permissions;
   const { nameSettable, hasMembers, hasLifecycle } = capabilities;
-  const isArchived = archivedAt !== null;
+  const { isArchived } = general;
   // A container with no member set has no per-member permissions to show, so the
   // Permission section is not offered — and a deep-link that asks for it lands
   // on General rather than an empty panel.
@@ -140,68 +119,18 @@ function WebWorkspaceSettingsDialog({
   const handleRename = async (e: FormEvent) => {
     e.preventDefault();
     setRenameError(null);
-    if (!workspaceId) return;
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setRenameError(t("workspaces.pleaseEnterAProject"));
-      return;
-    }
-    // ONE format rule for both doors (#task:1827): the shared
-    // `WorkspaceNameSchema` verdict, through the same copy the create dialog
-    // shows. Rename previously kept a local `/^[a-zA-Z0-9_-]+$/`, so a
-    // workspace create had just admitted as `设计 评审` could not be renamed at
-    // all. Uniqueness stays server-only — the PATCH answers 409.
-    const formatMessage = nameFormatMessage("workspace", trimmed);
-    if (formatMessage) {
-      setRenameError(formatMessage);
-      return;
-    }
-    if (trimmed === workspaceName) return;
-    try {
-      await renameWorkspace.mutateAsync({ id: workspaceId, name: trimmed });
-    } catch (err) {
-      setRenameError(String(err));
+    const error = await general.rename(name);
+    if (error) {
+      setRenameError(error);
     }
   };
 
-  const handleDelete = () => {
-    if (!workspaceId || deleteWorkspace.isPending) return;
-    deleteWorkspace.mutate(workspaceId, {
-      onSuccess: () => {
-        onOpenChange(false);
-        onDeleted?.();
-      },
-    });
-  };
-
-  const handleLeave = () => {
-    if (!workspaceId || leaveWorkspace.isPending) return;
-    leaveWorkspace.mutate(workspaceId, {
-      onSuccess: () => {
-        // Same reactive bounce as Delete: the invalidated workspaces list drops
-        // this row and the selection effect navigates away. The dialog only
-        // needs to close.
-        onOpenChange(false);
-      },
-    });
-  };
-
-  const handleToggleArchive = () => {
-    if (!workspaceId || archiveWorkspace.isPending) return;
-    archiveWorkspace.mutate(
-      { id: workspaceId, archived: !isArchived },
-      {
-        onSuccess: () => {
-          // Close so the user sees the workspace either disappear into
-          // the Archived group or pop back into the active list.
-          onOpenChange(false);
-        },
-      },
-    );
-  };
+  const handleDelete = general.deleteProject;
+  const handleLeave = general.leaveProject;
+  const handleToggleArchive = general.toggleArchive;
 
   const renameDirty = name.trim() !== (workspaceName ?? "");
-  const renameDisabled = !nameSettable || renameWorkspace.isPending || !renameDirty || !workspaceId;
+  const renameDisabled = !nameSettable || general.renamePending || !renameDirty || !workspaceId;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -261,14 +190,14 @@ function WebWorkspaceSettingsDialog({
                 onRename={handleRename}
                 renameError={renameError}
                 renameDisabled={renameDisabled}
-                renamePending={renameWorkspace.isPending}
+                renamePending={general.renamePending}
                 workspaceId={workspaceId}
                 onToggleArchive={handleToggleArchive}
-                archivePending={archiveWorkspace.isPending}
+                archivePending={general.archivePending}
                 onDelete={handleDelete}
-                deletePending={deleteWorkspace.isPending}
+                deletePending={general.deletePending}
                 onLeave={handleLeave}
-                leavePending={leaveWorkspace.isPending}
+                leavePending={general.leavePending}
               />
             ) : activeSection === "members" && workspaceId ? (
               <WorkspaceMembersPanel

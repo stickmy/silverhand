@@ -104,10 +104,48 @@ it("keeps every page of every Tab's stack", () => {
   expect(s.getSnapshot().keptPages).not.toContain(settings);
 });
 
-it("pushes panes in compact layout and replaces in place in regular layout", () => {
-  expect(shouldReplaceNavigation({ replace: true, pane: true }, true)).toBe(false);
-  expect(shouldReplaceNavigation({ replace: true, pane: true }, false)).toBe(true);
-  expect(shouldReplaceNavigation({ replace: true }, true)).toBe(true);
-  expect(shouldReplaceNavigation({ replace: false, pane: false }, false)).toBe(false);
-  expect(shouldReplaceNavigation(undefined, false)).toBe(false);
+it("replaces panes only on regular native-stack hosts and preserves desktop push history", () => {
+  // Desktop / Web (no native page stack): panes always push, even in regular layout.
+  expect(
+    shouldReplaceNavigation(
+      { replace: true, pane: true },
+      { compact: false, ownsNativePageStack: false },
+    ),
+  ).toBe(false);
+  expect(
+    shouldReplaceNavigation(
+      { replace: true, pane: true },
+      { compact: true, ownsNativePageStack: false },
+    ),
+  ).toBe(false);
+  // Compact iOS (native page stack): panes push so Back pops the screen.
+  expect(
+    shouldReplaceNavigation(
+      { replace: true, pane: true },
+      { compact: true, ownsNativePageStack: true },
+    ),
+  ).toBe(false);
+  // Regular iPad / Duo (native page stack): side panes replace in place to keep channel overlays intact.
+  expect(
+    shouldReplaceNavigation(
+      { replace: true, pane: true },
+      { compact: false, ownsNativePageStack: true },
+    ),
+  ).toBe(true);
+  // Non-pane routes always honor `replace`.
+  expect(
+    shouldReplaceNavigation({ replace: true }, { compact: true, ownsNativePageStack: true }),
+  ).toBe(true);
+  expect(
+    shouldReplaceNavigation({ replace: true }, { compact: false, ownsNativePageStack: false }),
+  ).toBe(true);
+  expect(
+    shouldReplaceNavigation(
+      { replace: false, pane: false },
+      { compact: false, ownsNativePageStack: true },
+    ),
+  ).toBe(false);
+  expect(shouldReplaceNavigation(undefined, { compact: false, ownsNativePageStack: true })).toBe(
+    false,
+  );
 });

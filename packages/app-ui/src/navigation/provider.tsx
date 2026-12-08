@@ -17,25 +17,32 @@ import { Router, createPath, type Location, type To } from "react-router-dom";
 import { connectAddress } from "./address";
 import type { NavigationLaunch } from "./launch";
 import { NavigationStore, type NavigationBacking } from "./store";
-import { readLayoutClass } from "./layout";
+import { useCompactLayout } from "./layout";
 import type { MainTab } from "./history";
 
-/** Panes push onto the page stack only in compact layout, where each pane fills
- *  the screen and Back pops it. In regular layout a side panel opens beside the
- *  channel, so replacing in place preserves the active `pageId` / native slot
- *  and avoids tearing down and recreating the channel's native overlays. */
+/**
+ * Decides whether a `go(url, options)` transition replaces the current history
+ * entry in place.
+ *
+ * - Non-pane routes honor `options.replace` directly.
+ * - Pane routes (`pane: true`) push onto history on Desktop/Web (so Back steps
+ *   through opened panes) and on compact iOS (where each pane fills the screen
+ *   on the native `UINavigationController` stack).
+ * - Only on native-stack hosts in regular layout (iPad / unfolded Duo), where
+ *   side panes open beside the channel, do pane routes replace in place so the
+ *   active `pageId` / native slot and channel overlays stay intact.
+ */
 export function shouldReplaceNavigation(
   options: { replace?: boolean; pane?: boolean } | undefined,
-  compact: boolean,
+  context: { compact: boolean; ownsNativePageStack: boolean },
 ): boolean {
-  return Boolean(options?.replace) && !(Boolean(options?.pane) && compact);
-}
-
-function isCompactViewport(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+  if (!options?.replace) {
     return false;
   }
-  return readLayoutClass() === "compact";
+  if (!options.pane) {
+    return true;
+  }
+  return context.ownsNativePageStack && !context.compact;
 }
 
 export type Driver = {
@@ -85,12 +92,23 @@ export function NavigationProvider({
   /** The theme is dark; native chrome follows it. */
   dark?: boolean;
 }) {
-  const [store] = useState<NavigationBacking>(() => {
+  const [{ store, ownsNativePageStack }] = useState<{
+    store: NavigationBacking;
+    ownsNativePageStack: boolean;
+  }>(() => {
     const native = getOptionalPlatform()?.navigation;
-    return native?.ownsPageStack
-      ? new NativeNavigationMirror(launch.initialUrl, native)
-      : new NavigationStore(launch.initialUrl);
+    const owns = Boolean(native?.ownsPageStack);
+    return {
+      ownsNativePageStack: owns,
+      store:
+        owns && native
+          ? new NativeNavigationMirror(launch.initialUrl, native)
+          : new NavigationStore(launch.initialUrl),
+    };
   });
+  const compact = useCompactLayout();
+  const compactRef = useRef(compact);
+  compactRef.current = compact;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [guards] = useState(() => new Set<() => boolean>());
   const [guardListeners] = useState(() => new Set<() => void>());
@@ -143,7 +161,12 @@ export function NavigationProvider({
       session: store.session,
       go: (url, options) => {
         run(() =>
-          store.go(url, { replace: shouldReplaceNavigation(options, isCompactViewport()) }),
+          store.go(url, {
+            replace: shouldReplaceNavigation(options, {
+              compact: compactRef.current,
+              ownsNativePageStack,
+            }),
+          }),
         );
       },
       back: () => run(store.back),
@@ -161,7 +184,7 @@ export function NavigationProvider({
       keptPages: snapshot.keptPages,
       registerLeaveGuard,
     }),
-    [store, run, registerLeaveGuard, snapshot],
+    [store, ownsNativePageStack, run, registerLeaveGuard, snapshot],
   );
 
   const navigator = useMemo(

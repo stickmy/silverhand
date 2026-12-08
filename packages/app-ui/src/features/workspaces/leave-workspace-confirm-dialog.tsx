@@ -37,12 +37,14 @@ export function LeaveWorkspaceConfirmDialog({
     }
   }, [open]);
 
-  const onConfirm = () => {
+  const onConfirm = async () => {
     setError(null);
-    leaveWorkspace.mutate(workspaceId, {
-      onSuccess: () => onOpenChange(false),
-      onError: () => setError(t("workspaces.couldNotLeaveThis")),
-    });
+    try {
+      await leaveWorkspace.mutateAsync(workspaceId);
+      onOpenChange(false);
+    } catch {
+      setError(t("workspaces.couldNotLeaveThis"));
+    }
   };
 
   return (

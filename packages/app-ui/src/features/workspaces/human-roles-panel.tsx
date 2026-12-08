@@ -3,7 +3,6 @@ import { CheckIcon, ChevronDownIcon, ErrorIcon, EmptyIcon } from "@/icons";
 import { PanelEmpty, PanelError } from "./permissions-panel-state";
 import { toast } from "@/lib/toast";
 import type { WorkspaceHumanMemberDto, WorkspaceRole } from "@silverhand/shared";
-import { ApiError } from "@/lib/api";
 import { UserAvatar } from "@/components/user-avatar";
 import { AVATAR_PX } from "@/components/avatar-scale";
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
@@ -12,6 +11,8 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useUpdateWorkspaceHumanMemberRole, useWorkspaceMemberLists } from "./hooks";
 import { useTransferWorkspaceOwnership } from "./member-mutations";
+import { canManageWorkspaceHumanRoles } from "./workspace-permissions";
+import { describeRoleSaveError, roleLabel, viewerRoleLabel } from "./workspace-settings-model";
 import { t } from "@/lib/i18n";
 
 /** Stable empty reference so the avatar batch hook doesn't re-fetch on
@@ -22,30 +23,6 @@ const EMPTY_HUMANS: WorkspaceHumanMemberDto[] = [];
  *  transfer endpoint (PATCH role rejects owner-involving changes). */
 const ASSIGNABLE_ROLES: readonly Exclude<WorkspaceRole, "owner">[] = ["admin", "member"];
 const TRANSFER_OWNER = "transfer-owner";
-
-export const roleLabel = (): Record<WorkspaceRole, string> => ({
-  owner: t("workspaces.owner"),
-  admin: t("workspaces.admin"),
-  member: t("workspaces.member"),
-});
-
-export function viewerRoleLabel(role: WorkspaceRole | null | undefined): string {
-  return role ? roleLabel()[role] : t("workspaces.nonMember");
-}
-
-/** Turn a PATCH failure into an operator-facing message. The backend gates
- *  on owner (403) and rejects owner-involving changes (400); both must be
- *  visible even though the front-end also gates. */
-export function describeRoleSaveError(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.kind === "backend_unreachable") return t("workspaces.updateFailedCannotReach");
-    if (err.status === 403) return t("workspaces.youDontHavePermission");
-    if (err.status === 404) return t("workspaces.updateFailedMemberNo");
-    if (err.status === 400) return t("workspaces.updateFailedThatRole");
-    return t("workspaces.updateFailedStatus", { status: err.status });
-  }
-  return t("workspaces.updateFailed");
-}
 
 export interface HumanRolesPanelProps {
   workspaceId: string | null;
@@ -65,8 +42,8 @@ export interface HumanRolesPanelProps {
 export function HumanRolesPanel({ workspaceId }: HumanRolesPanelProps): JSX.Element {
   const membersQuery = useWorkspaceMemberLists(workspaceId);
   const humans = membersQuery.data?.humans ?? EMPTY_HUMANS;
-  const viewerRole = membersQuery.data?.viewerRole;
-  const canEdit = viewerRole === "owner";
+  const viewerRole = membersQuery.data?.viewerRole ?? null;
+  const canEdit = canManageWorkspaceHumanRoles(viewerRole);
   const avatarUrls = useUserAvatarObjectUrls(humans);
   const update = useUpdateWorkspaceHumanMemberRole(workspaceId);
   const transfer = useTransferWorkspaceOwnership(workspaceId);
@@ -154,15 +131,15 @@ export function HumanRolesPanel({ workspaceId }: HumanRolesPanelProps): JSX.Elem
         target={transferTarget}
         pending={transfer.isPending}
         onCancel={() => setTransferTarget(null)}
-        onConfirm={(member) =>
-          transfer.mutate(member.user_id, {
-            onSuccess: () => {
-              setTransferTarget(null);
-              toast.success(t("workspaces.nowOwner", { name: member.display_name || member.name }));
-            },
-            onError: (err) => toast.error(describeRoleSaveError(err)),
-          })
-        }
+        onConfirm={async (member) => {
+          try {
+            await transfer.mutateAsync(member.user_id);
+            setTransferTarget(null);
+            toast.success(t("workspaces.nowOwner", { name: member.display_name || member.name }));
+          } catch (err) {
+            toast.error(describeRoleSaveError(err));
+          }
+        }}
       />
     </div>
   );
@@ -177,7 +154,7 @@ function TransferOwnershipDialog({
   target: WorkspaceHumanMemberDto | null;
   pending: boolean;
   onCancel: () => void;
-  onConfirm: (member: WorkspaceHumanMemberDto) => void;
+  onConfirm: (member: WorkspaceHumanMemberDto) => Promise<void>;
 }): JSX.Element | null {
   const name = target ? target.display_name || target.name : "";
 
@@ -195,11 +172,7 @@ function TransferOwnershipDialog({
       pendingLabel={t("workspaces.transferring")}
       variant="primary"
       pending={pending}
-      onConfirm={() => {
-        if (target) {
-          onConfirm(target);
-        }
-      }}
+      onConfirm={() => (target ? onConfirm(target) : Promise.resolve())}
     />
   );
 }

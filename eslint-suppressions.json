@@ -162,14 +162,6 @@
       "count": 2
     }
   },
-  "packages/app-ui/src/features/workspaces/manage-members-popover.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 5
-    },
-    "silverhand/stable-hook-default": {
-      "count": 3
-    }
-  },
   "packages/app-ui/src/features/workspaces/use-list-drag-sort.ts": {
     "react-hooks/exhaustive-deps": {
       "count": 1

@@ -13,13 +13,7 @@ import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { getOptionalPlatform } from "@/platform";
 
-type NativeConfirmPhase =
-  | "idle"
-  | "presenting"
-  | "confirming"
-  | "awaiting_promise"
-  | "pending"
-  | "settled";
+type NativeConfirmPhase = "idle" | "presenting" | "awaiting" | "settled";
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -45,7 +39,7 @@ export interface ConfirmDialogProps {
   error?: string | null;
   /** Restores focus when a programmatically opened web dialog closes. */
   returnFocusRef?: RefObject<HTMLElement | null>;
-  onConfirm: () => void | Promise<unknown>;
+  onConfirm: () => Promise<unknown>;
 }
 
 function buildNativeMessage(description?: string, bullets?: readonly string[]): string | undefined {
@@ -91,6 +85,7 @@ export function ConfirmDialog({
 
   const mountedRef = useRef(true);
   const presentedRef = useRef(false);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestRef = useRef({
     title,
     message: buildNativeMessage(description, bullets),
@@ -114,6 +109,10 @@ export function ConfirmDialog({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (settleTimerRef.current !== null) {
+        clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -122,6 +121,10 @@ export function ConfirmDialog({
       return;
     }
     if (!open) {
+      if (settleTimerRef.current !== null) {
+        clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
       presentedRef.current = false;
       setNativePhase((prev) => (prev === "idle" ? prev : "idle"));
       return;
@@ -153,20 +156,27 @@ export function ConfirmDialog({
           return;
         }
 
-        // System alerts dismiss immediately on tap, so track the caller's
-        // async result afterwards: surface `error` via toast and close `open`
-        // once settled so callers never stay stuck open after failure.
-        const result = latestRef.current.onConfirm();
-        if (result && typeof (result as PromiseLike<unknown>).then === "function") {
-          setNativePhase("awaiting_promise");
-          void Promise.resolve(result).finally(() => {
-            if (mountedRef.current) {
-              setNativePhase("settled");
+        // System alerts dismiss immediately on tap, so await the caller's
+        // async confirm promise before closing `open`. Wait one macrotask after
+        // settlement so TanStack Query's default `setTimeout(0)` notifyManager
+        // flushes `mutation.error` into the `error` prop before we toast it.
+        setNativePhase("awaiting");
+        void Promise.resolve()
+          .then(() => latestRef.current.onConfirm())
+          .catch(() => {
+            // Callers surface errors via the `error` prop or their own toast.
+          })
+          .finally(() => {
+            if (!mountedRef.current) {
+              return;
             }
+            settleTimerRef.current = setTimeout(() => {
+              settleTimerRef.current = null;
+              if (mountedRef.current) {
+                setNativePhase("settled");
+              }
+            }, 0);
           });
-        } else {
-          setNativePhase("confirming");
-        }
       })
       .catch(() => {
         presentedRef.current = false;
@@ -178,49 +188,16 @@ export function ConfirmDialog({
   }, [confirmDialog, open]);
 
   useEffect(() => {
-    if (!confirmDialog || !open) {
+    if (!confirmDialog || !open || nativePhase !== "settled") {
       return;
     }
-
-    if (nativePhase === "confirming") {
-      if (error) {
-        toast.error(error);
-        presentedRef.current = false;
-        setNativePhase("idle");
-        latestRef.current.onOpenChange(false);
-      } else if (pending) {
-        setNativePhase("pending");
-      } else {
-        presentedRef.current = false;
-        setNativePhase("idle");
-        latestRef.current.onOpenChange(false);
-      }
-      return;
+    if (error) {
+      toast.error(error);
     }
-
-    if (nativePhase === "pending") {
-      if (error) {
-        toast.error(error);
-        presentedRef.current = false;
-        setNativePhase("idle");
-        latestRef.current.onOpenChange(false);
-      } else if (!pending) {
-        presentedRef.current = false;
-        setNativePhase("idle");
-        latestRef.current.onOpenChange(false);
-      }
-      return;
-    }
-
-    if (nativePhase === "settled") {
-      if (error) {
-        toast.error(error);
-      }
-      presentedRef.current = false;
-      setNativePhase("idle");
-      latestRef.current.onOpenChange(false);
-    }
-  }, [confirmDialog, open, nativePhase, pending, error]);
+    presentedRef.current = false;
+    setNativePhase("idle");
+    latestRef.current.onOpenChange(false);
+  }, [confirmDialog, open, nativePhase, error]);
 
   if (confirmDialog) {
     return null;

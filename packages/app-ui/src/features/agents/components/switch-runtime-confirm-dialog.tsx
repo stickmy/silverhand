@@ -24,7 +24,7 @@ export function SwitchRuntimeConfirmDialog({
   pending: boolean;
   errorMessage: string | null;
   returnFocusRef?: RefObject<HTMLElement | null>;
-  onConfirm: () => void | Promise<unknown>;
+  onConfirm: () => Promise<unknown>;
 }): JSX.Element | null {
   const label = runtimeCliLabel(targetRuntime);
 

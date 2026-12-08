@@ -6,49 +6,27 @@ import type {
   ProjectSettingsSheetCapability,
   ProjectSettingsState,
 } from "@silverhand/client";
-import type {
-  AgentCapability,
-  AgentDto,
-  UserDto,
-  WorkspaceHumanMemberDto,
-  WorkspaceRole,
-} from "@silverhand/shared";
+import type { AgentCapability, WorkspaceRole } from "@silverhand/shared";
 import { useNativeSheetBridge } from "@/components/ui/native-sheet-bridge";
 import { useNav } from "@/router";
 import { t, useLocale } from "@/lib/i18n";
 import { getCurrentUserId } from "@/features/session/current-user";
-import { useAgents } from "@/features/agents/hooks/hooks";
-import { useUsers } from "@/features/users/hooks";
-import { nameFormatMessage } from "@/features/identity/use-name-availability";
 import { buildCapabilityGroups, CAPABILITY_COUNT } from "./capability-meta";
 import { canEditAgentCapabilities } from "./agent-permissions";
-import { describeSaveError } from "./agent-permissions-panel";
 import {
-  canRemoveWorkspaceAgent,
-  formatAddError,
-  formatRemoveAgentError,
-  formatRemoveHumanError,
-} from "./manage-members-popover";
-import { describeRoleSaveError, roleLabel, viewerRoleLabel } from "./human-roles-panel";
-import {
-  useAddWorkspaceMember,
   useAgentCapabilities,
-  useArchiveWorkspace,
-  useDeleteWorkspace,
-  useLeaveWorkspace,
-  useRemoveWorkspaceHumanMember,
-  useRemoveWorkspaceMember,
-  useRenameWorkspace,
   useUpdateAgentCapabilities,
   useUpdateWorkspaceHumanMemberRole,
-  useWorkspaceMemberLists,
 } from "./hooks";
 import { useTransferWorkspaceOwnership } from "./member-mutations";
 import {
-  canLeaveWorkspace,
-  canManageWorkspaceLifecycle,
-  canRenameWorkspace,
-} from "./workspace-permissions";
+  describeCapabilitySaveError,
+  describeRoleSaveError,
+  roleLabel,
+  useWorkspaceGeneralModel,
+  useWorkspaceMembersModel,
+  viewerRoleLabel,
+} from "./workspace-settings-model";
 import type { WorkspaceCapabilities } from "./workspace-capabilities";
 
 export interface ProjectSettingsNativeSheetProps {
@@ -64,10 +42,6 @@ export interface ProjectSettingsNativeSheetProps {
   focusAgentId?: string | null;
   highlightCapability?: AgentCapability | null;
 }
-
-const EMPTY_AGENTS: AgentDto[] = [];
-const EMPTY_HUMANS: WorkspaceHumanMemberDto[] = [];
-const EMPTY_USERS: UserDto[] = [];
 
 function initialFor(name: string): string {
   const trimmed = name.trim();
@@ -118,26 +92,29 @@ function OpenProjectSettingsSheet({
   const [humanError, setHumanError] = useState<string | null>(null);
   const [humanNotice, setHumanNotice] = useState<string | null>(null);
 
-  const membersQuery = useWorkspaceMemberLists(workspaceId);
-  const ownedAgentsQuery = useAgents({ scope: "owned" });
-  const usersQuery = useUsers();
+  const general = useWorkspaceGeneralModel({
+    workspaceId,
+    workspaceName,
+    archivedAt,
+    onOpenChange,
+    onDeleted,
+  });
+  const membersModel = useWorkspaceMembersModel(workspaceId);
+  const { membersQuery, agentMembers, humanMembers, viewerRole, availableAgents, availableHumans } =
+    membersModel;
+  const {
+    canRename,
+    canManageLifecycle,
+    canLeave,
+    canAddHumans,
+    canRemoveHumans,
+    canAddAny,
+    canManageHumanRoles,
+  } = membersModel.permissions;
 
-  const renameWorkspace = useRenameWorkspace();
-  const archiveWorkspace = useArchiveWorkspace();
-  const deleteWorkspace = useDeleteWorkspace();
-  const leaveWorkspace = useLeaveWorkspace();
-  const addMember = useAddWorkspaceMember(workspaceId);
-  const removeMember = useRemoveWorkspaceMember(workspaceId);
-  const removeHumanMember = useRemoveWorkspaceHumanMember(workspaceId);
   const updateCapabilities = useUpdateAgentCapabilities(workspaceId);
   const updateHumanRole = useUpdateWorkspaceHumanMemberRole(workspaceId);
   const transferOwnership = useTransferWorkspaceOwnership(workspaceId);
-
-  const agentMembers = membersQuery.data?.agents ?? EMPTY_AGENTS;
-  const humanMembers = membersQuery.data?.humans ?? EMPTY_HUMANS;
-  const viewerRole = membersQuery.data?.viewerRole ?? null;
-  const ownedAgents = ownedAgentsQuery.data ?? EMPTY_AGENTS;
-  const allUsers = usersQuery.data ?? EMPTY_USERS;
 
   const resolvedAgentId =
     selectedAgentId && agentMembers.some((a) => a.id === selectedAgentId)
@@ -155,18 +132,6 @@ function OpenProjectSettingsSheet({
     setSelectedAgentId(focusAgentId);
   }, [workspaceId, focusAgentId]);
 
-  const canRename = canRenameWorkspace(viewerRole);
-  const canManageLifecycle = canManageWorkspaceLifecycle(viewerRole);
-  const canLeave = canLeaveWorkspace(viewerRole);
-  const canAddOwnAgents = viewerRole !== null;
-  const canAddHumans = viewerRole === "owner" || viewerRole === "admin";
-  const canRemoveHumans = viewerRole === "owner";
-  const canAddAny = canAddOwnAgents || canAddHumans;
-
-  const ownedAgentIds = useMemo(() => new Set(ownedAgents.map((a) => a.id)), [ownedAgents]);
-  const agentMemberIds = useMemo(() => new Set(agentMembers.map((a) => a.id)), [agentMembers]);
-  const humanMemberIds = useMemo(() => new Set(humanMembers.map((h) => h.id)), [humanMembers]);
-
   const state = useMemo<ProjectSettingsState>(() => {
     void locale;
     const roles = roleLabel();
@@ -181,7 +146,7 @@ function OpenProjectSettingsSheet({
           kind: "agent" as const,
           name: display,
           handle: agent.name,
-          canRemove: canRemoveWorkspaceAgent(viewerRole, ownedAgentIds, agent.id),
+          canRemove: membersModel.canRemoveAgent(agent.id),
           avatar: {
             image: agent.avatar_url ?? undefined,
             initial: initialFor(display),
@@ -206,42 +171,34 @@ function OpenProjectSettingsSheet({
     ];
 
     const addCandidates: ProjectSettingsAddCandidate[] = [
-      ...(canAddOwnAgents
-        ? ownedAgents
-            .filter((a) => !agentMemberIds.has(a.id))
-            .map((a) => {
-              const display = a.display_name || a.name;
-              return {
-                id: a.id,
-                kind: "agent" as const,
-                name: display,
-                handle: a.name,
-                group: t("workspaces.agents"),
-                avatar: {
-                  image: a.avatar_url ?? undefined,
-                  initial: initialFor(display),
-                },
-              };
-            })
-        : []),
-      ...(canAddHumans
-        ? allUsers
-            .filter((u) => !humanMemberIds.has(u.id))
-            .map((u) => {
-              const display = u.display_name || u.name;
-              return {
-                id: u.id,
-                kind: "human" as const,
-                name: display,
-                handle: u.name,
-                group: t("workspaces.humans"),
-                avatar: {
-                  image: u.avatar_url ?? undefined,
-                  initial: initialFor(display),
-                },
-              };
-            })
-        : []),
+      ...availableAgents.map((a) => {
+        const display = a.display_name || a.name;
+        return {
+          id: a.id,
+          kind: "agent" as const,
+          name: display,
+          handle: a.name,
+          group: t("workspaces.agents"),
+          avatar: {
+            image: a.avatar_url ?? undefined,
+            initial: initialFor(display),
+          },
+        };
+      }),
+      ...availableHumans.map((u) => {
+        const display = u.display_name || u.name;
+        return {
+          id: u.id,
+          kind: "human" as const,
+          name: display,
+          handle: u.name,
+          group: t("workspaces.humans"),
+          avatar: {
+            image: u.avatar_url ?? undefined,
+            initial: initialFor(display),
+          },
+        };
+      }),
     ];
 
     const capabilityGroups = buildCapabilityGroups().map((group) => ({
@@ -286,7 +243,7 @@ function OpenProjectSettingsSheet({
       };
     });
 
-    const viewerIsOwner = viewerRole === "owner";
+    const viewerIsOwner = canManageHumanRoles;
     const humanRoleRows = humanMembers.map((member) => {
       const display = member.display_name || member.name;
       const editable = viewerIsOwner && member.role !== "owner";
@@ -328,7 +285,7 @@ function OpenProjectSettingsSheet({
         nameFootnote,
         saveLabel: t("common.save"),
         savingLabel: t("workspaces.saving"),
-        renamePending: renameWorkspace.isPending,
+        renamePending: general.renamePending,
         renameError: renameError ?? undefined,
         archive:
           hasLifecycle && canManageLifecycle
@@ -339,7 +296,7 @@ function OpenProjectSettingsSheet({
                   : t("workspaces.collapseIntoTheSidebar"),
                 buttonLabel: isArchived ? t("workspaces.unarchive") : t("workspaces.archive"),
                 pendingLabel: t("workspaces.working"),
-                pending: archiveWorkspace.isPending,
+                pending: general.archivePending,
               }
             : undefined,
         deleteAction:
@@ -349,7 +306,7 @@ function OpenProjectSettingsSheet({
                 description: t("workspaces.allChannelsThreadsAnd"),
                 buttonLabel: t("workspaces.deleteProject"),
                 pendingLabel: t("workspaces.deleting"),
-                pending: deleteWorkspace.isPending,
+                pending: general.deletePending,
                 confirm: {
                   title: t("workspaces.deleteProject"),
                   message: t("workspaces.allChannelsThreadsAnd"),
@@ -366,7 +323,7 @@ function OpenProjectSettingsSheet({
                 description: t("workspaces.youLeaveThisProject"),
                 buttonLabel: t("workspaces.leaveProject"),
                 pendingLabel: t("workspaces.leaving"),
-                pending: leaveWorkspace.isPending,
+                pending: general.leavePending,
                 confirm: {
                   title: t("workspaces.leaveTitle", { name: workspaceName ?? "" }),
                   message: t("workspaces.youLeaveThisProject"),
@@ -384,7 +341,7 @@ function OpenProjectSettingsSheet({
             emptyLabel: t("workspaces.noMembersYet"),
             loading: membersQuery.isLoading,
             removeLabel: t("workspaces.remove"),
-            removePending: removeMember.isPending || removeHumanMember.isPending,
+            removePending: membersModel.removeAgentPending || membersModel.removeHumanPending,
             items: memberRows,
             add: canAddAny
               ? {
@@ -394,7 +351,7 @@ function OpenProjectSettingsSheet({
                   emptyLabel: canAddHumans
                     ? t("workspaces.everyoneIsAlreadyIn")
                     : t("workspaces.youHaveNoAgents"),
-                  pending: addMember.isPending,
+                  pending: membersModel.addPending,
                   candidates: addCandidates,
                 }
               : undefined,
@@ -456,31 +413,26 @@ function OpenProjectSettingsSheet({
     canManageLifecycle,
     canLeave,
     canAddAny,
-    canAddOwnAgents,
     canAddHumans,
     canRemoveHumans,
+    canManageHumanRoles,
     viewerRole,
     agentMembers,
     humanMembers,
-    ownedAgents,
-    allUsers,
-    ownedAgentIds,
-    agentMemberIds,
-    humanMemberIds,
+    availableAgents,
+    availableHumans,
+    membersModel,
     resolvedAgentId,
     membersQuery.isLoading,
     membersQuery.isError,
     capsQuery.data,
     capsQuery.isLoading,
     capsQuery.isError,
-    renameWorkspace.isPending,
+    general.renamePending,
     renameError,
-    archiveWorkspace.isPending,
-    deleteWorkspace.isPending,
-    leaveWorkspace.isPending,
-    addMember.isPending,
-    removeMember.isPending,
-    removeHumanMember.isPending,
+    general.archivePending,
+    general.deletePending,
+    general.leavePending,
     membersError,
     updateCapabilities.isPending,
     capabilityError,
@@ -499,58 +451,26 @@ function OpenProjectSettingsSheet({
 
     if (event.kind === "rename") {
       setRenameError(null);
-      const trimmed = event.name.trim();
-      if (!trimmed) {
-        setRenameError(t("workspaces.pleaseEnterAProject"));
-        return;
-      }
-      const formatMessage = nameFormatMessage("workspace", trimmed);
-      if (formatMessage) {
-        setRenameError(formatMessage);
-        return;
-      }
-      if (trimmed === workspaceName) {
-        return;
-      }
-      void renameWorkspace.mutateAsync({ id: workspaceId, name: trimmed }).catch((err) => {
-        setRenameError(String(err));
+      void general.rename(event.name).then((err) => {
+        if (err) {
+          setRenameError(err);
+        }
       });
       return;
     }
 
     if (event.kind === "toggleArchive") {
-      if (archiveWorkspace.isPending) {
-        return;
-      }
-      archiveWorkspace.mutate(
-        { id: workspaceId, archived: !isArchived },
-        {
-          onSuccess: () => onOpenChange(false),
-        },
-      );
+      general.toggleArchive();
       return;
     }
 
     if (event.kind === "deleteProject") {
-      if (deleteWorkspace.isPending) {
-        return;
-      }
-      deleteWorkspace.mutate(workspaceId, {
-        onSuccess: () => {
-          onOpenChange(false);
-          onDeleted?.();
-        },
-      });
+      general.deleteProject();
       return;
     }
 
     if (event.kind === "leaveProject") {
-      if (leaveWorkspace.isPending) {
-        return;
-      }
-      leaveWorkspace.mutate(workspaceId, {
-        onSuccess: () => onOpenChange(false),
-      });
+      general.leaveProject();
       return;
     }
 
@@ -560,23 +480,25 @@ function OpenProjectSettingsSheet({
         event.memberKind === "agent"
           ? ({ kind: "agent", agent_id: event.id } as const)
           : ({ kind: "human", user_id: event.id } as const);
-      void addMember.mutateAsync(payload).catch((err) => {
-        setMembersError(formatAddError(err));
+      void membersModel.add(payload).then((err) => {
+        if (err) {
+          setMembersError(err);
+        }
       });
       return;
     }
 
     if (event.kind === "removeMember") {
       setMembersError(null);
-      if (event.memberKind === "agent") {
-        void removeMember.mutateAsync(event.id).catch((err) => {
-          setMembersError(formatRemoveAgentError(err));
-        });
-      } else {
-        void removeHumanMember.mutateAsync(event.id).catch((err) => {
-          setMembersError(formatRemoveHumanError(err));
-        });
-      }
+      const op =
+        event.memberKind === "agent"
+          ? membersModel.removeAgent(event.id)
+          : membersModel.removeHuman(event.id);
+      void op.then((err) => {
+        if (err) {
+          setMembersError(err);
+        }
+      });
       return;
     }
 
@@ -620,7 +542,7 @@ function OpenProjectSettingsSheet({
         })
         .catch((err) => {
           void capsQuery.refetch();
-          setCapabilityError(describeSaveError(err));
+          setCapabilityError(describeCapabilitySaveError(err));
         });
       return;
     }

@@ -501,7 +501,10 @@ final class ChatListView: UIView, UICollectionViewDelegate {
       contentDockedWidth.constant = width
       d.leading.constant = CGFloat(dock.leading)
       d.top.constant = dock.isFullBleed ? 0 : (rawTopClearance + CGFloat(dock.topInset))
-      d.bottom.constant = -CGFloat(dock.bottom)
+      let bottomMargin = dock.isFullBleed
+        ? CGFloat(dock.bottom)
+        : max(host.safeAreaInsets.bottom, CGFloat(dock.bottom))
+      d.bottom.constant = -bottomMargin
       if !isAnimatingDockTransition {
         d.width.constant = width
       }
