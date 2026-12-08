@@ -53,17 +53,13 @@
   }
 
   & [data-search-filter][data-filtered] {
-    background-color: var(--accent-soft);
-    color: var(--accent);
+    background-color: var(--text-primary);
+    color: var(--text-inverse);
     font-weight: 500;
   }
 
   & [data-search-filter][data-filtered]:hover {
-    background-color: color-mix(
-      in srgb,
-      var(--accent),
-      transparent calc(100% - var(--soft-alpha) - 5%)
-    );
+    background-color: color-mix(in srgb, var(--text-primary) 86%, transparent);
   }
 
   & [data-search-tab] {

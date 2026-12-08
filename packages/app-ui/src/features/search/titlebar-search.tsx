@@ -521,11 +521,7 @@ function SearchInputRow({
     }
   };
 
-  const placeholder = search.scope
-    ? search.scope.kind === "thread"
-      ? t("search.searchInThread")
-      : t("search.searchIn", { name: search.scope.label })
-    : t("search.searchMessagesChannelsHumans");
+  const placeholder = search.scope ? t("common.search") : t("search.searchMessagesChannelsHumans");
 
   return (
     <div className="px-3 pt-3 pb-2">
@@ -549,7 +545,7 @@ function SearchInputRow({
             composingRef.current = false;
           }}
           placeholder={placeholder}
-          className="min-w-0 flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
+          className="min-w-0 flex-1 bg-transparent text-sm text-text-primary caret-text-primary placeholder:text-text-muted focus:outline-none"
         />
         {search.isFetching ? (
           <span className="shrink-0 text-xs text-text-muted">{t("search.searching")}</span>
@@ -1046,6 +1042,7 @@ function TitlebarSearchResults({
   }, [activeIndex, mode]);
 
   const showTypeTabs = !scope && hasIntent;
+  const hideScopedEmpty = !hasIntent && Boolean(scope);
 
   return (
     <>
@@ -1064,81 +1061,78 @@ function TitlebarSearchResults({
         <p className="shrink-0 px-3.5 pt-2 text-xs text-text-muted">{t("search.showingUpTo20")}</p>
       ) : null}
 
-      <div
-        ref={listRef}
-        className={cn(
-          "search-list scrollbar-hide overflow-y-auto",
-          mode === "popover" ? "max-h-[min(56vh,420px)] px-1.5" : "min-h-0 flex-1 px-2",
-          showTypeTabs ? "pt-1 pb-2" : "py-2",
-        )}
-      >
-        {hasIntent && search.isLoading && flatRows.length === 0 ? (
-          <SearchResultsSkeleton />
-        ) : !hasIntent && scope ? (
-          <SearchEmptyState
-            text={
-              scope.kind === "thread"
-                ? t("search.searchInThread")
-                : t("search.searchIn", { name: scope.label })
-            }
-          />
-        ) : !hasIntent && sections.length === 0 ? (
-          <SearchEmptyState text={t("search.searchAcrossYourProject")} />
-        ) : sections.length === 0 && !search.isFetching && !search.isError ? (
-          <SearchEmptyState text={t("search.noResults")} />
-        ) : (
-          sections.map((section) => (
-            <section key={section.key} className="mb-2.5 last:mb-0">
-              <header className="flex items-center gap-1.5 px-2.5 py-1 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
-                {section.icon}
-                <span>{section.label}</span>
-                {section.key !== "recent" ? (
-                  <span className="text-text-muted/70">{section.rows.length}</span>
-                ) : null}
-              </header>
-              <ul
-                data-search-row-list={section.key === "messages" ? "messages" : "compact"}
-                className={
-                  section.key === "messages" ? "flex flex-col gap-1" : "flex flex-col gap-0.5"
-                }
-              >
-                {section.rows.map((row) => {
-                  const index = flatRows.indexOf(row);
-                  const active = mode === "popover" && index === activeIndex;
-                  return (
-                    <li key={row.key}>
-                      {row.kind === "recent" ? (
-                        <RecentConversationRow
-                          conversation={row.conversation}
-                          active={active}
-                          agentAvatarUrls={search.avatars.recentAgentAvatars}
-                          humanAvatarUrls={search.avatars.recentHumanAvatars}
-                          onMouseEnter={() => search.setActiveIndex(index)}
-                          onClick={() => search.runRow(row)}
-                        />
-                      ) : (
-                        <TitlebarSearchRow
-                          row={row}
-                          query={search.submittedQuery}
-                          active={active}
-                          {...search.avatars}
-                          onMouseEnter={() => search.setActiveIndex(index)}
-                          onClick={() => search.runRow(row)}
-                        />
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))
-        )}
-      </div>
+      {hideScopedEmpty && mode === "popover" ? null : (
+        <div
+          ref={listRef}
+          className={cn(
+            "search-list scrollbar-hide overflow-y-auto",
+            mode === "popover" ? "max-h-[min(56vh,420px)] px-1.5" : "min-h-0 flex-1 px-2",
+            showTypeTabs ? "pt-1 pb-2" : "py-2",
+          )}
+        >
+          {hasIntent && search.isLoading && flatRows.length === 0 ? (
+            <SearchResultsSkeleton />
+          ) : hideScopedEmpty ? null : !hasIntent && sections.length === 0 ? (
+            <SearchEmptyState text={t("search.searchAcrossYourProject")} />
+          ) : sections.length === 0 && !search.isFetching && !search.isError ? (
+            <SearchEmptyState text={t("search.noResults")} />
+          ) : (
+            sections.map((section) => (
+              <section key={section.key} className="mb-2.5 last:mb-0">
+                <header className="flex items-center gap-1.5 px-2.5 py-1 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
+                  {section.icon}
+                  <span>{section.label}</span>
+                  {section.key !== "recent" ? (
+                    <span className="text-text-muted/70">{section.rows.length}</span>
+                  ) : null}
+                </header>
+                <ul
+                  data-search-row-list={section.key === "messages" ? "messages" : "compact"}
+                  className={
+                    section.key === "messages" ? "flex flex-col gap-1" : "flex flex-col gap-0.5"
+                  }
+                >
+                  {section.rows.map((row) => {
+                    const index = flatRows.indexOf(row);
+                    const active = mode === "popover" && index === activeIndex;
+                    return (
+                      <li key={row.key}>
+                        {row.kind === "recent" ? (
+                          <RecentConversationRow
+                            conversation={row.conversation}
+                            active={active}
+                            agentAvatarUrls={search.avatars.recentAgentAvatars}
+                            humanAvatarUrls={search.avatars.recentHumanAvatars}
+                            onMouseEnter={() => search.setActiveIndex(index)}
+                            onClick={() => search.runRow(row)}
+                          />
+                        ) : (
+                          <TitlebarSearchRow
+                            row={row}
+                            query={search.submittedQuery}
+                            active={active}
+                            {...search.avatars}
+                            onMouseEnter={() => search.setActiveIndex(index)}
+                            onClick={() => search.runRow(row)}
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))
+          )}
+        </div>
+      )}
 
       {mode === "popover" ? (
         <div
-          data-search-divider="t"
-          className="flex items-center justify-between gap-3 border-t border-border-subtle px-3.5 py-2 text-(length:--text-meta) text-text-muted"
+          data-search-divider={hideScopedEmpty ? undefined : "t"}
+          className={cn(
+            "flex items-center justify-between gap-3 px-3.5 py-2 text-(length:--text-meta) text-text-muted",
+            !hideScopedEmpty && "border-t border-border-subtle",
+          )}
         >
           <span className="flex items-center gap-3">
             <FooterHint keys={[<EnterIcon className="size-3" />]} label={t("search.open")} />

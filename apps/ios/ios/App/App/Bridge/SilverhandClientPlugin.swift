@@ -321,7 +321,9 @@ class SilverhandViewController: CAPBridgeViewController {
   private var fold: Fold?
 
   override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
-    PageWebView(frame: frame, configuration: configuration)
+    let view = PageWebView(frame: frame, configuration: configuration)
+    view.tintColor = .label
+    return view
   }
 
   override func capacitorDidLoad() {

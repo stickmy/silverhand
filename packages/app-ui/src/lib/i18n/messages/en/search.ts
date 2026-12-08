@@ -28,8 +28,6 @@ export const search = {
   recent: "Recent",
   private: "Private",
   showingSome: "Showing {shown} of {total}. Refine the name to find more.",
-  searchIn: "Search in {name}",
-  searchInThread: "Search in this thread",
   removeScope: "Remove scope filter",
   clearFilters: "Reset",
   clearSearch: "Clear search",

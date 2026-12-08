@@ -80,7 +80,7 @@ export function FilterSelectItem({
         <span className="ml-auto text-(length:--text-badge) text-text-muted">{suffix}</span>
       ) : null}
       <Select.ItemIndicator className="absolute right-2 inline-flex items-center">
-        <CheckIcon className="size-3.5 text-accent" />
+        <CheckIcon className="size-3.5 text-text-primary" />
       </Select.ItemIndicator>
     </Select.Item>
   );

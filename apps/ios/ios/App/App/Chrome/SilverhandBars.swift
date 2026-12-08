@@ -824,6 +824,7 @@ final class Titlebar: NSObject, UITextFieldDelegate {
     field.addTarget(self, action: #selector(began), for: .editingDidBegin)
     field.addTarget(self, action: #selector(changed), for: .editingChanged)
     field.onKey = { [weak self] key in self?.onEvent?(["kind": "searchKey", "key": key]) }
+    field.tintColor = .label
     sidebar.tintColor = .label
     search.tintColor = .label
   }
