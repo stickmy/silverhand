@@ -1,15 +1,13 @@
+import type { NativeSplitBridgeCallbacks } from "@silverhand/client";
+
 /**
  * Typed registration helpers for the synchronous `WKWebView.evaluateJavaScript`
- * callbacks invoked by iOS `SilverhandSplitDividerCoordinator` during 60fps
- * native split-divider drags (where async Capacitor bridge events would lag a
- * frame behind the native drag thumb).
+ * callbacks declared in `@silverhand/client` (`NativeSplitBridgeCallbacks`) and
+ * invoked by iOS `SilverhandSplitDividerCoordinator` during 60fps native
+ * split-divider drags.
  */
 
-interface NativeSplitWindow extends Window {
-  __silverhandSetNativePaneWidth?: (key: string, widthPx: number, done: boolean) => void;
-  __silverhandSetNativeSidebarReserved?: (reservedPx: number, widthPx: number) => void;
-  __silverhandSetNativeSidebarDragging?: (dragging: boolean) => void;
-}
+type NativeSplitWindow = Window & NativeSplitBridgeCallbacks;
 
 type PaneWidthPin = (width: number, done?: boolean) => void;
 

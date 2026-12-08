@@ -282,6 +282,9 @@ export function NewComputerDialog({
   }, [modalSheet, open, locale, flow, connectedServerUrl, connectedHostname, name, nameError]);
 
   const handleNativeEvent = (event: ModalSheetEvent): void => {
+    if (event.sheet !== "new-computer") {
+      return;
+    }
     if (event.kind === "nameChange") {
       setName(event.value);
       setNameError(null);

@@ -201,6 +201,9 @@ function DeleteAccountDialog({
   }, [modalSheet, open, locale, pending, error, blocked, shown, handle]);
 
   const handleNativeEvent = (event: ModalSheetEvent): void => {
+    if (event.sheet !== "delete-account") {
+      return;
+    }
     if (event.kind === "submitDeleteAccount") {
       void submitCredentials(event.password, event.handle);
     } else if (event.kind === "dismiss") {

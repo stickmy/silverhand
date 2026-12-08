@@ -117,77 +117,77 @@ final class ChannelHeaderView: UIView {
   let key: String
   var onEvent: (([String: Any]) -> Void)?
   weak var presenter: UIViewController?
-  private weak var memberPickerController: ChannelHeaderMemberPickerController?
+  weak var memberPickerController: ChannelHeaderMemberPickerController?
 
   static let headerOnlyHeight: CGFloat = 56
   static let headerWithTabsHeight: CGFloat = 100
-  private static let minWidthForMembers: CGFloat = 440
+  static let minWidthForMembers: CGFloat = 440
 
   private(set) var state: ChannelHeaderState?
-  private var blocked = false
-  private var cutoutsActive = false
-  private var hasMemberChips = false
-  private var hasAddMember = false
-  private var titleMenuItems: [ChannelHeaderTitleMenuItem] = []
+  var blocked = false
+  var cutoutsActive = false
+  var hasMemberChips = false
+  var hasAddMember = false
+  var titleMenuItems: [ChannelHeaderTitleMenuItem] = []
 
-  private var leadingConstraint: NSLayoutConstraint?
-  private var topConstraint: NSLayoutConstraint?
-  private var widthConstraint: NSLayoutConstraint?
-  private var heightConstraint: NSLayoutConstraint?
-  private var dragBaseLeft: CGFloat?
-  private var dragBaseWidth: CGFloat?
-  private var trailingDragBaseWidth: CGFloat?
-  private var lastHostBoundsWidth: CGFloat = 0
-  private var frameAnimator: UIViewPropertyAnimator?
-  private var frameAnimationGeneration: Int = 0
+  var leadingConstraint: NSLayoutConstraint?
+  var topConstraint: NSLayoutConstraint?
+  var widthConstraint: NSLayoutConstraint?
+  var heightConstraint: NSLayoutConstraint?
+  var dragBaseLeft: CGFloat?
+  var dragBaseWidth: CGFloat?
+  var trailingDragBaseWidth: CGFloat?
+  var lastHostBoundsWidth: CGFloat = 0
+  var frameAnimator: UIViewPropertyAnimator?
+  var frameAnimationGeneration: Int = 0
 
-  private let edgeWashLayer = CAGradientLayer()
-  private var washBaseColor: UIColor = .systemBackground
+  let edgeWashLayer = CAGradientLayer()
+  var washBaseColor: UIColor = .systemBackground
 
-  private let rootStack = UIStackView()
-  private let headerBar = UIView()
-  private let headerRowStack = UIStackView()
-  private let leadingContainer = UIView()
-  private let leadingStack = UIStackView()
+  let rootStack = UIStackView()
+  let headerBar = UIView()
+  let headerRowStack = UIStackView()
+  let leadingContainer = UIView()
+  let leadingStack = UIStackView()
 
-  private let backCapsule = LiquidGlassCapsuleView(axis: .horizontal)
-  private let backButton = ChannelHeaderIconButton(size: 34, iconSize: 15)
+  let backCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  let backButton = ChannelHeaderIconButton(size: 34, iconSize: 15)
 
-  private let titleCapsule = LiquidGlassCapsuleView(axis: .horizontal)
-  private let titleButton = ChannelHeaderTitleControl()
-  private let titleStack = UIStackView()
-  private let identityGlyphView = UIImageView()
-  private let identityAvatarView = SilverhandAvatarView(side: 24, initialFontSize: 11)
-  private let titleLabel = UILabel()
-  private let subtitleLabel = UILabel()
-  private let statusPill = ChannelHeaderPillLabel()
-  private var titleLeadingConstraint: NSLayoutConstraint!
+  let titleCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  let titleButton = ChannelHeaderTitleControl()
+  let titleStack = UIStackView()
+  let identityGlyphView = UIImageView()
+  let identityAvatarView = SilverhandAvatarView(side: 24, initialFontSize: 11)
+  let titleLabel = UILabel()
+  let subtitleLabel = UILabel()
+  let statusPill = ChannelHeaderPillLabel()
+  var titleLeadingConstraint: NSLayoutConstraint!
 
-  private let memberCapsule = LiquidGlassCapsuleView(axis: .horizontal)
-  private let memberClusterStack = UIStackView()
-  private let memberStripStack = UIStackView()
-  private let addMemberButton = ChannelHeaderIconButton(size: 26, iconSize: 13)
+  let memberCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  let memberClusterStack = UIStackView()
+  let memberStripStack = UIStackView()
+  let addMemberButton = ChannelHeaderIconButton(size: 26, iconSize: 13)
 
-  private let linkActionCapsule = LiquidGlassCapsuleView(axis: .horizontal)
-  private let linkActionButton = UIButton(type: .system)
+  let linkActionCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  let linkActionButton = UIButton(type: .system)
 
-  private let actionsCapsule = LiquidGlassCapsuleView(axis: .horizontal)
-  private let trailingActionsStack = UIStackView()
+  let actionsCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  let trailingActionsStack = UIStackView()
 
-  private let tabStripContainer = UIView()
-  private let tabScrollView = UIScrollView()
-  private let tabRowStack = UIStackView()
-  private let tabAddCapsule = LiquidGlassCapsuleView(axis: .horizontal)
-  private let tabAddButton = ChannelHeaderIconButton(size: 30, iconSize: 14)
+  let tabStripContainer = UIView()
+  let tabScrollView = UIScrollView()
+  let tabRowStack = UIStackView()
+  let tabAddCapsule = LiquidGlassCapsuleView(axis: .horizontal)
+  let tabAddButton = ChannelHeaderIconButton(size: 30, iconSize: 14)
 
-  private var actionButtonsById: [String: ChannelHeaderIconButton] = [:]
-  private var orderedActionIds: [String] = []
-  private var tabButtonsById: [String: ChannelHeaderTabButton] = [:]
-  private var orderedTabIds: [String] = []
-  private var selectedTabId: String?
-  private var lastTabColors: (primary: UIColor, secondary: UIColor, selectedForeground: UIColor)?
-  private var activeLinkActionId: String?
-  private let haptic = UIImpactFeedbackGenerator(style: .light)
+  var actionButtonsById: [String: ChannelHeaderIconButton] = [:]
+  var orderedActionIds: [String] = []
+  var tabButtonsById: [String: ChannelHeaderTabButton] = [:]
+  var orderedTabIds: [String] = []
+  var selectedTabId: String?
+  var lastTabColors: (primary: UIColor, secondary: UIColor, selectedForeground: UIColor)?
+  var activeLinkActionId: String?
+  let haptic = UIImpactFeedbackGenerator(style: .light)
 
   var currentFrameLeft: CGFloat? {
     leadingConstraint?.constant
@@ -308,7 +308,7 @@ final class ChannelHeaderView: UIView {
     fatalError("init(coder:) is not supported")
   }
 
-  private func setupLayout() {
+  func setupLayout() {
     rootStack.axis = .vertical
     rootStack.alignment = .fill
     rootStack.spacing = 0
@@ -627,14 +627,14 @@ final class ChannelHeaderView: UIView {
     selectedTabId = nil
   }
 
-  private func cancelFrameAnimation() {
+  func cancelFrameAnimation() {
     guard let running = frameAnimator else { return }
     frameAnimationGeneration += 1
     frameAnimator = nil
     running.stopAnimation(true)
   }
 
-  private func clearHostConstraints() {
+  func clearHostConstraints() {
     let active = [leadingConstraint, topConstraint, widthConstraint, heightConstraint].compactMap { $0 }
     NSLayoutConstraint.deactivate(active)
     leadingConstraint = nil
@@ -923,68 +923,6 @@ final class ChannelHeaderView: UIView {
     memberPickerController?.presentingViewController != nil
   }
 
-  private func syncMemberPicker(_ picker: ChannelHeaderMemberPickerState?) {
-    guard let picker, !isHidden, !blocked else {
-      dismissMemberPicker(animated: true)
-      return
-    }
-    if let existing = memberPickerController, existing.presentingViewController != nil {
-      if let host = presenter {
-        existing.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
-      }
-      existing.apply(picker)
-      return
-    }
-    guard let host = presenter, host.view.window != nil, host.presentedViewController == nil else {
-      return
-    }
-    let controller = ChannelHeaderMemberPickerController(headerKey: key, state: picker)
-    controller.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
-    controller.onPick = { [weak self] memberKind, id in
-      guard let self else { return }
-      self.onEvent?([
-        "kind": "pickMember",
-        "key": self.key,
-        "memberKind": memberKind,
-        "id": id,
-      ])
-    }
-    controller.onDismiss = { [weak self] in
-      guard let self else { return }
-      self.memberPickerController = nil
-      self.onEvent?([
-        "kind": "dismissMemberPicker",
-        "key": self.key,
-      ])
-    }
-    if let popover = controller.popoverPresentationController {
-      let anchor: UIView = (!memberCapsule.isHidden && !addMemberButton.isHidden)
-        ? addMemberButton
-        : titleCapsule
-      popover.sourceView = anchor
-      popover.sourceRect = anchor.bounds
-      popover.permittedArrowDirections = [.up, .down]
-      popover.delegate = controller
-    }
-    memberPickerController = controller
-    host.present(controller, animated: true)
-  }
-
-  private func dismissMemberPicker(animated: Bool) {
-    guard let existing = memberPickerController else { return }
-    memberPickerController = nil
-    existing.dismissProgrammatically(animated: animated)
-  }
-
-  private func updateEdgeWash() {
-    let resolved = washBaseColor.resolvedColor(with: traitCollection)
-    edgeWashLayer.colors = [
-      resolved.withAlphaComponent(0.92).cgColor,
-      resolved.withAlphaComponent(0.66).cgColor,
-      resolved.withAlphaComponent(0.0).cgColor,
-    ]
-  }
-
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
     if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
@@ -992,796 +930,4 @@ final class ChannelHeaderView: UIView {
     }
   }
 
-  private func applyFrame(
-    _ frame: ChannelHeaderFrame,
-    previousFrame: ChannelHeaderFrame? = nil,
-    animateHorizontalChange: Bool = false
-  ) {
-    let host = superview
-    let hostWidth = host?.bounds.width ?? 0
-    let sameHostWidth = hostWidth > 0 && abs(hostWidth - lastHostBoundsWidth) < 0.5
-    defer {
-      if hostWidth > 0 {
-        lastHostBoundsWidth = hostWidth
-      }
-    }
-
-    let expectedHeight: CGFloat =
-      (state?.tabs?.isEmpty == false) ? Self.headerWithTabsHeight : Self.headerOnlyHeight
-    let targetHeight = max(expectedHeight, CGFloat(frame.height))
-
-    if let oldFrame = previousFrame,
-      animateHorizontalChange,
-      !isDraggingSplit,
-      sameHostWidth,
-      host?.window != nil,
-      WideSplitMotion.animationsAllowed,
-      abs(frame.top - oldFrame.top) < 1,
-      abs(frame.height - oldFrame.height) < 1,
-      abs(frame.width - oldFrame.width) >= 24 || abs(frame.left - oldFrame.left) >= 24
-    {
-      cancelFrameAnimation()
-      frameAnimationGeneration += 1
-      let generation = frameAnimationGeneration
-      host?.layoutIfNeeded()
-      let animator = WideSplitMotion.makeAnimator { [weak self, weak host] in
-        guard let self, self.frameAnimationGeneration == generation, !self.isDraggingSplit else {
-          return
-        }
-        self.leadingConstraint?.constant = CGFloat(frame.left)
-        self.topConstraint?.constant = CGFloat(frame.top)
-        self.widthConstraint?.constant = max(0, CGFloat(frame.width))
-        self.heightConstraint?.constant = targetHeight
-        host?.layoutIfNeeded()
-      }
-      animator.addCompletion { [weak self] _ in
-        guard let self, self.frameAnimationGeneration == generation else { return }
-        self.frameAnimator = nil
-      }
-      frameAnimator = animator
-      animator.startAnimation()
-      return
-    }
-
-    leadingConstraint?.constant = CGFloat(frame.left)
-    topConstraint?.constant = CGFloat(frame.top)
-    widthConstraint?.constant = max(0, CGFloat(frame.width))
-    heightConstraint?.constant = targetHeight
-  }
-
-  private func updateVisibility() {
-    let shown = (state?.visible ?? false) && !blocked && (state?.frame.width ?? 0) > 0
-    isHidden = !shown
-    if isHidden {
-      dismissMemberPicker(animated: false)
-    }
-  }
-
-  private func updateResponsiveChrome() {
-    let effectiveWidth = bounds.width > 0 ? bounds.width : CGFloat(state?.frame.width ?? 0)
-    // Hide the member glass capsule on narrow multi-pane splits (e.g. 3-column Duo)
-    // so the title glass capsule stays readable without crowding.
-    let showMembers = (hasMemberChips || hasAddMember) && effectiveWidth >= Self.minWidthForMembers
-    memberCapsule.isHidden = !showMembers
-    trailingActionsStack.spacing = effectiveWidth < 360 ? 0 : 1
-  }
-
-  private func applyMembers(
-    _ members: [ChannelHeaderMemberState],
-    overflowCount: Int,
-    overflowLabel: String?,
-    ringColor: UIColor,
-    badgeFill: UIColor,
-    textColor: UIColor
-  ) {
-    for subview in memberStripStack.arrangedSubviews {
-      memberStripStack.removeArrangedSubview(subview)
-      subview.removeFromSuperview()
-    }
-    hasMemberChips = !members.isEmpty || overflowCount > 0
-    memberStripStack.isHidden = !hasMemberChips
-    guard hasMemberChips else {
-      return
-    }
-
-    for member in members.prefix(6) {
-      let chip = ChannelHeaderMemberButton(size: 24)
-      let statusColor = member.statusColor.flatMap { css -> UIColor? in
-        let c = StreamColor.css(css, fallback: .clear)
-        return c.a > 0 ? c.uiColor : nil
-      }
-      chip.apply(
-        image: member.avatar,
-        initial: member.initial,
-        label: member.label,
-        statusColor: statusColor,
-        ringColor: ringColor,
-        badgeFill: badgeFill,
-        textColor: textColor
-      )
-      chip.addAction(
-        UIAction { [weak self] _ in
-          guard let self else { return }
-          self.haptic.impactOccurred(intensity: 0.4)
-          self.onEvent?([
-            "kind": "member",
-            "key": self.key,
-            "memberKind": member.kind,
-            "id": member.id,
-          ])
-        },
-        for: .touchUpInside
-      )
-      memberStripStack.addArrangedSubview(chip)
-    }
-
-    if overflowCount > 0 {
-      let overflow = UIButton(type: .system)
-      overflow.translatesAutoresizingMaskIntoConstraints = false
-      overflow.setTitle("+\(overflowCount)", for: .normal)
-      overflow.setTitleColor(textColor, for: .normal)
-      overflow.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
-      overflow.backgroundColor = badgeFill
-      overflow.layer.cornerRadius = 11
-      overflow.contentEdgeInsets = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
-      overflow.heightAnchor.constraint(equalToConstant: 22).isActive = true
-      overflow.accessibilityLabel = overflowLabel ?? "+\(overflowCount)"
-      overflow.addAction(
-        UIAction { [weak self] _ in
-          guard let self else { return }
-          self.haptic.impactOccurred(intensity: 0.4)
-          self.onEvent?(["kind": "memberOverflow", "key": self.key])
-        },
-        for: .touchUpInside
-      )
-      memberStripStack.addArrangedSubview(overflow)
-    }
-  }
-
-  private func applyActions(
-    _ actions: [ChannelHeaderActionState],
-    tint: UIColor,
-    selectedTint: UIColor,
-    selectedFill: UIColor,
-    dotColor: UIColor
-  ) {
-    let ids = actions.map(\.id)
-    if ids != orderedActionIds {
-      for subview in trailingActionsStack.arrangedSubviews {
-        trailingActionsStack.removeArrangedSubview(subview)
-        subview.removeFromSuperview()
-      }
-      for action in actions {
-        let button = actionButtonsById[action.id] ?? makeActionButton(id: action.id)
-        actionButtonsById[action.id] = button
-        trailingActionsStack.addArrangedSubview(button)
-      }
-      orderedActionIds = ids
-      let keep = Set(ids)
-      for (id, button) in actionButtonsById where !keep.contains(id) {
-        button.removeFromSuperview()
-        actionButtonsById[id] = nil
-      }
-    }
-
-    for action in actions {
-      actionButtonsById[action.id]?.apply(
-        icon: action.icon,
-        label: action.label,
-        selected: action.selected == true,
-        dot: action.dot == true,
-        disabled: action.disabled == true,
-        tint: tint,
-        selectedTint: selectedTint,
-        selectedFill: selectedFill,
-        dotColor: dotColor
-      )
-    }
-  }
-
-  private func makeActionButton(id: String) -> ChannelHeaderIconButton {
-    let button = ChannelHeaderIconButton(size: 34, iconSize: 16)
-    button.addAction(
-      UIAction { [weak self] _ in
-        guard let self else { return }
-        self.haptic.impactOccurred(intensity: 0.4)
-        self.onEvent?(["kind": "action", "key": self.key, "id": id])
-      },
-      for: .touchUpInside
-    )
-    return button
-  }
-
-  private func applyTabs(
-    _ tabs: [ChannelHeaderTabState],
-    addTabs: ChannelHeaderAddTabMenuState?,
-    primary: UIColor,
-    secondary: UIColor,
-    selectedForeground: UIColor,
-    actionSelectedFill: UIColor,
-    unread: UIColor
-  ) {
-    let ids = tabs.map(\.id)
-    let hadTabsBefore = !orderedTabIds.isEmpty
-    let tabOrderChanged = ids != orderedTabIds
-    if tabOrderChanged {
-      for subview in tabRowStack.arrangedSubviews where subview !== tabAddCapsule {
-        tabRowStack.removeArrangedSubview(subview)
-        subview.removeFromSuperview()
-      }
-      for (index, tab) in tabs.enumerated() {
-        let button = tabButtonsById[tab.id] ?? makeTabButton(id: tab.id)
-        tabButtonsById[tab.id] = button
-        tabRowStack.insertArrangedSubview(button, at: index)
-      }
-      orderedTabIds = ids
-      let keep = Set(ids)
-      for (id, button) in tabButtonsById where !keep.contains(id) {
-        button.removeFromSuperview()
-        tabButtonsById[id] = nil
-      }
-    }
-
-    lastTabColors = (
-      primary: primary,
-      secondary: secondary,
-      selectedForeground: selectedForeground
-    )
-    let nextSelectedId = tabs.first(where: { $0.selected })?.id
-    let selectionChanged = nextSelectedId != selectedTabId
-    selectedTabId = nextSelectedId
-
-    for tab in tabs {
-      tabButtonsById[tab.id]?.apply(
-        tab: tab,
-        primary: primary,
-        secondary: secondary,
-        selectedForeground: selectedForeground,
-        unread: unread,
-        animated: hadTabsBefore && !tabOrderChanged
-      )
-    }
-
-    if let addTabs, !addTabs.items.isEmpty {
-      tabAddCapsule.isHidden = false
-      tabAddButton.apply(
-        icon: "plus",
-        label: addTabs.label,
-        selected: false,
-        dot: false,
-        disabled: false,
-        tint: primary,
-        selectedTint: primary,
-        selectedFill: actionSelectedFill,
-        dotColor: unread
-      )
-      tabAddButton.menu = UIMenu(
-        children: addTabs.items.map { item in
-          UIAction(
-            title: item.label,
-            image: BarGlyphs.image(item.icon, size: 16)
-          ) { [weak self] _ in
-            guard let self else { return }
-            self.haptic.impactOccurred(intensity: 0.4)
-            self.onEvent?(["kind": "addTab", "key": self.key, "id": item.id])
-          }
-        }
-      )
-    } else {
-      tabAddCapsule.isHidden = true
-      tabAddButton.menu = nil
-    }
-
-    if let nextSelectedId, let button = tabButtonsById[nextSelectedId] {
-      scrollTabButtonVisible(button, animated: hadTabsBefore && !tabOrderChanged && selectionChanged)
-    }
-  }
-
-  private func scrollTabButtonVisible(_ button: ChannelHeaderTabButton, animated: Bool) {
-    tabScrollView.layoutIfNeeded()
-    let contentWidth = tabScrollView.contentSize.width
-    let visibleWidth = tabScrollView.bounds.width
-    guard visibleWidth > 1 else {
-      return
-    }
-    guard contentWidth > visibleWidth + 1 else {
-      if abs(tabScrollView.contentOffset.x) > 0.5 {
-        tabScrollView.setContentOffset(.zero, animated: animated)
-      }
-      return
-    }
-    let raw = button.convert(button.bounds, to: tabScrollView).insetBy(dx: -12, dy: 0)
-    let clamped = raw.intersection(CGRect(origin: .zero, size: tabScrollView.contentSize))
-    guard !clamped.isNull, !clamped.isEmpty else {
-      return
-    }
-    tabScrollView.scrollRectToVisible(clamped, animated: animated)
-  }
-
-  private func makeTabButton(id: String) -> ChannelHeaderTabButton {
-    let button = ChannelHeaderTabButton()
-    button.onSelect = { [weak self] in
-      guard let self else { return }
-      self.haptic.impactOccurred(intensity: 0.35)
-      if self.selectedTabId != id {
-        self.selectedTabId = id
-        if let colors = self.lastTabColors {
-          for (tabId, tabButton) in self.tabButtonsById {
-            tabButton.setSelectedVisual(
-              tabId == id,
-              primary: colors.primary,
-              secondary: colors.secondary,
-              selectedForeground: colors.selectedForeground,
-              animated: true
-            )
-          }
-        }
-        if let selectedButton = self.tabButtonsById[id] {
-          self.scrollTabButtonVisible(selectedButton, animated: true)
-        }
-      }
-      self.onEvent?(["kind": "tab", "key": self.key, "id": id])
-    }
-    button.onClose = { [weak self] in
-      guard let self else { return }
-      self.haptic.impactOccurred(intensity: 0.4)
-      self.onEvent?(["kind": "closeTab", "key": self.key, "id": id])
-    }
-    return button
-  }
-
-  private func color(_ css: String, fallback: UIColor) -> UIColor {
-    let parsed = StreamColor.css(css, fallback: .clear)
-    return parsed.a > 0 ? parsed.uiColor : fallback
-  }
-}
-
-// MARK: - Subviews
-
-@MainActor
-private final class ChannelHeaderTitleControl: UIControl {
-  var interactiveTap = false
-  var menuItems: [ChannelHeaderTitleMenuItem] = []
-  var onTap: (() -> Void)?
-  var onMenuSelect: ((String) -> Void)?
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    addAction(
-      UIAction { [weak self] _ in
-        guard let self, self.interactiveTap else { return }
-        self.onTap?()
-      },
-      for: .touchUpInside
-    )
-    addInteraction(UIContextMenuInteraction(delegate: self))
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not supported")
-  }
-
-  override var isHighlighted: Bool {
-    didSet {
-      guard interactiveTap else { return }
-      alpha = isHighlighted ? 0.65 : 1
-    }
-  }
-
-  override func contextMenuInteraction(
-    _ interaction: UIContextMenuInteraction,
-    configurationForMenuAtLocation location: CGPoint
-  ) -> UIContextMenuConfiguration? {
-    guard !menuItems.isEmpty else {
-      return nil
-    }
-    let items = menuItems
-    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-      let actions = items.map { item in
-        let image = item.icon.flatMap { $0.isEmpty ? nil : BarGlyphs.image($0, size: 16) }
-        return UIAction(title: item.label, image: image) { _ in
-          self?.onMenuSelect?(item.id)
-        }
-      }
-      return UIMenu(children: actions)
-    }
-  }
-}
-
-@MainActor
-private final class ChannelHeaderPillLabel: UILabel {
-  private let insets = UIEdgeInsets(top: 2, left: 7, bottom: 2, right: 7)
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    font = .systemFont(ofSize: 10, weight: .semibold)
-    layer.cornerRadius = 9
-    layer.masksToBounds = true
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not supported")
-  }
-
-  override func drawText(in rect: CGRect) {
-    super.drawText(in: rect.inset(by: insets))
-  }
-
-  override var intrinsicContentSize: CGSize {
-    let size = super.intrinsicContentSize
-    return CGSize(
-      width: size.width + insets.left + insets.right,
-      height: size.height + insets.top + insets.bottom
-    )
-  }
-}
-
-@MainActor
-private final class ChannelHeaderMemberButton: UIButton {
-  private let avatarView: SilverhandAvatarView
-  private let statusDot = UIView()
-
-  init(size: CGFloat) {
-    self.avatarView = SilverhandAvatarView(side: size, initialFontSize: round(size * 0.44))
-    super.init(frame: .zero)
-    translatesAutoresizingMaskIntoConstraints = false
-
-    avatarView.isUserInteractionEnabled = false
-    avatarView.layer.borderWidth = 1.5
-
-    statusDot.translatesAutoresizingMaskIntoConstraints = false
-    statusDot.isUserInteractionEnabled = false
-    statusDot.layer.cornerRadius = 4
-    statusDot.layer.borderWidth = 1.5
-    statusDot.isHidden = true
-
-    addSubview(avatarView)
-    addSubview(statusDot)
-
-    NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: size),
-      heightAnchor.constraint(equalToConstant: size),
-      avatarView.centerXAnchor.constraint(equalTo: centerXAnchor),
-      avatarView.centerYAnchor.constraint(equalTo: centerYAnchor),
-      statusDot.widthAnchor.constraint(equalToConstant: 8),
-      statusDot.heightAnchor.constraint(equalToConstant: 8),
-      statusDot.trailingAnchor.constraint(equalTo: trailingAnchor, constant: 1),
-      statusDot.bottomAnchor.constraint(equalTo: bottomAnchor, constant: 1),
-    ])
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not supported")
-  }
-
-  override var isHighlighted: Bool {
-    didSet {
-      alpha = isHighlighted ? 0.65 : 1
-    }
-  }
-
-  func apply(
-    image: String?,
-    initial: String,
-    label: String,
-    statusColor: UIColor?,
-    ringColor: UIColor,
-    badgeFill: UIColor,
-    textColor: UIColor
-  ) {
-    accessibilityLabel = label
-    avatarView.layer.borderColor = ringColor.cgColor
-    avatarView.apply(image: image, initial: initial, background: badgeFill, textColor: textColor)
-    if let statusColor {
-      statusDot.backgroundColor = statusColor
-      statusDot.layer.borderColor = ringColor.cgColor
-      statusDot.isHidden = false
-    } else {
-      statusDot.isHidden = true
-    }
-  }
-}
-
-@MainActor
-private final class ChannelHeaderIconButton: UIButton {
-  private let iconView = UIImageView()
-  private let dotView = UIView()
-  private let iconSize: CGFloat
-
-  init(size: CGFloat, iconSize: CGFloat) {
-    self.iconSize = iconSize
-    super.init(frame: .zero)
-    translatesAutoresizingMaskIntoConstraints = false
-    layer.cornerRadius = size / 2
-    layer.cornerCurve = .continuous
-
-    iconView.contentMode = .center
-    iconView.translatesAutoresizingMaskIntoConstraints = false
-    iconView.isUserInteractionEnabled = false
-
-    dotView.translatesAutoresizingMaskIntoConstraints = false
-    dotView.isUserInteractionEnabled = false
-    dotView.layer.cornerRadius = 3
-    dotView.isHidden = true
-
-    addSubview(iconView)
-    addSubview(dotView)
-
-    NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: size),
-      heightAnchor.constraint(equalToConstant: size),
-      iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
-      iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-      dotView.widthAnchor.constraint(equalToConstant: 6),
-      dotView.heightAnchor.constraint(equalToConstant: 6),
-      dotView.topAnchor.constraint(equalTo: topAnchor, constant: 5),
-      dotView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
-    ])
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not supported")
-  }
-
-  override var isHighlighted: Bool {
-    didSet {
-      UIView.animate(withDuration: 0.1) {
-        self.alpha = self.isEnabled ? (self.isHighlighted ? 0.6 : 1) : 0.45
-        self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.93, y: 0.93) : .identity
-      }
-    }
-  }
-
-  func apply(
-    icon: String,
-    label: String,
-    selected: Bool,
-    dot: Bool,
-    disabled: Bool,
-    tint: UIColor,
-    selectedTint: UIColor,
-    selectedFill: UIColor,
-    dotColor: UIColor
-  ) {
-    accessibilityLabel = label
-    isEnabled = !disabled
-    alpha = disabled ? 0.45 : 1
-    accessibilityTraits = selected ? [.button, .selected] : [.button]
-    iconView.image = BarGlyphs.image(icon, size: iconSize)
-    iconView.tintColor = selected ? selectedTint : tint
-    backgroundColor = selected ? selectedFill : .clear
-    dotView.backgroundColor = dotColor
-    dotView.isHidden = !dot
-  }
-}
-
-@MainActor
-private final class ChannelHeaderTabButton: UIControl {
-  var onSelect: (() -> Void)?
-  var onClose: (() -> Void)?
-
-  private let glassCapsule = LiquidGlassCapsuleView(axis: .horizontal)
-  private let solidPillView = UIView()
-  private let contentStack = UIStackView()
-  private let iconView = UIImageView()
-  private let titleLabel = UILabel()
-  private let dotView = UIView()
-  private let closeButton = UIButton(type: .system)
-  private var removeLabel: String?
-  private var hasAppliedSelection = false
-  private var isVisuallySelected = false
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    translatesAutoresizingMaskIntoConstraints = false
-    backgroundColor = .clear
-    clipsToBounds = false
-
-    glassCapsule.isUserInteractionEnabled = false
-
-    solidPillView.translatesAutoresizingMaskIntoConstraints = false
-    solidPillView.isUserInteractionEnabled = false
-    solidPillView.layer.cornerRadius = 18
-    solidPillView.layer.cornerCurve = .continuous
-    solidPillView.alpha = 0
-
-    contentStack.axis = .horizontal
-    contentStack.alignment = .center
-    contentStack.spacing = 5
-    contentStack.translatesAutoresizingMaskIntoConstraints = false
-
-    iconView.contentMode = .scaleAspectFit
-    iconView.translatesAutoresizingMaskIntoConstraints = false
-    iconView.isUserInteractionEnabled = false
-    iconView.widthAnchor.constraint(equalToConstant: 14.5).isActive = true
-    iconView.heightAnchor.constraint(equalToConstant: 14.5).isActive = true
-
-    titleLabel.font = .systemFont(ofSize: 13.5, weight: .semibold)
-    titleLabel.lineBreakMode = .byTruncatingTail
-    titleLabel.isUserInteractionEnabled = false
-    titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-    dotView.translatesAutoresizingMaskIntoConstraints = false
-    dotView.isUserInteractionEnabled = false
-    dotView.layer.cornerRadius = 2.5
-    dotView.widthAnchor.constraint(equalToConstant: 5).isActive = true
-    dotView.heightAnchor.constraint(equalToConstant: 5).isActive = true
-    dotView.isHidden = true
-
-    closeButton.translatesAutoresizingMaskIntoConstraints = false
-    closeButton.widthAnchor.constraint(equalToConstant: 18).isActive = true
-    closeButton.heightAnchor.constraint(equalToConstant: 18).isActive = true
-    closeButton.isHidden = true
-    closeButton.addAction(
-      UIAction { [weak self] _ in
-        self?.onClose?()
-      },
-      for: .touchUpInside
-    )
-
-    contentStack.addArrangedSubview(iconView)
-    contentStack.addArrangedSubview(titleLabel)
-    contentStack.addArrangedSubview(dotView)
-    contentStack.addArrangedSubview(closeButton)
-
-    addSubview(glassCapsule)
-    addSubview(solidPillView)
-    addSubview(contentStack)
-
-    NSLayoutConstraint.activate([
-      heightAnchor.constraint(equalToConstant: 36),
-      glassCapsule.topAnchor.constraint(equalTo: topAnchor),
-      glassCapsule.bottomAnchor.constraint(equalTo: bottomAnchor),
-      glassCapsule.leadingAnchor.constraint(equalTo: leadingAnchor),
-      glassCapsule.trailingAnchor.constraint(equalTo: trailingAnchor),
-      solidPillView.topAnchor.constraint(equalTo: topAnchor),
-      solidPillView.bottomAnchor.constraint(equalTo: bottomAnchor),
-      solidPillView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      solidPillView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 13),
-      contentStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -13),
-      contentStack.centerYAnchor.constraint(equalTo: centerYAnchor),
-    ])
-
-    addAction(
-      UIAction { [weak self] _ in
-        self?.onSelect?()
-      },
-      for: .touchUpInside
-    )
-    addInteraction(UIContextMenuInteraction(delegate: self))
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not supported")
-  }
-
-  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    guard self.point(inside: point, with: event), !isHidden, isUserInteractionEnabled else {
-      return nil
-    }
-    if !closeButton.isHidden {
-      let closePoint = convert(point, to: closeButton)
-      if closeButton.bounds.insetBy(dx: -4, dy: -4).contains(closePoint) {
-        return closeButton
-      }
-    }
-    return self
-  }
-
-  override var isHighlighted: Bool {
-    didSet {
-      UIView.animate(withDuration: 0.12) {
-        self.alpha = self.isHighlighted ? 0.65 : 1
-      }
-    }
-  }
-
-  func apply(
-    tab: ChannelHeaderTabState,
-    primary: UIColor,
-    secondary: UIColor,
-    selectedForeground: UIColor,
-    unread: UIColor,
-    animated: Bool
-  ) {
-    accessibilityLabel = tab.label
-    iconView.image = BarGlyphs.image(tab.icon, size: 14.5)
-    titleLabel.text = tab.label
-    dotView.backgroundColor = unread
-    dotView.isHidden = tab.dot != true
-    removeLabel = tab.removeLabel
-
-    let hasClose = tab.inlineCloseLabel != nil
-    closeButton.isHidden = !hasClose
-    if let inlineClose = tab.inlineCloseLabel {
-      closeButton.setImage(BarGlyphs.image("close", size: 11), for: .normal)
-      closeButton.accessibilityLabel = inlineClose
-    }
-
-    if !hasAppliedSelection || isVisuallySelected != tab.selected {
-      setSelectedVisual(
-        tab.selected,
-        primary: primary,
-        secondary: secondary,
-        selectedForeground: selectedForeground,
-        animated: animated && hasAppliedSelection
-      )
-    } else {
-      applyColors(
-        selected: tab.selected,
-        primary: primary,
-        secondary: secondary,
-        selectedForeground: selectedForeground
-      )
-    }
-  }
-
-  func setSelectedVisual(
-    _ selected: Bool,
-    primary: UIColor,
-    secondary: UIColor,
-    selectedForeground: UIColor,
-    animated: Bool
-  ) {
-    hasAppliedSelection = true
-    isVisuallySelected = selected
-    accessibilityTraits = selected ? [.button, .selected] : [.button]
-
-    if animated && UIView.areAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled {
-      UIView.animate(
-        withDuration: 0.16,
-        delay: 0,
-        options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]
-      ) {
-        self.applyColors(
-          selected: selected,
-          primary: primary,
-          secondary: secondary,
-          selectedForeground: selectedForeground
-        )
-      }
-    } else {
-      applyColors(
-        selected: selected,
-        primary: primary,
-        secondary: secondary,
-        selectedForeground: selectedForeground
-      )
-    }
-  }
-
-  private func applyColors(
-    selected: Bool,
-    primary: UIColor,
-    secondary: UIColor,
-    selectedForeground: UIColor
-  ) {
-    solidPillView.backgroundColor = primary
-    solidPillView.alpha = selected ? 1 : 0
-    glassCapsule.alpha = selected ? 0 : 1
-    let foreground = selected ? selectedForeground : primary
-    iconView.tintColor = foreground
-    titleLabel.textColor = foreground
-    closeButton.tintColor = selected ? selectedForeground.withAlphaComponent(0.8) : secondary
-  }
-
-  override func contextMenuInteraction(
-    _ interaction: UIContextMenuInteraction,
-    configurationForMenuAtLocation location: CGPoint
-  ) -> UIContextMenuConfiguration? {
-    guard let removeLabel else {
-      return nil
-    }
-    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-      let removeAction = UIAction(
-        title: removeLabel,
-        image: BarGlyphs.image("close", size: 16),
-        attributes: .destructive
-      ) { _ in
-        self?.onClose?()
-      }
-      return UIMenu(children: [removeAction])
-    }
-  }
 }

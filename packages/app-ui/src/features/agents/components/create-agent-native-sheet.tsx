@@ -25,7 +25,7 @@ import {
   runtimeChipDisabled,
   runtimeSectionHint,
 } from "../model/runtime-detection-ui";
-import { createAgentInputFromDraft, friendlyCreateError } from "./create-agent-dialog";
+import { createAgentInputFromDraft, friendlyCreateError } from "../model/create-agent-model";
 import { t, useLocale } from "@/lib/i18n";
 
 const SELECTABLE_RUNTIMES = RUNTIME_CATALOG.filter((entry) => entry.selectable);
@@ -309,6 +309,9 @@ function OpenCreateAgentNativeSheet({
   ]);
 
   const handleEvent = (event: ModalSheetEvent): void => {
+    if (event.sheet !== "create-agent") {
+      return;
+    }
     if (event.kind === "hostChange") {
       setSelectedHostId(event.id);
       setError(null);

@@ -234,3 +234,16 @@ export interface NavigationCapability {
   reset(session: string): Promise<void>;
   subscribe(handler: (event: NativeNavigationEvent) => void): Promise<() => void>;
 }
+
+/**
+ * Synchronous `WKWebView.evaluateJavaScript` callbacks invoked by iOS
+ * `SilverhandSplitDividerCoordinator` during 60fps native split-divider drags
+ * (where async Capacitor bridge events would lag behind the drag thumb).
+ * Declared here alongside `NavigationCapability` so the entire JS↔Swift
+ * boundary stays in `@silverhand/client`.
+ */
+export interface NativeSplitBridgeCallbacks {
+  __silverhandSetNativePaneWidth?: (key: string, widthPx: number, done: boolean) => void;
+  __silverhandSetNativeSidebarReserved?: (reservedPx: number, widthPx: number) => void;
+  __silverhandSetNativeSidebarDragging?: (dragging: boolean) => void;
+}

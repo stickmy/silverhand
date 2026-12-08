@@ -308,6 +308,9 @@ export function DeleteComputerSection({ host }: { host: HostDto }): JSX.Element 
   }, [modalSheet, open, locale, failure, phase, del.isPending, resources.isFetching]);
 
   const handleDeleteNativeEvent = (event: ModalSheetEvent): void => {
+    if (event.sheet !== "delete-computer") {
+      return;
+    }
     if (event.kind === "confirmDeleteComputer") {
       if (phase.kind === "unavailable" && failure !== "pending") {
         void resources.refetch();

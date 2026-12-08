@@ -67,6 +67,12 @@
 		A32180000000000000000003 /* SilverhandAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32180000000000000000004 /* SilverhandAvatarView.swift */; };
 		A32180000000000000000005 /* SilverhandSplitDividerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32180000000000000000006 /* SilverhandSplitDividerView.swift */; };
 		A32180000000000000000007 /* SilverhandSheetPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32180000000000000000008 /* SilverhandSheetPresenter.swift */; };
+		E10000010000000000000001 /* SilverhandChannelHeader+Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000001 /* SilverhandChannelHeader+Sections.swift */; };
+		E10000010000000000000002 /* SilverhandChannelHeaderControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000002 /* SilverhandChannelHeaderControls.swift */; };
+		E10000010000000000000003 /* SilverhandProjectSettingsMembers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000003 /* SilverhandProjectSettingsMembers.swift */; };
+		E10000010000000000000004 /* SilverhandProjectSettingsPermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000004 /* SilverhandProjectSettingsPermissions.swift */; };
+		E10000010000000000000005 /* SilverhandCreateAgentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000005 /* SilverhandCreateAgentSheet.swift */; };
+		E10000010000000000000006 /* SilverhandComputerAndAccountSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000006 /* SilverhandComputerAndAccountSheets.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -141,6 +147,12 @@
 		A32180000000000000000004 /* SilverhandAvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandAvatarView.swift; sourceTree = "<group>"; };
 		A32180000000000000000006 /* SilverhandSplitDividerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandSplitDividerView.swift; sourceTree = "<group>"; };
 		A32180000000000000000008 /* SilverhandSheetPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandSheetPresenter.swift; sourceTree = "<group>"; };
+		E10000020000000000000001 /* SilverhandChannelHeader+Sections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SilverhandChannelHeader+Sections.swift"; sourceTree = "<group>"; };
+		E10000020000000000000002 /* SilverhandChannelHeaderControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SilverhandChannelHeaderControls.swift"; sourceTree = "<group>"; };
+		E10000020000000000000003 /* SilverhandProjectSettingsMembers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SilverhandProjectSettingsMembers.swift"; sourceTree = "<group>"; };
+		E10000020000000000000004 /* SilverhandProjectSettingsPermissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SilverhandProjectSettingsPermissions.swift"; sourceTree = "<group>"; };
+		E10000020000000000000005 /* SilverhandCreateAgentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SilverhandCreateAgentSheet.swift"; sourceTree = "<group>"; };
+		E10000020000000000000006 /* SilverhandComputerAndAccountSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SilverhandComputerAndAccountSheets.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -258,6 +270,8 @@
 		A32180000000000000000104 /* Chrome */ = {
 			isa = PBXGroup;
 			children = (
+				E10000020000000000000001 /* SilverhandChannelHeader+Sections.swift */,
+				E10000020000000000000002 /* SilverhandChannelHeaderControls.swift */,
 				A26720000000000000000014 /* SilverhandBars.swift */,
 				A32090000000000000000004 /* SilverhandChannelHeader.swift */,
 				A32100000000000000000002 /* SilverhandMemberPickerPopover.swift */,
@@ -290,6 +304,10 @@
 		A32180000000000000000106 /* Sheets */ = {
 			isa = PBXGroup;
 			children = (
+				E10000020000000000000003 /* SilverhandProjectSettingsMembers.swift */,
+				E10000020000000000000004 /* SilverhandProjectSettingsPermissions.swift */,
+				E10000020000000000000005 /* SilverhandCreateAgentSheet.swift */,
+				E10000020000000000000006 /* SilverhandComputerAndAccountSheets.swift */,
 				A32020000000000000000002 /* SilverhandModalSheet.swift */,
 				A32010000000000000000002 /* SilverhandProjectSettingsSheet.swift */,
 				A32000000000000000000004 /* SilverhandCreateSheet.swift */,
@@ -430,6 +448,12 @@
 				A289A0000000000000000003 /* SilverhandMePage.swift in Sources */,
 				A32090000000000000000001 /* SilverhandNavRail.swift in Sources */,
 				A32090000000000000000003 /* SilverhandChannelHeader.swift in Sources */,
+				E10000010000000000000001 /* SilverhandChannelHeader+Sections.swift in Sources */,
+				E10000010000000000000002 /* SilverhandChannelHeaderControls.swift in Sources */,
+				E10000010000000000000003 /* SilverhandProjectSettingsMembers.swift in Sources */,
+				E10000010000000000000004 /* SilverhandProjectSettingsPermissions.swift in Sources */,
+				E10000010000000000000005 /* SilverhandCreateAgentSheet.swift in Sources */,
+				E10000010000000000000006 /* SilverhandComputerAndAccountSheets.swift in Sources */,
 				A32100000000000000000001 /* SilverhandMemberPickerPopover.swift in Sources */,
 				A30270000000000000000001 /* SilverhandAuthScreen.swift in Sources */,
 				A28A10000000000000000001 /* SilverhandContextMenu.swift in Sources */,

@@ -517,20 +517,38 @@ export type ModalSheetState =
   | DeleteComputerSheetState
   | DeleteAccountSheetState;
 
+export type ModalSheetKind = ModalSheetState["kind"];
+
+export type CreateAgentSheetEvent =
+  | { sheet: "create-agent"; kind: "hostChange"; id: string }
+  | { sheet: "create-agent"; kind: "nameChange"; value: string }
+  | { sheet: "create-agent"; kind: "nameBlur" }
+  | { sheet: "create-agent"; kind: "sessionScopeChange"; scope: "agent" | "conversation" }
+  | { sheet: "create-agent"; kind: "runtimeChange"; id: string }
+  | { sheet: "create-agent"; kind: "recheckRuntime" }
+  | { sheet: "create-agent"; kind: "modelChange"; value: string }
+  | { sheet: "create-agent"; kind: "refreshModels" }
+  | { sheet: "create-agent"; kind: "submitAgent"; name: string; model: string }
+  | { sheet: "create-agent"; kind: "dismiss" };
+
+export type NewComputerSheetEvent =
+  | { sheet: "new-computer"; kind: "nameChange"; value: string }
+  | { sheet: "new-computer"; kind: "finishComputer"; name: string }
+  | { sheet: "new-computer"; kind: "dismiss" };
+
+export type DeleteComputerSheetEvent =
+  | { sheet: "delete-computer"; kind: "confirmDeleteComputer" }
+  | { sheet: "delete-computer"; kind: "dismiss" };
+
+export type DeleteAccountSheetEvent =
+  | { sheet: "delete-account"; kind: "submitDeleteAccount"; password: string; handle: string }
+  | { sheet: "delete-account"; kind: "dismiss" };
+
 export type ModalSheetEvent =
-  | { kind: "hostChange"; id: string }
-  | { kind: "nameChange"; value: string }
-  | { kind: "nameBlur" }
-  | { kind: "sessionScopeChange"; scope: "agent" | "conversation" }
-  | { kind: "runtimeChange"; id: string }
-  | { kind: "recheckRuntime" }
-  | { kind: "modelChange"; value: string }
-  | { kind: "refreshModels" }
-  | { kind: "submitAgent"; name: string; model: string }
-  | { kind: "finishComputer"; name: string }
-  | { kind: "confirmDeleteComputer" }
-  | { kind: "submitDeleteAccount"; password: string; handle: string }
-  | { kind: "dismiss" };
+  | CreateAgentSheetEvent
+  | NewComputerSheetEvent
+  | DeleteComputerSheetEvent
+  | DeleteAccountSheetEvent;
 
 export interface ModalSheetCapability {
   show(state: ModalSheetState): Promise<void>;
