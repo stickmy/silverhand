@@ -268,7 +268,6 @@ final class MePageView: UIView {
 private final class MeProfileCard: UIControl {
   var onTap: (() -> Void)?
 
-  private let highlightView = UIView()
   private let avatarView = SilverhandAvatarView(initialFontSize: 24, hairlineBorder: true)
   private let nameLabel = UILabel()
   private let handleLabel = UILabel()
@@ -280,12 +279,6 @@ private final class MeProfileCard: UIControl {
     layer.cornerRadius = 20
     layer.cornerCurve = .continuous
     clipsToBounds = true
-
-    highlightView.backgroundColor = .tertiarySystemFill
-    highlightView.alpha = 0
-    highlightView.isUserInteractionEnabled = false
-    highlightView.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(highlightView)
 
     avatarView.isUserInteractionEnabled = false
     avatarView.translatesAutoresizingMaskIntoConstraints = false
@@ -322,10 +315,6 @@ private final class MeProfileCard: UIControl {
     addSubview(rowStack)
 
     NSLayoutConstraint.activate([
-      highlightView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      highlightView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      highlightView.topAnchor.constraint(equalTo: topAnchor),
-      highlightView.bottomAnchor.constraint(equalTo: bottomAnchor),
       avatarView.widthAnchor.constraint(equalToConstant: 64),
       avatarView.heightAnchor.constraint(equalToConstant: 64),
       rowStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
@@ -339,14 +328,6 @@ private final class MeProfileCard: UIControl {
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) is not supported")
-  }
-
-  override var isHighlighted: Bool {
-    didSet {
-      UIView.animate(withDuration: isHighlighted ? 0.06 : 0.2) {
-        self.highlightView.alpha = self.isHighlighted ? 1 : 0
-      }
-    }
   }
 
   func apply(_ user: MePageUser) {
@@ -780,17 +761,9 @@ private final class MeGroupCard: UIView {
 private final class MeNavigationRow: UIControl {
   var onTap: (() -> Void)?
 
-  private let highlightView = UIView()
-
   init(row: MePageRow, showSeparator: Bool) {
     super.init(frame: .zero)
     backgroundColor = .clear
-
-    highlightView.backgroundColor = .tertiarySystemFill
-    highlightView.alpha = 0
-    highlightView.isUserInteractionEnabled = false
-    highlightView.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(highlightView)
 
     let iconWell = UIView()
     iconWell.backgroundColor = .tertiarySystemFill
@@ -840,10 +813,6 @@ private final class MeNavigationRow: UIControl {
 
     var constraints: [NSLayoutConstraint] = [
       heightAnchor.constraint(greaterThanOrEqualToConstant: 54),
-      highlightView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      highlightView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      highlightView.topAnchor.constraint(equalTo: topAnchor),
-      highlightView.bottomAnchor.constraint(equalTo: bottomAnchor),
       iconWell.widthAnchor.constraint(equalToConstant: 30),
       iconWell.heightAnchor.constraint(equalToConstant: 30),
       iconImage.centerXAnchor.constraint(equalTo: iconWell.centerXAnchor),
@@ -877,14 +846,6 @@ private final class MeNavigationRow: UIControl {
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) is not supported")
-  }
-
-  override var isHighlighted: Bool {
-    didSet {
-      UIView.animate(withDuration: isHighlighted ? 0.06 : 0.2) {
-        self.highlightView.alpha = self.isHighlighted ? 1 : 0
-      }
-    }
   }
 
   @objc private func handleTap() {
