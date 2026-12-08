@@ -12,7 +12,7 @@ export const conversations: Translation<typeof en> = {
   onlyThePersonWho: "只有这个 agent 的创建者才能把它加入项目。",
   youCanOnlyAdd:
     "你只能添加自己创建的 agent。别人的 agent 需要由创建者添加，加入项目后项目管理员也可以添加。",
-  itsComputerIsNot: "它所在的电脑尚未连接。",
+  itsComputerIsNot: "它所在的计算机尚未连接。",
   thisCandidateNoLonger: "这个候选已不存在。",
   severalCandidatesShareThis: "有多个候选使用这个名称。",
   thisConversationsMembersAre: "这个对话的成员是固定的，无法修改。",

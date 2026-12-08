@@ -32,7 +32,7 @@ export const settings: Translation<typeof en> = {
     displayName: "显示名称",
     loadFailed: "无法加载账号，请回到主界面重试。",
     logOut: "退出登录",
-    logOutDetail: "退出这台电脑上的当前登录。",
+    logOutDetail: "退出这台计算机上的当前登录。",
   },
   password: {
     invalid: "请输入当前密码，以及 8–1024 位的新密码。",
@@ -69,7 +69,7 @@ export const settings: Translation<typeof en> = {
     failed: "无法删除账号，请重试。",
     confirmTitle: "删除你的账号?",
     confirmBody:
-      "账号数据、成员关系和电脑都会被移除。消息和附件仍保留在原来的对话中。此操作无法撤销。",
+      "账号数据、成员关系和计算机都会被移除。消息和附件仍保留在原来的对话中。此操作无法撤销。",
     typeHandle: "输入你的用户名「{handle}」以确认",
   },
   profile: {
@@ -160,7 +160,7 @@ export const settings: Translation<typeof en> = {
     verifiedIn: "验证用时 {duration}。",
     unchanged: "没有变化，地址本来就是这个值。",
     noConfirm: "{duration} 内未确认连接。服务器可能仍在启动，或无法访问。",
-    watchStatus: "可在「这台电脑」查看实时连接状态。",
+    watchStatus: "可在「这台计算机」查看实时连接状态。",
     failedDetail: "请确认 Silverhand 有权限写入应用数据目录，然后重试。",
     tryAgain: "请重新保存地址。",
     noCheck: "已保存。当前模式无法检查连接。",
@@ -171,7 +171,7 @@ export const settings: Translation<typeof en> = {
     insecure: "非本机地址必须使用 https://(开发时可设置 SILVERHAND_ALLOW_INSECURE_REMOTE=1)。",
     obfuscated:
       "服务器地址看起来是变体写法的本机地址(如 0x7f000001 / [0:0:0:0:0:0:0:1])。如果要连接本机，请使用标准写法(127.0.0.1、localhost、[::1])。",
-    notAttached: "这台电脑尚未连接，请先登录。",
+    notAttached: "这台计算机尚未连接，请先登录。",
     readFailed: "无法读取已保存的地址，请重新保存。",
     applyFailed: "无法应用已保存的地址，请重新保存。",
     rejected: "已保存的地址被拒绝。",

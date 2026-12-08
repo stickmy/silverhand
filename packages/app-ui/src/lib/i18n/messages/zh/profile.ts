@@ -21,7 +21,7 @@ export const profile: Translation<typeof en> = {
   lastYear: "最近一年",
   loadingAgent: "正在加载 agent",
   loadingProfile: "正在加载资料",
-  computer: "电脑",
+  computer: "计算机",
   session: "Session",
   dailyCounts: "{year} 年每日消息数",
   messagesLastYearSuffix: {

@@ -41,7 +41,7 @@ enum NativeCopy {
   static var saved: String { pick("Saved", "已收藏") }
   static var search: String { pick("Search", "搜索") }
   static var members: String { pick("Members", "成员") }
-  static var computers: String { pick("Computers", "电脑") }
+  static var computers: String { pick("Computers", "计算机") }
   static var settings: String { pick("Settings", "设置") }
 
   static func taskStatus(_ status: String) -> String {

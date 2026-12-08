@@ -4,10 +4,11 @@ import type { Translation } from "../../translate";
 export const channels: Translation<typeof en> = {
   today: "今天",
   yesterday: "昨天",
-  cantStartTheAgent: "无法启动 agent:它所在的电脑尚未连接。",
-  cantStartTheAgent2: "无法启动 agent:它在那台电脑上的工作目录不可用。请检查磁盘空间和权限后重试。",
-  cantStartTheAgent3: "无法启动 agent:它所在的电脑尚未完成注册，请稍后重试。",
-  cantStartTheAgent4: "无法启动 agent:它所在的电脑报告了内部错误。请重试，如果问题持续请反馈。",
+  cantStartTheAgent: "无法启动 agent:它所在的计算机尚未连接。",
+  cantStartTheAgent2:
+    "无法启动 agent:它在那台计算机上的工作目录不可用。请检查磁盘空间和权限后重试。",
+  cantStartTheAgent3: "无法启动 agent:它所在的计算机尚未完成注册，请稍后重试。",
+  cantStartTheAgent4: "无法启动 agent:它所在的计算机报告了内部错误。请重试，如果问题持续请反馈。",
   thisConversationsMembersAre: "这个对话的成员是固定的，无法修改。",
   thisConversationIsClosed: "这个对话已关闭，无法移除成员。",
   youDontHavePermission: "你没有权限移除这个 agent。",
