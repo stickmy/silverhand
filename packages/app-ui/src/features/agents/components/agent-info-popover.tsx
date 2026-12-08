@@ -173,27 +173,14 @@ export function AgentInfoPopover({
           onPointerEnter={scheduleOpen}
           onPointerLeave={scheduleClose}
           data-popover-frame="info"
-          className="z-(--z-dialog) w-65 max-w-[calc(100vw-32px)] bg-bg-floating p-3 shadow-popover outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+          className="z-(--z-dialog) w-65 max-w-[calc(100vw-32px)] bg-bg-floating shadow-popover outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
-          {/* v3 layout (#task:912 review round 7 → round 9 final):
-                avatar | name + ● presence    [↻ ⏻ ⌫]   ← actions top-right
-                       | @handle
-
-              The description was removed from this popover entirely
-              (round 9 final — the user's words: "profile card 直接不
-              展示 description, 头像也跟着变小, 而且 description 长度也不
-              太好控制"). Long-form description copy is hard to truncate
-              cleanly inside a 260px card — it dragged the avatar / card
-              into resizing dances across rounds 7 → 9. The full
-              description still lives in the agent profile's
-              Capabilities section; this card is intentionally a
-              minimal identity preview (avatar / name + presence /
-              handle / actions).
-
-              Avatar is 36px to match the compact two-row layout —
-              `items-center` aligns the avatar between the name and
-              handle rows. Actions stay icon-only top-right. */}
-          <div className="flex items-center gap-3">
+          {/* Two-band layout: identity header (avatar + full-width name and
+              @handle) above a conversation footer (presence left, icon-only
+              controls right). Separating the footer keeps up to four action
+              buttons from squeezing the display name to a single letter inside
+              the compact 260px card. */}
+          <div className="flex items-center gap-3 p-3">
             <AgentAvatar
               runtime={agent.runtime}
               size={AVATAR_PX.xl}
@@ -201,65 +188,37 @@ export function AgentInfoPopover({
               alt={agent.display_name || agent.name}
             />
             <div className="min-w-0 flex-1">
-              {/* Name + inline presence dot. Presence sits as the
-                  semantic state next to the name, and is only shown
-                  when the card was opened FROM a conversation. The placement
-                  decides which authority answers it (`paneCaps.hasRoster` →
-                  the roster's run state, otherwise global Availability),
-                  so the card can never contradict the chip it opened from
-                  (#task:2123). */}
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="min-w-0 truncate text-sm font-semibold text-text-primary">
-                  {agent.display_name || agent.name}
-                </span>
-                {conversationId ? (
-                  <PresenceInline
-                    agent={agent}
-                    conversationId={conversationId}
-                    hasRoster={paneCaps.hasRoster}
-                  />
-                ) : null}
+              <div className="truncate text-sm font-semibold text-text-primary">
+                {agent.display_name || agent.name}
               </div>
               <div className="truncate font-mono text-xs text-text-muted">@{agent.name}</div>
             </div>
-            {/* Top-right icon-only actions. Always rendered when a
-                conversationId is in scope; AgentManagementActions
-                short-circuits to null when the viewer can't edit
-                this agent or the agent isn't a member of this
-                conversation, so unauthorized surfaces stay
-                informational without callers needing a separate gate
-                prop. #task:912 review round 8 — collapsed the prior
-                `management` switch so header chips and message-stream
-                avatars render the same card. `self-start` overrides
-                the row's `items-center` (used to center the avatar
-                against the two text rows) so actions still sit in
-                the top-right corner instead of riding the row's
-                vertical center. */}
-            {/* Per-conversation agent management is a ROSTER surface, so the
-                placement's capability decides whether it is mounted at all
-                (@Cindy, #task:2039 review): this component starts four
-                conversation-scoped reads and used to hide itself when the roster
-                response came back without a row for the agent — a pair has no
-                such row and never will, which made "no controls" a property of
-                the data instead of the mode. */}
-            {conversationId && paneCaps.hasRoster ? (
-              <div className="self-start">
+          </div>
+          {conversationId ? (
+            <div className="flex min-h-9 items-center justify-between gap-2 border-t border-border-subtle py-1.5 pl-3 pr-1.5 empty:hidden">
+              <PresenceInline
+                agent={agent}
+                conversationId={conversationId}
+                hasRoster={paneCaps.hasRoster}
+              />
+              {/* Per-conversation agent management is a roster surface, so the
+                  placement's capability decides whether it mounts at all; a
+                  DirectPair must not start the four roster reads. */}
+              {conversationId && paneCaps.hasRoster ? (
                 <AgentManagementActions
                   agent={agent}
                   conversationId={conversationId}
                   onDialogOpenChange={setManagementDialogOpen}
                 />
-              </div>
-            ) : conversationId && !paneCaps.hasRoster ? (
-              <div className="self-start">
+              ) : conversationId && !paneCaps.hasRoster ? (
                 <DirectAgentActions
                   agent={agent}
                   conversationId={conversationId}
                   onDialogOpenChange={setManagementDialogOpen}
                 />
-              </div>
-            ) : null}
-          </div>
+              ) : null}
+            </div>
+          ) : null}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -286,7 +245,7 @@ export function AgentInfoPopover({
 function PresenceLine({ display }: { display: PresenceDisplay }): JSX.Element {
   return (
     <span
-      className="inline-flex shrink-0 items-center gap-1 text-(length:--text-badge) text-text-muted"
+      className="inline-flex shrink-0 items-center gap-1.5 text-(length:--text-badge) text-text-muted"
       title={display.tone === "failed" ? undefined : display.detail}
       role="img"
       aria-label={display.a11yLabel}
@@ -507,7 +466,7 @@ function AgentManagementActions({
           from THIS conversation; it is gated wider than the creator-only
           runtime trio (agent owner OR workspace owner/admin), so a
           non-creator workspace owner sees only this control. */}
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {canManageRuntime ? (
           <>
             <button
@@ -632,7 +591,7 @@ function DirectAgentRuntimeActions({
   };
   return (
     <>
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
         <button
           type="button"
           onClick={() => {
