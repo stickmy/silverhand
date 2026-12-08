@@ -105,6 +105,7 @@ final class SilverhandNavigationController:
   var lastBarOwnerByItem: [ObjectIdentifier: ObjectIdentifier] = [:]
   var isReconcilingStack = false
   var lastPublishedBarBottom: CGFloat = 0
+  private var reportedTransitioning = false
 
   // Tab bar presence. A vertical bar stays on every page: it holds its place
   // beside the camera as the device folds, and never costs content height.
@@ -516,10 +517,22 @@ final class SilverhandNavigationController:
 
   // MARK: - Option C Command & Commit API
 
-  func currentSnapshot() -> NativeNavigationSnapshot {
+  func currentSnapshot(transitioning overrideValue: Bool? = nil) -> NativeNavigationSnapshot {
     let tabBar = tabController.tabBar
     let height = verticalBarEdge == nil ? max(tabBar.frame.height, tabBar.bounds.height) : 0
-    return model.snapshot(tabBarHeight: height)
+    let isTransitioning = overrideValue ?? (activePushNavigationController.transitionCoordinator != nil)
+    reportedTransitioning = isTransitioning
+    return model.snapshot(tabBarHeight: height, transitioning: isTransitioning)
+  }
+
+  private func flushSettledTransitionIfNeeded() {
+    guard reportedTransitioning, !model.session.isEmpty else {
+      return
+    }
+    onNavigationEvent?([
+      "kind": "snapshot",
+      "snapshot": currentSnapshot(transitioning: false).toDictionary(),
+    ])
   }
 
   func command(_ call: CAPPluginCall) -> [String: Any]? {
@@ -597,6 +610,11 @@ final class SilverhandNavigationController:
     }
     pruneUnusedSlots()
     observeContentScroll()
+    if let activeCoordinator = activePushNavigationController.transitionCoordinator {
+      activeCoordinator.animate(alongsideTransition: nil) { [weak self] _ in
+        self?.flushSettledTransitionIfNeeded()
+      }
+    }
     return currentSnapshot()
   }
 
@@ -791,8 +809,10 @@ final class SilverhandNavigationController:
       }
       onNavigationEvent?([
         "kind": "snapshot",
-        "snapshot": currentSnapshot().toDictionary(),
+        "snapshot": currentSnapshot(transitioning: false).toDictionary(),
       ])
+    } else {
+      flushSettledTransitionIfNeeded()
     }
 
     updateTabBarVisibility()
@@ -891,6 +911,7 @@ final class SilverhandNavigationController:
     pendingBadges = nil
     pendingPushBarSeed = nil
     pendingTabSelectTransition = nil
+    reportedTransitioning = false
     cutoutCoordinator.clear()
     applyOverlayCutouts()
     lastBarOwnerByItem.removeAll()

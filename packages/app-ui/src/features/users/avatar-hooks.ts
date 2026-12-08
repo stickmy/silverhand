@@ -76,6 +76,34 @@ export interface UserAvatarSource {
   avatar_url: string | null;
 }
 
+const EMPTY_AVATAR_MAP = new Map<string, string | null>();
+
+function seedUserAvatarMap(users: ReadonlyArray<UserAvatarSource>): Map<string, string | null> {
+  if (users.length === 0) {
+    return EMPTY_AVATAR_MAP;
+  }
+  const next = new Map<string, string | null>();
+  for (const user of users) {
+    next.set(user.id, user.avatar_url ? (getAvatarBlobUrl(user.avatar_url) ?? null) : null);
+  }
+  return next;
+}
+
+function mapsEqual(
+  left: ReadonlyMap<string, string | null>,
+  right: ReadonlyMap<string, string | null>,
+): boolean {
+  if (left.size !== right.size) {
+    return false;
+  }
+  for (const [key, value] of left) {
+    if (!right.has(key) || right.get(key) !== value) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Batch resolver: takes a list of humans, returns `Map<id, objectUrl | null>`.
  *
@@ -91,17 +119,23 @@ export function useUserAvatarObjectUrls(
   users: ReadonlyArray<UserAvatarSource>,
 ): Map<string, string | null> {
   // Deduped + sorted so the key depends only on the SET of pairs, not order.
-  const cacheKey = useMemo(
-    () =>
-      Array.from(new Set(users.map((u) => `${u.id}:${u.avatar_url ?? ""}`)))
-        .sort()
-        .join("|"),
-    [users],
-  );
+  const cacheKey = useMemo(() => {
+    if (users.length === 0) {
+      return "";
+    }
+    return Array.from(new Set(users.map((u) => `${u.id}:${u.avatar_url ?? ""}`)))
+      .sort()
+      .join("|");
+  }, [users]);
 
-  const [byId, setById] = useState<Map<string, string | null>>(() => new Map());
+  const [byId, setById] = useState<Map<string, string | null>>(() => seedUserAvatarMap(users));
 
   useEffect(() => {
+    if (users.length === 0) {
+      setById((prev) => (prev.size === 0 ? prev : EMPTY_AVATAR_MAP));
+      return;
+    }
+
     let cancelled = false;
 
     const next = new Map<string, string | null>();
@@ -113,14 +147,21 @@ export function useUserAvatarObjectUrls(
       }
       const cached = getAvatarBlobUrl(u.avatar_url);
       next.set(u.id, cached ?? null);
-      if (!cached) toLoad.push({ id: u.id, url: u.avatar_url });
+      if (!cached) {
+        toLoad.push({ id: u.id, url: u.avatar_url });
+      }
     }
-    setById(next);
+    setById((prev) => (mapsEqual(prev, next) ? prev : next));
 
     for (const { id, url } of toLoad) {
       void loadAvatarBlobUrl(url).then((resolved) => {
-        if (cancelled || !resolved) return;
+        if (cancelled || !resolved) {
+          return;
+        }
         setById((prev) => {
+          if (prev.get(id) === resolved) {
+            return prev;
+          }
           const out = new Map(prev);
           out.set(id, resolved);
           return out;

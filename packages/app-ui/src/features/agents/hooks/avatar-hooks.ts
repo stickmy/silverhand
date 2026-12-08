@@ -63,6 +63,34 @@ export interface AgentAvatarSource {
   avatar_url: string | null;
 }
 
+const EMPTY_AVATAR_MAP = new Map<string, string | null>();
+
+function seedAgentAvatarMap(agents: ReadonlyArray<AgentAvatarSource>): Map<string, string | null> {
+  if (agents.length === 0) {
+    return EMPTY_AVATAR_MAP;
+  }
+  const next = new Map<string, string | null>();
+  for (const agent of agents) {
+    next.set(agent.id, agent.avatar_url ? (getAvatarBlobUrl(agent.avatar_url) ?? null) : null);
+  }
+  return next;
+}
+
+function mapsEqual(
+  left: ReadonlyMap<string, string | null>,
+  right: ReadonlyMap<string, string | null>,
+): boolean {
+  if (left.size !== right.size) {
+    return false;
+  }
+  for (const [key, value] of left) {
+    if (!right.has(key) || right.get(key) !== value) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Batch resolver: takes a list of agents, returns a `Map<id, objectUrl | null>`.
  *
@@ -82,17 +110,23 @@ export function useAgentAvatarObjectUrls(
 ): Map<string, string | null> {
   // Stable cache key per (id, avatar_url) SET — deduped + sorted so reordering
   // the input list never re-runs the effect (#task:1146).
-  const cacheKey = useMemo(
-    () =>
-      Array.from(new Set(agents.map((a) => `${a.id}:${a.avatar_url ?? ""}`)))
-        .sort()
-        .join("|"),
-    [agents],
-  );
+  const cacheKey = useMemo(() => {
+    if (agents.length === 0) {
+      return "";
+    }
+    return Array.from(new Set(agents.map((a) => `${a.id}:${a.avatar_url ?? ""}`)))
+      .sort()
+      .join("|");
+  }, [agents]);
 
-  const [byId, setById] = useState<Map<string, string | null>>(() => new Map());
+  const [byId, setById] = useState<Map<string, string | null>>(() => seedAgentAvatarMap(agents));
 
   useEffect(() => {
+    if (agents.length === 0) {
+      setById((prev) => (prev.size === 0 ? prev : EMPTY_AVATAR_MAP));
+      return;
+    }
+
     let cancelled = false;
 
     // Seed synchronously from the session cache: known avatars land with no
@@ -106,15 +140,22 @@ export function useAgentAvatarObjectUrls(
       }
       const cached = getAvatarBlobUrl(a.avatar_url);
       next.set(a.id, cached ?? null);
-      if (!cached) toLoad.push({ id: a.id, url: a.avatar_url });
+      if (!cached) {
+        toLoad.push({ id: a.id, url: a.avatar_url });
+      }
     }
-    setById(next);
+    setById((prev) => (mapsEqual(prev, next) ? prev : next));
 
     for (const { id, url } of toLoad) {
       // loadAvatarBlobUrl de-dupes concurrent same-url fetches internally.
       void loadAvatarBlobUrl(url).then((resolved) => {
-        if (cancelled || !resolved) return;
+        if (cancelled || !resolved) {
+          return;
+        }
         setById((prev) => {
+          if (prev.get(id) === resolved) {
+            return prev;
+          }
           const out = new Map(prev);
           out.set(id, resolved);
           return out;

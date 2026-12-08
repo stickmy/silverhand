@@ -81,6 +81,7 @@ export class NativeNavigationMirror implements NavigationBacking {
       keptPages: [this.initialPageId],
       back: undefined,
       canBack: parentUrl(url) !== null,
+      transitioning: false,
     };
   }
 
@@ -146,11 +147,13 @@ export class NativeNavigationMirror implements NavigationBacking {
     const activeUrl = activeEntry?.url ?? this.initialUrl;
     const activePageId = next.activePageId || activeEntry?.id || this.snapshot.page;
     const previousUrl = urlOf(this.snapshot.location);
+    const nextTransitioning = Boolean(next.transitioning);
     if (
       next.revision === this.snapshot.revision &&
       next.tab === this.snapshot.tab &&
       activePageId === this.snapshot.page &&
-      activeUrl === previousUrl
+      activeUrl === previousUrl &&
+      nextTransitioning === Boolean(this.snapshot.transitioning)
     ) {
       return;
     }
@@ -184,6 +187,7 @@ export class NativeNavigationMirror implements NavigationBacking {
         ? { key: parentEntry.id, url: parentEntry.url, page: parentEntry.id }
         : undefined,
       canBack: next.canBack || parentUrl(activeUrl) !== null,
+      transitioning: nextTransitioning,
     };
     this.listeners.forEach((listener) => listener());
   }

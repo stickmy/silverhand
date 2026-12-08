@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import * as Select from "@radix-ui/react-select";
 import { ChevronDownIcon } from "@/icons";
 import type { AgentDto } from "@silverhand/shared";
@@ -34,6 +34,8 @@ export function workspaceFilterId(value: WorkspaceFilterValue): string | null {
   return value.startsWith("workspace:") ? value.slice("workspace:".length) : null;
 }
 
+const EMPTY_AGENTS: AgentDto[] = [];
+
 export function WorkspaceFilterSelect({
   value,
   workspaces,
@@ -60,15 +62,44 @@ export function WorkspaceFilterSelect({
   triggerClassName?: string;
   contentClassName?: string;
 }): JSX.Element {
-  const { data: agents = [] } = useAgents();
+  const [open, setOpen] = useState(false);
+  const { data: agents = EMPTY_AGENTS } = useAgents();
   // Every visible workspace is offered: the `kind === 'regular' || kind ===
   // 'agent_space'` pre-filter that used to sit here admitted the whole set (the
   // union WAS the alphabet), so it fenced nothing and went out with the kind
   // (#task:2078).
-  const agentSpaces = workspaces.filter((w) => isAgentSpace(w));
-  const peopleOwned = workspaces.filter((w) => !isAgentSpace(w));
   const agentsById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
-  const agentAvatarUrls = useAgentAvatarObjectUrls(agents);
+
+  // Only resolve avatars for agent-space owners actually visible right now:
+  // when closed, at most the single selected workspace; when open, only agents
+  // that own an agent space rather than the full directory.
+  const ownerAgents = useMemo(() => {
+    if (open) {
+      const seen = new Set<string>();
+      const owners: AgentDto[] = [];
+      for (const workspace of workspaces) {
+        const ownerId = workspace.owner_agent_id;
+        if (!ownerId || seen.has(ownerId)) {
+          continue;
+        }
+        const agent = agentsById.get(ownerId);
+        if (agent) {
+          seen.add(ownerId);
+          owners.push(agent);
+        }
+      }
+      return owners;
+    }
+    if (!value.startsWith("workspace:")) {
+      return EMPTY_AGENTS;
+    }
+    const id = value.slice("workspace:".length);
+    const workspace = workspaces.find((w) => w.id === id);
+    const owner = workspace?.owner_agent_id ? agentsById.get(workspace.owner_agent_id) : undefined;
+    return owner ? [owner] : EMPTY_AGENTS;
+  }, [open, workspaces, agentsById, value]);
+
+  const agentAvatarUrls = useAgentAvatarObjectUrls(ownerAgents);
   const selected = workspaceFilterLabel(
     value,
     workspaces,
@@ -77,11 +108,24 @@ export function WorkspaceFilterSelect({
     allLabel,
     allIcon,
   );
+  const agentSpaces = useMemo(
+    () => (open ? workspaces.filter((w) => isAgentSpace(w)) : []),
+    [open, workspaces],
+  );
+  const peopleOwned = useMemo(
+    () => (open ? workspaces.filter((w) => !isAgentSpace(w)) : []),
+    [open, workspaces],
+  );
 
   const isSearch = variant === "search";
 
   return (
-    <Select.Root value={value} onValueChange={(v) => onChange(v as WorkspaceFilterValue)}>
+    <Select.Root
+      open={open}
+      onOpenChange={setOpen}
+      value={value}
+      onValueChange={(v) => onChange(v as WorkspaceFilterValue)}
+    >
       <Select.Trigger
         aria-label={ariaLabel}
         data-search-filter={isSearch ? "" : undefined}
@@ -102,75 +146,77 @@ export function WorkspaceFilterSelect({
           />
         </Select.Icon>
       </Select.Trigger>
-      <Select.Portal>
-        <Select.Content
-          position="popper"
-          sideOffset={4}
-          data-dropdown-frame
-          className={cn(FILTER_SELECT_CONTENT_CLASS, contentClassName)}
-        >
-          <Select.Viewport className="p-1">
-            <FilterSelectItem value="all" icon={allIcon}>
-              {allLabel}
-            </FilterSelectItem>
-            {/* Agent spaces lead, mirroring SearchPanel/Archived order so every
-                workspace-filter dropdown reads the same. */}
-            {agentSpaces.length > 0 ? (
-              <Select.Group>
-                <Select.Label className="px-2 pb-1 pt-2 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
-                  {t("workspaces.agentSpaces")}
-                </Select.Label>
-                {agentSpaces.map((workspace) => (
-                  <FilterSelectItem
-                    key={workspace.id}
-                    value={`workspace:${workspace.id}`}
-                    icon={
-                      <WorkspaceIcon
-                        ownerAgentId={workspace.owner_agent_id}
-                        agentsById={agentsById}
-                        ownerAgentAvatarUrls={agentAvatarUrls}
-                      />
-                    }
-                    suffix={
-                      showArchivedSuffix && workspace.archived_at !== null
-                        ? t("workspaces.archivedProject")
-                        : undefined
-                    }
-                  >
-                    {workspace.name}
-                  </FilterSelectItem>
-                ))}
-              </Select.Group>
-            ) : null}
-            {peopleOwned.length > 0 ? (
-              <Select.Group>
-                <Select.Label className="px-2 pb-1 pt-2 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
-                  {t("workspaces.projects")}
-                </Select.Label>
-                {peopleOwned.map((workspace) => (
-                  <FilterSelectItem
-                    key={workspace.id}
-                    value={`workspace:${workspace.id}`}
-                    icon={
-                      <WorkspaceIcon
-                        ownerAgentId={workspace.owner_agent_id}
-                        ownerAgentAvatarUrls={agentAvatarUrls}
-                      />
-                    }
-                    suffix={
-                      showArchivedSuffix && workspace.archived_at !== null
-                        ? t("workspaces.archivedProject")
-                        : undefined
-                    }
-                  >
-                    {workspace.name}
-                  </FilterSelectItem>
-                ))}
-              </Select.Group>
-            ) : null}
-          </Select.Viewport>
-        </Select.Content>
-      </Select.Portal>
+      {open ? (
+        <Select.Portal>
+          <Select.Content
+            position="popper"
+            sideOffset={4}
+            data-dropdown-frame
+            className={cn(FILTER_SELECT_CONTENT_CLASS, contentClassName)}
+          >
+            <Select.Viewport className="p-1">
+              <FilterSelectItem value="all" icon={allIcon}>
+                {allLabel}
+              </FilterSelectItem>
+              {/* Agent spaces lead, mirroring SearchPanel/Archived order so every
+                  workspace-filter dropdown reads the same. */}
+              {agentSpaces.length > 0 ? (
+                <Select.Group>
+                  <Select.Label className="px-2 pb-1 pt-2 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
+                    {t("workspaces.agentSpaces")}
+                  </Select.Label>
+                  {agentSpaces.map((workspace) => (
+                    <FilterSelectItem
+                      key={workspace.id}
+                      value={`workspace:${workspace.id}`}
+                      icon={
+                        <WorkspaceIcon
+                          ownerAgentId={workspace.owner_agent_id}
+                          agentsById={agentsById}
+                          ownerAgentAvatarUrls={agentAvatarUrls}
+                        />
+                      }
+                      suffix={
+                        showArchivedSuffix && workspace.archived_at !== null
+                          ? t("workspaces.archivedProject")
+                          : undefined
+                      }
+                    >
+                      {workspace.name}
+                    </FilterSelectItem>
+                  ))}
+                </Select.Group>
+              ) : null}
+              {peopleOwned.length > 0 ? (
+                <Select.Group>
+                  <Select.Label className="px-2 pb-1 pt-2 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
+                    {t("workspaces.projects")}
+                  </Select.Label>
+                  {peopleOwned.map((workspace) => (
+                    <FilterSelectItem
+                      key={workspace.id}
+                      value={`workspace:${workspace.id}`}
+                      icon={
+                        <WorkspaceIcon
+                          ownerAgentId={workspace.owner_agent_id}
+                          ownerAgentAvatarUrls={agentAvatarUrls}
+                        />
+                      }
+                      suffix={
+                        showArchivedSuffix && workspace.archived_at !== null
+                          ? t("workspaces.archivedProject")
+                          : undefined
+                      }
+                    >
+                      {workspace.name}
+                    </FilterSelectItem>
+                  ))}
+                </Select.Group>
+              ) : null}
+            </Select.Viewport>
+          </Select.Content>
+        </Select.Portal>
+      ) : null}
     </Select.Root>
   );
 }

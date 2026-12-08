@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import * as Select from "@radix-ui/react-select";
 import { ChevronDownIcon, UserIcon } from "@/icons";
 import type { AgentDto, UserDto } from "@silverhand/shared";
@@ -91,6 +91,9 @@ export function senderFilterForEndpoint(kind: "human" | "agent", id: string): Se
   return kind === "agent" ? `agent:${id}` : `user:${id}`;
 }
 
+const EMPTY_AGENTS: AgentDto[] = [];
+const EMPTY_USERS: UserDto[] = [];
+
 export function SenderFilterSelect({
   value,
   agents,
@@ -112,13 +115,45 @@ export function SenderFilterSelect({
   triggerClassName?: string;
   contentClassName?: string;
 }): JSX.Element {
-  const agentAvatarUrls = useAgentAvatarObjectUrls(agents);
-  const userAvatarUrls = useUserAvatarObjectUrls(users);
+  const [open, setOpen] = useState(false);
+
+  // Defer directory-wide avatar fetching and option list construction until the
+  // dropdown actually opens; while closed, only the active trigger value needs
+  // an avatar (0 fetches when `value === "all"`).
+  const avatarAgents = useMemo(() => {
+    if (open) {
+      return agents;
+    }
+    if (!value.startsWith("agent:")) {
+      return EMPTY_AGENTS;
+    }
+    const id = value.slice("agent:".length);
+    const match = agents.find((agent) => agent.id === id);
+    return match ? [match] : EMPTY_AGENTS;
+  }, [open, agents, value]);
+
+  const avatarUsers = useMemo(() => {
+    if (open) {
+      return users;
+    }
+    if (!value.startsWith("user:")) {
+      return EMPTY_USERS;
+    }
+    const id = value.slice("user:".length);
+    const match = users.find((user) => user.id === id);
+    return match ? [match] : EMPTY_USERS;
+  }, [open, users, value]);
+
+  const agentAvatarUrls = useAgentAvatarObjectUrls(avatarAgents);
+  const userAvatarUrls = useUserAvatarObjectUrls(avatarUsers);
   const selected = senderFilterLabel(value, agents, userResolver, agentAvatarUrls, userAvatarUrls);
   // Sort humans: viewer always first (when known), then alphabetic by
   // display name so the selector is stable.
   const viewerId = getCurrentUserId();
   const sortedUsers = useMemo(() => {
+    if (!open) {
+      return EMPTY_USERS;
+    }
     const copy = [...users];
     copy.sort((a, b) => {
       if (viewerId && a.id === viewerId) return -1;
@@ -128,12 +163,17 @@ export function SenderFilterSelect({
       return left.localeCompare(right);
     });
     return copy;
-  }, [users, viewerId]);
+  }, [open, users, viewerId]);
 
   const isSearch = variant === "search";
 
   return (
-    <Select.Root value={value} onValueChange={(v) => onChange(v as SenderFilterValue)}>
+    <Select.Root
+      open={open}
+      onOpenChange={setOpen}
+      value={value}
+      onValueChange={(v) => onChange(v as SenderFilterValue)}
+    >
       <Select.Trigger
         aria-label={ariaLabel}
         data-search-filter={isSearch ? "" : undefined}
@@ -154,106 +194,108 @@ export function SenderFilterSelect({
           />
         </Select.Icon>
       </Select.Trigger>
-      <Select.Portal>
-        <Select.Content
-          position="popper"
-          sideOffset={4}
-          data-dropdown-frame
-          className={cn(FILTER_SELECT_CONTENT_CLASS, contentClassName)}
-        >
-          <Select.Viewport className="p-1">
-            <FilterSelectItem value="all" icon={<UserIcon className="size-3.5" />}>
-              {t("search.allSenders")}
-            </FilterSelectItem>
-            <Select.Group>
-              <Select.Label className="px-2 pb-1 pt-2 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
-                {t("search.humans")}
-              </Select.Label>
-              {sortedUsers.length === 0 ? (
-                // Empty is a LOAD WINDOW, not a state, so it offers no option
-                // at all (#task:2063): `GET /api/users` returns the unfiltered
-                // human roster and the viewer is itself a `users` row, so this
-                // list can only be empty before it resolves. The old fallback
-                // synthesized `user:${viewerId ?? 'self'}` — with the viewer
-                // still unresolved that is a literal `user:self`, an option
-                // whose id names no sender (the server answers it with an empty
-                // list, no error) sitting under an "Unknown user" label. A
-                // picker option's value must always come from a real directory
-                // row, so this arm mirrors the Agents group below: one quiet
-                // row, nothing selectable.
-                //
-                // The COPY may not say "no humans" (#task:2065, @Paul): both
-                // callers read `const { data: users = [] } = useUsers()`, and
-                // that default washes `undefined` — pending ∪ error — into a
-                // legal empty set, so this row is the load window AND the
-                // read-failure face wearing one face. Neither may claim the
-                // roster is empty, which it provably never is. It says only
-                // what both windows share: the list is not here.
-                <div className="px-2 py-1.5 text-xs italic text-text-muted">
-                  {t("search.unavailable")}
-                </div>
-              ) : (
-                sortedUsers.map((user) => (
-                  <FilterSelectItem
-                    key={user.id}
-                    value={`user:${user.id}`}
-                    icon={
-                      <UserAvatar
-                        size={AVATAR_PX.xs}
-                        avatarObjectUrl={userAvatarUrls.get(user.id) ?? null}
-                        alt={user.display_name || user.name}
-                      />
-                    }
-                    suffix={user.id === viewerId ? "you" : undefined}
-                  >
-                    {user.display_name || user.name}
-                  </FilterSelectItem>
-                ))
-              )}
-            </Select.Group>
-            <Select.Group>
-              <Select.Label className="px-2 pb-1 pt-2 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
-                {t("search.agents")}
-              </Select.Label>
-              {agents.length === 0 ? (
-                // Deliberately NOT the Humans row's wording: an Agent list of
-                // `[]` IS a reachable steady state (a workspace can really have
-                // no agents), so this row is allowed to assert absence and stays
-                // verbatim (#task:2065, @Paul). Same shape, different claim —
-                // "both groups are empty-ish" is not a reason to unify them.
-                <div className="px-2 py-1.5 text-xs italic text-text-muted">
-                  {t("search.noAgents")}
-                </div>
-              ) : (
-                agents.map((agent) => (
-                  <FilterSelectItem
-                    key={agent.id}
-                    value={`agent:${agent.id}`}
-                    icon={
-                      <AgentAvatar
-                        runtime={agent.runtime}
-                        size={AVATAR_PX.xs}
-                        avatarObjectUrl={agentAvatarUrls.get(agent.id) ?? null}
-                        alt={agent.display_name?.trim() || agent.name}
-                      />
-                    }
-                    trailing={
-                      <span
-                        data-agent-runtime
-                        className="rounded-(--chip-radius) bg-(--chip-bg) px-1 py-px text-(length:--text-badge) font-medium uppercase tracking-wide text-text-muted"
-                      >
-                        {agent.runtime}
-                      </span>
-                    }
-                  >
-                    {agent.display_name?.trim() || agent.name}
-                  </FilterSelectItem>
-                ))
-              )}
-            </Select.Group>
-          </Select.Viewport>
-        </Select.Content>
-      </Select.Portal>
+      {open ? (
+        <Select.Portal>
+          <Select.Content
+            position="popper"
+            sideOffset={4}
+            data-dropdown-frame
+            className={cn(FILTER_SELECT_CONTENT_CLASS, contentClassName)}
+          >
+            <Select.Viewport className="p-1">
+              <FilterSelectItem value="all" icon={<UserIcon className="size-3.5" />}>
+                {t("search.allSenders")}
+              </FilterSelectItem>
+              <Select.Group>
+                <Select.Label className="px-2 pb-1 pt-2 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
+                  {t("search.humans")}
+                </Select.Label>
+                {sortedUsers.length === 0 ? (
+                  // Empty is a LOAD WINDOW, not a state, so it offers no option
+                  // at all (#task:2063): `GET /api/users` returns the unfiltered
+                  // human roster and the viewer is itself a `users` row, so this
+                  // list can only be empty before it resolves. The old fallback
+                  // synthesized `user:${viewerId ?? 'self'}` — with the viewer
+                  // still unresolved that is a literal `user:self`, an option
+                  // whose id names no sender (the server answers it with an empty
+                  // list, no error) sitting under an "Unknown user" label. A
+                  // picker option's value must always come from a real directory
+                  // row, so this arm mirrors the Agents group below: one quiet
+                  // row, nothing selectable.
+                  //
+                  // The COPY may not say "no humans" (#task:2065, @Paul): both
+                  // callers read `const { data: users = [] } = useUsers()`, and
+                  // that default washes `undefined` — pending ∪ error — into a
+                  // legal empty set, so this row is the load window AND the
+                  // read-failure face wearing one face. Neither may claim the
+                  // roster is empty, which it provably never is. It says only
+                  // what both windows share: the list is not here.
+                  <div className="px-2 py-1.5 text-xs italic text-text-muted">
+                    {t("search.unavailable")}
+                  </div>
+                ) : (
+                  sortedUsers.map((user) => (
+                    <FilterSelectItem
+                      key={user.id}
+                      value={`user:${user.id}`}
+                      icon={
+                        <UserAvatar
+                          size={AVATAR_PX.xs}
+                          avatarObjectUrl={userAvatarUrls.get(user.id) ?? null}
+                          alt={user.display_name || user.name}
+                        />
+                      }
+                      suffix={user.id === viewerId ? "you" : undefined}
+                    >
+                      {user.display_name || user.name}
+                    </FilterSelectItem>
+                  ))
+                )}
+              </Select.Group>
+              <Select.Group>
+                <Select.Label className="px-2 pb-1 pt-2 text-(length:--text-badge) font-semibold uppercase tracking-wider text-text-muted">
+                  {t("search.agents")}
+                </Select.Label>
+                {agents.length === 0 ? (
+                  // Deliberately NOT the Humans row's wording: an Agent list of
+                  // `[]` IS a reachable steady state (a workspace can really have
+                  // no agents), so this row is allowed to assert absence and stays
+                  // verbatim (#task:2065, @Paul). Same shape, different claim —
+                  // "both groups are empty-ish" is not a reason to unify them.
+                  <div className="px-2 py-1.5 text-xs italic text-text-muted">
+                    {t("search.noAgents")}
+                  </div>
+                ) : (
+                  agents.map((agent) => (
+                    <FilterSelectItem
+                      key={agent.id}
+                      value={`agent:${agent.id}`}
+                      icon={
+                        <AgentAvatar
+                          runtime={agent.runtime}
+                          size={AVATAR_PX.xs}
+                          avatarObjectUrl={agentAvatarUrls.get(agent.id) ?? null}
+                          alt={agent.display_name?.trim() || agent.name}
+                        />
+                      }
+                      trailing={
+                        <span
+                          data-agent-runtime
+                          className="rounded-(--chip-radius) bg-(--chip-bg) px-1 py-px text-(length:--text-badge) font-medium uppercase tracking-wide text-text-muted"
+                        >
+                          {agent.runtime}
+                        </span>
+                      }
+                    >
+                      {agent.display_name?.trim() || agent.name}
+                    </FilterSelectItem>
+                  ))
+                )}
+              </Select.Group>
+            </Select.Viewport>
+          </Select.Content>
+        </Select.Portal>
+      ) : null}
     </Select.Root>
   );
 }

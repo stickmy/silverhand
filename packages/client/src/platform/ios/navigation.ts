@@ -25,6 +25,10 @@ export interface NativeNavigationSnapshot {
   canBack: boolean;
   /** Bottom tab bar height in the compact horizontal layout, or `0` otherwise. */
   tabBarHeight: number;
+  /** True while native UIKit is animating a push/pop transition; cleared once
+   *  the transition finishes so Web actions such as programmatic input focus
+   *  wait until final geometry has settled. */
+  transitioning?: boolean;
 }
 
 export type NativeNavigationCommand =

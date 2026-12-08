@@ -60,6 +60,7 @@ export type Driver = {
   backPage: string | null;
   stack?: readonly string[];
   keptPages: readonly string[];
+  transitioning?: boolean;
   registerLeaveGuard: (guard: () => boolean) => () => void;
 };
 export const NavigationContext = createContext<Driver | null>(null);
@@ -182,6 +183,7 @@ export function NavigationProvider({
       backPage: snapshot.back?.page ?? null,
       stack: snapshot.stack,
       keptPages: snapshot.keptPages,
+      transitioning: Boolean(snapshot.transitioning),
       registerLeaveGuard,
     }),
     [store, ownsNativePageStack, run, registerLeaveGuard, snapshot],

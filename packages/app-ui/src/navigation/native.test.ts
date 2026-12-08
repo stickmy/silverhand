@@ -382,3 +382,38 @@ it("updates compact and dark chrome state without resetting the native session",
   });
   cleanup();
 });
+
+it("publishes same-revision transitioning updates so native push settles causally", async () => {
+  const { mirror, cleanup } = setupNative("/chat");
+  await vi.waitFor(() => expect(mirror.getSnapshot().revision).toBe(1));
+
+  const seen: boolean[] = [];
+  const unsubscribe = mirror.subscribe(() => {
+    seen.push(Boolean(mirror.getSnapshot().transitioning));
+  });
+
+  const base: NativeNavigationSnapshot = {
+    session: mirror.session,
+    revision: 2,
+    tab: "chat",
+    activePageId: "search-1",
+    stack: [
+      { id: mirror.getSnapshot().page, url: "/chat" },
+      { id: "search-1", url: "/chat/search" },
+    ],
+    keptPageIds: [mirror.getSnapshot().page, "search-1"],
+    canBack: true,
+    tabBarHeight: 0,
+    transitioning: true,
+  };
+
+  mirror.applySnapshot(base);
+  expect(mirror.getSnapshot().transitioning).toBe(true);
+
+  mirror.applySnapshot({ ...base, transitioning: false });
+  expect(mirror.getSnapshot().transitioning).toBe(false);
+  expect(seen).toEqual([true, false]);
+
+  unsubscribe();
+  cleanup();
+});

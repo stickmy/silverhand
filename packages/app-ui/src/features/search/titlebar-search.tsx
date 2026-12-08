@@ -925,13 +925,34 @@ function useTitlebarSearchModel({
   };
 
   const agentsById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
-  const ownerAgentAvatars = useAgentAvatarObjectUrls(agents);
-  const identityHumanAvatars = useAgentAvatarObjectUrls(
-    identityRows.flatMap((c) => (c.kind === "human" ? [c] : [])),
+  const workspaceHitOwnerAgents = useMemo(() => {
+    if (workspaceHits.length === 0) {
+      return EMPTY_AGENTS;
+    }
+    const owners: AgentDto[] = [];
+    for (const hit of workspaceHits) {
+      const ownerId = hit.workspace.owner_agent_id;
+      if (!ownerId) {
+        continue;
+      }
+      const agent = agentsById.get(ownerId);
+      if (agent) {
+        owners.push(agent);
+      }
+    }
+    return owners;
+  }, [workspaceHits, agentsById]);
+  const identityHumanSources = useMemo(
+    () => identityRows.flatMap((c) => (c.kind === "human" ? [c] : [])),
+    [identityRows],
   );
-  const identityAgentAvatars = useAgentAvatarObjectUrls(
-    identityRows.flatMap((c) => (c.kind === "agent" ? [c] : [])),
+  const identityAgentSources = useMemo(
+    () => identityRows.flatMap((c) => (c.kind === "agent" ? [c] : [])),
+    [identityRows],
   );
+  const ownerAgentAvatars = useAgentAvatarObjectUrls(workspaceHitOwnerAgents);
+  const identityHumanAvatars = useAgentAvatarObjectUrls(identityHumanSources);
+  const identityAgentAvatars = useAgentAvatarObjectUrls(identityAgentSources);
 
   return {
     query,

@@ -17,6 +17,7 @@ export interface NavigationSnapshot {
   keptPages: readonly string[];
   back?: { key: string; url: string; page: string };
   canBack: boolean;
+  transitioning?: boolean;
 }
 
 export interface NavigationBacking {

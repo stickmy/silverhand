@@ -200,11 +200,6 @@
       "count": 1
     }
   },
-  "packages/app-ui/src/features/workspaces/workspace-filter-select.tsx": {
-    "silverhand/stable-hook-default": {
-      "count": 1
-    }
-  },
   "packages/app-ui/src/pages/activity/activity-view.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 3

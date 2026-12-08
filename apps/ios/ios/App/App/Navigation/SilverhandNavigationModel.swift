@@ -32,6 +32,7 @@ struct NativeNavigationSnapshot: Equatable {
   let keptPageIds: [String]
   let canBack: Bool
   let tabBarHeight: CGFloat
+  let transitioning: Bool
 
   func toDictionary() -> [String: Any] {
     [
@@ -43,6 +44,7 @@ struct NativeNavigationSnapshot: Equatable {
       "keptPageIds": keptPageIds,
       "canBack": canBack,
       "tabBarHeight": tabBarHeight,
+      "transitioning": transitioning,
     ]
   }
 }
@@ -239,7 +241,7 @@ struct NativeNavigationModel {
     return true
   }
 
-  func snapshot(tabBarHeight: CGFloat) -> NativeNavigationSnapshot {
+  func snapshot(tabBarHeight: CGFloat, transitioning: Bool = false) -> NativeNavigationSnapshot {
     let current = stacks[activeTab]
     return NativeNavigationSnapshot(
       session: session,
@@ -249,7 +251,8 @@ struct NativeNavigationModel {
       stack: current,
       keptPageIds: keptPageIds,
       canBack: current.count > 1,
-      tabBarHeight: tabBarHeight
+      tabBarHeight: tabBarHeight,
+      transitioning: transitioning
     )
   }
 

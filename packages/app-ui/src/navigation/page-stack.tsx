@@ -329,7 +329,7 @@ export function PageStack({ children }: { children: ReactNode }) {
         const reactKey = compact ? (keys.current.alias.get(id) ?? id) : id;
         const overlayPageId = compact ? id : page;
         const live = !compact || id === page;
-        const settled = live && !moving && !dragging;
+        const settled = live && !moving && !dragging && !driver.transitioning;
         const shown = live || id === shownPair?.top || id === shownPair?.under;
         const raised = id === shownPair?.top;
         return (
