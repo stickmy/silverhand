@@ -302,7 +302,7 @@ function AgentCapabilityEditor({
                 <div
                   key={item.key}
                   className={cn(
-                    "flex items-start gap-2 rounded-(--control-radius) px-1.5 py-1",
+                    "flex items-center gap-2 rounded-(--control-radius) px-1.5 py-1",
                     highlight ? "[outline:2px_solid_var(--border-focus)] -outline-offset-2" : null,
                   )}
                 >
@@ -310,15 +310,9 @@ function AgentCapabilityEditor({
                     checked={checked}
                     disabled={!canEdit || update.isPending}
                     onCheckedChange={(c) => toggle(item.key, c)}
-                    className="mt-0.5"
                     aria-label={item.label}
                   />
-                  <span className="flex flex-col">
-                    <span className="text-xs font-medium text-text-primary">{item.label}</span>
-                    <span className="text-(length:--text-meta) leading-tight text-text-muted">
-                      {item.hint}
-                    </span>
-                  </span>
+                  <span className="text-xs font-medium text-text-primary">{item.label}</span>
                 </div>
               );
             })}

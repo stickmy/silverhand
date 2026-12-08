@@ -179,7 +179,6 @@ export function PasswordRecoveryForm({
           value={confirm}
           onChange={(event) => setConfirm(event.target.value)}
           autoComplete="new-password"
-          placeholder={t("appShell.repeatPassword")}
         />
       </div>
       <Button

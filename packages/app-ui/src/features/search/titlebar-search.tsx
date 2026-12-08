@@ -174,7 +174,7 @@ export function TitlebarSearch({ nav }: { nav: TitlebarSearchNav }): JSX.Element
           )}
         >
           <SearchIcon className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{t("search.searchEverything")}</span>
+          <span className="min-w-0 flex-1 truncate">{t("common.search")}</span>
           <kbd className="shrink-0 rounded-(--chip-radius) bg-text-primary/[0.16] px-1.5 py-0.5 font-sans text-(length:--text-badge) leading-none text-text-secondary">
             ⌘K
           </kbd>
@@ -521,7 +521,7 @@ function SearchInputRow({
     }
   };
 
-  const placeholder = search.scope ? t("common.search") : t("search.searchMessagesChannelsHumans");
+  const placeholder = t("common.search");
 
   return (
     <div className="px-3 pt-3 pb-2">
@@ -1042,7 +1042,7 @@ function TitlebarSearchResults({
   }, [activeIndex, mode]);
 
   const showTypeTabs = !scope && hasIntent;
-  const hideScopedEmpty = !hasIntent && Boolean(scope);
+  const hideEmptyList = !hasIntent && (Boolean(scope) || sections.length === 0);
 
   return (
     <>
@@ -1061,7 +1061,7 @@ function TitlebarSearchResults({
         <p className="shrink-0 px-3.5 pt-2 text-xs text-text-muted">{t("search.showingUpTo20")}</p>
       ) : null}
 
-      {hideScopedEmpty && mode === "popover" ? null : (
+      {hideEmptyList && mode === "popover" ? null : (
         <div
           ref={listRef}
           className={cn(
@@ -1072,9 +1072,9 @@ function TitlebarSearchResults({
         >
           {hasIntent && search.isLoading && flatRows.length === 0 ? (
             <SearchResultsSkeleton />
-          ) : hideScopedEmpty ? null : !hasIntent && sections.length === 0 ? (
-            <SearchEmptyState text={t("search.searchAcrossYourProject")} />
-          ) : sections.length === 0 && !search.isFetching && !search.isError ? (
+          ) : hideEmptyList ? null : sections.length === 0 &&
+            !search.isFetching &&
+            !search.isError ? (
             <SearchEmptyState text={t("search.noResults")} />
           ) : (
             sections.map((section) => (
@@ -1128,10 +1128,10 @@ function TitlebarSearchResults({
 
       {mode === "popover" ? (
         <div
-          data-search-divider={hideScopedEmpty ? undefined : "t"}
+          data-search-divider={hideEmptyList ? undefined : "t"}
           className={cn(
             "flex items-center justify-between gap-3 px-3.5 py-2 text-(length:--text-meta) text-text-muted",
-            !hideScopedEmpty && "border-t border-border-subtle",
+            !hideEmptyList && "border-t border-border-subtle",
           )}
         >
           <span className="flex items-center gap-3">

@@ -256,7 +256,6 @@ export function NativeAuthScreen({
           handleNote: signingUp ? (handleError ?? t("appShell.auth.handlePermanent")) : undefined,
           handleInvalid: handleError !== null,
           handleSuggestion: signingUp && !handleEdited ? handle : undefined,
-          avatarCaption: signingUp ? t("appShell.welcome.avatarCaption") : undefined,
           avatar: signingUp ? draftAvatar.composed : undefined,
           email,
           minPasswordLength: signingUp ? 8 : 1,

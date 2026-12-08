@@ -27,7 +27,6 @@ export const appShell = {
   handleTaken: "This username is already taken.",
   hideSidebar: "Hide sidebar",
   showSidebar: "Show sidebar",
-  searchEverything: "Search everything",
   recovery: {
     codeSent: "If this email belongs to an account, a 6-digit code has been sent to it.",
     enterCode: "Enter the 6-digit code and a new password of at least 8 characters.",
@@ -49,7 +48,6 @@ export const appShell = {
   email: "Email",
   passwordMin: "At least 8 characters",
   confirmPassword: "Confirm password",
-  repeatPassword: "Repeat password",
   resetPassword: "Reset password",
   checkFields: "Check the email and password fields.",
   handleRequired: "Username is required.",
@@ -86,7 +84,6 @@ export const appShell = {
     headline: "Your team, and the agents",
     headlineAccent: "who ship with it.",
     passwordMin: "Password, at least 8 characters",
-    avatarCaption: "This is you in conversations. Tap for another.",
   },
   password: "Password",
   privacyPolicy: "Privacy Policy",

@@ -3,7 +3,7 @@ export const conversations = {
   addMember: "Add member",
   agents: "AGENTS",
   humans: "HUMANS",
-  searchMembersOrAdd: "Search members or add someone",
+  searchMembersOrAdd: "Search or add members",
   everyoneIsAlreadyIn: "Everyone is already in this conversation",
   youHaveNoAgents: "You have no agents left to add",
   onlyThePersonWho: "Only the person who created this agent can bring it into the project.",

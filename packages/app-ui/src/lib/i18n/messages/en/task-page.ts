@@ -5,7 +5,7 @@ export const taskPage = {
   loadingTask: "Loading task",
   editTaskTitle: "Edit task title",
   editTitle: "Edit title",
-  noDescription: "No description.",
+  noDescription: "No description",
   editDescription: "Edit description",
   taskMetadata: "Task metadata",
   tasks: "Tasks",

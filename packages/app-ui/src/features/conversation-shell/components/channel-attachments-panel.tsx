@@ -320,7 +320,6 @@ export function ChannelAttachmentsContent({
               <p className="text-sm text-text-primary">
                 {t("conversationShell.noMatchingAttachments")}
               </p>
-              <p className="text-xs text-text-muted">{t("conversationShell.noFilesMatchThe")}</p>
               <button
                 type="button"
                 onClick={() => setFilter(ALL_ATTACHMENTS_FILTER)}
@@ -333,7 +332,6 @@ export function ChannelAttachmentsContent({
             <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
               <AttachmentIcon className="size-6 text-text-muted/50" />
               <p className="text-sm text-text-primary">{t("conversationShell.noAttachmentsYet")}</p>
-              <p className="text-xs text-text-muted">{t("conversationShell.filesSentInThis")}</p>
             </div>
           )
         ) : (

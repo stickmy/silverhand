@@ -44,7 +44,7 @@ export function NativeTitlebar({
                 label: sidebarShown ? t("appShell.hideSidebar") : t("appShell.showSidebar"),
               },
         status: archived ? t("common.archived") : null,
-        searchPlaceholder: t("appShell.searchEverything"),
+        searchPlaceholder: t("common.search"),
         searchShortcut: t("common.search"),
         dark: darkFrame,
         actions,

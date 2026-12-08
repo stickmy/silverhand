@@ -227,7 +227,7 @@ export interface ProjectSettingsAddCandidate {
 export interface ProjectSettingsCapabilityItem {
   key: string;
   label: string;
-  hint: string;
+  hint?: string;
   highlighted?: boolean;
 }
 

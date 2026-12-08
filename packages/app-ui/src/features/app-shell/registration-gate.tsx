@@ -276,7 +276,7 @@ function RegistrationForm({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete={isSignup ? "new-password" : "current-password"}
-              placeholder={isSignup ? t("appShell.passwordMin") : t("appShell.password")}
+              placeholder={isSignup ? t("appShell.passwordMin") : undefined}
             />
           </div>
 
@@ -289,7 +289,6 @@ function RegistrationForm({
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 autoComplete="new-password"
-                placeholder={t("appShell.repeatPassword")}
               />
             </div>
           ) : null}

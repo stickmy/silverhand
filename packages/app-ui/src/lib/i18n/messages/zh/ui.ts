@@ -5,8 +5,8 @@ export const ui: Translation<typeof en> = {
   filters: {
     show: "显示筛选",
     hide: "隐藏筛选",
-    showActive: "显示筛选(已启用)",
-    hideActive: "隐藏筛选(已启用)",
+    showActive: "显示筛选（已启用）",
+    hideActive: "隐藏筛选（已启用）",
     label: "筛选",
   },
   chats: "聊天",
@@ -39,7 +39,7 @@ export const ui: Translation<typeof en> = {
   last1Week: "最近 1 周",
   last2Weeks: "最近 2 周",
   last30Days: "最近 30 天",
-  sidebarShortcut: "侧栏 (⌘\\)",
+  sidebarShortcut: "侧栏（⌘\\）",
   section: {
     chat: "聊天",
     activity: "动态",

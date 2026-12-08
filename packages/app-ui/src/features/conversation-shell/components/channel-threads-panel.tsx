@@ -261,15 +261,11 @@ export function ChannelThreadsContent({
             <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
               <ThreadIcon className="size-6 text-text-muted/50" />
               <p className="text-sm text-text-primary">{t("conversationShell.allCaughtUp")}</p>
-              <p className="text-xs text-text-muted">
-                {t("conversationShell.threadsYouFollowHave")}
-              </p>
             </div>
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
               <ThreadIcon className="size-6 text-text-muted/50" />
               <p className="text-sm text-text-primary">{t("conversationShell.noThreadsYet")}</p>
-              <p className="text-xs text-text-muted">{t("conversationShell.replyToAMessage")}</p>
             </div>
           )
         ) : (

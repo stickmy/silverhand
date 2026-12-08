@@ -42,7 +42,7 @@ struct ProjectSettingsAddCandidate: Decodable, Identifiable, Hashable {
 struct ProjectSettingsCapabilityItem: Decodable, Identifiable, Hashable {
   let key: String
   let label: String
-  let hint: String
+  let hint: String?
   let highlighted: Bool?
 
   var id: String { key }

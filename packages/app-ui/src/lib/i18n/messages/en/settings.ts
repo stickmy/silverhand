@@ -29,7 +29,6 @@ export const settings = {
     displayName: "Display name",
     loadFailed: "Could not load your account. Please retry from the main app.",
     logOut: "Log out",
-    logOutDetail: "Ends the current sign-in on this computer.",
   },
   password: {
     invalid: "Use your current password and a new password of 8–1024 characters.",
@@ -60,7 +59,6 @@ export const settings = {
     agents: "Agents to delete",
     title: "Delete account",
     deleting: "Deleting…",
-    permanent: "Permanently delete this account.",
     ownsThings: "Your account still owns projects or agents.",
     incorrect: "Password or handle is incorrect.",
     failed: "Could not delete your account. Try again.",

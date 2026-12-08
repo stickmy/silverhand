@@ -668,7 +668,6 @@ function AccountPane(): JSX.Element {
         <SettingsGroup>
           <SettingsRow
             label={t("settings.account.logOut")}
-            description={t("settings.account.logOutDetail")}
             control={
               <Button
                 type="button"

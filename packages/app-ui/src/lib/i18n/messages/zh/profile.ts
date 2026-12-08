@@ -25,7 +25,7 @@ export const profile: Translation<typeof en> = {
   session: "Session",
   dailyCounts: "{year} 年每日消息数",
   messagesLastYearSuffix: {
-    other: "条消息(最近一年)",
+    other: "条消息（最近一年）",
   },
   messagesLastYear: {
     other: "最近一年 {total} 条消息",

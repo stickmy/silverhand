@@ -274,7 +274,7 @@ export function ProxySection({
               ) : (
                 <SaveIcon className="size-3.5" />
               )}
-              {saving ? t("computers.saving") : t("computers.saveSettings")}
+              {saving ? t("computers.saving") : t("common.save")}
             </Button>
           </div>
         </form>

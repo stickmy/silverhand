@@ -1,5 +1,5 @@
 export const agentPage = {
-  selectAnAgentTo: "Select an agent to see its details",
+  selectAnAgentTo: "Select an agent",
   agents: "AGENTS",
   newAgent: "New agent",
   loadingAgents: "Loading agents",
@@ -20,8 +20,8 @@ export const agentPage = {
   sessionModel: "Session model",
   perConversation: "Per conversation",
   acrossConversations: "Across conversations",
-  onePersistentSessionAcross: "Smarter: one persistent session across participating conversations.",
-  independentSessionForEach: "More efficient: a separate session for each conversation.",
+  onePersistentSessionAcross: "Shared context across conversations.",
+  independentSessionForEach: "Isolated context per conversation.",
   model: "Model",
   driverDefault: "driver default",
   creating: "Creating…",

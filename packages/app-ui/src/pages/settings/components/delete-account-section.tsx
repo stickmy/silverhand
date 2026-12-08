@@ -77,7 +77,6 @@ export function DeleteAccountSection({ handle }: { handle: string }): JSX.Elemen
     <>
       <SettingsRow
         label={t("settings.delete.title")}
-        description={t("settings.delete.permanent")}
         control={
           <Button
             type="button"

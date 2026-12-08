@@ -193,9 +193,11 @@ struct ProjectAgentCapabilityView: View {
                           .frame(width: 6, height: 6)
                       }
                     }
-                    Text(item.hint)
-                      .font(.caption)
-                      .foregroundStyle(.secondary)
+                    if let hint = item.hint, !hint.isEmpty {
+                      Text(hint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
                   }
                 }
                 .disabled(!agent.canEdit || permissions.capabilitySaving)

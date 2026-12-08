@@ -19,7 +19,6 @@ import { t } from "@/lib/i18n";
 export interface CapabilityMeta {
   key: AgentCapability;
   label: string;
-  hint: string;
 }
 
 export interface CapabilityGroup {
@@ -68,51 +67,23 @@ const groupDefs = (): { id: string; label: string; keys: AgentCapability[] }[] =
   },
 ];
 
-/** Per-key labels + one-line explanations. */
-const capabilityLabels = (): Record<AgentCapability, { label: string; hint: string }> => ({
-  read_messages: {
-    label: t("workspaces.readMessages"),
-    hint: t("workspaces.viewConversationHistoryAnd"),
-  },
-  send_messages: {
-    label: t("workspaces.sendMessages"),
-    hint: t("workspaces.sendMessagesAndMention"),
-  },
-  read_tasks: {
-    label: t("workspaces.readTasks"),
-    hint: t("workspaces.viewTasksAcrossConversations"),
-  },
-  create_tasks: { label: t("workspaces.createTasks"), hint: t("workspaces.createNewTasks") },
-  write_tasks: {
-    label: t("workspaces.updateTasks"),
-    hint: t("workspaces.updateTaskAssignmentAnd"),
-  },
-  read_attachments: {
-    label: t("workspaces.readAttachments"),
-    hint: t("workspaces.viewAndDownloadAttachments"),
-  },
-  upload_attachments: {
-    label: t("workspaces.uploadAttachments"),
-    hint: t("workspaces.uploadAttachmentsToConversations"),
-  },
-  create_threads: {
-    label: t("workspaces.manageThreads"),
-    hint: t("workspaces.createAndCloseThreads"),
-  },
-  create_channels: { label: t("workspaces.createChannels"), hint: t("workspaces.createChannels2") },
-  manage_conversation_members: {
-    label: t("workspaces.manageMembers"),
-    hint: t("workspaces.addProjectMembersTo"),
-  },
-  manage_schedules: {
-    label: t("workspaces.manageSchedules"),
-    hint: t("workspaces.createAndCancelScheduled"),
-  },
+/** Per-key display labels. */
+const capabilityLabels = (): Record<AgentCapability, string> => ({
+  read_messages: t("workspaces.readMessages"),
+  send_messages: t("workspaces.sendMessages"),
+  read_tasks: t("workspaces.readTasks"),
+  create_tasks: t("workspaces.createTasks"),
+  write_tasks: t("workspaces.updateTasks"),
+  read_attachments: t("workspaces.readAttachments"),
+  upload_attachments: t("workspaces.uploadAttachments"),
+  create_threads: t("workspaces.manageThreads"),
+  create_channels: t("workspaces.createChannels"),
+  manage_conversation_members: t("workspaces.manageMembers"),
+  manage_schedules: t("workspaces.manageSchedules"),
 });
 
 function metaFor(key: AgentCapability): CapabilityMeta {
-  const m = capabilityLabels()[key];
-  return { key, label: m.label, hint: m.hint };
+  return { key, label: capabilityLabels()[key] };
 }
 
 /**
@@ -137,8 +108,7 @@ export function buildCapabilityGroups(): CapabilityGroup[] {
       label: t("workspaces.otherGroup"),
       items: uncovered.map((k) => ({
         key: k,
-        label: capabilityLabels()[k]?.label ?? k,
-        hint: capabilityLabels()[k]?.hint ?? k,
+        label: capabilityLabels()[k] ?? k,
       })),
     });
   }

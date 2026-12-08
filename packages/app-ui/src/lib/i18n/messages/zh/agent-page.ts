@@ -2,7 +2,7 @@ import type { agentPage as en } from "../en/agent-page";
 import type { Translation } from "../../translate";
 
 export const agentPage: Translation<typeof en> = {
-  selectAnAgentTo: "选择一个 agent 查看详情",
+  selectAnAgentTo: "选择 agent",
   agents: "Agent",
   newAgent: "新建 agent",
   loadingAgents: "正在加载 agent",
@@ -23,8 +23,8 @@ export const agentPage: Translation<typeof en> = {
   sessionModel: "Session 模式",
   perConversation: "每个对话独立",
   acrossConversations: "所有对话共用",
-  onePersistentSessionAcross: "更聪明：所有对话共用一个持续的 session。",
-  independentSessionForEach: "效率更高：每个对话使用独立的 session。",
+  onePersistentSessionAcross: "跨对话共享上下文。",
+  independentSessionForEach: "各对话上下文独立。",
   model: "模型",
   driverDefault: "默认值",
   creating: "正在创建…",
@@ -39,11 +39,11 @@ export const agentPage: Translation<typeof en> = {
   couldntVerifyYouCan: "无法验证，仍可创建",
   notInstalled: "未安装",
   chooseWhichComputerShould: "请选择运行这个 agent 的计算机。",
-  noConnectedComputerCan: "没有已连接的计算机可以运行这个 agent,请连接后重试。",
-  thatComputerIsNot: "那台计算机尚未连接，请稍后重试。",
-  thatComputerIsntAvailable: "那台计算机已不可用，请换一台重试。",
+  noConnectedComputerCan: "没有已连接的计算机可运行该 agent，请连接后重试。",
+  thatComputerIsNot: "所选计算机尚未连接，请稍后重试。",
+  thatComputerIsntAvailable: "所选计算机已不可用，请换一台重试。",
   couldntCreateTheAgent: "无法创建 agent",
   cantReachTheBackend: "无法连接服务器，请检查网络后重试。",
-  couldntCreateTheAgent2: "无法创建 agent,请重试。",
+  couldntCreateTheAgent2: "无法创建 agent，请重试。",
   showAll: "显示全部 {count} 位",
 };

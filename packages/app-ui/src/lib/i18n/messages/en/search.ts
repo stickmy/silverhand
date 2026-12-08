@@ -13,13 +13,10 @@ export const search = {
   all: "All",
   channels: "Channels",
   messages: "Messages",
-  searchEverything: "Search everything",
-  searchMessagesChannelsHumans: "Search messages, channels, humans",
   searching: "Searching…",
   searchFailed: "Search failed.",
   showingUpTo20:
     "Showing up to 20 matches per people category. Refine your search for more results.",
-  searchAcrossYourProject: "Search across your project",
   noResults: "No results",
   open: "Open",
   navigate: "Navigate",

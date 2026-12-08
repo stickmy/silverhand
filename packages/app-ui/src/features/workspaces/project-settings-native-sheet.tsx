@@ -201,7 +201,6 @@ function OpenProjectSettingsSheet({
       items: group.items.map((item) => ({
         key: item.key,
         label: item.label,
-        hint: item.hint,
         highlighted: highlightCapability === item.key ? true : undefined,
       })),
     }));

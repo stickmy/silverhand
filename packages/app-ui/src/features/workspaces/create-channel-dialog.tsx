@@ -197,7 +197,6 @@ export function CreateChannelDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={t("workspaces.newChannel")}
-      subtitle={t("workspaces.aFocusedSpaceWith")}
       nameField={{
         id: "se-title",
         label: t("workspaces.title"),

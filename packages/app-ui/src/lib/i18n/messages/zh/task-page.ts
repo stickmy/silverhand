@@ -8,7 +8,7 @@ export const taskPage: Translation<typeof en> = {
   loadingTask: "正在加载任务",
   editTaskTitle: "编辑任务标题",
   editTitle: "编辑标题",
-  noDescription: "无描述。",
+  noDescription: "暂无描述",
   editDescription: "编辑描述",
   taskMetadata: "任务信息",
   tasks: "任务",
