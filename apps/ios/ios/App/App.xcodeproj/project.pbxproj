@@ -73,6 +73,7 @@
 		E10000010000000000000004 /* SilverhandProjectSettingsPermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000004 /* SilverhandProjectSettingsPermissions.swift */; };
 		E10000010000000000000005 /* SilverhandCreateAgentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000005 /* SilverhandCreateAgentSheet.swift */; };
 		E10000010000000000000006 /* SilverhandComputerAndAccountSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000006 /* SilverhandComputerAndAccountSheets.swift */; };
+		E20000010000000000000001 /* BridgeContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20000020000000000000001 /* BridgeContractTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -153,6 +154,7 @@
 		E10000020000000000000004 /* SilverhandProjectSettingsPermissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SilverhandProjectSettingsPermissions.swift"; sourceTree = "<group>"; };
 		E10000020000000000000005 /* SilverhandCreateAgentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SilverhandCreateAgentSheet.swift"; sourceTree = "<group>"; };
 		E10000020000000000000006 /* SilverhandComputerAndAccountSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SilverhandComputerAndAccountSheets.swift"; sourceTree = "<group>"; };
+		E20000020000000000000001 /* BridgeContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BridgeContractTests.swift; path = AppTests/BridgeContractTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -222,6 +224,7 @@
 				A26631000000000000000004 /* NetworkAcceptanceTests.swift */,
 				A26631810000000000000002 /* MessageStreamViewportTests.swift */,
 				A26631820000000000000002 /* PageAccessoryTests.swift */,
+				E20000020000000000000001 /* BridgeContractTests.swift */,
 			);
 			name = "Recovered References";
 			sourceTree = "<group>";
@@ -491,6 +494,7 @@
 				A26631000000000000000003 /* NetworkAcceptanceTests.swift in Sources */,
 				A26631810000000000000001 /* MessageStreamViewportTests.swift in Sources */,
 				A26631820000000000000001 /* PageAccessoryTests.swift in Sources */,
+				E20000010000000000000001 /* BridgeContractTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

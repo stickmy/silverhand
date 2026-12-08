@@ -11,7 +11,7 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useUpdateWorkspaceHumanMemberRole, useWorkspaceMemberLists } from "./hooks";
 import { useTransferWorkspaceOwnership } from "./member-mutations";
-import { canManageWorkspaceHumanRoles } from "./workspace-permissions";
+import { canEditWorkspaceHumanRole, canManageWorkspaceHumanRoles } from "./workspace-permissions";
 import { describeRoleSaveError, roleLabel, viewerRoleLabel } from "./workspace-settings-model";
 import { t } from "@/lib/i18n";
 
@@ -91,10 +91,9 @@ export function HumanRolesPanel({ workspaceId }: HumanRolesPanelProps): JSX.Elem
 
       <ul className="flex flex-col gap-1.5">
         {humans.map((member) => {
-          const isOwner = member.role === "owner";
           // The owner row is never editable (backend rejects any
           // owner-involving change); only owner viewers may edit the rest.
-          const editable = canEdit && !isOwner;
+          const editable = canEditWorkspaceHumanRole(viewerRole, member.role);
           return (
             <li
               key={member.user_id}
@@ -177,6 +176,12 @@ function TransferOwnershipDialog({
   );
 }
 
+const ROLE_BADGE_TONE: Record<WorkspaceRole, string> = {
+  owner: "border-border text-text-secondary",
+  admin: "border-border-subtle text-text-muted",
+  member: "border-border-subtle text-text-muted",
+};
+
 /** Read-only role pill. Owner uses a neutral-but-distinct emphasis; admin /
  *  member stay plain so the strip doesn't read like a status signal. */
 function RoleBadge({ role }: { role: WorkspaceRole }): JSX.Element {
@@ -184,9 +189,7 @@ function RoleBadge({ role }: { role: WorkspaceRole }): JSX.Element {
     <span
       className={cn(
         "shrink-0 rounded-(--chip-radius) border-(length:--control-border-width) px-2 py-0.5 text-(length:--text-meta) font-medium",
-        role === "owner"
-          ? "border-border text-text-secondary"
-          : "border-border-subtle text-text-muted",
+        ROLE_BADGE_TONE[role],
       )}
     >
       {roleLabel()[role]}

@@ -12,9 +12,8 @@ import { MemberCandidatePicker } from "./member-candidate-picker";
 import type { MemberCandidate, MemberCandidateGroup } from "./member-search";
 import type { WorkspaceHumanMember } from "./hooks";
 import { useWorkspaceMembersModel } from "./workspace-settings-model";
+import { canRemoveWorkspaceHumanMember } from "./workspace-permissions";
 import { t, useLocale } from "@/lib/i18n";
-
-export { canRemoveWorkspaceAgent } from "./workspace-permissions";
 
 type Candidate = MemberCandidate;
 
@@ -34,7 +33,7 @@ export function WorkspaceMembersPanel({
   const model = useWorkspaceMembersModel(workspaceId);
   const membersLoading = model.membersQuery.isLoading;
   const { agentMembers, humanMembers, availableAgents, availableHumans, canRemoveAgent } = model;
-  const { canAddAny, canAddHumans, canRemoveHumans } = model.permissions;
+  const { canAddAny, canAddHumans } = model.permissions;
   const agentAvatarUrls = useAgentAvatarObjectUrls(agentMembers);
   const humanAvatarUrls = useUserAvatarObjectUrls(humanMembers);
   const [error, setError] = useState<string | null>(null);
@@ -199,7 +198,8 @@ export function WorkspaceMembersPanel({
                    * The owner row never renders it — UI mirror of the backend
                    * `owner_removal_unsupported`, so removing an owner can't even
                    * be attempted. */}
-                  {m.kind === "human" && canRemoveHumans && m.user.role !== "owner" ? (
+                  {m.kind === "human" &&
+                  canRemoveWorkspaceHumanMember(model.viewerRole, m.user.role) ? (
                     <button
                       type="button"
                       onClick={(e) => {

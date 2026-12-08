@@ -44,9 +44,25 @@ export function canRemoveWorkspaceHumans(role: WorkspaceRole | null): boolean {
   return role === "owner";
 }
 
+/** Whether this viewer may remove THIS human row (owner-only, and never the owner row). */
+export function canRemoveWorkspaceHumanMember(
+  viewerRole: WorkspaceRole | null,
+  targetRole: WorkspaceRole,
+): boolean {
+  return canRemoveWorkspaceHumans(viewerRole) && targetRole !== "owner";
+}
+
 /** Reassigning human roles and transferring ownership is owner-only. */
 export function canManageWorkspaceHumanRoles(role: WorkspaceRole | null): boolean {
   return role === "owner";
+}
+
+/** Whether this viewer may change THIS human row's role or transfer ownership to them. */
+export function canEditWorkspaceHumanRole(
+  viewerRole: WorkspaceRole | null,
+  targetRole: WorkspaceRole,
+): boolean {
+  return canManageWorkspaceHumanRoles(viewerRole) && targetRole !== "owner";
 }
 
 /**

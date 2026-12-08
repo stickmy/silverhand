@@ -1,4 +1,9 @@
 {
+  "packages/app-ui/src/components/layout/native-channel-header.tsx": {
+    "silverhand/native-css-geometry": {
+      "count": 3
+    }
+  },
   "packages/app-ui/src/features/agents/components/agent-activity-pane.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 2
@@ -12,6 +17,11 @@
   "packages/app-ui/src/features/app-shell/app-status-banner.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
+    }
+  },
+  "packages/app-ui/src/features/app-shell/native-auth-screen.tsx": {
+    "silverhand/native-view-logic": {
+      "count": 2
     }
   },
   "packages/app-ui/src/features/app-shell/selection-persistence.ts": {
@@ -44,6 +54,11 @@
       "count": 1
     }
   },
+  "packages/app-ui/src/features/conversation-shell/components/channel-view/channel-native-header-members.tsx": {
+    "silverhand/native-view-logic": {
+      "count": 2
+    }
+  },
   "packages/app-ui/src/features/conversation-shell/components/channel-view/member-strip.tsx": {
     "silverhand/stable-hook-default": {
       "count": 1
@@ -54,8 +69,26 @@
       "count": 1
     }
   },
+  "packages/app-ui/src/features/conversation-shell/components/channel-view/native-message-stream.tsx": {
+    "silverhand/native-css-geometry": {
+      "count": 2
+    },
+    "silverhand/native-view-logic": {
+      "count": 3
+    }
+  },
+  "packages/app-ui/src/features/conversation-shell/components/channel-view/use-channel-native-headers.tsx": {
+    "silverhand/native-view-logic": {
+      "count": 5
+    }
+  },
   "packages/app-ui/src/features/conversation-shell/components/thread-panel.tsx": {
     "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/app-ui/src/features/conversation-shell/model/native-message-stream-projector.ts": {
+    "silverhand/native-view-logic": {
       "count": 1
     }
   },
@@ -193,6 +226,11 @@
   "packages/app-ui/src/pages/chat/saved-list-view.tsx": {
     "silverhand/stable-hook-default": {
       "count": 1
+    }
+  },
+  "packages/app-ui/src/pages/chat/sidebar/native-chat-list.tsx": {
+    "silverhand/native-view-logic": {
+      "count": 5
     }
   },
   "packages/app-ui/src/pages/chat/sidebar/workspace-channels.tsx": {

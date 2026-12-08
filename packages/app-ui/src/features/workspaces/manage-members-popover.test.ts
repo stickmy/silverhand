@@ -8,7 +8,7 @@
  * someone else's agent, and ownership must not be required of an admin.
  */
 import { describe, expect, it } from "vitest";
-import { canRemoveWorkspaceAgent } from "./manage-members-popover";
+import { canRemoveWorkspaceAgent } from "./workspace-permissions";
 
 const owned = new Set(["mine-1", "mine-2"]);
 

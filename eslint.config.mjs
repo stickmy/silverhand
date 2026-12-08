@@ -3,6 +3,11 @@ import stylistic from '@stylistic/eslint-plugin';
 import hooks from 'eslint-plugin-react-hooks';
 import ingestorBoundary from './scripts/lint/ingestor-boundary.mjs';
 import stableHookDefault from './scripts/lint/stable-hook-default.mjs';
+import {
+  nativeCssGeometry,
+  nativeViewLogic,
+  permissionPredicateHome,
+} from './scripts/lint/native-boundary.mjs';
 
 export default [
   {
@@ -42,6 +47,9 @@ export default [
         rules: {
           'ingestor-boundary': ingestorBoundary,
           'stable-hook-default': stableHookDefault,
+          'native-css-geometry': nativeCssGeometry,
+          'native-view-logic': nativeViewLogic,
+          'permission-predicate-home': permissionPredicateHome,
         },
       },
     },
@@ -50,6 +58,9 @@ export default [
       'react-hooks/exhaustive-deps': 'error',
       'silverhand/ingestor-boundary': 'error',
       'silverhand/stable-hook-default': 'error',
+      'silverhand/native-css-geometry': 'error',
+      'silverhand/native-view-logic': 'error',
+      'silverhand/permission-predicate-home': 'error',
     },
   },
 ];

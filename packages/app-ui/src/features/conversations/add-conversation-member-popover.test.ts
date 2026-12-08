@@ -18,10 +18,8 @@
  */
 import { describe, expect, it } from "vitest";
 import type { AgentDto } from "@silverhand/shared";
-import {
-  canAddForeignConversationMembers,
-  computePickableAgents,
-} from "./add-conversation-member-popover";
+import { canAddForeignConversationMembers } from "./conversation-permissions";
+import { computePickableAgents } from "./add-conversation-member-popover";
 
 function agent(id: string, hostId: string): AgentDto {
   return { id, name: id, runtime: "claude", host_id: hostId } as AgentDto;

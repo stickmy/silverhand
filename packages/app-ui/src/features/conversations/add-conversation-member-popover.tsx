@@ -10,6 +10,7 @@ import { useConversationMembers } from "./use-conversation-members";
 import { useAddConversationMember } from "./use-add-conversation-member";
 import { useAgents } from "@/features/agents/hooks/hooks";
 import { useUsers } from "@/features/users/hooks";
+import { canAddForeignConversationMembers } from "./conversation-permissions";
 import { t, useLocale } from "@/lib/i18n";
 import { useStreamCover } from "@/lib/stream-cover-scope";
 
@@ -327,17 +328,6 @@ function parseCode(body: string): string | null {
   } catch {
     return null;
   }
-}
-
-/**
- * Whether this viewer may put someone OTHER than their own agents on this
- * roster — every human, and agents somebody else created. That half of
- * `addConversationMember` is still workspace `admin` governance (#task:1683);
- * the own-agent half needs no role at all, only membership of this
- * conversation, which the caller has already established.
- */
-export function canAddForeignConversationMembers(viewerRole: WorkspaceRole | null): boolean {
-  return viewerRole === "owner" || viewerRole === "admin";
 }
 
 /**

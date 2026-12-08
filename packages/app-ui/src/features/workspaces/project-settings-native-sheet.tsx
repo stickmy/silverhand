@@ -13,6 +13,7 @@ import { t, useLocale } from "@/lib/i18n";
 import { getCurrentUserId } from "@/features/session/current-user";
 import { buildCapabilityGroups, CAPABILITY_COUNT } from "./capability-meta";
 import { canEditAgentCapabilities } from "./agent-permissions";
+import { canEditWorkspaceHumanRole, canRemoveWorkspaceHumanMember } from "./workspace-permissions";
 import {
   useAgentCapabilities,
   useUpdateAgentCapabilities,
@@ -102,15 +103,8 @@ function OpenProjectSettingsSheet({
   const membersModel = useWorkspaceMembersModel(workspaceId);
   const { membersQuery, agentMembers, humanMembers, viewerRole, availableAgents, availableHumans } =
     membersModel;
-  const {
-    canRename,
-    canManageLifecycle,
-    canLeave,
-    canAddHumans,
-    canRemoveHumans,
-    canAddAny,
-    canManageHumanRoles,
-  } = membersModel.permissions;
+  const { canRename, canManageLifecycle, canLeave, canAddHumans, canAddAny, canManageHumanRoles } =
+    membersModel.permissions;
 
   const updateCapabilities = useUpdateAgentCapabilities(workspaceId);
   const updateHumanRole = useUpdateWorkspaceHumanMemberRole(workspaceId);
@@ -161,7 +155,7 @@ function OpenProjectSettingsSheet({
           name: display,
           handle: user.name,
           roleLabel: roles[user.role],
-          canRemove: canRemoveHumans && user.role !== "owner",
+          canRemove: canRemoveWorkspaceHumanMember(viewerRole, user.role),
           avatar: {
             image: user.avatar_url ?? undefined,
             initial: initialFor(display),
@@ -246,7 +240,7 @@ function OpenProjectSettingsSheet({
     const viewerIsOwner = canManageHumanRoles;
     const humanRoleRows = humanMembers.map((member) => {
       const display = member.display_name || member.name;
-      const editable = viewerIsOwner && member.role !== "owner";
+      const editable = canEditWorkspaceHumanRole(viewerRole, member.role);
       return {
         userId: member.user_id,
         name: display,
@@ -414,7 +408,6 @@ function OpenProjectSettingsSheet({
     canLeave,
     canAddAny,
     canAddHumans,
-    canRemoveHumans,
     canManageHumanRoles,
     viewerRole,
     agentMembers,
