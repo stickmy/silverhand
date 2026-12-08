@@ -1,7 +1,14 @@
 import * as Popover from "@radix-ui/react-popover";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ClearIcon, PlayIcon, PowerIcon, RefreshIcon, RemoveMemberIcon } from "@/icons";
-import type { AgentDto } from "@silverhand/shared";
+import {
+  reasoningEffortLabel,
+  runtimeCliLabel,
+  runtimeSupportsReasoningEffort,
+  type AgentDto,
+} from "@silverhand/shared";
+import { unknownComputerLabel } from "@/features/computers/model/host-display";
+import { cn } from "@/lib/cn";
 import { useDirectPairs } from "@/features/direct-pairs/hooks";
 import {
   canControlDirectAgent,
@@ -42,7 +49,7 @@ import { isBackendUnreachable, isUpdateRequired, useViewerUser } from "@/feature
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AgentAvatar } from "../../../components/agent-avatar";
 import { AVATAR_PX } from "../../../components/avatar-scale";
-import { t } from "@/lib/i18n";
+import { t, useLocale } from "@/lib/i18n";
 
 interface AgentInfoPopoverProps {
   agent: AgentDto;
@@ -114,6 +121,7 @@ export function AgentInfoPopover({
   trigger = "click",
   avatarObjectUrl,
 }: AgentInfoPopoverProps): JSX.Element {
+  useLocale();
   const [hoverOpen, setHoverOpen] = useState(false);
   const [managementDialogOpen, setManagementDialogOpen] = useState(false);
   // What the SURFACE this card is rendered in can do — the pane's mode
@@ -173,13 +181,13 @@ export function AgentInfoPopover({
           onPointerEnter={scheduleOpen}
           onPointerLeave={scheduleClose}
           data-popover-frame="info"
-          className="z-(--z-dialog) w-65 max-w-[calc(100vw-32px)] bg-bg-floating shadow-popover outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+          className="z-(--z-dialog) w-68 max-w-[calc(100vw-32px)] bg-bg-floating shadow-popover outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
-          {/* Two-band layout: identity header (avatar + full-width name and
-              @handle) above a conversation footer (presence left, icon-only
-              controls right). Separating the footer keeps up to four action
-              buttons from squeezing the display name to a single letter inside
-              the compact 260px card. */}
+          {/* Three-band layout: identity header (avatar + full-width name and
+              @handle), runtime spec list (computer / runtime / model / effort),
+              and a conversation footer (presence left, icon-only controls
+              right). Separating the bands keeps long names, model ids, and up
+              to four action buttons readable inside a compact 272px card. */}
           <div className="flex items-center gap-3 p-3">
             <AgentAvatar
               runtime={agent.runtime}
@@ -194,6 +202,7 @@ export function AgentInfoPopover({
               <div className="truncate font-mono text-xs text-text-muted">@{agent.name}</div>
             </div>
           </div>
+          <AgentSpecList agent={agent} />
           {conversationId ? (
             <div className="flex min-h-9 items-center justify-between gap-2 border-t border-border-subtle py-1.5 pl-3 pr-1.5 empty:hidden">
               <PresenceInline
@@ -222,6 +231,72 @@ export function AgentInfoPopover({
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+function AgentSpecList({
+  agent,
+}: {
+  agent: Pick<AgentDto, "host_label" | "runtime" | "model" | "reasoning_effort">;
+}): JSX.Element {
+  const showReasoning =
+    runtimeSupportsReasoningEffort(agent.runtime) || agent.reasoning_effort !== null;
+  const model = agent.model?.trim() || null;
+  const reasoning = agent.reasoning_effort ? reasoningEffortLabel(agent.reasoning_effort) : null;
+
+  return (
+    <dl className="space-y-1.5 border-t border-border-subtle px-3 py-2.5 text-xs">
+      <AgentSpecRow
+        label={t("agents.computer")}
+        value={agent.host_label}
+        placeholder={unknownComputerLabel()}
+      />
+      <AgentSpecRow label={t("agents.runtime")} value={runtimeCliLabel(agent.runtime)} />
+      <AgentSpecRow
+        label={t("agents.model")}
+        value={model}
+        placeholder={t("agents.driverDefault")}
+        mono
+      />
+      {showReasoning ? (
+        <AgentSpecRow
+          label={t("agents.reasoning")}
+          value={reasoning}
+          placeholder={t("agents.driverDefault")}
+        />
+      ) : null}
+    </dl>
+  );
+}
+
+function AgentSpecRow({
+  label,
+  value,
+  placeholder,
+  mono = false,
+}: {
+  label: string;
+  value: string | null | undefined;
+  placeholder?: string;
+  mono?: boolean;
+}): JSX.Element {
+  const displayed = value && value.length > 0 ? value : null;
+  const text = displayed ?? placeholder ?? "—";
+
+  return (
+    <div className="flex items-baseline justify-between gap-3 leading-snug">
+      <dt className="shrink-0 text-text-muted">{label}</dt>
+      <dd
+        title={text}
+        className={cn(
+          "min-w-0 truncate text-right",
+          displayed ? "text-text-primary" : "italic text-text-muted",
+          displayed && mono && "font-mono",
+        )}
+      >
+        {text}
+      </dd>
+    </div>
   );
 }
 
