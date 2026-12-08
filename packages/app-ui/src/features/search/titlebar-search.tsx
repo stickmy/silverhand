@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import * as Popover from "@radix-ui/react-popover";
 import {
   ArrowDownIcon,
@@ -179,10 +180,22 @@ export function TitlebarSearch({ nav }: { nav: TitlebarSearchNav }): JSX.Element
           </kbd>
         </button>
       </Popover.Trigger>
+      {open
+        ? createPortal(
+            <div
+              aria-hidden
+              data-search-backdrop=""
+              className="no-drag fixed inset-0 z-[calc(var(--z-popover)_-_1)] bg-overlay-backdrop animate-in fade-in-0 duration-150"
+            />,
+            document.body,
+          )
+        : null}
       <Popover.Portal>
         <Popover.Content
+          side="bottom"
           align="center"
-          sideOffset={6}
+          sideOffset={-26}
+          avoidCollisions={false}
           data-popover-frame
           onOpenAutoFocus={(event) => {
             event.preventDefault();
@@ -405,7 +418,7 @@ export function UnifiedSearchPageContent({
 }
 
 const RESULTS_FRAME =
-  "z-(--z-popover) w-(--radix-popover-trigger-width) overflow-hidden bg-bg-floating shadow-popover outline-none";
+  "no-drag z-(--z-popover) w-(--radix-popover-trigger-width) max-w-[calc(100vw-24px)] overflow-hidden bg-bg-floating shadow-modal outline-none";
 
 type SearchKey = "up" | "down" | "tab" | "backtab" | "enter";
 
@@ -515,39 +528,47 @@ function SearchInputRow({
     : t("search.searchMessagesChannelsHumans");
 
   return (
-    <div className="flex items-center gap-2 px-3.5 pt-2.5 pb-2">
-      <SearchIcon className="size-4 shrink-0 text-text-muted" />
-      <input
-        ref={inputRef}
-        value={search.query}
-        onChange={(e) => search.setQuery(e.target.value)}
-        onKeyDown={onInputKeyDown}
-        onCompositionStart={() => {
-          composingRef.current = true;
-        }}
-        onCompositionEnd={() => {
-          composingRef.current = false;
-        }}
-        placeholder={placeholder}
-        className="min-w-0 flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
-      />
-      {search.isFetching ? (
-        <span className="shrink-0 text-xs text-text-muted">{t("search.searching")}</span>
-      ) : null}
-      {search.query.length > 0 ? (
-        <button
-          type="button"
-          onClick={() => {
-            search.setQuery("");
-            inputRef.current?.focus();
+    <div className="px-3 pt-3 pb-2">
+      <div
+        data-search-input=""
+        className={cn(
+          "flex h-9 items-center gap-2 rounded-(--control-radius) border-(length:--control-border-width) border-border bg-bg-floating px-2.5 transition-colors",
+          "hover:border-(--border-control-hover) focus-within:border-border-focus",
+        )}
+      >
+        <SearchIcon className="size-4 shrink-0 text-text-muted" />
+        <input
+          ref={inputRef}
+          value={search.query}
+          onChange={(e) => search.setQuery(e.target.value)}
+          onKeyDown={onInputKeyDown}
+          onCompositionStart={() => {
+            composingRef.current = true;
           }}
-          aria-label={t("search.clearSearch")}
-          title={t("search.clearSearch")}
-          className="inline-flex size-5 shrink-0 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
-        >
-          <CloseIcon className="size-3.5" />
-        </button>
-      ) : null}
+          onCompositionEnd={() => {
+            composingRef.current = false;
+          }}
+          placeholder={placeholder}
+          className="min-w-0 flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
+        />
+        {search.isFetching ? (
+          <span className="shrink-0 text-xs text-text-muted">{t("search.searching")}</span>
+        ) : null}
+        {search.query.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => {
+              search.setQuery("");
+              inputRef.current?.focus();
+            }}
+            aria-label={t("search.clearSearch")}
+            title={t("search.clearSearch")}
+            className="inline-flex size-5 shrink-0 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+          >
+            <CloseIcon className="size-3.5" />
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -567,7 +588,7 @@ function SearchFilterBar({
   return (
     <div
       className={cn(
-        "flex items-center gap-1.5 px-3.5",
+        "flex items-center gap-1.5 px-3",
         mode === "popover" ? "flex-wrap" : "scrollbar-hide overflow-x-auto",
       )}
     >
