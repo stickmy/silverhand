@@ -40,7 +40,9 @@ import {
   StaticMentionRef,
 } from "./markdown-static-refs";
 import { CodeBlock, extractLang, extractText, OversizedContent } from "./markdown-blocks";
-import { useLocale } from "@/lib/i18n";
+import { t, useLocale } from "@/lib/i18n";
+import { toast } from "@/lib/toast";
+import { looksLikeFilePath } from "../model/file-path";
 
 interface MarkdownProps {
   content: string;
@@ -470,11 +472,7 @@ function MarkdownInner({
               );
             },
             pre: MarkdownPre,
-            code: ({ className, children, ...rest }) => (
-              <code className={className} {...rest}>
-                {children}
-              </code>
-            ),
+            code: MarkdownCode,
           }}
         >
           {content}
@@ -545,3 +543,38 @@ function MarkdownPre({ children }: { children?: ReactNode }): JSX.Element {
 }
 
 export const Markdown = memo(MarkdownInner);
+
+/** Inline code; a bare file path renders as a path that copies on click. */
+function MarkdownCode({
+  className,
+  children,
+  node: _node,
+  ...rest
+}: ComponentProps<"code"> & { node?: unknown }): JSX.Element {
+  const text = typeof children === "string" ? children : null;
+  if (!className && text && looksLikeFilePath(text)) {
+    const copy = (): void => {
+      void navigator.clipboard.writeText(text).then(() => toast.success(t("messages.copied")));
+    };
+    return (
+      <code
+        {...rest}
+        data-file-path
+        role="button"
+        tabIndex={0}
+        title={text}
+        onClick={copy}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") copy();
+        }}
+      >
+        {children}
+      </code>
+    );
+  }
+  return (
+    <code className={className} {...rest}>
+      {children}
+    </code>
+  );
+}

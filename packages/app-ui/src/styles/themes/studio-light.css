@@ -161,7 +161,7 @@
   --composer-transition: initial;
 
   /* Markdown, code and diagrams */
-  --bg-inline-code: #ecf1f7;
+  --bg-inline-code: rgba(22, 25, 29, 0.045);
   --bg-island: #f5f5f5;
   --bg-island-deep: #dde3ec;
   --border-inline-code: none;

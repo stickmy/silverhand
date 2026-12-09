@@ -160,10 +160,10 @@
   --composer-transition: initial;
 
   /* Markdown, code and diagrams */
-  --bg-inline-code: rgba(255, 255, 255, 0.06);
+  --bg-inline-code: rgba(255, 255, 255, 0.04);
   --bg-island: #1e1e22;
   --bg-island-deep: #181b1e;
-  --border-inline-code: 1px solid rgba(255, 255, 255, 0.1);
+  --border-inline-code: none;
   --border-island: rgba(255, 255, 255, 0.08);
   --code-block-border-width: 1px;
   --code-block-header-bg: var(--bg-island-deep);

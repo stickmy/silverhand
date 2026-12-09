@@ -174,7 +174,7 @@
   --composer-transition: var(--field-transition);
 
   /* Markdown, code and diagrams */
-  --bg-inline-code: oklab(0 0 0 / 0.05);
+  --bg-inline-code: oklab(0 0 0 / 0.04);
   --bg-island: var(--poster-code-island);
   --bg-island-deep: var(--poster-code-deep);
   --border-inline-code: none;

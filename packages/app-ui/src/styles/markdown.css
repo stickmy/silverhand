@@ -1,8 +1,8 @@
 /* ── Markdown body — applied to .markdown-body wrapper around <ReactMarkdown> ── */
 .markdown-body {
   min-width: 0;
-  max-width: 100%;
-  line-height: calc(var(--appearance-markdown-font-size, var(--md-prose-size, 14px)) + 8px);
+  max-width: min(100%, var(--prose-max-width, 640px));
+  line-height: 1.7;
   overflow-wrap: anywhere;
   font-family: var(--appearance-prose-font, var(--font-sans));
   font-size: var(--appearance-markdown-font-size, var(--md-prose-size, 14px));
@@ -126,6 +126,22 @@
   border: var(--border-inline-code);
   border-radius: var(--inline-code-radius);
   overflow-wrap: anywhere;
+}
+
+/* A file path reads as a path, not a chip: no fill, link ink, copies on click. */
+.markdown-body code[data-file-path] {
+  padding: 0;
+  margin-inline: 0;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 0.2em;
+}
+.markdown-body code[data-file-path]:hover {
+  text-decoration-color: currentColor;
 }
 
 .markdown-body [data-mention-kind] {

@@ -1,5 +1,5 @@
 [data-message-continuation-rail] {
-  line-height: calc(var(--appearance-markdown-font-size, var(--md-prose-size, 14px)) + 8px);
+  line-height: calc(var(--appearance-markdown-font-size, var(--md-prose-size, 14px)) * 1.7);
 }
 
 .system-message-row {
