@@ -66,6 +66,20 @@
   --color-text-on-dark-pop: var(--text-on-dark-pop);
 }
 
+/* Status chips: a light wash of the status hue with dark text. The active
+   statuses are per theme; todo/closed derive here. Zero specificity so a
+   theme can still override. */
+:where(:root) {
+  --task-status-todo-bg: color-mix(in srgb, var(--task-status-todo-solid) 14%, var(--bg-base));
+  --task-status-todo-text: color-mix(
+    in srgb,
+    var(--task-status-todo-solid) 70%,
+    var(--text-primary)
+  );
+  --task-status-closed-bg: color-mix(in srgb, var(--task-status-closed-solid) 10%, var(--bg-base));
+  --task-status-closed-text: var(--text-secondary);
+}
+
 /* ── Non-themable layout constants ── */
 :root {
   /* The sidebar's inline inset: its rows and its pinned filter both start here. */

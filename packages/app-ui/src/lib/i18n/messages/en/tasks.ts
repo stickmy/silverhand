@@ -94,5 +94,9 @@ export const tasks = {
     assigned: "{actor} assigned {assignee}",
     assignedNobody: "{actor} assigned",
     unassigned: "{actor} unassigned",
+    round: "round {count}",
+    changes: "{count} changes",
+    returns: "{count} returned",
+    expand: "Show history",
   },
 } as const;

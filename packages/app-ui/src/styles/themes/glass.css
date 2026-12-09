@@ -226,6 +226,32 @@
   --task-status-in-progress-solid: var(--warning);
   --task-status-in-review-solid: var(--accent);
   --task-status-todo-solid: var(--text-muted);
+  --task-status-in-progress-bg: color-mix(
+    in srgb,
+    var(--task-status-in-progress-solid) 14%,
+    var(--bg-base)
+  );
+  --task-status-in-progress-text: color-mix(
+    in srgb,
+    var(--task-status-in-progress-solid) 60%,
+    var(--text-primary)
+  );
+  --task-status-in-review-bg: color-mix(
+    in srgb,
+    var(--task-status-in-review-solid) 16%,
+    var(--bg-base)
+  );
+  --task-status-in-review-text: color-mix(
+    in srgb,
+    var(--task-status-in-review-solid) 55%,
+    var(--text-primary)
+  );
+  --task-status-done-bg: color-mix(in srgb, var(--task-status-done-solid) 14%, var(--bg-base));
+  --task-status-done-text: color-mix(
+    in srgb,
+    var(--task-status-done-solid) 60%,
+    var(--text-primary)
+  );
 
   /* Panel geometry */
   --panel-border-width: 1px;

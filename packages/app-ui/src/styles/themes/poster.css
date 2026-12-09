@@ -221,6 +221,12 @@
   --task-status-in-progress-solid: var(--poster-blue);
   --task-status-in-review-solid: var(--poster-orange);
   --task-status-todo-solid: #736c62;
+  --task-status-in-progress-bg: #e3e8f8;
+  --task-status-in-progress-text: #1f3a9e;
+  --task-status-in-review-bg: #f7ecc9;
+  --task-status-in-review-text: #6b4c00;
+  --task-status-done-bg: #dcefe2;
+  --task-status-done-text: #145c33;
 
   /* Panel geometry */
   --panel-border-width: 2px;

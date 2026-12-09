@@ -11,6 +11,7 @@ import { makeUserNameResolver, useUsersById } from "@/features/users/hooks";
 import { EventPerson, type EventPersonRef } from "@/features/tasks/components/task-event-person";
 import { type TaskHistoryEntry, useTaskHistory } from "@/features/tasks/hooks/use-task-history";
 import { t, tRich } from "@/lib/i18n";
+import { progressRounds } from "@/features/messages/model/fold-task-runs";
 
 const PREVIEW_COUNT = 5;
 
@@ -54,11 +55,7 @@ export function TaskHistorySection({ taskId }: { taskId: string }): JSX.Element 
       </button>
       {isCollapsed ? null : (
         <>
-          <ol data-task-history-list>
-            {visible.map((entry) => (
-              <TaskHistoryItem key={entry.id} entry={entry} />
-            ))}
-          </ol>
+          <TaskHistoryList entries={visible} />
           {entries.length > PREVIEW_COUNT ? (
             <button
               type="button"
@@ -76,7 +73,39 @@ export function TaskHistorySection({ taskId }: { taskId: string }): JSX.Element 
   );
 }
 
-function TaskHistoryItem({ entry }: { entry: TaskHistoryEntry }): JSX.Element {
+/** Timeline rows, newest first; each entry into in-progress is tagged with its round. */
+export function TaskHistoryList({
+  entries,
+}: {
+  entries: readonly TaskHistoryEntry[];
+}): JSX.Element {
+  const oldestFirst = [...entries].reverse();
+  const rounds = progressRounds(
+    oldestFirst.map((entry) =>
+      entry.meta.subtype === "task_status" ? entry.meta.task_status : null,
+    ),
+  ).reverse();
+  const multipleRounds = rounds.some((round) => round !== null && round > 1);
+  return (
+    <ol data-task-history-list>
+      {entries.map((entry, index) => (
+        <TaskHistoryItem
+          key={entry.id}
+          entry={entry}
+          round={multipleRounds ? (rounds[index] ?? null) : null}
+        />
+      ))}
+    </ol>
+  );
+}
+
+function TaskHistoryItem({
+  entry,
+  round,
+}: {
+  entry: TaskHistoryEntry;
+  round: number | null;
+}): JSX.Element {
   const usersById = useUsersById();
   const resolver = useMemo(() => makeUserNameResolver(usersById), [usersById]);
   const { meta } = entry;
@@ -96,7 +125,12 @@ function TaskHistoryItem({ entry }: { entry: TaskHistoryEntry }): JSX.Element {
       data-task-history-kind={meta.subtype === "task_status" ? meta.task_status : "change"}
     >
       <span data-task-history-dot aria-hidden />
-      <span data-task-history-text>{describe(meta, <EventPerson person={actor} />)}</span>
+      <span data-task-history-text>
+        {describe(meta, <EventPerson person={actor} />)}
+        {round !== null ? (
+          <span data-task-history-round>{t("tasks.history.round", { count: round })}</span>
+        ) : null}
+      </span>
       <time dateTime={at.toISOString()} title={at.format("YYYY-MM-DD HH:mm:ss")}>
         {at.format(at.isSame(dayjs(), "year") ? "MM-DD HH:mm" : "YYYY-MM-DD")}
       </time>
@@ -109,7 +143,11 @@ function describe(meta: TaskSystemMetadata, actor: JSX.Element): React.ReactNode
     case "task_status":
       return tRich("tasks.history.moved", {
         actor,
-        status: <span data-task-history-status>{statusLabel(meta.task_status)}</span>,
+        status: (
+          <span data-task-history-status data-task-event-status={meta.task_status}>
+            {statusLabel(meta.task_status)}
+          </span>
+        ),
       });
     case "task_create":
       return tRich(

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MessageDto } from "@silverhand/shared";
-import { foldTaskRuns } from "./fold-task-runs";
+import { foldTaskRuns, progressRounds, summarizeStatusRun } from "./fold-task-runs";
 
 function event(id: string, taskNumber: number | null): MessageDto {
   return {
@@ -21,11 +21,10 @@ describe("foldTaskRuns", () => {
     ]);
   });
 
-  it("starts a new fold when the task changes, even back to an earlier one", () => {
+  it("gives each task one fold, placed where it last appears", () => {
     expect(ids(foldTaskRuns([event("a", 1), event("b", 2), event("c", 1)]))).toEqual([
-      ["a"],
       ["b"],
-      ["c"],
+      ["a", "c"],
     ]);
   });
 
@@ -39,5 +38,26 @@ describe("foldTaskRuns", () => {
 
   it("keys a fold by its first event", () => {
     expect(foldTaskRuns([event("a", 5), event("b", 5)])[0]!.key).toBe("a");
+  });
+});
+
+describe("summarizeStatusRun", () => {
+  it("counts changes and backward moves", () => {
+    expect(
+      summarizeStatusRun(["in_progress", "in_review", "in_progress", "in_review", "done"]),
+    ).toEqual({ changes: 5, returns: 1 });
+    expect(summarizeStatusRun([])).toEqual({ changes: 0, returns: 0 });
+  });
+});
+
+describe("progressRounds", () => {
+  it("numbers each entry into in_progress", () => {
+    expect(progressRounds(["todo", "in_progress", null, "in_review", "in_progress"])).toEqual([
+      null,
+      1,
+      null,
+      null,
+      2,
+    ]);
   });
 });
