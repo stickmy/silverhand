@@ -368,19 +368,14 @@ export function useComposerDraft({
       dispatch(rewriteShorthandReferences(content, mentionSource.resolveShorthand));
       return;
     }
-    // The body names someone but the authority is not known yet: settle it
-    // first, or hand the draft back rather than store a body that addresses
-    // nobody. The withheld arm has nothing to settle, so its handle stays
-    // pending.
+    // The body names someone but the directory has not answered: settle it
+    // first. If it cannot answer, send as authored; an unconfirmed `@name`
+    // stays plain text and addresses nobody.
     void refetchMentionResolver()
+      .catch(() => null)
       .then((resolver) => {
-        if (!resolver) {
-          restoreDraft();
-          return;
-        }
-        dispatch(rewriteShorthandReferences(content, resolver));
-      })
-      .catch(restoreDraft);
+        dispatch(resolver ? rewriteShorthandReferences(content, resolver) : content);
+      });
   }
 
   /** Holds a card for each file before its bytes arrive, so it shows at once;

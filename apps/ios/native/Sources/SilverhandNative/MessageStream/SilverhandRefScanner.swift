@@ -41,7 +41,7 @@ public enum SilverhandRefScanner {
     let pattern =
       #"(?:#conv:([A-Za-z0-9_-]{16})(?![A-Za-z0-9_-])"# +
       #"|#task:([1-9]\d*)(?!\w)"# +
-      #"|@([a-zA-Z][a-zA-Z0-9_-]*)"# +
+      #"|@([a-zA-Z][a-zA-Z0-9_-]*)(?![A-Za-z0-9_/@-])"# +
       #"|#(?!conv:|task:)([a-zA-Z][a-zA-Z0-9_-]*)"# +
       #"|#((?:1[1-9]|[2-9]\d|[1-9]\d{2,}))(?!\w))"#
     return try! NSRegularExpression(pattern: pattern, options: [])

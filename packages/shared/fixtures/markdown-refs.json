@@ -74,6 +74,16 @@
         { "kind": "channel", "id": "general", "text": "#general" },
         { "kind": "text", "value": "。" }
       ]
+    },
+    {
+      "name": "scoped package names are not mentions",
+      "taskReferences": "resolve",
+      "input": "看下 @scope/pkg@1.0.73 和 @Norman@2，问 @Norman。",
+      "expected": [
+        { "kind": "text", "value": "看下 @scope/pkg@1.0.73 和 @Norman@2，问 " },
+        { "kind": "mention", "id": "Norman", "text": "@Norman" },
+        { "kind": "text", "value": "。" }
+      ]
     }
   ],
   "markdownCases": [

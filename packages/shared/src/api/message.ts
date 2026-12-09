@@ -858,11 +858,13 @@ export type SavedMessagesQueryInput = z.infer<typeof SavedMessagesQueryInputSche
 // become canonical, and dropping the alias would mean silently degrading every
 // message ever written.
 //
-// The boundary check rejects emails (`me@x`) and paths (`a/@b`), and the
-// alpha-first requirement rejects issue refs like `@123`. The inner name
+// The boundary checks reject emails (`me@x`), paths (`a/@b`), and npm-style
+// scoped names (`@scope/pkg`, `@scope@1.0`), and the alpha-first requirement
+// rejects issue refs like `@123`. The trailing class lists every handle char so
+// the match cannot backtrack to a shorter handle. The inner name
 // grammar is `PARTICIPANT_HANDLE_PATTERN`, shared with the stored schema and
 // with the handle segment of a reference destination; this pattern adds only
 // the boundary needed to survive prose. Exported as a SOURCE fragment (one
 // capture group, no flags) so each consumer owns its own regex object and no
 // caller can inherit another's `lastIndex`.
-export const PLAIN_MENTION_PATTERN = `(?<![\\w/])@(${PARTICIPANT_HANDLE_PATTERN})`;
+export const PLAIN_MENTION_PATTERN = `(?<![\\w/])@(${PARTICIPANT_HANDLE_PATTERN})(?![A-Za-z0-9_/@-])`;

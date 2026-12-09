@@ -163,7 +163,9 @@ function markReferenceAutolink(node: MdastNode, source: string): void {
 // Leading-boundary validation is handled in `canStartRef`. It keeps
 // email addresses (`me@example.com`), paths (`a/@b`), and URL
 // fragments (`page#anchor`) out, while still allowing slash-separated
-// live refs such as `#task:317/#task:318`. Handle character class
+// live refs such as `#task:317/#task:318`. The mention's trailing
+// lookahead mirrors `PLAIN_MENTION_PATTERN`: `@scope/pkg` is not a mention.
+// Handle character class
 // mirrors `CreateAgentInputSchema` / `CreateChannelInputSchema` in
 // `packages/shared/src/api/agent.ts` / `conversation.ts` (alphanumerics, `-`, `_`).
 // Conversation ids are generated from 12 random bytes as base64url,
@@ -204,7 +206,7 @@ function markReferenceAutolink(node: MdastNode, source: string): void {
 const REF_RE = new RegExp(
   `(?:#conv:(${ADDRESSABLE_ID_PATTERN})(?![A-Za-z0-9_-])` +
     `|#task:([1-9]\\d*)(?!\\w)` +
-    `|@([a-zA-Z][a-zA-Z0-9_-]*)` +
+    `|@([a-zA-Z][a-zA-Z0-9_-]*)(?![A-Za-z0-9_/@-])` +
     `|#(?!conv:|task:)([a-zA-Z][a-zA-Z0-9_-]*)` +
     `|#((?:1[1-9]|[2-9]\\d|[1-9]\\d{2,}))(?!\\w))`,
   "g",

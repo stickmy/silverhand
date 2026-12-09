@@ -605,6 +605,7 @@ describe("canResolveShorthandNow", () => {
       "write `@Alice`",
       "> @Alice said so",
       "[ask @Alice](https://example.com)",
+      "看下 @scope/pkg@1.0.73 这个包",
     ]) {
       expect(canResolveShorthandNow(body, false), body).toBe(true);
     }

@@ -127,7 +127,7 @@ export interface PickerResult {
  *  of `sourceKnown` (the three-value authority fact). */
 export interface ComposerMentionSource {
   /** Whether this arm's authority has ANSWERED. Feeds
-   *  {@link canResolveShorthandNow}: false ⇒ a hand-typed `@handle` stays PENDING
+   *  {@link canResolveShorthandNow}: false ⇒ send settles the directory first
    *  (undetermined, never "answered empty"). */
   sourceKnown: boolean;
   select: (query: string) => PickerResult;

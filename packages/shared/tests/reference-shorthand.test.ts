@@ -34,6 +34,13 @@ describe('rewriteShorthandReferences — positions', () => {
     );
   });
 
+  it('leaves a scoped package name alone even when its scope is a member', () => {
+    const body = 'bump @Alice/pkg@1.0.73, cc @shiki';
+    expect(rewriteShorthandReferences(body, roster)).toBe(
+      'bump @Alice/pkg@1.0.73, cc <silverhand://human/shiki>',
+    );
+  });
+
   it('returns the body unchanged when it contains no `@` at all', () => {
     const body = 'A plain body with #task:1 and a [link](https://example.com).';
     expect(rewriteShorthandReferences(body, roster)).toBe(body);
@@ -242,6 +249,17 @@ describe('findShorthandCandidates', () => {
   it('agrees with the rewrite on the even-backslash case', () => {
     // One predicate, so the parity fix cannot land on one side only.
     expect(findShorthandCandidates('\\\\@Alice')).toEqual(['Alice']);
+  });
+
+  it('ignores npm-style scoped package names', () => {
+    for (const body of [
+      '看下 @scope/pkg@1.0.73 这个包',
+      'install @Alice/pkg',
+      'pin @Alice@2',
+      'see (@scope/pkg)',
+    ]) {
+      expect(findShorthandCandidates(body), body).toEqual([]);
+    }
   });
 
   it('lists a canonical reference as nothing — it needs no roster', () => {
