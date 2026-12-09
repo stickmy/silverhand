@@ -55,7 +55,7 @@ export function MobileHeader({ hideFallback = false }: { hideFallback?: boolean 
         windowChrome
           ? ({
               WebkitAppRegion: "drag",
-              paddingLeft: "var(--titlebar-controls-safe-width)",
+              paddingLeft: "calc(var(--window-controls-width) + 12px)",
             } as CSSProperties)
           : undefined
       }

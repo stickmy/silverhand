@@ -109,7 +109,7 @@ function isDropdownOutsideTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Unified floating search anchored in the titlebar. Serves global search (⌘K),
+ * Unified floating search modal, opened by ⌘K or the sidebar search field. Serves global search (⌘K),
  * conversation/thread-scoped search (channel/thread search button or ⌘F), and
  * project/sender/time filtering in one surface.
  */
@@ -164,22 +164,7 @@ export function TitlebarSearch({ nav }: { nav: TitlebarSearchNav }): JSX.Element
         setOpen(next);
       }}
     >
-      <Popover.Trigger asChild>
-        <button
-          type="button"
-          aria-label={t("common.search")}
-          className={cn(
-            "no-drag flex h-6 w-full items-center gap-2 rounded-(--control-radius) px-2.5 text-left text-xs outline-none",
-            "bg-text-primary/10 text-text-muted transition-colors hover:bg-text-primary/[0.14]",
-          )}
-        >
-          <SearchIcon className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{t("common.search")}</span>
-          <kbd className="shrink-0 rounded-(--chip-radius) bg-text-primary/[0.16] px-1.5 py-0.5 font-sans text-(length:--text-badge) leading-none text-text-secondary">
-            ⌘K
-          </kbd>
-        </button>
-      </Popover.Trigger>
+      <Popover.Anchor className="pointer-events-none fixed top-[calc(var(--window-strip-height)+var(--frame-padding,0px))] left-1/2 h-0 w-[clamp(420px,52vw,720px)] -translate-x-1/2" />
       {open
         ? createPortal(
             <div
@@ -194,7 +179,7 @@ export function TitlebarSearch({ nav }: { nav: TitlebarSearchNav }): JSX.Element
         <Popover.Content
           side="bottom"
           align="center"
-          sideOffset={-26}
+          sideOffset={0}
           avoidCollisions={false}
           data-popover-frame
           onOpenAutoFocus={(event) => {
@@ -418,7 +403,7 @@ export function UnifiedSearchPageContent({
 }
 
 const RESULTS_FRAME =
-  "no-drag z-(--z-popover) w-(--radix-popover-trigger-width) max-w-[calc(100vw-24px)] overflow-hidden bg-bg-floating shadow-modal outline-none";
+  "no-drag z-(--z-popover) w-[clamp(420px,52vw,720px)] max-w-[calc(100vw-24px)] overflow-hidden bg-bg-floating shadow-modal outline-none";
 
 type SearchKey = "up" | "down" | "tab" | "backtab" | "enter";
 

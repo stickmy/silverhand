@@ -75,18 +75,16 @@
   --titlebar-height: 36px;
   --nav-rail-width: 36px;
   --sidebar-width: 240px;
-  --titlebar-sidebar-toggle-left: 78px;
-  --titlebar-controls-safe-width: 138px;
   --conversation-tab-strip-height: 30px;
+  /* Window drag strip atop the rail and sidebar (or the whole sheet when no
+     sidebar is docked); it carries the traffic lights and the sidebar toggle. */
+  --window-strip-height: 32px;
+  --window-controls-width: 0px;
 }
-/* Set by the desktop shell while the window controls are hidden (macOS full
-   screen). The reserved inset collapses and the sidebar toggle sits centred
-   over the nav rail. */
-:root[data-window-controls="hidden"] {
-  --titlebar-controls-safe-width: 0px;
-  --titlebar-sidebar-toggle-left: calc(
-    var(--frame-padding, 0px) + (var(--nav-rail-width) - 24px) / 2
-  );
+/* Set by the desktop shell while macOS traffic lights sit in the window
+   (cleared in full screen); main/index.ts centres them in the strip. */
+:root[data-window-controls="inset"] {
+  --window-controls-width: 72px;
 }
 
 /* ── Z-index ladder ──

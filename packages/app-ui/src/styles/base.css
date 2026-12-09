@@ -22,13 +22,13 @@ body,
 }
 
 /* Electron window-drag regions. Apply `.drag-region` to anything that
-   should let the user pick up the window (the titlebar bar, empty
-   spans). Children that need pointer events (buttons, dropdowns) opt
-   out with `.no-drag`. */
+   should let the user pick up the window (sidebar top, pane headers).
+   Controls inside stay clickable; other children opt out with `.no-drag`. */
 .drag-region {
   -webkit-app-region: drag;
 }
-.no-drag {
+.no-drag,
+.drag-region :is(button, a, input, select, textarea, [role="button"]) {
   -webkit-app-region: no-drag;
 }
 

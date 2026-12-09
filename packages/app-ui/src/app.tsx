@@ -27,7 +27,8 @@ import { ComputersPeekSidebar } from "@/pages/computer/computer-shell";
 import { SettingsPeekSidebar } from "@/pages/settings/settings-shell";
 import { useResizableWidth } from "@/hooks/use-resizable-width";
 import { useSidebarStyle } from "@/features/conversation-shell/use-sidebar-style";
-import { Titlebar } from "@/components/layout/titlebar";
+import { WindowStrip } from "@/components/layout/window-strip";
+import { SidebarSearchField } from "@/features/search/sidebar-search-field";
 import { TitlebarSearch, type TitlebarSearchNav } from "@/features/search/titlebar-search";
 import { requestOpenSearch } from "@/features/search/search-scope";
 import { NativeTitlebar } from "@/features/app-shell/native-titlebar";
@@ -193,22 +194,16 @@ export function App({
  * Toast viewport insets (#task:1824 — notifications moved from the bottom-right
  * to the top-right).
  *
- * Top clears `--titlebar-height` instead of sitting on it: the titlebar is a
- * window-DRAG region, and a float parked over it both reads as "on top of the
- * chrome" and hands its own clicks to the window drag unless it opts out
- * (`AppStatusBanner` has to). Starting below the bar avoids that whole class,
- * and top-right of the CONTENT area is what "in-app" means anyway. Right inset
- * matches the titlebar's trailing spacer so the toast's edge lines up with the
- * chrome above it.
+ * Top clears the window strip so a toast never lands on a drag region.
  *
  * `mobileOffset` is spelled out in case a web viewport drops under 600px:
  * sonner swaps to its mobile insets (default 16px all round) and would land
- * back on the titlebar. All four keys are set in both objects — sonner only
+ * back on the window strip. All four keys are set in both objects — sonner only
  * writes the keys it is given, and its mobile rules compute
  * `width: calc(100% - var(--mobile-offset-left) * 2)`, which breaks on an
  * unset var.
  */
-const TOAST_TOP = "calc(var(--titlebar-height) + env(safe-area-inset-top, 0px) + 8px)";
+const TOAST_TOP = "calc(var(--window-strip-height) + env(safe-area-inset-top, 0px) + 8px)";
 const TOAST_OFFSET = {
   top: TOAST_TOP,
   right: "12px",
@@ -253,9 +248,9 @@ function RegisteredAppShell({
   const platform = getPlatform();
   const nativeTitlebar = platform.titlebar;
   useNativeOverlayCutouts(platform.navigation?.setOverlayCutouts);
-  const chromeMode = appSection === "activity" ? "activity" : "chat";
   const savedActive = appSection === "chat" && conversation.chat.view === "saved";
   const sidebarToggle = hasCollapsibleSidebar(appSection) && !savedActive;
+  const sidebarDocked = !compact && !nativeTitlebar && sidebarToggle && workspaceSidebarVisible;
 
   // Recent rows carry a preview line, so that style keeps its own, wider width.
   const sidebarStyle = useSidebarStyle();
@@ -285,11 +280,16 @@ function RegisteredAppShell({
 
   return (
     <SidebarLayoutProvider
-      value={{ pane: conversation.chat.workspaceSidebarPane, width: sidebarWidth }}
+      value={{
+        pane: conversation.chat.workspaceSidebarPane,
+        width: sidebarWidth,
+        search: nativeTitlebar ? undefined : <SidebarSearchField />,
+      }}
     >
       <MobileHeaderProvider section={appSection}>
         <div
-          className="app-shell flex h-screen w-screen flex-col overflow-hidden"
+          className="app-shell relative flex h-screen w-screen flex-col overflow-hidden"
+          data-window-strip={sidebarDocked ? "sidebar" : undefined}
           style={{
             backgroundImage: "var(--app-paper, none)",
             backgroundSize: "100vw 100vh",
@@ -310,20 +310,24 @@ function RegisteredAppShell({
               darkFrame={darkFrame}
             />
           ) : (
-            <Titlebar
-              workspaceArchivedAt={selectedWorkspace?.archived_at ?? null}
-              workspaceSidebarVisible={workspaceSidebarVisible}
-              onToggleWorkspaceSidebar={toggleWorkspaceSidebar}
-              chromeMode={chromeMode}
-              sidebarToggle={sidebarToggle}
-              search={<TitlebarSearch nav={searchNav} />}
-            />
+            <>
+              <WindowStrip
+                sidebarDocked={sidebarDocked}
+                sidebarToggle={sidebarToggle}
+                sidebarVisible={workspaceSidebarVisible}
+                onToggleSidebar={toggleWorkspaceSidebar}
+                workspaceArchived={selectedWorkspace?.archived_at != null}
+              />
+              <TitlebarSearch nav={searchNav} />
+            </>
           )}
           <div
             data-app-frame
             className="relative flex min-w-0 flex-1 overflow-hidden"
             style={{
-              padding: "0 var(--frame-padding, 0) var(--frame-padding, 0)",
+              padding: sidebarDocked
+                ? "var(--frame-padding, 0)"
+                : "0 var(--frame-padding, 0) var(--frame-padding, 0)",
               gap: "var(--frame-padding, 0)",
             }}
           >

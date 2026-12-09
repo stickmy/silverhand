@@ -254,3 +254,21 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(:has([data-native-nav-r
   background-repeat: no-repeat;
   background-attachment: fixed;
 }
+
+/* A docked sidebar lifts to the window top; the window strip overlays the
+   rail and sidebar tops, so both leave it room. */
+.app-shell[data-window-strip="sidebar"] .nav-rail {
+  padding-top: var(--window-strip-height);
+}
+.app-shell[data-window-strip="sidebar"] .sidebar-slot [data-sidebar-strip-space] {
+  display: block;
+}
+/* Section headers at the window top double as drag handles. */
+.app-shell[data-window-strip="sidebar"] [data-pane-header] {
+  -webkit-app-region: drag;
+}
+.app-shell[data-window-strip="sidebar"]
+  [data-pane-header]
+  :is(button, a, input, select, [role="button"]) {
+  -webkit-app-region: no-drag;
+}

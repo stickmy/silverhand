@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { paneChrome } from "./pane-chrome";
+import { useSidebarLayoutOptional } from "./sidebar-slot";
 
 interface SidebarProps {
   /** `data-sidebar` value. The per-theme sidebar painting (carrier ground,
@@ -38,6 +39,7 @@ export function Sidebar({
   splitter,
   children,
 }: SidebarProps): JSX.Element {
+  const search = useSidebarLayoutOptional()?.search;
   return (
     <>
       <aside
@@ -50,6 +52,17 @@ export function Sidebar({
         )}
         style={{ ...paneChrome, overflow: "hidden", width: fill ? undefined : width }}
       >
+        {fill || !search ? null : (
+          <>
+            {/* Room for the window strip that overlays a docked sidebar (surfaces.css). */}
+            <div
+              aria-hidden
+              data-sidebar-strip-space
+              className="hidden h-(--window-strip-height) shrink-0"
+            />
+            {search}
+          </>
+        )}
         {sidebar}
       </aside>
       {splitter}
