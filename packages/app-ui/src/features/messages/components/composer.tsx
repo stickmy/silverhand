@@ -15,6 +15,7 @@ import type { ComposerDirectory } from "@/features/conversations/pane-mode";
 import { pendingAttachmentsBlockSend } from "@/features/messages/composer-draft-cache";
 import { onQuoteToComposer, spliceQuoteIntoDraft } from "@/features/messages/quote-to-composer";
 import { onMentionInComposer } from "@/features/messages/mention-to-composer";
+import { draftRecipients } from "@/features/messages/model/composer-notify";
 import { useEventCallback } from "@/hooks/use-event-callback";
 import { usePageLive } from "@/navigation/page-stack";
 import { useComposerDirectory } from "../hooks/use-composer-directory";
@@ -135,6 +136,11 @@ export function Composer({
     composer.sending ||
     pendingAttachmentsBlockSend(pending) ||
     (!draft.trim() && pending.filter((p) => p.state === "done").length === 0);
+
+  const recipients = useMemo(
+    () => draftRecipients(draft, sources.mentionSource.resolveShorthand),
+    [draft, sources.mentionSource.resolveShorthand],
+  );
 
   const native = useNativeComposerPlatform();
   const nativeHostRef = useRef<HTMLDivElement>(null);
@@ -514,7 +520,10 @@ export function Composer({
               e.target.value = "";
             }}
           />
-          <div data-composer-toolbar className="flex items-center justify-between px-2 py-1.5">
+          <div
+            data-composer-toolbar
+            className="flex items-center justify-between gap-2 px-2 py-1.5"
+          >
             {/* `@` and `#` are absent, not disabled, where the arm offers no
                 candidates: a picker that opens on nothing is worse than none. */}
             <div className="flex items-center gap-0.5">
@@ -554,6 +563,14 @@ export function Composer({
                 </button>
               ) : null}
             </div>
+            {recipients.length > 0 ? (
+              <span
+                data-composer-notify
+                className="ml-auto min-w-0 truncate text-(length:--text-meta) text-text-muted"
+              >
+                {t("messages.willNotify", { names: recipients.map((h) => `@${h}`).join(" ") })}
+              </span>
+            ) : null}
             <Button
               type="submit"
               variant="default"

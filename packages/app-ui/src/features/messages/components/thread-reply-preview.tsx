@@ -1,3 +1,4 @@
+import { useRouteState } from "@/router";
 import type { ReactNode } from "react";
 import { plainTextFromMarkdown } from "@/lib/plain-text-from-markdown";
 import type { MessageAuthorDto, ThreadReplyPreviewRow } from "@silverhand/shared";
@@ -20,6 +21,7 @@ import { t } from "@/lib/i18n";
  *  as a tail slice so an over-long payload (or an optimistic append that has
  *  not been trimmed yet) still renders the NEWEST three rather than dropping
  *  the newest. */
+
 const MAX_PREVIEW_LINES = 3;
 
 /**
@@ -53,6 +55,8 @@ export function visibleThreadReplyRows(
 }
 
 interface ThreadReplyPreviewProps {
+  /** The thread's root message; the block is outlined while that thread is open. */
+  rootId: string;
   /** The lines to render, already resolved by `visibleThreadReplyRows` — the
    *  caller derives them to decide whether this block exists at all, so it
    *  passes the result rather than the raw payload. Non-empty by contract. */
@@ -123,6 +127,7 @@ interface ThreadReplyPreviewProps {
  * content visibility into a second expression of read state.
  */
 export function ThreadReplyPreview({
+  rootId,
   rows,
   badge,
   title,
@@ -142,6 +147,7 @@ export function ThreadReplyPreview({
     // hovering the badge and hovering a line give the identical response.
     <div
       data-thread-reply-group
+      data-thread-open={useThreadOpen(rootId) || undefined}
       onClick={(event) => {
         // The badge is a nested control that already fires this SAME action
         // (both are `onStartThread(message, threadFirstUnreadId)` — the block
@@ -235,4 +241,8 @@ export function ThreadReplyPreview({
       </div>
     </div>
   );
+}
+
+function useThreadOpen(rootId: string): boolean {
+  return useRouteState().panes.some((pane) => pane.kind === "threads" && pane.thread === rootId);
 }

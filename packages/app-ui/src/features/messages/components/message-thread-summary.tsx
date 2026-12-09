@@ -234,6 +234,7 @@ export function messageThreadSummary({
   // construction: no cursor is touched here (see ThreadReplyPreview).
   const threadPreviewNode = badgeHeadsPreview ? (
     <ThreadReplyPreview
+      rootId={message.id}
       rows={threadPreviewRows}
       badge={replyBadgeNode}
       title={replyBadgeTitle}

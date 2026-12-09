@@ -272,3 +272,31 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(:has([data-native-nav-r
   :is(button, a, input, select, [role="button"]) {
   -webkit-app-region: no-drag;
 }
+
+/* The thread panel is the one raised surface: it floats with a deep shadow
+   while every other pane lies flat. */
+html[data-layout="regular"]
+  [data-pane-clip="side"][data-attached-pane="threads"]:has([data-pane="thread"]) {
+  position: relative;
+  z-index: 1;
+  border-radius: var(--pane-radius, 0);
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.16),
+    0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+/* Desktop composer floats over the stream: no top rule, a rounded shell with
+   its own shadow. Poster keeps square corners with a hard ink shadow. */
+html[data-layout="regular"] form[data-composer] {
+  border-top-color: transparent;
+}
+html[data-layout="regular"] [data-composer-shell] {
+  border-radius: var(--composer-radius, 14px);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.08),
+    0 1px 3px rgba(0, 0, 0, 0.06);
+}
+html[data-layout="regular"][data-theme="poster"] [data-composer-shell] {
+  border-radius: 0;
+  box-shadow: 3px 3px 0 var(--poster-ink);
+}
