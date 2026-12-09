@@ -734,12 +734,12 @@ function ActiveChannelView({
                   </>
                 )}
                 {closed ? (
-                  <span className="rounded-full bg-bg-elevated px-2 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-text-muted">
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-bg-elevated px-2 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-text-muted">
                     {t("conversationShell.closed2")}
                   </span>
                 ) : null}
                 {isArchived ? (
-                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-accent">
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-accent-soft px-2 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-accent">
                     {t("conversationShell.archived")}
                   </span>
                 ) : null}

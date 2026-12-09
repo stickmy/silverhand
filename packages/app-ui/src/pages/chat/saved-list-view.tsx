@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/date-filter-select";
 import { FloatingPaneChrome, PaneHeader, PaneShell } from "../../components/layout/pane-shell";
 import { t } from "@/lib/i18n";
+import { useCompactLayout } from "@/navigation/layout";
 
 /** Saved-view filter selection. Lifted to App so it survives pane switches
  *  for the app session (shiki #task:1258 follow-up) — NOT persisted, so a
@@ -100,6 +101,7 @@ export function SavedListView({
   onFilterChange,
   onJump,
 }: SavedListViewProps): JSX.Element {
+  const compact = useCompactLayout();
   const unsave = useUnsaveMessage();
   const filterDisclosure = useFilterDisclosure();
 
@@ -242,6 +244,7 @@ export function SavedListView({
               <SavedItem
                 key={item.id}
                 item={item}
+                compact={compact}
                 workspacesById={workspacesById}
                 agentsById={agentsById}
                 ownerAgentAvatarUrls={ownerAgentAvatarUrls}
@@ -279,6 +282,7 @@ export function SavedListView({
 
 function SavedItem({
   item,
+  compact,
   workspacesById,
   agentsById,
   ownerAgentAvatarUrls,
@@ -288,6 +292,7 @@ function SavedItem({
   onUnsave,
 }: {
   item: SavedMessageDto;
+  compact: boolean;
   /** Workspace records joined by id — the `workspace_channel` arm reads its
    *  workspace out of this for the WorkspaceIcon's owner branch
    *  and the live display name. Empty in the brief window before the list
@@ -321,6 +326,76 @@ function SavedItem({
   const place = item.place;
   const workspace =
     place.kind === "workspace_channel" ? (workspacesById.get(place.workspace_id) ?? null) : null;
+
+  const whereSegment =
+    place.kind === "workspace_channel" ? (
+      <>
+        {/* The workspace segment is drawn only when the join RESOLVED
+            (#task:2078). It used to render unconditionally, filling the
+            gaps with `kind ?? 'regular'` + `name ?? ''` — so an
+            unresolved workspace read as a confident serif "P" beside a
+            blank name, i.e. absence dressed as a people-owned workspace.
+            Glyph and name are one nullability branch: either the row
+            states where it is, or it says nothing and lets the channel +
+            sender segments carry it. */}
+        {workspace ? (
+          <span className="inline-flex min-w-0 items-center gap-1 font-medium text-text-primary">
+            <WorkspaceIcon
+              ownerAgentId={workspace.owner_agent_id}
+              agentsById={agentsById}
+              ownerAgentAvatarUrls={ownerAgentAvatarUrls}
+            />
+            <span className="truncate">{workspace.name}</span>
+          </span>
+        ) : null}
+        <span className="inline-flex min-w-0 items-center gap-1">
+          <ChannelIcon variant="sticker" density="sm" />
+          <span className="truncate">{place.channel_name}</span>
+        </span>
+      </>
+    ) : null;
+
+  const authorSegment = (
+    <span className="inline-flex min-w-0 items-center gap-1">
+      <AuthorAvatarView
+        avatar={presentation?.avatar ?? { variant: "neutral-user" }}
+        size={AVATAR_PX.xs}
+        label={sender}
+        agentAvatarUrls={authorAgentAvatarUrls}
+        humanAvatarUrls={authorHumanAvatarUrls}
+      />
+      {/* Author name carries its deleted state through the ONE shared
+          primitive (#task:1792 B3); a saved system row has no author DTO
+          and reads "System". */}
+      {presentation ? (
+        <AuthorName presentation={presentation} />
+      ) : (
+        <span className="truncate">{sender}</span>
+      )}
+    </span>
+  );
+
+  const timeSegment = (
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
+      <ClockIcon aria-hidden className="size-3.5 shrink-0" />
+      {when}
+    </span>
+  );
+
+  const unsaveButton = (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onUnsave();
+      }}
+      className="ml-auto inline-flex size-5 shrink-0 items-center justify-center text-accent hover:text-accent-hover"
+      title={t("chat.removeFromSaved")}
+      aria-label={t("chat.removeFromSaved")}
+    >
+      <BookmarkIcon className="size-3.5 fill-current" />
+    </button>
+  );
 
   return (
     <li>
@@ -363,64 +438,30 @@ function SavedItem({
             glyph, so the glyph + `gap-2` delimit the row and the middots were
             pure ink. The timestamp is the one segment with no identity glyph, so
             it gets a `Clock` — utility scale (14px), a notch under the 16px
-            identity glyphs beside it. */}
-        <header className="mb-2 flex items-center gap-2 text-xs text-text-muted">
-          {place.kind === "workspace_channel" ? (
-            <>
-              {/* The workspace segment is drawn only when the join RESOLVED
-                  (#task:2078). It used to render unconditionally, filling the
-                  gaps with `kind ?? 'regular'` + `name ?? ''` — so an
-                  unresolved workspace read as a confident serif "P" beside a
-                  blank name, i.e. absence dressed as a people-owned workspace.
-                  Glyph and name are one nullability branch: either the row
-                  states where it is, or it says nothing and lets the channel +
-                  sender segments carry it. */}
-              {workspace ? (
-                <span className="inline-flex items-center gap-1 font-medium text-text-primary">
-                  <WorkspaceIcon
-                    ownerAgentId={workspace.owner_agent_id}
-                    agentsById={agentsById}
-                    ownerAgentAvatarUrls={ownerAgentAvatarUrls}
-                  />
-                  {workspace.name}
-                </span>
-              ) : null}
-              <span className="inline-flex min-w-0 items-center gap-1">
-                <ChannelIcon variant="sticker" density="sm" />
-                <span className="truncate">{place.channel_name}</span>
-              </span>
-            </>
-          ) : null}
-          <span className="inline-flex min-w-0 items-center gap-1">
-            <AuthorAvatarView
-              avatar={presentation?.avatar ?? { variant: "neutral-user" }}
-              size={AVATAR_PX.xs}
-              label={sender}
-              agentAvatarUrls={authorAgentAvatarUrls}
-              humanAvatarUrls={authorHumanAvatarUrls}
-            />
-            {/* Author name carries its deleted state through the ONE shared
-                primitive (#task:1792 B3); a saved system row has no author DTO
-                and reads "System". */}
-            {presentation ? <AuthorName presentation={presentation} /> : <span>{sender}</span>}
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-1">
-            <ClockIcon aria-hidden className="size-3.5 shrink-0" />
-            {when}
-          </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onUnsave();
-            }}
-            className="ml-auto text-accent hover:text-accent-hover"
-            title={t("chat.removeFromSaved")}
-            aria-label={t("chat.removeFromSaved")}
-          >
-            <BookmarkIcon className="size-3.5 fill-current" />
-          </button>
-        </header>
+            identity glyphs beside it.
+
+            In compact layout, channel saves split into two fixed semantic rows
+            (where + bookmark on row 1, author + timestamp on row 2) so narrow
+            viewports do not crush all three names into 2-character stubs. */}
+        {compact && place.kind === "workspace_channel" ? (
+          <header className="mb-2 flex min-w-0 flex-col gap-1 text-xs text-text-muted">
+            <div className="flex min-w-0 items-center gap-2">
+              {whereSegment}
+              {unsaveButton}
+            </div>
+            <div className="flex min-w-0 items-center gap-2">
+              {authorSegment}
+              {timeSegment}
+            </div>
+          </header>
+        ) : (
+          <header className="mb-2 flex min-w-0 items-center gap-2 text-xs text-text-muted">
+            {whereSegment}
+            {authorSegment}
+            {timeSegment}
+            {unsaveButton}
+          </header>
+        )}
 
         <div className="text-sm text-text-primary">
           <Markdown content={item.message.content} taskReferences="raw" />

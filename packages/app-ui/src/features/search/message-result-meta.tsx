@@ -55,7 +55,7 @@ export function MessageResultMeta({
           <span className="truncate">{senderName}</span>
         )}
       </span>
-      <span className="flex shrink-0 items-center gap-1 tabular-nums">
+      <span className="flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
         <ClockIcon aria-hidden className="size-3.5 shrink-0" />
         {dayjs(result.message.created_at).format("YYYY-MM-DD HH:mm")}
       </span>
