@@ -652,3 +652,19 @@
   background: var(--bg-control-primary);
   color: var(--text-on-control-primary);
 }
+
+/* The docked desktop sidebar sits on the dark wall, so it takes light ink. */
+html[data-layout="regular"]:not([data-vertical-bar]):not(
+    :has([data-native-nav-rail])
+  )[data-theme="poster"]
+  .sidebar-slot
+  aside[data-sidebar] {
+  --text-primary: #f5f2ea;
+  --text-secondary: #d8d3c7;
+  --text-muted: #9c968a;
+  --bg-hover: rgba(255, 255, 255, 0.07);
+  --bg-elevated: rgba(255, 255, 255, 0.1);
+  --bg-nav-hover: rgba(255, 255, 255, 0.07);
+  --border-row-hover: transparent;
+  --border: rgba(255, 255, 255, 0.14);
+}

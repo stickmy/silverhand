@@ -232,3 +232,25 @@ html[data-native-sidebar-animating]:not([data-native-sidebar-dragging])
   margin-right: -4px;
   border-radius: 999px;
 }
+
+/* Desktop docked sidebar is part of the window, not a card: it sits on the app
+   ground. Pinned rows repaint that ground with a fixed attachment so they line
+   up with the window behind them while the list scrolls. */
+html[data-layout="regular"]:not([data-vertical-bar]):not(:has([data-native-nav-rail]))
+  .sidebar-slot
+  [data-panel="sidebar"] {
+  --pane-radius: 0px;
+  --pane-border: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html[data-layout="regular"]:not([data-vertical-bar]):not(:has([data-native-nav-rail]))
+  .sidebar-slot
+  [data-panel="sidebar"]
+  :is([data-recent-filter], [data-sidebar-cta-slot]) {
+  background-color: var(--bg-app);
+  background-image: var(--app-paper, none);
+  background-size: 100vw 100vh;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
