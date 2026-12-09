@@ -363,6 +363,32 @@ function parseWorkspaceScope(scope: string): string | null {
  * either an invalidation or the idempotent absolute patch, so a re-delivered
  * frame cannot accumulate error.
  */
+/**
+ * Invalidate attention queries while guarding cold-start fetches.
+ *
+ * `@tanstack/query-core`'s `Query.fetch` only cancels and restarts an in-flight
+ * read when `state.data !== undefined`; a cold first load (`data === undefined`)
+ * reuses its existing promise and clears `isInvalidated` when that pre-event
+ * snapshot resolves. Because `refetchOnWindowFocus` is disabled and
+ * `invalidateDirectedCounts` skips message updates once
+ * `directed_unread_count === 0`, a swallowed cold invalidation freezes the
+ * count at 0.
+ *
+ * Cancelling active cold in-flight entries first rejects their stale retryer
+ * (so the pre-event response can never commit) and lets `invalidateQueries`
+ * issue a fresh read against the committed state.
+ */
+function invalidateAttentionQueries(qc: QueryClient, queryKey: readonly unknown[]): void {
+  const coldFetching = qc
+    .getQueryCache()
+    .findAll({ queryKey, type: "active", fetchStatus: "fetching" })
+    .filter((query) => query.state.data === undefined);
+  for (const query of coldFetching) {
+    void qc.cancelQueries({ queryKey: query.queryKey, exact: true });
+  }
+  void qc.invalidateQueries({ queryKey });
+}
+
 export function applyAttentionFrame(
   qc: QueryClient,
   frame: ServerFrame,
@@ -383,14 +409,14 @@ export function applyAttentionFrame(
     // attention input — invalidating on those would turn every unrelated gap
     // into an attention refetch.
     if (isViewerScope) {
-      void qc.invalidateQueries({ queryKey: attentionBadgesKey() });
-      void qc.invalidateQueries({ queryKey: ["attention", "modes"] });
+      invalidateAttentionQueries(qc, attentionBadgesKey());
+      invalidateAttentionQueries(qc, ["attention", "modes"]);
       return;
     }
     const workspaceId = parseWorkspaceScope(frame.scope);
     if (workspaceId) {
-      void qc.invalidateQueries({ queryKey: attentionBadgesKey() });
-      void qc.invalidateQueries({ queryKey: attentionModesKey(workspaceId) });
+      invalidateAttentionQueries(qc, attentionBadgesKey());
+      invalidateAttentionQueries(qc, attentionModesKey(workspaceId));
     }
     return;
   }
@@ -410,15 +436,15 @@ export function applyAttentionFrame(
   // `attention-badge-scope-coverage.test.ts` keeps a later subscription
   // optimization from narrowing it silently.
   if (frame.kind === "workspace_channels_changed") {
-    void qc.invalidateQueries({ queryKey: attentionBadgesKey() });
-    void qc.invalidateQueries({ queryKey: ["attention", "modes"] });
+    invalidateAttentionQueries(qc, attentionBadgesKey());
+    invalidateAttentionQueries(qc, ["attention", "modes"]);
     return;
   }
   if (!isViewerScope) return;
   if (frame.kind === "direct_pairs_changed") {
     // The DM term of the roll-up has no absolute frame; re-read so out-of-order
     // signals converge on the committed value.
-    void qc.invalidateQueries({ queryKey: attentionBadgesKey() });
+    invalidateAttentionQueries(qc, attentionBadgesKey());
     return;
   }
   if (frame.kind === "attention_badge_updated") {
@@ -432,11 +458,9 @@ export function applyAttentionFrame(
     // its own key needs the re-read too; a channel tier lives only in the
     // batch, so the batch is the whole answer there.
     const p = frame.payload as AttentionPrefChangedPayload;
-    void qc.invalidateQueries({ queryKey: attentionModesKey(p.workspace_id) });
+    invalidateAttentionQueries(qc, attentionModesKey(p.workspace_id));
     if (p.conversation_id === null) {
-      void qc.invalidateQueries({
-        queryKey: workspaceAttentionPreferenceKey(p.workspace_id),
-      });
+      invalidateAttentionQueries(qc, workspaceAttentionPreferenceKey(p.workspace_id));
       // …and the roll-up, which now projects the suppressor as
       // `muted_workspace_ids` for the rail's muted marker (#task:1877). This is
       // an OBLIGATION of that field, not an optimisation: muting a workspace
@@ -445,7 +469,7 @@ export function applyAttentionFrame(
       // — miss this and the marker stays missing until some unrelated attention
       // event happens along: the roll-up is app-lifetime and the client disables
       // `refetchOnWindowFocus`, so nothing re-reads it on its own.
-      void qc.invalidateQueries({ queryKey: attentionBadgesKey() });
+      invalidateAttentionQueries(qc, attentionBadgesKey());
     }
     return;
   }
@@ -469,7 +493,7 @@ export function applyAttentionFrame(
       typeof (frame.payload as { conversation_id?: unknown } | undefined)?.conversation_id ===
         "string";
     if (!isEnrichedMessageVariant) {
-      void qc.invalidateQueries({ queryKey: attentionBadgesKey() });
+      invalidateAttentionQueries(qc, attentionBadgesKey());
     }
   }
 }
@@ -487,7 +511,7 @@ function invalidateDirectedCounts(qc: QueryClient, frame: ServerFrame & { type: 
     typeof payload?.conversation_id !== "string" ||
     typeof payload.workspace_id !== "string"
   ) {
-    void qc.invalidateQueries({ queryKey: ["attention", "modes"] });
+    invalidateAttentionQueries(qc, ["attention", "modes"]);
     return;
   }
   const key = attentionModesKey(payload.workspace_id);
@@ -497,7 +521,7 @@ function invalidateDirectedCounts(qc: QueryClient, frame: ServerFrame & { type: 
   // An in-flight read may predate this read cursor; re-read so it cannot win.
   const fetching = qc.getQueryState(key)?.fetchStatus === "fetching";
   if (fetching || (row && row.directed_unread_count > 0)) {
-    void qc.invalidateQueries({ queryKey: key });
+    invalidateAttentionQueries(qc, key);
   }
 }
 
@@ -764,13 +788,13 @@ export function applyActivityFrame(
     // A gap on the viewer scope may have swallowed any of the three carriers, so
     // the only honest answer is a re-read — the list is app-lifetime and the
     // client disables `refetchOnWindowFocus`, so nothing else would.
-    if (isViewerScope) void qc.invalidateQueries({ queryKey: activityKey() });
+    if (isViewerScope) invalidateAttentionQueries(qc, activityKey());
     return;
   }
   if (frame.type !== "event") return;
   if (!isViewerScope) return;
   if ((ACTIVITY_INVALIDATING_EVENT_KINDS as readonly string[]).includes(frame.kind)) {
-    void qc.invalidateQueries({ queryKey: activityKey() });
+    invalidateAttentionQueries(qc, activityKey());
   }
 }
 
