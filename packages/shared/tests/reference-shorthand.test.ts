@@ -41,6 +41,16 @@ describe('rewriteShorthandReferences — positions', () => {
     );
   });
 
+  it('leaves a dotted scope alone and keeps a sentence-final mention', () => {
+    const resolve: ShorthandResolver = (handle) => (handle === 'team' ? 'agent' : null);
+    expect(rewriteShorthandReferences('@team.dev/tools@1.0.0', resolve)).toBe(
+      '@team.dev/tools@1.0.0',
+    );
+    expect(rewriteShorthandReferences('谢谢 @team.', resolve)).toBe(
+      '谢谢 <silverhand://agent/team>.',
+    );
+  });
+
   it('returns the body unchanged when it contains no `@` at all', () => {
     const body = 'A plain body with #task:1 and a [link](https://example.com).';
     expect(rewriteShorthandReferences(body, roster)).toBe(body);
@@ -257,9 +267,16 @@ describe('findShorthandCandidates', () => {
       'install @Alice/pkg',
       'pin @Alice@2',
       'see (@scope/pkg)',
+      'use @team.dev/tools@1.0.0',
+      'use @team.dev@1',
     ]) {
       expect(findShorthandCandidates(body), body).toEqual([]);
     }
+  });
+
+  it('still lists a sentence-final handle', () => {
+    expect(findShorthandCandidates('谢谢 @team.')).toEqual(['team']);
+    expect(findShorthandCandidates('thanks @team. See a/b')).toEqual(['team']);
   });
 
   it('lists a canonical reference as nothing — it needs no roster', () => {

@@ -48,7 +48,10 @@
       "taskReferences": "resolve",
       "input": "#task:0 #task:01 #task:12abc #conv:short #conv:tooLongId1234567890",
       "expected": [
-        { "kind": "text", "value": "#task:0 #task:01 #task:12abc #conv:short #conv:tooLongId1234567890" }
+        {
+          "kind": "text",
+          "value": "#task:0 #task:01 #task:12abc #conv:short #conv:tooLongId1234567890"
+        }
       ]
     },
     {
@@ -78,9 +81,12 @@
     {
       "name": "scoped package names are not mentions",
       "taskReferences": "resolve",
-      "input": "看下 @scope/pkg@1.0.73 和 @Norman@2，问 @Norman。",
+      "input": "看下 @scope/pkg@1.0.73、@team.dev/tools@1.0.0 和 @Norman@2，问 @Norman。",
       "expected": [
-        { "kind": "text", "value": "看下 @scope/pkg@1.0.73 和 @Norman@2，问 " },
+        {
+          "kind": "text",
+          "value": "看下 @scope/pkg@1.0.73、@team.dev/tools@1.0.0 和 @Norman@2，问 "
+        },
         { "kind": "mention", "id": "Norman", "text": "@Norman" },
         { "kind": "text", "value": "。" }
       ]
@@ -95,9 +101,7 @@
         "silverhand://agent/Norman",
         "silverhand://workspace/silverhand/ui%20polish"
       ],
-      "expectedInertDestinations": [
-        "silverhand://agent/Norman"
-      ]
+      "expectedInertDestinations": ["silverhand://agent/Norman"]
     }
   ]
 }
