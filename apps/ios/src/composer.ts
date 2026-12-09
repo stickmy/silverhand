@@ -1,6 +1,13 @@
-import type { ClientPlatform, ComposerPicker, ComposerPickerIcon } from "@silverhand/client";
+import type {
+  ClientPlatform,
+  ComposerAttachment,
+  ComposerPicker,
+  ComposerPickerIcon,
+} from "@silverhand/client";
 import type { NativeBridge } from "./bridge";
 import { getCachedImagePng, rasterizeImage } from "./glyph";
+
+const ATTACHMENT_THUMBNAIL_PX = 36;
 
 function resolveIconSync(icon: ComposerPickerIcon, missingUrls: Set<string>): ComposerPickerIcon {
   if (!("image" in icon)) {
@@ -24,6 +31,23 @@ function resolvePickerSync(picker: ComposerPicker, missingUrls: Set<string>): Co
   };
 }
 
+function resolveAttachmentsSync(
+  attachments: ComposerAttachment[],
+  missingUrls: Set<string>,
+): ComposerAttachment[] {
+  return attachments.map((attachment) => {
+    if (!attachment.preview) {
+      return attachment;
+    }
+    const cached = getCachedImagePng(attachment.preview, ATTACHMENT_THUMBNAIL_PX);
+    if (cached !== undefined) {
+      return { ...attachment, preview: cached || undefined };
+    }
+    missingUrls.add(attachment.preview);
+    return { ...attachment, preview: undefined };
+  });
+}
+
 /** The compact composer, drawn natively over the page. */
 export function createIOSComposer(bridge: NativeBridge): NonNullable<ClientPlatform["composer"]> {
   const versions = new Map<string, number>();
@@ -35,6 +59,7 @@ export function createIOSComposer(bridge: NativeBridge): NonNullable<ClientPlatf
       versions.set(state.key, current);
 
       const missingUrls = new Set<string>();
+      const missingAttachmentUrls = new Set<string>();
       const immediatePicker = state.picker
         ? resolvePickerSync(state.picker, missingUrls)
         : undefined;
@@ -43,6 +68,9 @@ export function createIOSComposer(bridge: NativeBridge): NonNullable<ClientPlatf
         : undefined;
       const immediateActivity =
         state.activity && immediateFaces ? { ...state.activity, faces: immediateFaces } : undefined;
+      const immediateAttachments = state.attachments
+        ? resolveAttachmentsSync(state.attachments, missingAttachmentUrls)
+        : undefined;
 
       // Dispatch synchronously before any `await` so `ComposerView` mounts in
       // `PageSlotController` on frame 0 before `pushViewController` begins.
@@ -51,15 +79,19 @@ export function createIOSComposer(bridge: NativeBridge): NonNullable<ClientPlatf
           ...state,
           picker: immediatePicker,
           activity: immediateActivity,
+          attachments: immediateAttachments,
         },
       });
 
-      if (missingUrls.size === 0) {
+      if (missingUrls.size === 0 && missingAttachmentUrls.size === 0) {
         await firstSend;
         return;
       }
 
-      await Promise.all([...missingUrls].map((url) => rasterizeImage(url)));
+      await Promise.all([
+        ...[...missingUrls].map((url) => rasterizeImage(url)),
+        ...[...missingAttachmentUrls].map((url) => rasterizeImage(url, ATTACHMENT_THUMBNAIL_PX)),
+      ]);
       await firstSend;
 
       if (versions.get(state.key) !== current) {
@@ -67,6 +99,7 @@ export function createIOSComposer(bridge: NativeBridge): NonNullable<ClientPlatf
       }
 
       const settledMissing = new Set<string>();
+      const settledMissingAttachments = new Set<string>();
       const settledPicker = state.picker
         ? resolvePickerSync(state.picker, settledMissing)
         : undefined;
@@ -75,12 +108,16 @@ export function createIOSComposer(bridge: NativeBridge): NonNullable<ClientPlatf
         : undefined;
       const settledActivity =
         state.activity && settledFaces ? { ...state.activity, faces: settledFaces } : undefined;
+      const settledAttachments = state.attachments
+        ? resolveAttachmentsSync(state.attachments, settledMissingAttachments)
+        : undefined;
 
       await bridge.composerSync({
         state: {
           ...state,
           picker: settledPicker,
           activity: settledActivity,
+          attachments: settledAttachments,
         },
       });
     },

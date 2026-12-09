@@ -22,10 +22,41 @@ struct ComposerState: Equatable {
   let add: [ComposerMenuItem]
   let picker: ComposerPicker?
   let activity: ComposerActivity?
+  let attachments: [ComposerAttachment]
   /// When non-nil, the capsule renders a primary Join button in place of text editing.
   let join: ComposerJoinState?
   /// The pane it belongs to, in the host's points; nil spans the screen.
   let frame: ComposerFrame?
+
+  init(
+    key: String,
+    placeholder: String,
+    enabled: Bool,
+    canSend: Bool,
+    sendLabel: String,
+    addLabel: String,
+    accessoryHeight: CGFloat,
+    add: [ComposerMenuItem],
+    picker: ComposerPicker?,
+    activity: ComposerActivity?,
+    attachments: [ComposerAttachment] = [],
+    join: ComposerJoinState?,
+    frame: ComposerFrame?
+  ) {
+    self.key = key
+    self.placeholder = placeholder
+    self.enabled = enabled
+    self.canSend = canSend
+    self.sendLabel = sendLabel
+    self.addLabel = addLabel
+    self.accessoryHeight = accessoryHeight
+    self.add = add
+    self.picker = picker
+    self.activity = activity
+    self.attachments = attachments
+    self.join = join
+    self.frame = frame
+  }
 }
 
 struct ComposerFrame: Equatable {
@@ -83,7 +114,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private let backdrop: UIVisualEffectView
   private let picker = ComposerPickerView()
   private let activity = ComposerActivityView()
+  private let attachmentsTray = ComposerAttachmentTrayView()
   private var pickerHeight: NSLayoutConstraint?
+  private var pickerBottom: NSLayoutConstraint?
+  private var activityBottom: NSLayoutConstraint?
+  private var attachmentsHeight: NSLayoutConstraint?
   private let textView = ComposerTextView()
   private let placeholder = UILabel()
   private let grabber = UIView()
@@ -192,6 +227,19 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       guard let key = self?.state?.key else { return }
       self?.onEvent?(["kind": "pick", "key": key, "id": id])
     }
+    attachmentsTray.alpha = 0
+    attachmentsTray.onRemove = { [weak self] id in
+      guard let key = self?.state?.key else { return }
+      self?.onEvent?(["kind": "attachmentRemove", "key": key, "id": id])
+    }
+    attachmentsTray.onPreview = { [weak self] id in
+      guard let key = self?.state?.key else { return }
+      self?.onEvent?(["kind": "attachmentPreview", "key": key, "id": id])
+    }
+    attachmentsTray.onInsertLabel = { [weak self] id in
+      guard let key = self?.state?.key else { return }
+      self?.onEvent?(["kind": "attachmentInsertLabel", "key": key, "id": id])
+    }
 
     // A tap on the capsule anywhere starts editing, as on its text.
     let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
@@ -211,6 +259,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       clearHostConstraints()
       picker.removeFromSuperview()
       activity.removeFromSuperview()
+      attachmentsTray.removeFromSuperview()
       removeFromSuperview()
     }
     host.addSubview(self)
@@ -262,24 +311,45 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     placeSides()
     placeBottom()
 
+    host.addSubview(attachmentsTray)
+    attachmentsTray.translatesAutoresizingMaskIntoConstraints = false
+    attachmentsHeight?.isActive = false
+    let trayHeight = attachmentsTray.heightAnchor.constraint(
+      equalToConstant: attachmentsShown ? ComposerAttachmentTrayView.height : 0)
+    attachmentsHeight = trayHeight
+    NSLayoutConstraint.activate([
+      attachmentsTray.leadingAnchor.constraint(equalTo: leadingAnchor),
+      attachmentsTray.trailingAnchor.constraint(equalTo: trailingAnchor),
+      attachmentsTray.bottomAnchor.constraint(equalTo: topAnchor, constant: -Self.padding),
+      trayHeight,
+    ])
+
+    let upperOffset = -(Self.padding + attachmentsSpace)
+
     host.addSubview(picker)
     picker.translatesAutoresizingMaskIntoConstraints = false
     pickerHeight?.isActive = false
     let listHeight = picker.heightAnchor.constraint(equalToConstant: 0)
+    let pickerBottomAnchor = picker.bottomAnchor.constraint(
+      equalTo: topAnchor, constant: upperOffset)
     pickerHeight = listHeight
+    pickerBottom = pickerBottomAnchor
     NSLayoutConstraint.activate([
       picker.leadingAnchor.constraint(equalTo: leadingAnchor),
       picker.trailingAnchor.constraint(equalTo: trailingAnchor),
-      picker.bottomAnchor.constraint(equalTo: topAnchor, constant: -Self.padding),
+      pickerBottomAnchor,
       listHeight,
     ])
 
     host.addSubview(activity)
     activity.translatesAutoresizingMaskIntoConstraints = false
+    let activityBottomAnchor = activity.bottomAnchor.constraint(
+      equalTo: topAnchor, constant: upperOffset)
+    activityBottom = activityBottomAnchor
     NSLayoutConstraint.activate([
       activity.leadingAnchor.constraint(equalTo: leadingAnchor),
       activity.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
-      activity.bottomAnchor.constraint(equalTo: topAnchor, constant: -Self.padding),
+      activityBottomAnchor,
     ])
   }
 
@@ -288,8 +358,9 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       return
     }
     host.bringSubviewToFront(self)
-    host.bringSubviewToFront(picker)
+    host.bringSubviewToFront(attachmentsTray)
     host.bringSubviewToFront(activity)
+    host.bringSubviewToFront(picker)
   }
 
   private func clearHostConstraints() {
@@ -620,6 +691,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         },
         picker: nil,
         activity: nil,
+        attachments: [],
         completion: {
           guard self.state?.join != nil else {
             return
@@ -640,6 +712,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
     styleJoin(join, enabled: next.enabled)
     placeSides(animateHorizontalChange: true)
+    showAttachments([])
     showPicker(nil)
     showActivity(nil)
     refresh(animated: false)
@@ -669,6 +742,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         },
         picker: next.picker,
         activity: activeActivity,
+        attachments: next.attachments,
         completion: {
           guard self.state?.join == nil else {
             return
@@ -693,6 +767,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       placeSides(animateHorizontalChange: !switchedMode && previousFrame != nil)
     }
     configureComposeControls(for: next)
+    showAttachments(next.attachments)
     showPicker(next.picker)
     showActivity(activeActivity)
     refresh(animated: false)
@@ -703,6 +778,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     prepare: () -> Void,
     picker: ComposerPicker?,
     activity: ComposerActivity?,
+    attachments: [ComposerAttachment],
     completion: @escaping () -> Void
   ) {
     morphGeneration += 1
@@ -713,6 +789,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
     placeSides()
     heightConstraint?.constant = heights().drawn
+    showAttachments(attachments)
     showPicker(picker)
     showActivity(activity)
     UIView.animate(
@@ -765,7 +842,36 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     publishMetrics()
   }
 
+  private func showAttachments(_ next: [ComposerAttachment]) {
+    let shown = !next.isEmpty
+    let visibilityChanged = shown != attachmentsShown
+    attachmentsTray.apply(next)
+    attachmentsShown = shown
+    let height: CGFloat = shown ? ComposerAttachmentTrayView.height : 0
+    let upperOffset = -(Self.padding + attachmentsSpace)
+    if attachmentsHeight?.constant != height {
+      attachmentsHeight?.constant = height
+    }
+    if pickerBottom?.constant != upperOffset {
+      pickerBottom?.constant = upperOffset
+    }
+    if activityBottom?.constant != upperOffset {
+      activityBottom?.constant = upperOffset
+    }
+    if visibilityChanged && window != nil && !UIAccessibility.isReduceMotionEnabled {
+      UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState]) {
+        self.attachmentsTray.alpha = shown ? 1 : 0
+        self.superview?.layoutIfNeeded()
+      }
+    } else {
+      attachmentsTray.alpha = shown ? 1 : 0
+      superview?.setNeedsLayout()
+    }
+    publishMetrics()
+  }
+
   private var activityShown = false
+  private var attachmentsShown = false
 
   /// Replaces the text the page holds for draft `key`.
   func setText(key: String, text: String, caret: Int, focus: Bool) {
@@ -834,6 +940,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     isUserInteractionEnabled = !hidden && !cutoutsActive
     picker.isHidden = hidden
     activity.isHidden = hidden
+    attachmentsTray.isHidden = hidden
   }
 
   /// Takes the composer off screen and forgets its draft.
@@ -869,6 +976,12 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     activity.apply(nil)
     activityShown = false
     activity.removeFromSuperview()
+    attachmentsTray.transform = .identity
+    attachmentsTray.alpha = 0
+    attachmentsTray.apply([])
+    attachmentsShown = false
+    attachmentsHeight?.constant = 0
+    attachmentsTray.removeFromSuperview()
     clearHostConstraints()
     removeFromSuperview()
     published = nil
@@ -1009,9 +1122,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     let bottom = host.bounds.maxY - frame.maxY
     let restingHeight = state?.join != nil ? joinHeight : collapsedHeight
     let rest = restInset + restingHeight
-    // The activity line stays while agents run, so the page clears it as it
-    // clears the composer; the picker is passing and covers the page instead.
-    let lasting = activityShown && state?.picker == nil ? listSpace : 0
+    // Attachments and the activity line stay visible until sent or finished, so
+    // the message stream clears both; the `@`/`#` picker is transient and floats
+    // over messages instead.
+    let lastingActivity = activityShown && state?.picker == nil ? ComposerActivityView.height + Self.padding : 0
+    let lasting = attachmentsSpace + lastingActivity
     let next = [rest, bottom + heights().reserve + lasting, bottom + frame.height, listSpace]
     guard published != next else { return }
     published = next
@@ -1021,10 +1136,19 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     ])
   }
 
-  /// The room the picker or the activity line takes over the composer.
+  private var attachmentsSpace: CGFloat {
+    attachmentsShown ? ComposerAttachmentTrayView.height + Self.padding : 0
+  }
+
+  /// The room attachments plus the picker or activity line take over the composer.
   private var listSpace: CGFloat {
-    if state?.picker != nil { return (pickerHeight?.constant ?? 0) + Self.padding }
-    return activityShown ? ComposerActivityView.height + Self.padding : 0
+    let upper: CGFloat
+    if state?.picker != nil {
+      upper = (pickerHeight?.constant ?? 0) + Self.padding
+    } else {
+      upper = activityShown ? ComposerActivityView.height + Self.padding : 0
+    }
+    return attachmentsSpace + upper
   }
 
   // MARK: Editing
@@ -1393,7 +1517,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         }
         let type = UTType(filenameExtension: url.pathExtension)
         let base = provider.suggestedName ?? "image"
-        let name = url.pathExtension.isEmpty ? base : base + "." + url.pathExtension
+        let ext = url.pathExtension
+        let name =
+          ext.isEmpty || base.lowercased().hasSuffix("." + ext.lowercased())
+          ? base
+          : base + "." + ext
         continuation.resume(
           returning: ComposerFile(id: id, name: name, type: type?.preferredMIMEType ?? "", data: data))
       }

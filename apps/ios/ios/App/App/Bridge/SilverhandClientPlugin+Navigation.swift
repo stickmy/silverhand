@@ -426,6 +426,26 @@ extension SilverhandClientPlugin {
           title: activity["title"] as? String ?? "", detail: activity["detail"] as? String ?? "",
           label: activity["label"] as? String ?? "", since: activity["since"] as? Double ?? 0)
       },
+      attachments: (state["attachments"] as? JSArray ?? []).compactMap { value in
+        guard let item = value as? JSObject, let id = item["id"] as? String else { return nil }
+        let rawState = item["state"] as? String ?? "done"
+        return ComposerAttachment(
+          id: id,
+          filename: item["filename"] as? String ?? "",
+          sizeLabel: item["sizeLabel"] as? String,
+          label: item["label"] as? String,
+          state: ComposerAttachment.State(rawValue: rawState) ?? .done,
+          error: item["error"] as? String,
+          preview: item["preview"] as? String,
+          isImage: item["isImage"] as? Bool ?? false,
+          canPreview: item["canPreview"] as? Bool ?? false,
+          canInsertLabel: item["canInsertLabel"] as? Bool ?? false,
+          canRemove: item["canRemove"] as? Bool ?? true,
+          removeLabel: item["removeLabel"] as? String ?? "",
+          previewLabel: item["previewLabel"] as? String,
+          insertLabel: item["insertLabel"] as? String
+        )
+      },
       join: (state["join"] as? JSObject).flatMap { join in
         guard let label = join["label"] as? String else {
           return nil

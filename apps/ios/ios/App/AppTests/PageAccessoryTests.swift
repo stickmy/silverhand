@@ -422,6 +422,88 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(events.contains { $0["kind"] as? String == "metrics" })
   }
 
+  func testComposerAttachmentsAdjustReserveAndPassThroughEmptySpace() {
+    let host = UIView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+    let composer = ComposerView()
+    var lastMetrics: [String: Any]?
+    composer.onEvent = { event in
+      if event["kind"] as? String == "metrics" {
+        lastMetrics = event
+      }
+    }
+    composer.install(in: host, area: host.safeAreaLayoutGuide)
+
+    let base = ComposerState(
+      key: "p1::conv-att",
+      placeholder: "Message...",
+      enabled: true,
+      canSend: false,
+      sendLabel: "Send",
+      addLabel: "Add",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      attachments: [],
+      join: nil,
+      frame: nil
+    )
+    composer.apply(base)
+    host.layoutIfNeeded()
+    let baseReserve = lastMetrics?["reserve"] as? CGFloat ?? 0
+    XCTAssertGreaterThan(baseReserve, 0)
+
+    let photo = ComposerAttachment(
+      id: "att-1",
+      filename: "photo.jpg",
+      sizeLabel: "120 KB",
+      label: "Image #1",
+      state: .done,
+      error: nil,
+      preview: nil,
+      isImage: true,
+      canPreview: true,
+      canInsertLabel: true,
+      canRemove: true,
+      removeLabel: "Remove attachment",
+      previewLabel: "Preview image",
+      insertLabel: "Insert Image #1"
+    )
+    let withAttachment = ComposerState(
+      key: "p1::conv-att",
+      placeholder: "Message...",
+      enabled: true,
+      canSend: true,
+      sendLabel: "Send",
+      addLabel: "Add",
+      accessoryHeight: 0,
+      add: [],
+      picker: nil,
+      activity: nil,
+      attachments: [photo],
+      join: nil,
+      frame: nil
+    )
+    composer.apply(withAttachment)
+    host.layoutIfNeeded()
+    let attachedReserve = lastMetrics?["reserve"] as? CGFloat ?? 0
+    XCTAssertEqual(attachedReserve - baseReserve, ComposerAttachmentTrayView.height + 8, accuracy: 0.5)
+
+    let tray = host.subviews.compactMap { $0 as? ComposerAttachmentTrayView }.first
+    XCTAssertNotNil(tray)
+    XCTAssertEqual(tray?.bounds.height ?? 0, ComposerAttachmentTrayView.height, accuracy: 0.5)
+    // Empty space to the right of a single chip passes touches through to the stream behind it.
+    if let tray {
+      XCTAssertNil(tray.hitTest(CGPoint(x: tray.bounds.width - 4, y: tray.bounds.midY), with: nil))
+      XCTAssertNotNil(tray.hitTest(CGPoint(x: 24, y: tray.bounds.midY), with: nil))
+    }
+
+    composer.apply(base)
+    host.layoutIfNeeded()
+    let clearedReserve = lastMetrics?["reserve"] as? CGFloat ?? 0
+    XCTAssertEqual(clearedReserve, baseReserve, accuracy: 0.5)
+  }
+
   func testTabSwitchRedrawsSharedTabNavigationItemWhenRevisitingTabs() {
     let (window, nav) = makeWindowedHost()
     defer { window.isHidden = true }

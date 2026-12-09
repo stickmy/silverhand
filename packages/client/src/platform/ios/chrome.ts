@@ -33,6 +33,8 @@ export interface ComposerState {
   /** The agents at work here, on a line above the composer; a tap comes back
    * as `activity`. Absent while none runs. */
   activity?: ComposerActivity;
+  /** Draft attachments floating above the composer; absent while none are attached. */
+  attachments?: ComposerAttachment[];
   /** When present, the capsule shows a primary Join button in place of text
    *  editing (for a resolved non-member browsing a public channel); tapping
    *  comes back as a `join` event. */
@@ -56,6 +58,27 @@ export interface ComposerActivity {
   detail: string;
   since: number;
   label: string;
+}
+/** One draft attachment chip rendered above the native composer. */
+export interface ComposerAttachment {
+  id: string;
+  filename: string;
+  /** Formatted file size once read; omitted while uploading. */
+  sizeLabel?: string;
+  /** Compose-time reference label (e.g. `Image #1`), set in monospace. */
+  label?: string;
+  state: "uploading" | "done" | "error";
+  /** Upload/read error message, shown in error state. */
+  error?: string;
+  /** Local image preview URL (rasterized to base64 PNG before crossing the bridge). */
+  preview?: string;
+  isImage: boolean;
+  canPreview: boolean;
+  canInsertLabel: boolean;
+  canRemove: boolean;
+  removeLabel: string;
+  previewLabel?: string;
+  insertLabel?: string;
 }
 /** A candidate's face: a picture drawn as it is, or a compiled glyph identifier
  * native tints, on a square ground when `ground`. */
@@ -84,6 +107,9 @@ export type ComposerEvent =
   | { kind: "add"; key: string; id: string }
   | { kind: "pick"; key: string; id: string }
   | { kind: "activity"; key: string; id: string }
+  | { kind: "attachmentRemove"; key: string; id: string }
+  | { kind: "attachmentPreview"; key: string; id: string }
+  | { kind: "attachmentInsertLabel"; key: string; id: string }
   | { kind: "join"; key: string }
   /** Files the user chose, announced before their bytes are read so their
    * cards show at once; each later arrives in `files` under its `id`, or in

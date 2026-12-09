@@ -137,8 +137,6 @@ export function Composer({
     (!draft.trim() && pending.filter((p) => p.state === "done").length === 0);
 
   const native = useNativeComposerPlatform();
-  const [accessoryHeight, setAccessoryHeight] = useState(0);
-  const accessoryRef = useRef<HTMLDivElement>(null);
   const nativeHostRef = useRef<HTMLDivElement>(null);
   const placeholder = archived
     ? t("messages.thisConversationIsArchived")
@@ -157,11 +155,12 @@ export function Composer({
     canSend: !sendDisabled,
     offersMentions,
     offersChannels,
-    accessoryHeight,
+    accessoryHeight: 0,
     picker: pickerShown ? pickerView : null,
     agentAvatarUrls: sources.agentAvatarUrls,
     humanAvatarUrls: sources.humanAvatarUrls,
     activityAgentIds,
+    attachments: pending,
     draft,
     caret,
     onChange: (text, nextCaret, nextComposing) => {
@@ -181,21 +180,24 @@ export function Composer({
     onReserveFiles: (entries) => composer.reservePending(entries),
     onFillFile: (key, file) => composer.fillPending(key, file),
     onFailFile: (key) => composer.failPending(key),
+    onRemoveAttachment: (key) => composer.removePending(key),
+    onPreviewAttachment: (key) => {
+      const item = pending.find((candidate) => candidate.key === key);
+      if (item?.previewUrl) {
+        setPreviewing({ url: item.previewUrl, alt: item.filename, file: item.file });
+      }
+    },
+    onInsertAttachmentLabel: (key) => {
+      const item = pending.find((candidate) => candidate.key === key);
+      if (item?.label && item.state !== "error") {
+        insertLabel(item.label);
+      }
+    },
   });
 
   useEffect(() => {
     resizeTextarea(ref.current);
   }, [draft]);
-
-  useEffect(() => {
-    const node = accessoryRef.current;
-    if (!node) {
-      return;
-    }
-    const observer = new ResizeObserver(() => setAccessoryHeight(Math.ceil(node.offsetHeight)));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [native, covered]);
 
   useEffect(() => {
     if (active >= items.length) {
@@ -440,15 +442,10 @@ export function Composer({
   );
 
   if (native) {
-    // The native composer floats over the page; this holds the room the page
-    // gives it and the controls that float above it.
+    // The native composer and its attachment tray float over the page; this
+    // holds the pane measurement anchor and the native preview trigger.
     return (
       <div ref={nativeHostRef} data-native-composer aria-hidden={covered || undefined}>
-        {covered ? null : (
-          <div ref={accessoryRef} data-native-composer-accessory>
-            {tray}
-          </div>
-        )}
         {lightbox}
       </div>
     );

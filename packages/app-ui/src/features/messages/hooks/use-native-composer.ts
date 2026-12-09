@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type {
+  ComposerAttachment,
   ComposerEvent,
   ComposerMenuItem,
   ComposerPicker,
@@ -22,6 +23,8 @@ import { useCompactLayout } from "@/navigation/layout";
 import { usePageLive, usePageOverlayKey } from "@/navigation/page-stack";
 import { getOptionalPlatform } from "@/platform";
 import { agentAvatarImage } from "@/components/agent-avatar";
+import type { CachedPendingAttachment as PendingAttachment } from "../composer-draft-cache";
+import { formatBytes } from "../model/format-bytes";
 import type { PickerItem } from "../model/composer-picker";
 import { avatarUrlOf, type PickerView } from "../model/composer-picker-rows";
 import { useOpenAgentActivity } from "./use-open-agent-activity";
@@ -142,6 +145,10 @@ interface NativeComposerOptions {
   humanAvatarUrls: Map<string, string | null>;
   /** Limits the activity line to these agents; null shows all. */
   activityAgentIds: readonly string[] | null | undefined;
+  /** Draft attachments rendered natively above the composer. */
+  attachments?: readonly PendingAttachment[];
+  /** Keeps attachment removal disabled while a send is in flight. */
+  removeAttachmentsDisabled?: boolean;
   draft: string;
   caret: number;
   onChange: (text: string, caret: number, composing: boolean) => void;
@@ -154,6 +161,9 @@ interface NativeComposerOptions {
   onReserveFiles?: (entries: { filename: string; contentType: string }[]) => string[];
   onFillFile?: (key: string, file: File) => void;
   onFailFile?: (key: string) => void;
+  onRemoveAttachment?: (key: string) => void;
+  onPreviewAttachment?: (key: string) => void;
+  onInsertAttachmentLabel?: (key: string) => void;
 }
 
 function addMenu(offersMentions: boolean, offersChannels: boolean): ComposerMenuItem[] {
@@ -189,6 +199,36 @@ function nativePickerOf(
   });
   // One line under the native list: the source's state outranks the count.
   return { rows, footer: view.status?.label ?? view.more ?? undefined };
+}
+
+function nativeAttachmentsOf(
+  items: readonly PendingAttachment[],
+  removeDisabled: boolean,
+): ComposerAttachment[] {
+  return items.map((item) => {
+    const uploading = item.state === "uploading";
+    const isImage = item.contentType.startsWith("image/");
+    const canPreview = Boolean(isImage && item.previewUrl);
+    const canInsertLabel = Boolean(!removeDisabled && item.label && item.state !== "error");
+
+    return {
+      id: item.key,
+      filename: item.filename,
+      sizeLabel: uploading ? undefined : formatBytes(item.size),
+      label: item.label,
+      state: item.state,
+      error: item.error,
+      preview: canPreview ? item.previewUrl : undefined,
+      isImage,
+      canPreview,
+      canInsertLabel,
+      canRemove: !removeDisabled,
+      removeLabel: t("messages.removeAttachment"),
+      previewLabel: canPreview ? t("messages.previewImage") : undefined,
+      insertLabel:
+        canInsertLabel && item.label ? t("messages.insertInto", { label: item.label }) : undefined,
+    };
+  });
 }
 
 /**
@@ -231,6 +271,10 @@ export function useNativeComposer(options: NativeComposerOptions): {
       ? nativePickerOf(picker, options.agentAvatarUrls, options.humanAvatarUrls)
       : undefined,
     activity,
+    attachments:
+      options.attachments && options.attachments.length > 0
+        ? nativeAttachmentsOf(options.attachments, Boolean(options.removeAttachmentsDisabled))
+        : undefined,
     frame: frame ?? undefined,
   };
   const latest = useRef({ ...options, openAgentActivity });
@@ -267,6 +311,12 @@ export function useNativeComposer(options: NativeComposerOptions): {
         }
       } else if (event.kind === "activity") {
         latest.current.openAgentActivity(event.id);
+      } else if (event.kind === "attachmentRemove") {
+        latest.current.onRemoveAttachment?.(event.id);
+      } else if (event.kind === "attachmentPreview") {
+        latest.current.onPreviewAttachment?.(event.id);
+      } else if (event.kind === "attachmentInsertLabel") {
+        latest.current.onInsertAttachmentLabel?.(event.id);
       } else if (event.kind === "add") {
         if (event.id === "mention" || event.id === "channel") {
           latest.current.onTrigger(event.id === "mention" ? "@" : "#");

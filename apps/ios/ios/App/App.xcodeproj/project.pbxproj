@@ -62,6 +62,7 @@
 		A31710000000000000000009 /* SilverhandMessageCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3171000000000000000000A /* SilverhandMessageCells.swift */; };
 		A3171000000000000000000B /* SilverhandMessageStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3171000000000000000000C /* SilverhandMessageStream.swift */; };
 		A26990000000000000000001 /* SilverhandComposerActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26990000000000000000002 /* SilverhandComposerActivity.swift */; };
+		A32340000000000000000001 /* SilverhandComposerAttachments.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32340000000000000000002 /* SilverhandComposerAttachments.swift */; };
 		A26950000000000000000001 /* AttachmentExportController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A26950000000000000000002 /* AttachmentExportController.swift */; };
 		A32180000000000000000001 /* SilverhandGlass.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32180000000000000000002 /* SilverhandGlass.swift */; };
 		A32180000000000000000003 /* SilverhandAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32180000000000000000004 /* SilverhandAvatarView.swift */; };
@@ -143,6 +144,7 @@
 		A3171000000000000000000A /* SilverhandMessageCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandMessageCells.swift; sourceTree = "<group>"; };
 		A3171000000000000000000C /* SilverhandMessageStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandMessageStream.swift; sourceTree = "<group>"; };
 		A26990000000000000000002 /* SilverhandComposerActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandComposerActivity.swift; sourceTree = "<group>"; };
+		A32340000000000000000002 /* SilverhandComposerAttachments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandComposerAttachments.swift; sourceTree = "<group>"; };
 		A26950000000000000000002 /* AttachmentExportController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentExportController.swift; sourceTree = "<group>"; };
 		A32180000000000000000002 /* SilverhandGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandGlass.swift; sourceTree = "<group>"; };
 		A32180000000000000000004 /* SilverhandAvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverhandAvatarView.swift; sourceTree = "<group>"; };
@@ -282,6 +284,7 @@
 				A26960000000000000000002 /* SilverhandComposer.swift */,
 				A26970000000000000000002 /* SilverhandComposerPicker.swift */,
 				A26990000000000000000002 /* SilverhandComposerActivity.swift */,
+				A32340000000000000000002 /* SilverhandComposerAttachments.swift */,
 				A28980000000000000000002 /* SilverhandSelectionBar.swift */,
 				A26980000000000000000002 /* SilverhandBanner.swift */,
 				A26980000000000000000102 /* SilverhandToast.swift */,
@@ -444,6 +447,7 @@
 				A26960000000000000000001 /* SilverhandComposer.swift in Sources */,
 				A26970000000000000000001 /* SilverhandComposerPicker.swift in Sources */,
 				A26990000000000000000001 /* SilverhandComposerActivity.swift in Sources */,
+				A32340000000000000000001 /* SilverhandComposerAttachments.swift in Sources */,
 				A26980000000000000000001 /* SilverhandBanner.swift in Sources */,
 				A26980000000000000000101 /* SilverhandToast.swift in Sources */,
 				A28980000000000000000001 /* SilverhandSelectionBar.swift in Sources */,

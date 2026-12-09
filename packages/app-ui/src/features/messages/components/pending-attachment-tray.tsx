@@ -2,7 +2,10 @@ import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import { forwardRef, type ReactNode } from "react";
 import { AttachmentIcon, CloseIcon, SpinnerIcon } from "@/icons";
 import type { CachedPendingAttachment as PendingAttachment } from "@/features/messages/composer-draft-cache";
+import { formatBytes } from "@/features/messages/model/format-bytes";
 import { t } from "@/lib/i18n";
+
+export { formatBytes };
 
 export function PendingAttachmentTray({ children }: { children: ReactNode }): JSX.Element {
   const reducedMotion = useReducedMotion();
@@ -160,11 +163,4 @@ export function AttachmentChip({
       </button>
     </div>
   );
-}
-
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }

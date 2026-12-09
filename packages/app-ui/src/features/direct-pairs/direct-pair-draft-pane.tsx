@@ -174,7 +174,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
   const [accessoryHeight, setAccessoryHeight] = useState(0);
   const accessoryRef = useRef<HTMLDivElement>(null);
   const nativeHostRef = useRef<HTMLDivElement>(null);
-  useNativeComposer({
+  const nativeComposerApi = useNativeComposer({
     host: nativeHostRef,
     shown: nativeComposer && counterpart !== null,
     draftKey: `direct-draft:${target.kind}:${target.id}`,
@@ -189,6 +189,8 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     agentAvatarUrls: NO_AVATARS,
     humanAvatarUrls: NO_AVATARS,
     activityAgentIds: null,
+    attachments: files,
+    removeAttachmentsDisabled: sending,
     draft,
     caret: draft.length,
     onChange: (text) => {
@@ -202,6 +204,19 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     onPick: () => {},
     onTrigger: () => {},
     onFiles: (list) => addFiles(list),
+    onRemoveAttachment: (key) => removeFile(key),
+    onPreviewAttachment: (key) => {
+      const item = files.find((candidate) => candidate.key === key);
+      if (item?.previewUrl) {
+        setPreviewing({ url: item.previewUrl, alt: item.filename, file: item.file });
+      }
+    },
+    onInsertAttachmentLabel: (key) => {
+      const item = files.find((candidate) => candidate.key === key);
+      if (item?.label && !sending) {
+        insertLabel(item.label);
+      }
+    },
   });
 
   useEffect(() => {
@@ -239,9 +254,14 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     const pos = el?.selectionStart ?? draft.length;
     const before = draft.slice(0, pos);
     const insertion = `${before.length > 0 && !/\s$/.test(before) ? " " : ""}${label} `;
+    const nextDraft = before + insertion + draft.slice(pos);
     const caret = before.length + insertion.length;
     attemptRef.current = undefined;
-    setDraft(before + insertion + draft.slice(pos));
+    setDraft(nextDraft);
+    if (nativeComposer) {
+      nativeComposerApi.focusText(nextDraft, caret);
+      return;
+    }
     requestAnimationFrame(() => {
       el?.focus();
       el?.setSelectionRange(caret, caret);
@@ -378,12 +398,11 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
       </div>
 
       {nativeComposer ? (
-        // The native composer floats over the page; this holds the controls
-        // that float above it.
+        // The native composer and its attachment tray float over the page; this
+        // holds the pane measurement anchor and any send error banner.
         <div ref={nativeHostRef} data-native-composer>
           <div ref={accessoryRef} data-native-composer-accessory>
             {sendError}
-            {tray}
           </div>
         </div>
       ) : (
