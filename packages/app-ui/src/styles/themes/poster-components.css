@@ -12,16 +12,16 @@
    compact touch layouts paint the frame with the page paper (mobile.css). */
 @media not (pointer: coarse) {
   [data-theme="poster"] .nav-rail {
-    /* The rail sits on the dark frame: idle and hover speak the titlebar's
-       white ink. Selection is the sidebar's white paper sticker. An ink shadow
-       vanishes on the frame and a hue shadow reads as a second identity, so
-       the shadow is the white sinking into the frame. */
-    --text-nav-rail: rgba(255, 255, 255, 0.78);
+    /* The rail sits on the dark frame; selection is a lifted grey, the same
+       material as the sidebar's selected row. */
+    --text-nav-rail: #8f8d88;
     --text-nav-rail-hover: #ffffff;
-    --bg-nav-hover: rgba(255, 255, 255, 0.12);
+    --bg-nav-hover: rgba(255, 255, 255, 0.07);
+    --bg-nav-selected: #2c2b29;
+    --text-nav-selected: #ffffff;
     --border-nav-rail-hover: transparent;
     --border-nav-rail-selected: transparent;
-    --shadow-row-selected: 2.5px 2.5px 0 color-mix(in srgb, #ffffff, var(--bg-app) 55%);
+    --shadow-row-selected: none;
     --nav-rail-indicator-display: none;
   }
   [data-theme="poster"] header[data-titlebar="app"] {
@@ -33,12 +33,14 @@
 }
 @media (pointer: coarse) {
   [data-theme="poster"][data-layout="regular"] .nav-rail {
-    --text-nav-rail: rgba(255, 255, 255, 0.78);
+    --text-nav-rail: #8f8d88;
     --text-nav-rail-hover: #ffffff;
-    --bg-nav-hover: rgba(255, 255, 255, 0.12);
+    --bg-nav-hover: rgba(255, 255, 255, 0.07);
+    --bg-nav-selected: #2c2b29;
+    --text-nav-selected: #ffffff;
     --border-nav-rail-hover: transparent;
     --border-nav-rail-selected: transparent;
-    --shadow-row-selected: 2.5px 2.5px 0 color-mix(in srgb, #ffffff, var(--bg-app) 55%);
+    --shadow-row-selected: none;
     --nav-rail-indicator-display: none;
   }
 }
@@ -666,5 +668,36 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   --bg-elevated: rgba(255, 255, 255, 0.1);
   --bg-nav-hover: rgba(255, 255, 255, 0.07);
   --border-row-hover: transparent;
+  --border-row-selected: transparent;
   --border: rgba(255, 255, 255, 0.14);
+  --bg-nav-selected: #2c2b29;
+  --text-nav-selected: #ffffff;
+}
+html[data-layout="regular"]:not([data-vertical-bar]):not(
+    :has([data-native-nav-rail])
+  )[data-theme="poster"]
+  .sidebar-slot
+  .sidebar-row-border.navigation-row.text-text-nav-selected {
+  --shadow-row-selected: none;
+}
+html[data-layout="regular"]:not([data-vertical-bar]):not(
+    :has([data-native-nav-rail])
+  )[data-theme="poster"]
+  .sidebar-slot
+  aside[data-sidebar]
+  [data-channel-icon] {
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+html[data-layout="regular"]:not([data-vertical-bar]):not(
+    :has([data-native-nav-rail])
+  )[data-theme="poster"]
+  .sidebar-slot
+  aside[data-sidebar]
+  [data-sidebar-group-heading] {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  color: var(--text-muted);
 }

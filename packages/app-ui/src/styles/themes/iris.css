@@ -70,7 +70,7 @@
   --nav-hover-tint: #1f1a12;
   --nav-hover-strength: 6%;
   --bg-nav-hover: rgba(31, 26, 18, 0.06);
-  --bg-nav-selected: var(--bg-selected);
+  --bg-nav-selected: rgba(255, 255, 255, 0.55);
   --bg-row-selected: var(--accent-soft);
   --border-nav-rail-hover: transparent;
   --border-nav-rail-selected: transparent;
@@ -84,7 +84,7 @@
   --sidebar-row-border-width: 1px;
   --text-nav-rail: var(--text-secondary);
   --text-nav-rail-hover: var(--text-primary);
-  --text-nav-selected: var(--text-secondary);
+  --text-nav-selected: var(--text-primary);
 
   /* Controls and actions */
   --border-control: rgba(31, 26, 18, 0.34);

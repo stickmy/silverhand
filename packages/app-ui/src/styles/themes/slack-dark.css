@@ -215,6 +215,11 @@
   color: var(--text-muted);
 }
 
+[data-theme="slack-dark"] .sidebar-slot aside[data-sidebar] {
+  --bg-nav-selected: var(--brand-primary);
+  --text-nav-selected: #ffffff;
+}
+
 [data-theme="slack-dark"] [data-row-selected] [data-channel-icon] {
   color: inherit;
 }

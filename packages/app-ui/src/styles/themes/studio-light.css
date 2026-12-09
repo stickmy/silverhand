@@ -80,7 +80,7 @@
   --nav-rail-indicator-display: none;
   --nav-rail-item-border-width: 1px;
   --row-radius: var(--radius-sm);
-  --nav-row-radius: 1.5rem;
+  --nav-row-radius: 8px;
   --nav-corner-shape: squircle;
   --shadow-row-selected: var(--pane-shadow);
   --sidebar-row-border-width: 1px;
