@@ -115,7 +115,7 @@
   --range-track-height: initial;
 
   /* Floating surfaces and shadows */
-  --bg-floating: #2c2d30;
+  --bg-floating: #202327;
   --bg-message-context: color-mix(in srgb, var(--chip-bg) 50%, transparent);
   --floating-border: 1px solid rgba(255, 255, 255, 0.1);
   --floating-item-radius: var(--radius-sm);
@@ -169,7 +169,7 @@
   --code-block-header-bg: var(--bg-island-deep);
   --inline-code-radius: var(--radius-sm);
   --mermaid-diagram-bg: var(--bg-island);
-  --text-inline-code: var(--text-primary);
+  --text-inline-code: #e6c07b;
   --text-island: #d1d2d3;
 
   /* Syntax highlighting */

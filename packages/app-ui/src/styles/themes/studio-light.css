@@ -13,7 +13,7 @@
   /* Application frame and panes */
   --bg-app: #eef0f3;
   --card-radius: 8px;
-  --pane-radius: 1.5rem;
+  --pane-radius: 14px;
   --pane-corner-shape: squircle;
   --pane-border: 1px solid #e3e6ec;
   --card-shadow: 0 1px 3px rgba(var(--shadow-base), 0.08);

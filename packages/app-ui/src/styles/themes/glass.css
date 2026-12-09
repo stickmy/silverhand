@@ -18,7 +18,7 @@
     linear-gradient(180deg, #eef3f6, #f3f1f4);
   --bg-app: transparent;
   --card-radius: 12px;
-  --pane-radius: 14px;
+  --pane-radius: 16px;
   /* Not squircle: on this theme's borderless, transparent panes Chromium stops
      painting parts of a long message list clipped by a superellipse corner. */
   --pane-corner-shape: normal;
@@ -182,7 +182,7 @@
   --composer-transition: initial;
 
   /* Markdown, code and diagrams */
-  --bg-inline-code: #eef1f5;
+  --bg-inline-code: rgba(22, 25, 29, 0.05);
   --bg-island: #f5f6f8;
   --bg-island-deep: #e7ebf0;
   --border-inline-code: none;
@@ -229,6 +229,17 @@
 
   /* Panel geometry */
   --panel-border-width: 1px;
+}
+
+/* Hooks: Application frame */
+
+/* Content panes are frosted so the window gradient reads through them. */
+[data-theme="glass"][data-layout="regular"] {
+  --pane-bg: rgba(255, 255, 255, 0.8);
+}
+[data-theme="glass"][data-layout="regular"] [data-panel]:not(.sidebar-slot [data-panel]) {
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
 }
 
 /* Hooks: Floating surfaces and actions */
