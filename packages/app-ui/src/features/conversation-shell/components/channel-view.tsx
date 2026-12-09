@@ -2,7 +2,8 @@ import { useCompactLayout } from "@/navigation/layout";
 import { MobileNavigationSlot } from "@/components/layout/mobile-header-slot";
 import { PaneGrip } from "@/components/layout/side-panel-header";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
-import { AttachmentIcon, CloseIcon, SearchIcon, SettingsIcon, ThreadIcon } from "@/icons";
+import { AttachmentIcon, CloseIcon, MoreIcon, SearchIcon, SettingsIcon, ThreadIcon } from "@/icons";
+import { AppDropdownMenu, AppDropdownMenuItem } from "@/components/menus/app-context-menu";
 import { useChannelNativeHeaders } from "./channel-view/use-channel-native-headers";
 import { Composer } from "@/features/messages/components/composer";
 import { SelectionQuoteToolbar } from "@/features/messages/components/selection-quote-toolbar";
@@ -469,6 +470,26 @@ function ActiveChannelView({
   // and a ROSTER surface: a pair's two endpoints are not a roster, so the mode
   // withholds it outright (shiki, #task:2039).
   const compact = useCompactLayout();
+  // Files and settings fold into the header's ⋯ menu; search and threads stay out.
+  const secondaryActions = [
+    onToggleFilesList && gate.allowMemberEffects
+      ? {
+          key: "files",
+          icon: <AttachmentIcon className="size-3.5" />,
+          label: t("conversationShell.attachments"),
+          onSelect: onToggleFilesList,
+        }
+      : null,
+    canOpenSettings && !compact
+      ? {
+          key: "settings",
+          icon: <SettingsIcon className="size-3.5" />,
+          label: t("conversationShell.channelSettings"),
+          onSelect: () =>
+            settingsActive ? nav.closeChannelSettings() : nav.openChannelSettings(conversation.id),
+        }
+      : null,
+  ].filter((action) => action !== null);
   const memberStrip =
     !compact && rosterTarget !== null ? (
       <MemberStrip
@@ -798,49 +819,32 @@ function ActiveChannelView({
                       ) : null}
                     </button>
                   ) : null}
-                  {onToggleFilesList && gate.allowMemberEffects ? (
-                    <button
-                      type="button"
-                      data-sticker
-                      data-sticker-size="md"
-                      data-sticker-tone="neutral"
-                      onClick={onToggleFilesList}
-                      aria-label={t("conversationShell.attachments")}
-                      aria-pressed={filesListActive}
-                      title={t("conversationShell.attachments")}
-                      className={
-                        "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) " +
-                        (filesListActive
-                          ? "bg-bg-hover text-text-primary"
-                          : "text-text-secondary hover:bg-bg-hover hover:text-text-primary")
+                  {secondaryActions.length > 0 ? (
+                    <AppDropdownMenu
+                      trigger={
+                        <button
+                          type="button"
+                          data-sticker
+                          data-sticker-size="md"
+                          data-sticker-tone="neutral"
+                          aria-label={t("conversationShell.moreActions")}
+                          title={t("conversationShell.moreActions")}
+                          className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                        >
+                          <MoreIcon className="size-3.5" />
+                        </button>
                       }
                     >
-                      <AttachmentIcon className="size-3.5" />
-                    </button>
-                  ) : null}
-                  {canOpenSettings && !compact ? (
-                    <button
-                      type="button"
-                      data-sticker
-                      data-sticker-size="md"
-                      data-sticker-tone="neutral"
-                      onClick={() =>
-                        settingsActive
-                          ? nav.closeChannelSettings()
-                          : nav.openChannelSettings(conversation.id)
-                      }
-                      aria-pressed={settingsActive}
-                      aria-label={t("conversationShell.channelSettings")}
-                      title={t("conversationShell.channelSettings")}
-                      className={
-                        "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) " +
-                        (settingsActive
-                          ? "bg-bg-hover text-text-primary"
-                          : "text-text-secondary hover:bg-bg-hover hover:text-text-primary")
-                      }
-                    >
-                      <SettingsIcon className="size-3.5" />
-                    </button>
+                      {secondaryActions.map((action) => (
+                        <AppDropdownMenuItem
+                          key={action.key}
+                          icon={action.icon}
+                          onSelect={action.onSelect}
+                        >
+                          {action.label}
+                        </AppDropdownMenuItem>
+                      ))}
+                    </AppDropdownMenu>
                   ) : null}
                   {onCloseChild ? (
                     <button

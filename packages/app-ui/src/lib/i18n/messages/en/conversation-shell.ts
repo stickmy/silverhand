@@ -80,6 +80,7 @@ export const conversationShell = {
   offline: "Offline",
   chat: "Chat",
   tasks: "Tasks",
+  moreActions: "More",
   addAView: "Add a view",
   movePaneLeft: "Move left",
   movePaneRight: "Move right",
@@ -136,6 +137,7 @@ export const conversationShell = {
   openActivity: "Open {name} activity",
   openProfile: "Open {name} profile",
   closeTab: "Close {name}",
+  moreTabs: "{count} more files",
   removeMemberDetail: "@{name} loses access to this channel and can be added again later.",
   removeMember: "Remove @{name} from this channel",
   moreMembers: {

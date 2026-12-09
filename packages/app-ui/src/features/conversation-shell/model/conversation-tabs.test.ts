@@ -9,6 +9,7 @@ import {
   normalizeTabs,
   parseTab,
   parseTabs,
+  partitionTabs,
   removeTab,
   reorderTabs,
   resolveActiveTabKey,
@@ -247,5 +248,28 @@ describe("adjacentTabKey", () => {
 
   it("starts from the first tab when the active key is gone", () => {
     expect(adjacentTabKey(tabs, "missing", 1)).toBe("tasks");
+  });
+});
+
+describe("partitionTabs", () => {
+  const files = ["a", "b", "c", "d", "e"].map((id) => att(id));
+  const tabs = [...DEFAULT_TABS, ...files];
+  const keys = (list: readonly Tab[]) => list.map(tabKey);
+
+  it("keeps views inline and folds the earliest files", () => {
+    const parts = partitionTabs(tabs, tabKey(DEFAULT_TABS[0]!));
+    expect(parts.views).toEqual([...DEFAULT_TABS]);
+    expect(keys(parts.files)).toEqual(keys(files.slice(2)));
+    expect(keys(parts.overflow)).toEqual(keys(files.slice(0, 2)));
+  });
+
+  it("keeps the active file inline even when it is among the earliest", () => {
+    const parts = partitionTabs(tabs, tabKey(files[0]!));
+    expect(keys(parts.files)).toEqual(keys([files[0]!, files[3]!, files[4]!]));
+    expect(keys(parts.overflow)).toEqual(keys([files[1]!, files[2]!]));
+  });
+
+  it("has no overflow within the limit", () => {
+    expect(partitionTabs([...DEFAULT_TABS, files[0]!], "chat").overflow).toEqual([]);
   });
 });

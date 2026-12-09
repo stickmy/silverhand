@@ -258,3 +258,32 @@ export function isDefaultTabs(tabs: readonly Tab[]): boolean {
 }
 
 export type { BuiltinKind };
+
+/** Open file previews shown inline before the rest fold into `+N`. */
+export const VISIBLE_FILE_TABS = 3;
+
+/**
+ * Split the strip into fixed views and file previews. Views never fold; of the
+ * files, the most recently opened stay inline and the earliest fold into the
+ * overflow menu, except the active one, which always stays inline.
+ */
+export function partitionTabs(
+  tabs: readonly Tab[],
+  activeKey: string,
+  visibleFiles: number = VISIBLE_FILE_TABS,
+): { views: Tab[]; files: Tab[]; overflow: Tab[] } {
+  const views = tabs.filter((tab) => tab.kind !== "attachment");
+  const all = tabs.filter((tab) => tab.kind === "attachment");
+  if (all.length <= visibleFiles) return { views, files: all, overflow: [] };
+  const inline = new Set(all.slice(-visibleFiles));
+  const active = all.find((tab) => tabKey(tab) === activeKey);
+  if (active && !inline.has(active)) {
+    inline.delete(all[all.length - visibleFiles]!);
+    inline.add(active);
+  }
+  return {
+    views,
+    files: all.filter((tab) => inline.has(tab)),
+    overflow: all.filter((tab) => !inline.has(tab)),
+  };
+}

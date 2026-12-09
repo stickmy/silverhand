@@ -3,6 +3,7 @@ import {
   ChatsIcon,
   CloseIcon,
   DocumentIcon,
+  ChevronDownIcon,
   PlusIcon,
   TaskIcon,
   ThreadIcon,
@@ -33,6 +34,7 @@ import {
 } from "@/components/menus/app-context-menu";
 import {
   isRemovable,
+  partitionTabs,
   tabKey,
   type PanelTabKind,
   type Tab,
@@ -132,6 +134,25 @@ export function ConversationTabBar({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const producers = onAddPanel ? (addablePanels ?? []) : [];
+  const { views, files, overflow } = partitionTabs(tabs, activeKey);
+  const renderTab = (tab: Tab): JSX.Element => {
+    const key = tabKey(tab);
+    return (
+      <SortableTab
+        key={key}
+        id={key}
+        presentation={tabPresentation(tab)}
+        fileType={tab.kind === "attachment" ? fileTypeBadge(tab.filename) : undefined}
+        active={key === activeKey}
+        onActivate={() => onActivate(key)}
+        // Builtins pass no remover, so neither the close icon nor the
+        // right-click menu mounts for them.
+        onClose={isRemovable(tab) ? () => onClose(key) : undefined}
+        closable={tab.kind === "attachment"}
+        unread={tab.kind === "panel" && tab.panel === "threads" && !!threadsUnread}
+      />
+    );
+  };
 
   return (
     <div
@@ -146,34 +167,55 @@ export function ConversationTabBar({
           if (!over || active.id === over.id) return;
           const from = ids.indexOf(String(active.id));
           const to = ids.indexOf(String(over.id));
+          // Views and files reorder only within their own segment.
           if (from < 0 || to < 0) return;
+          if ((tabs[from]!.kind === "attachment") !== (tabs[to]!.kind === "attachment")) return;
           onReorder(from, to);
         }}
       >
-        <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
-          {tabs.map((tab) => {
-            const key = tabKey(tab);
-            return (
-              <SortableTab
-                key={key}
-                id={key}
-                presentation={tabPresentation(tab)}
-                active={key === activeKey}
-                onActivate={() => onActivate(key)}
-                // Builtins pass no remover, so neither the close icon nor the
-                // right-click menu mounts for them — the non-removable invariant
-                // is enforced by absence, not a disabled item.
-                onClose={isRemovable(tab) ? () => onClose(key) : undefined}
-                // Only attachment previews carry the inline close; panel tabs
-                // stay right-click-only.
-                closable={tab.kind === "attachment"}
-                // Same followed-thread unread dot the header Threads entry wears.
-                unread={tab.kind === "panel" && tab.panel === "threads" && !!threadsUnread}
-              />
-            );
-          })}
+        <SortableContext
+          items={[...views, ...files].map(tabKey)}
+          strategy={horizontalListSortingStrategy}
+        >
+          {views.map(renderTab)}
+          {files.length > 0 ? (
+            <span aria-hidden className="mx-1.5 h-4 w-px shrink-0 self-center bg-border-subtle" />
+          ) : null}
+          {files.map(renderTab)}
         </SortableContext>
       </DndContext>
+
+      {overflow.length > 0 ? (
+        <AppDropdownMenu
+          align="start"
+          trigger={
+            <button
+              type="button"
+              data-conversation-tab-overflow
+              aria-label={t("conversationShell.moreTabs", { count: overflow.length })}
+              className="flex shrink-0 cursor-pointer items-center gap-1 px-2 text-xs text-text-muted tabular-nums transition-colors hover:text-text-primary"
+            >
+              +{overflow.length}
+              <ChevronDownIcon className="size-3" aria-hidden />
+            </button>
+          }
+        >
+          {overflow.map((tab) => {
+            const key = tabKey(tab);
+            const { label } = tabPresentation(tab);
+            const badge = tab.kind === "attachment" ? fileTypeBadge(tab.filename) : null;
+            return (
+              <AppDropdownMenuItem
+                key={key}
+                icon={badge ? <FileTypeBadge badge={badge} /> : null}
+                onSelect={() => onActivate(key)}
+              >
+                <span className="block max-w-[240px] truncate">{label}</span>
+              </AppDropdownMenuItem>
+            );
+          })}
+        </AppDropdownMenu>
+      ) : null}
 
       {producers.length > 0 && onAddPanel ? (
         <AppDropdownMenu
@@ -216,9 +258,12 @@ function SortableTab({
   onClose,
   closable,
   unread,
+  fileType,
 }: {
   id: string;
   presentation: TabPresentation;
+  /** File previews show a type badge instead of the icon. */
+  fileType?: FileBadge;
   active: boolean;
   onActivate: () => void;
   /** Present for every removable (custom) tab — its presence is what mounts the
@@ -258,6 +303,7 @@ function SortableTab({
       data-active={active || undefined}
       className={cn(
         "flex shrink-0 items-center border-b-2 transition-colors",
+        fileType && "max-w-[150px]",
         active ? "border-text-primary" : "border-transparent",
       )}
     >
@@ -273,13 +319,17 @@ function SortableTab({
         // entry: "Threads (unread)"); the dot itself stays decorative.
         aria-label={unread ? `${label} (unread)` : undefined}
         className={cn(
-          "flex shrink-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap pl-2.5 text-xs font-semibold transition-colors",
+          "flex min-w-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap pl-2.5 text-xs font-semibold transition-colors",
           showInlineClose ? "pr-1" : "pr-2.5",
           active ? "text-text-primary" : "text-text-muted hover:text-text-primary",
         )}
       >
-        <Icon className="size-3.5 shrink-0" aria-hidden />
-        {label}
+        {fileType ? (
+          <FileTypeBadge badge={fileType} />
+        ) : (
+          <Icon className="size-3.5 shrink-0" aria-hidden />
+        )}
+        <span className="min-w-0 truncate">{label}</span>
         {unread ? (
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-(--unread)" />
         ) : null}
@@ -311,5 +361,43 @@ function SortableTab({
         {t("conversationShell.remove")}
       </AppContextMenuItem>
     </AppContextMenu>
+  );
+}
+
+interface FileBadge {
+  label: string;
+  color: string;
+}
+
+const FILE_TYPE_COLORS: Record<string, string> = {
+  pdf: "#c0392b",
+  csv: "#2f7d4f",
+  xls: "#2f7d4f",
+  xlsx: "#2f7d4f",
+  md: "#3b5bdb",
+  html: "#c2410c",
+  json: "#7c3aed",
+  png: "#0e7490",
+  jpg: "#0e7490",
+  jpeg: "#0e7490",
+};
+
+/** Extension chip for a file tab; files without one get a neutral `FILE`. */
+export function fileTypeBadge(filename: string): FileBadge {
+  const dot = filename.lastIndexOf(".");
+  const ext = dot > 0 ? filename.slice(dot + 1).toLowerCase() : "";
+  if (!ext || ext.length > 4) return { label: "FILE", color: "#6b6f78" };
+  return { label: ext.toUpperCase(), color: FILE_TYPE_COLORS[ext] ?? "#6b6f78" };
+}
+
+function FileTypeBadge({ badge }: { badge: FileBadge }): JSX.Element {
+  return (
+    <span
+      aria-hidden
+      className="shrink-0 rounded-[3px] px-[3px] py-[2px] text-[8.5px] leading-none font-bold tracking-[0.02em] text-white"
+      style={{ background: badge.color }}
+    >
+      {badge.label}
+    </span>
   );
 }

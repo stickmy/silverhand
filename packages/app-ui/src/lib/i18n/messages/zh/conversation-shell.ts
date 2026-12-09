@@ -83,6 +83,7 @@ export const conversationShell: Translation<typeof en> = {
   offline: "离线",
   chat: "聊天",
   tasks: "任务",
+  moreActions: "更多",
   addAView: "添加视图",
   movePaneLeft: "向左移动",
   movePaneRight: "向右移动",
@@ -138,6 +139,7 @@ export const conversationShell: Translation<typeof en> = {
   openActivity: "打开 {name} 的动态",
   openProfile: "打开 {name} 的资料",
   closeTab: "关闭 {name}",
+  moreTabs: "另外 {count} 个文件",
   removeMemberDetail: "@{name} 将失去频道访问权限，之后可重新添加。",
   removeMember: "将 @{name} 移出频道",
   moreMembers: {

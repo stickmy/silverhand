@@ -90,10 +90,11 @@ body,
   --text-muted: color-mix(in srgb, var(--text-on-selected) 80%, transparent);
 }
 
-/* Header trailing controls read as a button group, not loose glyphs. poster
-   frames them through its own sticker recipe. */
-:root:not([data-theme="poster"]) [data-channel-actions] > button {
-  border: 1px solid var(--border);
+/* Header trailing controls are borderless ghosts on the desktop, poster too. */
+:root[data-layout="regular"] [data-channel-actions] > button[data-sticker] {
+  border: 0;
+  box-shadow: none;
+  transform: none;
 }
 
 .sidebar-row-gutter {
