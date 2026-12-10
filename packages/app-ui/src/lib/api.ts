@@ -1,4 +1,5 @@
 import { getPlatform } from "@/platform";
+import { displayableObjectUrl } from "./tiff";
 import type {
   ConnectionInfo,
   BackendProxyResponse,
@@ -209,7 +210,7 @@ export async function fetchBackendBlob(path: string): Promise<{
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const blob = new Blob([copy.buffer as ArrayBuffer], { type: contentType });
-  return { url: URL.createObjectURL(blob), contentType, filename };
+  return { url: await displayableObjectUrl(blob), contentType, filename };
 }
 
 export async function fetchAttachmentBlob(attachmentId: string): Promise<{

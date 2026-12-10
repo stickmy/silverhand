@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { displayableObjectUrl, isTiff } from "@/lib/tiff";
 import {
   rewriteShorthandReferences,
   type ShorthandResolver,
@@ -412,17 +413,23 @@ export function useComposerDraft({
     if (!item) {
       return;
     }
-    const previewUrl = effectiveContentType(file).startsWith("image/")
-      ? URL.createObjectURL(file)
-      : undefined;
-    void startComposerDraftAttachmentUpload({
-      conversationId: draftKey,
-      uploadChannelId: conversationId,
-      attachmentKey: key,
-      file,
-      previewUrl,
-      label: item.label,
-    });
+    const contentType = effectiveContentType(file);
+    const start = (previewUrl: string | undefined) =>
+      void startComposerDraftAttachmentUpload({
+        conversationId: draftKey,
+        uploadChannelId: conversationId,
+        attachmentKey: key,
+        file,
+        previewUrl,
+        label: item.label,
+      });
+    if (!contentType.startsWith("image/")) {
+      start(undefined);
+    } else if (isTiff(contentType)) {
+      void displayableObjectUrl(new Blob([file], { type: contentType })).then(start);
+    } else {
+      start(URL.createObjectURL(file));
+    }
   }
 
   function failPending(key: string): void {
