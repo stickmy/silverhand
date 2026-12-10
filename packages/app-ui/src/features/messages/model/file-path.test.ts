@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { looksLikeFilePath } from "./file-path";
+import { filePathLabel, looksLikeFilePath } from "./file-path";
 
 describe("looksLikeFilePath", () => {
   it("accepts relative, absolute and home paths", () => {
@@ -27,5 +27,17 @@ describe("looksLikeFilePath", () => {
     ]) {
       expect(looksLikeFilePath(text), text).toBe(false);
     }
+  });
+});
+
+describe("filePathLabel", () => {
+  it("keeps short paths whole and folds long ones to their last segment", () => {
+    expect(filePathLabel("runtime/codex-provisioner.ts:41")).toEqual({
+      shown: "runtime/codex-provisioner.ts",
+      line: ":41",
+    });
+    expect(
+      filePathLabel("/Users/shiki/workspace/silverhand/apps/desktop/release/app-0.5.5-arm64.dmg"),
+    ).toEqual({ shown: "…/app-0.5.5-arm64.dmg", line: "" });
   });
 });

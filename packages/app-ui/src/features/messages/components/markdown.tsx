@@ -42,7 +42,7 @@ import {
 import { CodeBlock, extractLang, extractText, OversizedContent } from "./markdown-blocks";
 import { t, useLocale } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
-import { looksLikeFilePath } from "../model/file-path";
+import { filePathLabel, looksLikeFilePath } from "../model/file-path";
 
 interface MarkdownProps {
   content: string;
@@ -553,7 +553,7 @@ function MarkdownCode({
 }: ComponentProps<"code"> & { node?: unknown }): JSX.Element {
   const text = typeof children === "string" ? children : null;
   if (!className && text && looksLikeFilePath(text)) {
-    const line = /:\d+(?::\d+)?$/.exec(text)?.[0] ?? "";
+    const { shown, line } = filePathLabel(text);
     const copy = (): void => {
       void navigator.clipboard.writeText(text).then(() => toast.success(t("messages.copied")));
     };
@@ -569,7 +569,7 @@ function MarkdownCode({
           if (event.key === "Enter") copy();
         }}
       >
-        {line ? text.slice(0, -line.length) : text}
+        {shown}
         {line && <span data-file-path-line>{line}</span>}
       </code>
     );

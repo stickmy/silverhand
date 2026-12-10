@@ -128,19 +128,22 @@
   overflow-wrap: anywhere;
 }
 
-/* A file path reads as a path, not a link or a chip: body ink, a file glyph,
-   a dotted rule and a muted line suffix; copies on click. */
+/* A file path reads as a path, not a link or a chip: body ink behind a file
+   glyph, one unbroken run, a muted line suffix; underlined on hover, copies on
+   click. */
 .markdown-body code[data-file-path] {
+  white-space: nowrap;
   padding: 0;
-  margin-inline: 0;
+  margin-inline: 0.1em;
   color: var(--text-primary);
   font-weight: 500;
   background: none;
   border: 0;
   cursor: pointer;
-  text-decoration: underline dotted;
-  text-decoration-color: var(--text-faint);
+  text-decoration: underline;
+  text-decoration-color: transparent;
   text-underline-offset: 0.25em;
+  transition: text-decoration-color 0.12s;
 }
 .markdown-body code[data-file-path]::before {
   content: "";
