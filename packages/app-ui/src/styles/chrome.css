@@ -688,7 +688,9 @@ html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
   }
 }
 
-/* The open thread's summary is outlined, so the panel and its root pair up. */
+/* The open thread's summary holds its hover wash, so the panel and its root
+   pair up the way a selected row does. */
 [data-thread-reply-group][data-thread-open] {
-  box-shadow: inset 0 0 0 2px var(--text-primary);
+  background-color: var(--thread-preview-bg-hover, var(--chip-bg-hover));
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
 }
