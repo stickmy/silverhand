@@ -17,7 +17,7 @@
     /* The rail sits on the dark frame: light ink, so selection is a lifted
        grey, the same material as the sidebar's selected row. */
     --text-primary: #ffffff;
-    --text-nav-rail: #8f8d88;
+    --text-nav-rail: #a8a49c;
   }
   [data-theme="poster"] [data-window-bar] {
     --text-muted: rgba(255, 255, 255, 0.78);
@@ -28,7 +28,7 @@
 @media (pointer: coarse) {
   [data-theme="poster"][data-layout="regular"] .nav-rail {
     --text-primary: #ffffff;
-    --text-nav-rail: #8f8d88;
+    --text-nav-rail: #a8a49c;
   }
 }
 [data-theme="poster"] [data-section-sheet] {
@@ -165,15 +165,26 @@
 
 /* Hooks: Identity */
 
-[data-theme="poster"] [data-member-chip="add"],
+[data-theme="poster"] [data-member-chip="add"] {
+  background-color: var(--bg-floating);
+  border: 1.5px solid var(--poster-ink);
+  color: var(--poster-ink);
+  box-shadow: var(--poster-shadow-sm);
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease,
+    background-color 120ms ease;
+}
 [data-theme="poster"] [data-member-chip="add"]:hover:not(:disabled) {
-  background-color: var(--bg-avatar-ground);
+  background-color: var(--poster-yellow);
+  color: var(--poster-ink);
+  transform: translateY(-1px);
+  box-shadow: var(--poster-shadow);
 }
 
 [data-theme="poster"] [data-conversation-title] {
   font-family: var(--font-display);
-  font-style: italic;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -650,7 +661,17 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   --text-secondary: #d8d3c7;
   --text-muted: #9c968a;
   --bg-elevated: rgba(255, 255, 255, 0.1);
+  --border-avatar: rgba(245, 242, 234, 0.22);
   --border-row-hover: transparent;
+}
+html[data-layout="regular"]:not([data-vertical-bar]):not(
+    :has([data-native-nav-rail])
+  )[data-theme="poster"]
+  .sidebar-slot
+  aside[data-sidebar]
+  [data-avatar-ground] {
+  outline: 1px solid rgba(245, 242, 234, 0.22);
+  outline-offset: -1px;
 }
 html[data-layout="regular"]:not([data-vertical-bar]):not(
     :has([data-native-nav-rail])
@@ -692,12 +713,8 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
     2px 2px 0 2px var(--poster-ink);
 }
 
-html[data-layout="regular"][data-theme="poster"] [data-composer-shell] {
-  border-radius: 0;
-  box-shadow: 3px 3px 0 var(--poster-ink);
-}
-
-/* Fields and the composer frame in ink, lifted by the hard shadow. */
+/* Fields carry a subtle resting shadow; the composer stays calm at rest (2px
+   ink frame only) and lifts into the 3px hard shadow when focused. */
 [data-theme="poster"] :is([data-input], button[role="combobox"]) {
   --field-border-color: var(--poster-ink);
   --field-shadow: var(--poster-shadow);
@@ -708,8 +725,8 @@ html[data-layout="regular"][data-theme="poster"] [data-composer-shell] {
 }
 [data-theme="poster"] [data-composer-shell] {
   --composer-border-color: var(--poster-ink);
-  --composer-shadow: var(--poster-shadow);
-  --composer-shadow-focus: var(--poster-shadow-xl);
+  --composer-shadow: none;
+  --composer-shadow-focus: 3px 3px 0 var(--poster-ink);
   --composer-transition: box-shadow 150ms ease, border-color 150ms ease;
 }
 

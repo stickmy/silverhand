@@ -36,11 +36,11 @@
   /* Paper */
   --bg-app: var(--poster-wall);
   --app-paper: none;
-  --bg-base: #ffffff;
-  --bg-elevated: #f1f1f0;
-  --bg-floating: #ffffff;
+  --bg-base: #fcfbf8;
+  --bg-elevated: #f1f0ec;
+  --bg-floating: #fffefa;
   --pane-bg: var(--bg-base);
-  --bg-primary: #ebebea;
+  --bg-primary: #ecebe6;
 
   /* Hues */
   --accent: var(--poster-blue);
