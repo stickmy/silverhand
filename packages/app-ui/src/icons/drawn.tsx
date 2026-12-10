@@ -133,19 +133,24 @@ export const ComputerIcon = createDrawnIcon("computer", () => (
 ));
 
 export const SidebarCloseIcon = createDrawnIcon("sidebar-close", () => (
-  <>
-    <rect x="3" y="3" width="18" height="18" rx="4" />
-    <path d="M9 3v18" />
-    <path d="m16 15-3-3 3-3" />
-  </>
+  <g transform="scale(1.5)" fill="currentColor" stroke="none">
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M11.5 2.3125c1.675 0 3.025 1.35 3.025 3.025v5.325c0 1.675-1.35 3.025-3.025 3.025h-7c-1.675 0-3.025-1.35-3.025-3.025v-5.325c0-1.675 1.35-3.025 3.025-3.025h7zM6.525 12.6375h4.975c1.0875 0 1.975-0.875 1.975-1.975v-5.325c0-1.1-0.8875-1.975-1.975-1.975h-4.975v9.275zM4.5 3.3625c-1.0875 0-1.975 0.875-1.975 1.975v5.325c0 1.1 0.8875 1.975 1.975 1.975h0.975v-9.275h-0.975z"
+    />
+  </g>
 ));
 
 export const SidebarOpenIcon = createDrawnIcon("sidebar-open", () => (
-  <>
-    <rect x="3" y="3" width="18" height="18" rx="4" />
-    <path d="M9 3v18" />
-    <path d="m14 9 3 3-3 3" />
-  </>
+  <g transform="scale(1.5)" fill="currentColor" stroke="none">
+    <path d="M4.6625 4.8125c0.3 0 0.525 0.2375 0.525 0.525v5.325c0 0.3-0.225 0.525-0.525 0.525-0.2875 0-0.525-0.225-0.525-0.525v-5.325c0-0.2875 0.2375-0.525 0.525-0.525z" />
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M11.5 2.3125c1.675 0 3.025 1.35 3.025 3.025v5.325c0 1.675-1.35 3.025-3.025 3.025h-7c-1.675 0-3.025-1.35-3.025-3.025v-5.325c0-1.675 1.35-3.025 3.025-3.025h7zM4.5 3.3625c-1.0875 0-1.975 0.875-1.975 1.975v5.325c0 1.1 0.8875 1.975 1.975 1.975h7c1.0875 0 1.975-0.875 1.975-1.975v-5.325c0-1.1-0.8875-1.975-1.975-1.975h-7z"
+    />
+  </g>
 ));
 
 export const LeaveIcon = createDrawnIcon("leave", ({ id }) => (

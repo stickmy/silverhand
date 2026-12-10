@@ -39,9 +39,9 @@ export function WindowStrip({
           className="flex size-6 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
         >
           {sidebarVisible ? (
-            <SidebarCloseIcon className="size-3.5" />
+            <SidebarCloseIcon className="size-4" />
           ) : (
-            <SidebarOpenIcon className="size-3.5" />
+            <SidebarOpenIcon className="size-4" />
           )}
         </button>
       ) : null}
