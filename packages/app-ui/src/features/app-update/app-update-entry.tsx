@@ -2,9 +2,14 @@ import { ArrowDownToLineIcon } from "@/icons";
 import { t } from "@/lib/i18n";
 import { appUpdateEntry, openAppUpdateDialog, useAppUpdateState } from "./app-update-store";
 
-/** The titlebar update entry: a muted icon while downloading, an "Update" button once ready. */
+/** The titlebar update entry: a muted icon with the download percent, an "Update" button once ready. */
 export function AppUpdateEntry(): JSX.Element | null {
-  const entry = appUpdateEntry(useAppUpdateState());
+  const state = useAppUpdateState();
+  const entry = appUpdateEntry(state);
+  const percent =
+    state?.status === "downloading" && state.total
+      ? Math.min(99, Math.floor((state.transferred / state.total) * 100))
+      : null;
   if (entry === null) return null;
   if (entry === "ready") {
     return (
@@ -26,9 +31,10 @@ export function AppUpdateEntry(): JSX.Element | null {
       onClick={openAppUpdateDialog}
       title={t("ui.updateSilverhand")}
       aria-label={t("ui.updateSilverhand")}
-      className="no-drag flex size-6 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+      className="no-drag flex h-6 min-w-6 items-center justify-center gap-1 rounded-(--control-radius) px-1 text-xs text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
     >
-      <ArrowDownToLineIcon className="size-3.5" />
+      <ArrowDownToLineIcon className="size-3.5 shrink-0" />
+      {percent !== null ? <span className="tabular-nums">{percent}%</span> : null}
     </button>
   );
 }
