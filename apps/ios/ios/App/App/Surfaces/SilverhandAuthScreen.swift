@@ -383,13 +383,13 @@ struct WelcomeView: View {
   @State private var technical = false
   @Environment(\.horizontalSizeClass) private var sizeClass
 
-  // Matches `--bg-message-bubble`: near-black on light surfaces (`#09090b`) and
+  // Matches `--bg-message-bubble`: graphite on light surfaces (`#272b35`) and
   // an elevated neutral gray on dark (`#55575c`).
   private static let ownBubbleFill = UIColor { traits in
     if traits.userInterfaceStyle == .dark {
       return UIColor(red: 0x55 / 255, green: 0x57 / 255, blue: 0x5c / 255, alpha: 1)
     }
-    return UIColor(red: 0x09 / 255, green: 0x09 / 255, blue: 0x0b / 255, alpha: 1)
+    return UIColor(red: 0x27 / 255, green: 0x2b / 255, blue: 0x35 / 255, alpha: 1)
   }
 
   var body: some View {

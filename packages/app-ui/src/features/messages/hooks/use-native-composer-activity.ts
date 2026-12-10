@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { ComposerActivity } from "@silverhand/client";
+import type { ComposerActivity, ComposerPickerIcon } from "@silverhand/client";
 import { BotIcon } from "@/icons";
 import { agentAvatarImage } from "@/components/agent-avatar";
 import { iconMarkup } from "@/components/layout/native-page-bar";
@@ -28,9 +28,7 @@ export function useNativeComposerActivity(
   );
   const shown = useMemo(
     () =>
-      active
-        .slice(0, FACES)
-        .flatMap((state) => directoryAgents.find((agent) => agent.id === state.agentId) ?? []),
+      active.flatMap((state) => directoryAgents.find((agent) => agent.id === state.agentId) ?? []),
     [directoryAgents, active],
   );
   const avatarUrls = useAgentAvatarObjectUrls(shown);
@@ -42,18 +40,33 @@ export function useNativeComposerActivity(
 
   const title = line.others > 0 ? `${line.name} +${line.others}` : line.name;
   const detail = line.badge ?? line.status;
-  const faces = active.slice(0, FACES).map((state) => {
-    const agent = shown.find((candidate) => candidate.id === state.agentId);
+  const faceOf = (agentId: string): ComposerPickerIcon => {
+    const agent = shown.find((candidate) => candidate.id === agentId);
     const image = agent ? agentAvatarImage(agent.runtime, avatarUrls.get(agent.id) ?? null) : null;
     return image ? { image } : { glyph: iconMarkup(BotIcon), ground: true };
+  };
+  const agents = active.flatMap((state) => {
+    const row = activityLineOf([state], (id) => shown.find((a) => a.id === id));
+    return row
+      ? [
+          {
+            id: state.agentId,
+            face: faceOf(state.agentId),
+            title: row.name,
+            detail: row.badge ?? row.status,
+            since: state.startedAt,
+          },
+        ]
+      : [];
   });
 
   return {
     id: line.subject.agentId,
-    faces,
+    faces: agents.slice(0, FACES).map((agent) => agent.face),
     title,
     detail,
     since: line.subject.startedAt,
     label: `${title}, ${detail}`,
+    agents,
   };
 }

@@ -424,7 +424,18 @@ extension SilverhandClientPlugin {
               ?? .glyph(icon["glyph"] as? String ?? "", ground: icon["ground"] as? Bool ?? false)
           },
           title: activity["title"] as? String ?? "", detail: activity["detail"] as? String ?? "",
-          label: activity["label"] as? String ?? "", since: activity["since"] as? Double ?? 0)
+          label: activity["label"] as? String ?? "", since: activity["since"] as? Double ?? 0,
+          agents: (activity["agents"] as? JSArray ?? []).compactMap { value in
+            guard let agent = value as? JSObject, let id = agent["id"] as? String,
+              let icon = agent["face"] as? JSObject
+            else { return nil }
+            return ComposerActivity.Agent(
+              id: id,
+              face: (icon["image"] as? String).map { .image($0) }
+                ?? .glyph(icon["glyph"] as? String ?? "", ground: icon["ground"] as? Bool ?? false),
+              title: agent["title"] as? String ?? "", detail: agent["detail"] as? String ?? "",
+              since: agent["since"] as? Double ?? 0)
+          })
       },
       attachments: (state["attachments"] as? JSArray ?? []).compactMap { value in
         guard let item = value as? JSObject, let id = item["id"] as? String else { return nil }

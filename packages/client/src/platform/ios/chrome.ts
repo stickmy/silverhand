@@ -58,6 +58,15 @@ export interface ComposerActivity {
   detail: string;
   since: number;
   label: string;
+  /** Every agent running; with more than one a tap offers them to choose. */
+  agents: ComposerActivityAgent[];
+}
+export interface ComposerActivityAgent {
+  id: string;
+  face: ComposerPickerIcon;
+  title: string;
+  detail: string;
+  since: number;
 }
 /** One draft attachment chip rendered above the native composer. */
 export interface ComposerAttachment {

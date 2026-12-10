@@ -6,6 +6,14 @@ struct ComposerActivity: Equatable {
   let title, detail, label: String
   /// When the first agent started, in epoch milliseconds.
   let since: Double
+  let agents: [Agent]
+
+  struct Agent: Equatable {
+    let id: String
+    let face: ComposerPickerRow.Icon
+    let title, detail: String
+    let since: Double
+  }
 }
 
 /// The agents at work, on one glass line above the composer: their faces, the
@@ -26,6 +34,8 @@ final class ComposerActivityView: UIControl {
   private let highlight = UIView()
   private var clock: Timer?
   private(set) var activity: ComposerActivity?
+  /// With several agents a tap opens a menu of them; this reports the choice.
+  var onPick: ((String) -> Void)?
 
   override init(frame: CGRect) {
     if #available(iOS 26.0, *) {
@@ -87,6 +97,9 @@ final class ComposerActivityView: UIControl {
     activity = next
     clock?.invalidate()
     clock = nil
+    let several = (next?.agents.count ?? 0) > 1
+    isContextMenuInteractionEnabled = several
+    showsMenuAsPrimaryAction = several
     guard let next else { return }
     if refaced { drawFaces(next.faces) }
     titleLabel.text = next.title
@@ -147,6 +160,22 @@ final class ComposerActivityView: UIControl {
       }
     case .glyph(let png, let ground):
       return BarGlyphs.image(png, size: ground ? 14 : 16)
+    }
+  }
+
+  override func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint
+  ) -> UIContextMenuConfiguration? {
+    guard let agents = activity?.agents, agents.count > 1 else { return nil }
+    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+      UIMenu(
+        children: agents.map { agent in
+          let action = UIAction(title: agent.title, image: Self.faceImage(agent.face)) {
+            [weak self] _ in self?.onPick?(agent.id)
+          }
+          if #available(iOS 16.0, *) { action.subtitle = agent.detail }
+          return action
+        })
     }
   }
 

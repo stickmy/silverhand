@@ -1,5 +1,6 @@
 import type {
   ClientPlatform,
+  ComposerActivity,
   ComposerAttachment,
   ComposerPicker,
   ComposerPickerIcon,
@@ -19,6 +20,20 @@ function resolveIconSync(icon: ComposerPickerIcon, missingUrls: Set<string>): Co
   }
   missingUrls.add(icon.image);
   return { glyph: "user", ground: true };
+}
+
+function resolveActivitySync(
+  activity: ComposerActivity,
+  missingUrls: Set<string>,
+): ComposerActivity {
+  return {
+    ...activity,
+    faces: activity.faces.map((face) => resolveIconSync(face, missingUrls)),
+    agents: activity.agents.map((agent) => ({
+      ...agent,
+      face: resolveIconSync(agent.face, missingUrls),
+    })),
+  };
 }
 
 function resolvePickerSync(picker: ComposerPicker, missingUrls: Set<string>): ComposerPicker {
@@ -63,11 +78,9 @@ export function createIOSComposer(bridge: NativeBridge): NonNullable<ClientPlatf
       const immediatePicker = state.picker
         ? resolvePickerSync(state.picker, missingUrls)
         : undefined;
-      const immediateFaces = state.activity
-        ? state.activity.faces.map((face) => resolveIconSync(face, missingUrls))
+      const immediateActivity = state.activity
+        ? resolveActivitySync(state.activity, missingUrls)
         : undefined;
-      const immediateActivity =
-        state.activity && immediateFaces ? { ...state.activity, faces: immediateFaces } : undefined;
       const immediateAttachments = state.attachments
         ? resolveAttachmentsSync(state.attachments, missingAttachmentUrls)
         : undefined;
@@ -103,11 +116,9 @@ export function createIOSComposer(bridge: NativeBridge): NonNullable<ClientPlatf
       const settledPicker = state.picker
         ? resolvePickerSync(state.picker, settledMissing)
         : undefined;
-      const settledFaces = state.activity
-        ? state.activity.faces.map((face) => resolveIconSync(face, settledMissing))
+      const settledActivity = state.activity
+        ? resolveActivitySync(state.activity, settledMissing)
         : undefined;
-      const settledActivity =
-        state.activity && settledFaces ? { ...state.activity, faces: settledFaces } : undefined;
       const settledAttachments = state.attachments
         ? resolveAttachmentsSync(state.attachments, settledMissingAttachments)
         : undefined;

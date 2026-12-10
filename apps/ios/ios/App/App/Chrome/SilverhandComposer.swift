@@ -219,9 +219,16 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     activity.alpha = 0
     activity.addAction(
       UIAction { [weak self] _ in
-        guard let key = self?.state?.key, let id = self?.activity.activity?.id else { return }
+        guard let key = self?.state?.key, let current = self?.activity.activity,
+          current.agents.count <= 1
+        else { return }
+        let id = current.id
         self?.onEvent?(["kind": "activity", "key": key, "id": id])
       }, for: .touchUpInside)
+    activity.onPick = { [weak self] id in
+      guard let key = self?.state?.key else { return }
+      self?.onEvent?(["kind": "activity", "key": key, "id": id])
+    }
     picker.alpha = 0
     picker.onPick = { [weak self] id in
       guard let key = self?.state?.key else { return }
