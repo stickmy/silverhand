@@ -28,6 +28,7 @@ import { SettingsPeekSidebar } from "@/pages/settings/settings-shell";
 import { useResizableWidth } from "@/hooks/use-resizable-width";
 import { useSidebarStyle } from "@/features/conversation-shell/use-sidebar-style";
 import { WindowStrip } from "@/components/layout/window-strip";
+import { AppUpdateEntry } from "@/features/app-update/app-update-entry";
 import { WindowSearchField } from "@/features/search/window-search-field";
 import { TitlebarSearch, type TitlebarSearchNav } from "@/features/search/titlebar-search";
 import { requestOpenSearch } from "@/features/search/search-scope";
@@ -55,11 +56,6 @@ import { MeShell } from "@/pages/me/me-shell";
 import { LAST_CHANNEL_KEY, clearPlaceMemory } from "@/features/app-shell/place-memory";
 import { toasterTypedIcons } from "@/lib/toast-icons";
 import { AppUpdateDialog } from "@/features/app-update/app-update-dialog";
-import {
-  hasActionableUpdate,
-  openAppUpdateDialog,
-  useAppUpdateState,
-} from "@/features/app-update/app-update-store";
 import { t } from "@/lib/i18n";
 
 export { LAST_CHANNEL_KEY, clearPlaceMemory };
@@ -229,7 +225,6 @@ function RegisteredAppShell({
   const hoverCapable = useHoverCapable();
   const signals = useApplicationSignals();
   const { navRailDots } = signals;
-  const appUpdateState = useAppUpdateState();
   const conversation = useConversationShell(signals);
   const viewerAvatarObjectUrl = useViewerAvatarObjectUrl();
   const {
@@ -314,6 +309,7 @@ function RegisteredAppShell({
                 sidebarVisible={workspaceSidebarVisible}
                 onToggleSidebar={toggleWorkspaceSidebar}
                 workspaceArchived={selectedWorkspace?.archived_at != null}
+                update={<AppUpdateEntry />}
                 search={<WindowSearchField />}
               />
               <TitlebarSearch nav={searchNav} />
@@ -359,11 +355,6 @@ function RegisteredAppShell({
                 <NavRail
                   current={appSection}
                   dots={navRailDots}
-                  update={
-                    hasActionableUpdate(appUpdateState)
-                      ? { label: t("ui.updateSilverhand"), onClick: openAppUpdateDialog }
-                      : null
-                  }
                   saved={{ active: savedActive, onSelect: nav.toChatSaved }}
                   onHoverSection={sidebarPeek.hover}
                   onHoverEnd={sidebarPeek.leave}

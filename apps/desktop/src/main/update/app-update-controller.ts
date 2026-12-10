@@ -13,7 +13,7 @@ export interface AppUpdateEngine {
 
 export const APP_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
-/** Owns the single update state; checks never download, downloads and installs need a user action. */
+/** Owns the single update state; a found update downloads itself, installing needs a user action. */
 export class AppUpdateController {
   private state: AppUpdateState;
   private readonly listeners = new Set<(state: AppUpdateState) => void>();
@@ -64,12 +64,14 @@ export class AppUpdateController {
     this.inflightCheck = this.engine
       .check()
       .then(
-        (found) =>
+        (found) => {
           this.set(
             found
               ? { status: "available", version: found.version }
               : { status: "idle", currentVersion: this.currentVersion, lastCheckedAt: this.now() },
-          ),
+          );
+          if (found) void this.download();
+        },
         (err: unknown) =>
           this.set(
             previous.status === "available"

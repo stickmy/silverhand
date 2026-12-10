@@ -29,17 +29,19 @@ function harness(overrides: Partial<AppUpdateEngine> = {}) {
 afterEach(() => vi.useRealTimers());
 
 describe("AppUpdateController", () => {
-  it("checks without downloading and coalesces concurrent checks", async () => {
+  it("coalesces concurrent checks and downloads a found update by itself", async () => {
     const d = deferred<{ version: string } | null>();
-    const { engine, controller } = harness({ check: vi.fn(() => d.promise) });
+    const { engine, controller, states } = harness({ check: vi.fn(() => d.promise) });
     const a = controller.check();
     const b = controller.check();
     expect(controller.getState()).toEqual({ status: "checking" });
     d.resolve({ version: "1.2.0" });
     await Promise.all([a, b]);
+    await vi.waitFor(() => expect(controller.getState().status).toBe("downloaded"));
     expect(engine.check).toHaveBeenCalledTimes(1);
-    expect(engine.download).not.toHaveBeenCalled();
-    expect(controller.getState()).toEqual({ status: "available", version: "1.2.0" });
+    expect(engine.download).toHaveBeenCalledTimes(1);
+    expect(states).toContainEqual({ status: "available", version: "1.2.0" });
+    expect(engine.stage).not.toHaveBeenCalled();
   });
 
   it("reports up to date with the check time", async () => {
@@ -100,38 +102,40 @@ describe("AppUpdateController", () => {
       .mockResolvedValueOnce(undefined);
     const { controller } = harness({ download });
     await controller.check();
-    await controller.download();
-    expect(controller.getState()).toEqual({
-      status: "error",
-      message: "network down",
-      version: "1.2.0",
-    });
+    await vi.waitFor(() =>
+      expect(controller.getState()).toEqual({
+        status: "error",
+        message: "network down",
+        version: "1.2.0",
+      }),
+    );
     await controller.download();
     expect(controller.getState()).toEqual({ status: "downloaded", version: "1.2.0" });
   });
 
-  it("does not let a periodic check displace a download or a found update", async () => {
-    const check = vi
-      .fn()
-      .mockResolvedValueOnce({ version: "1.2.0" })
-      .mockRejectedValueOnce(new Error("offline"));
-    const { engine, controller } = harness({ check });
+  it("does not let a periodic check displace a found or downloaded update", async () => {
+    const d = deferred<void>();
+    const check = vi.fn().mockResolvedValue({ version: "1.2.0" });
+    const { engine, controller } = harness({ check, download: vi.fn(() => d.promise) });
     await controller.check();
+    expect(controller.getState().status).toBe("downloading");
     await controller.check();
-    expect(controller.getState()).toEqual({ status: "available", version: "1.2.0" });
-    await controller.download();
+    d.resolve();
+    await vi.waitFor(() => expect(controller.getState().status).toBe("downloaded"));
     await controller.check();
-    expect(engine.check).toHaveBeenCalledTimes(2);
-    expect(controller.getState().status).toBe("downloaded");
+    expect(engine.check).toHaveBeenCalledTimes(1);
+    expect(engine.download).toHaveBeenCalledTimes(1);
   });
 
   it("installs only after a completed download, on an explicit choice", async () => {
-    const { engine, controller } = harness();
+    const d = deferred<void>();
+    const { engine, controller } = harness({ download: vi.fn(() => d.promise) });
     await controller.install("now");
     await controller.check();
     await controller.install("now");
     expect(engine.stage).not.toHaveBeenCalled();
-    await controller.download();
+    d.resolve();
+    await vi.waitFor(() => expect(controller.getState().status).toBe("downloaded"));
     expect(engine.stage).not.toHaveBeenCalled();
     await controller.install("now");
     expect(engine.stage).toHaveBeenCalledTimes(1);

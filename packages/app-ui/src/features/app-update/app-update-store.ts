@@ -77,6 +77,13 @@ export function hasActionableUpdate(s: AppUpdateState | null): boolean {
   );
 }
 
+/** The titlebar entry: a quiet icon while the update comes in, "Update" once it is ready. */
+export function appUpdateEntry(s: AppUpdateState | null): "pending" | "ready" | null {
+  if (s?.status === "downloaded" || s?.status === "installing" || s?.status === "scheduled")
+    return "ready";
+  return hasActionableUpdate(s) ? "pending" : null;
+}
+
 /** One user intent: find the update if not yet known, then download it. */
 async function update(): Promise<void> {
   const appUpdate = getPlatform().appUpdate;

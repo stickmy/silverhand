@@ -1,7 +1,6 @@
 import { type JSX, type ReactNode } from "react";
 import {
   ActivityIcon,
-  ArrowDownToLineIcon,
   BookmarkIcon,
   ChatsIcon,
   ComputerIcon,
@@ -42,8 +41,6 @@ interface NavRailProps {
    * badge already uses, not a second colour language (#task:1408).
    */
   dots?: Partial<Record<AppSection, boolean>>;
-  /** Shown above Settings while an app update awaits the user. */
-  update?: { label: string; onClick: () => void } | null;
   /** Saved messages entry placed below Computers. */
   saved?: { active: boolean; onSelect: () => void };
   /** Hover of a section button; drives the hidden sidebar's peek. */
@@ -116,7 +113,6 @@ export function NavRail({
   current,
   onChange,
   dots,
-  update,
   saved,
   onHoverSection,
   onHoverEnd,
@@ -195,18 +191,6 @@ export function NavRail({
         ) : null}
 
         <div className="mt-auto flex flex-col items-center gap-2">
-          {update ? (
-            <button
-              type="button"
-              title={update.label}
-              aria-label={update.label}
-              onClick={update.onClick}
-              className="nav-rail__item flex size-(--nav-rail-width) shrink-0 items-center justify-center text-(--accent) transition-colors"
-            >
-              <ArrowDownToLineIcon className="size-[18px]" />
-            </button>
-          ) : null}
-
           <button
             type="button"
             title={t("ui.settings")}

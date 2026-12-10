@@ -12,7 +12,7 @@ interface UpdaterLogger {
 
 type NativeUpdater = Pick<typeof nativeUpdater, "on" | "off" | "checkForUpdates">;
 
-/** Wraps electron-updater so it never downloads or installs without a user action. */
+/** Wraps electron-updater so the controller drives downloads and installs never happen without a user action. */
 export function createElectronUpdaterEngine(
   updater: MacUpdater,
   native: NativeUpdater = nativeUpdater,

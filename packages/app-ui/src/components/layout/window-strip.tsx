@@ -12,6 +12,7 @@ export function WindowStrip({
   sidebarVisible,
   onToggleSidebar,
   workspaceArchived,
+  update,
   search,
 }: {
   /** The section has a browse sidebar the toggle can hide. */
@@ -19,6 +20,8 @@ export function WindowStrip({
   sidebarVisible: boolean;
   onToggleSidebar: () => void;
   workspaceArchived: boolean;
+  /** App update entry, right of the sidebar toggle. */
+  update?: ReactNode;
   search?: ReactNode;
 }): JSX.Element {
   return (
@@ -42,6 +45,7 @@ export function WindowStrip({
           )}
         </button>
       ) : null}
+      {update}
       {workspaceArchived ? (
         <span className="rounded-full bg-bg-elevated px-1.5 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-text-muted">
           {t("ui.archived")}
