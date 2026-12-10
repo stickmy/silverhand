@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { useCompactLayout } from "@/navigation/layout";
 import { useEffect, useRef } from "react";
 import { routes, useNav, useRouteState } from "@/router";
@@ -58,6 +59,7 @@ export function AgentShell({
   return (
     <DirectoryShell
       name="members"
+      title={t("ui.section.members")}
       selected={Boolean(route.agentId || route.userId)}
       mounted={mounted}
       visible={visible}
@@ -89,6 +91,7 @@ export function MembersPeekSidebar(): JSX.Element {
   return (
     <Sidebar
       name="members"
+      title={t("ui.section.members")}
       width="var(--sidebar-width)"
       sidebar={
         <AgentSidebarShell

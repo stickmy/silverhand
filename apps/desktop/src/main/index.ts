@@ -2065,8 +2065,9 @@ function createWindow(): void {
     // Win/Linux keep the native frame for now — self-drawn min/max/close
     // is deferred (see docs/app-layout.md §0).
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : undefined,
-    // Centred in the renderer's window strip (`--window-strip-height` + frame padding).
-    trafficLightPosition: process.platform === "darwin" ? { x: 16, y: 14 } : undefined,
+    // Unified-toolbar placement (Chrome, Codex, Terminal): 16pt in from the top
+    // and the leading edge; the renderer's window strip is centred on it.
+    trafficLightPosition: process.platform === "darwin" ? { x: 16, y: 16 } : undefined,
     webPreferences: {
       preload: join(__dirname, "../preload/index.js"),
       sandbox: false,

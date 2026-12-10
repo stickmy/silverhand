@@ -164,7 +164,7 @@ export function TitlebarSearch({ nav }: { nav: TitlebarSearchNav }): JSX.Element
         setOpen(next);
       }}
     >
-      <Popover.Anchor className="pointer-events-none fixed top-[calc(var(--window-strip-height)+var(--frame-padding,0px))] left-1/2 h-0 w-[clamp(420px,52vw,720px)] -translate-x-1/2" />
+      <Popover.Anchor className="pointer-events-none fixed top-[calc((var(--window-strip-height)-1.75rem)/2)] left-1/2 h-0 w-[clamp(420px,52vw,720px)] -translate-x-1/2" />
       {open
         ? createPortal(
             <div

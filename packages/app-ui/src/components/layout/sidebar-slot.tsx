@@ -19,8 +19,6 @@ export function hasCollapsibleSidebar(section: AppSection): boolean {
 export interface SidebarLayout {
   pane: SidebarPane;
   width: ResizableWidth;
-  /** Search entry atop every docked sidebar; absent where a native bar searches. */
-  search?: ReactNode;
 }
 
 const SidebarLayoutContext = createContext<SidebarLayout | null>(null);

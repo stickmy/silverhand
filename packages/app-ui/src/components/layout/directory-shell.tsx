@@ -15,11 +15,15 @@ export function DirectoryShell({
   mounted,
   visible,
   name,
+  title,
+  actions,
   sidebar,
   children,
   selected = false,
 }: DirectoryLifecycle & {
   name: string;
+  title?: string;
+  actions?: ReactNode;
   selected?: boolean;
   sidebar: ReactNode;
   children: ReactNode;
@@ -40,7 +44,13 @@ export function DirectoryShell({
       ) : (
         <>
           <SidebarSlot>
-            <Sidebar name={name} width="var(--sidebar-width)" sidebar={sidebar} />
+            <Sidebar
+              name={name}
+              title={title}
+              actions={actions}
+              width="var(--sidebar-width)"
+              sidebar={sidebar}
+            />
           </SidebarSlot>
           {children}
         </>

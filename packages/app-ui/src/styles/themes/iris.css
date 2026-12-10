@@ -243,6 +243,45 @@
   overflow: hidden;
 }
 
+/* A docked sidebar sits on the window ground, outside the sheet card: the
+   card paint moves to the panes beside it. */
+html[data-layout="regular"][data-theme="iris"]
+  [data-section-sheet]:has(> * > .sidebar-slot, > .sidebar-slot) {
+  background-color: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+html[data-layout="regular"][data-theme="iris"] .sidebar-slot ~ :not([role="separator"]) {
+  background-color: var(--bg-base);
+  border-radius: var(--card-radius);
+  box-shadow: var(--iris-shadow-sheet);
+  overflow: hidden;
+}
+
+/* A shown docked sidebar sits on the window ground, outside the sheet card:
+   the card paint moves to the panes beside it. */
+html[data-layout="regular"][data-theme="iris"]
+  [data-section-sheet]:has(.sidebar-slot:not([aria-hidden])) {
+  background-color: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+html[data-layout="regular"][data-theme="iris"]
+  .sidebar-slot:not([aria-hidden])
+  ~ :not([role="separator"]) {
+  background-color: var(--bg-base);
+  border-radius: var(--card-radius);
+  box-shadow: var(--iris-shadow-sheet);
+  overflow: hidden;
+}
+
+/* The card edge already separates a docked sidebar; no hairline on its splitter. */
+html[data-layout="regular"][data-theme="iris"]
+  .sidebar-slot:not([aria-hidden])
+  + [role="separator"]::after {
+  display: none;
+}
+
 [data-theme="iris"] [role="separator"][aria-orientation="vertical"]::after {
   content: "";
   position: absolute;

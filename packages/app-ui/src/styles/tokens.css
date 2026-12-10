@@ -92,13 +92,13 @@
   --conversation-tab-strip-height: 30px;
   /* Window drag strip atop the rail and sidebar (or the whole sheet when no
      sidebar is docked); it carries the traffic lights and the sidebar toggle. */
-  --window-strip-height: 32px;
+  --window-strip-height: 44px;
   --window-controls-width: 0px;
 }
 /* Set by the desktop shell while macOS traffic lights sit in the window
    (cleared in full screen); main/index.ts centres them in the strip. */
 :root[data-window-controls="inset"] {
-  --window-controls-width: 72px;
+  --window-controls-width: 80px;
 }
 
 /* ── Z-index ladder ──

@@ -1,34 +1,30 @@
+import type { ReactNode } from "react";
 import { SidebarCloseIcon, SidebarOpenIcon } from "@/icons";
 import { t } from "@/lib/i18n";
 
 /**
- * The window's drag strip, carrying the macOS traffic lights and the sidebar
- * toggle. With a docked sidebar it overlays only the rail and sidebar tops, so
- * the main pane reaches the top edge; otherwise it is a thin row above the
- * whole sheet.
+ * The window's drag strip above every pane, carrying the macOS traffic lights,
+ * the sidebar toggle and, centred on the window, the global search entry. Its height never changes, so hiding the sidebar
+ * never moves the panes.
  */
 export function WindowStrip({
-  sidebarDocked,
   sidebarToggle,
   sidebarVisible,
   onToggleSidebar,
   workspaceArchived,
+  search,
 }: {
-  sidebarDocked: boolean;
   /** The section has a browse sidebar the toggle can hide. */
   sidebarToggle: boolean;
   sidebarVisible: boolean;
   onToggleSidebar: () => void;
   workspaceArchived: boolean;
+  search?: ReactNode;
 }): JSX.Element {
   return (
     <div
-      data-window-strip={sidebarDocked ? "sidebar" : "full"}
-      className={
-        sidebarDocked
-          ? "drag-region absolute top-0 left-0 z-(--z-sticky) flex h-[calc(var(--window-strip-height)+var(--frame-padding,0px))] w-[calc(var(--frame-padding,0px)*2+var(--nav-rail-width)+var(--sidebar-width))] items-center gap-1 pl-[calc(var(--window-controls-width)+14px)]"
-          : "drag-region relative flex h-[calc(var(--window-strip-height)+var(--frame-padding,0px))] shrink-0 items-center gap-1 pl-[calc(var(--window-controls-width)+14px)]"
-      }
+      data-window-bar
+      className="drag-region relative flex h-(--window-strip-height) shrink-0 items-center gap-1 bg-(--bg-app,transparent) pl-[calc(var(--window-controls-width)+4px)]"
     >
       {sidebarToggle ? (
         <button
@@ -50,6 +46,9 @@ export function WindowStrip({
         <span className="rounded-full bg-bg-elevated px-1.5 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-text-muted">
           {t("ui.archived")}
         </span>
+      ) : null}
+      {search ? (
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">{search}</div>
       ) : null}
     </div>
   );

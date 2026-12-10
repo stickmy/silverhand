@@ -23,7 +23,7 @@ import {
   partitionRailWorkspaces,
   type SelectedConversation,
 } from "@/features/workspaces/home-grouping";
-import { Sidebar } from "../../../components/layout/sidebar";
+import { Sidebar, SidebarHeaderButton } from "../../../components/layout/sidebar";
 import { useSidebarStyle } from "@/features/conversation-shell/use-sidebar-style";
 import { RecentList } from "./recent-list";
 import { NativeChatList, useNativeChatList } from "./native-chat-list";
@@ -229,6 +229,12 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
   return (
     <Sidebar
       name="workspaces"
+      title={t("ui.section.chat")}
+      actions={
+        <SidebarHeaderButton label={t("chat.newProject")} onClick={props.onCreateWorkspace}>
+          <PlusIcon className="size-4" />
+        </SidebarHeaderButton>
+      }
       fill={props.fill}
       width="var(--sidebar-width)"
       sidebar={
@@ -292,7 +298,7 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
                 ) : null}
               </>
             )}
-            {native.active ? null : (
+            {native.active || !props.fill ? null : (
               <div
                 data-sidebar-cta-slot
                 className="sticky bottom-0 mt-auto shrink-0 bg-(--pane-bg,var(--bg-base)) px-1 pt-2"

@@ -130,6 +130,12 @@ html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disa
   color: var(--text-nav-selected);
   box-shadow: var(--shadow-row-selected, none);
 }
+/* Studio-light selects with one quiet fill: no card edge or lift. */
+[data-theme="studio-light"] .nav-rail__item[aria-current="page"] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  box-shadow: none;
+}
 .nav-rail__item[aria-current="page"]::before {
   content: "";
   display: var(--nav-rail-indicator-display);

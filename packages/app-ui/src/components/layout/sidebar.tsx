@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { paneChrome } from "./pane-chrome";
-import { useSidebarLayoutOptional } from "./sidebar-slot";
 
 interface SidebarProps {
   /** `data-sidebar` value. The per-theme sidebar painting (carrier ground,
@@ -22,6 +21,9 @@ interface SidebarProps {
    *  pane chrome + `overflow: hidden`; scrolling lives on the consumer's inner
    *  `<nav>`. */
   sidebar: ReactNode;
+  /** Large heading atop a docked sidebar, with `actions` at its right. */
+  title?: string;
+  actions?: ReactNode;
   /** Column divider between sidebar and page. Only Activity has one today
    *  (its list resizes against the conversation); the fixed-width sections
    *  read a width var resized elsewhere, so they pass nothing. */
@@ -36,10 +38,11 @@ export function Sidebar({
   width,
   fill = false,
   sidebar,
+  title,
+  actions,
   splitter,
   children,
 }: SidebarProps): JSX.Element {
-  const search = useSidebarLayoutOptional()?.search;
   return (
     <>
       <aside
@@ -52,21 +55,41 @@ export function Sidebar({
         )}
         style={{ ...paneChrome, overflow: "hidden", width: fill ? undefined : width }}
       >
-        {fill || !search ? null : (
-          <>
-            {/* Room for the window strip that overlays a docked sidebar (surfaces.css). */}
-            <div
-              aria-hidden
-              data-sidebar-strip-space
-              className="hidden h-(--window-strip-height) shrink-0"
-            />
-            {search}
-          </>
+        {fill || !title ? null : (
+          <div data-sidebar-header className="flex h-10 shrink-0 items-center gap-1 pr-0.5 pl-2.5">
+            <h2 className="min-w-0 flex-1 truncate text-lg font-semibold text-text-primary">
+              {title}
+            </h2>
+            {actions}
+          </div>
         )}
         {sidebar}
       </aside>
       {splitter}
       {children}
     </>
+  );
+}
+
+/** An icon action in the sidebar title row. */
+export function SidebarHeaderButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className="no-drag flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-text-primary/[0.06] hover:text-text-primary focus-outline"
+    >
+      {children}
+    </button>
   );
 }

@@ -15,14 +15,13 @@ import {
   LanguageIcon,
   LeaveIcon,
   ServerIcon,
-  SettingsIcon,
   SpinnerIcon,
   UndoIcon,
   UserIcon,
 } from "@/icons";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { SidebarRow, SidebarSection } from "@/components/layout/sidebar-shared";
+import { SidebarRow } from "@/components/layout/sidebar-shared";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { useAppearance } from "@/features/appearance/use-appearance";
@@ -203,7 +202,7 @@ export function SettingsShell(): JSX.Element {
       <Sidebar
         name="settings"
         fill
-        sidebar={<SettingsRailNav section={null} bare onSelect={setSection} />}
+        sidebar={<SettingsRailNav section={null} onSelect={setSection} />}
       />
     );
   return (
@@ -211,6 +210,7 @@ export function SettingsShell(): JSX.Element {
       <SidebarSlot>
         <Sidebar
           name="settings"
+          title={t("ui.section.settings")}
           label={t("settings.sectionsLabel")}
           width="var(--sidebar-width)"
           sidebar={<SettingsRailNav section={section} onSelect={setSection} />}
@@ -236,6 +236,7 @@ export function SettingsPeekSidebar(): JSX.Element {
   return (
     <Sidebar
       name="settings"
+      title={t("ui.section.settings")}
       label={t("settings.sectionsLabel")}
       width="var(--sidebar-width)"
       sidebar={
@@ -314,48 +315,33 @@ function SettingsArchivedPane({
   );
 }
 
+/** The sections as one flat list: the sidebar title already names the group. */
 function SettingsRailNav({
   section,
-  bare = false,
   onSelect,
 }: {
   /** Null on the compact list page: no detail pane is showing, so no row is current. */
   section: SettingsSectionId | null;
-  /** Drop the group header when the page title already names the only group. */
-  bare?: boolean;
   onSelect: (next: SettingsSectionId) => void;
 }): JSX.Element {
-  const rows = SETTINGS_SECTIONS.map((id) => {
-    const { label, icon } = sectionChrome()[id];
-    const selected = id === section;
-
-    return (
-      <SidebarRow
-        key={id}
-        icon={icon}
-        title={label}
-        selected={selected}
-        aria-current={selected ? "page" : undefined}
-        onClick={() => onSelect(id)}
-      />
-    );
-  });
-
   return (
     <nav className="scrollbar-hide flex-1 overflow-y-auto py-1.5">
-      {bare ? (
-        <ul className="space-y-0.5">{rows}</ul>
-      ) : (
-        <SidebarSection
-          label={t("settings.title")}
-          icon={<SettingsIcon className="size-3.5" />}
-          collapsible
-          defaultExpanded
-          persistId="settings-directory"
-        >
-          {rows}
-        </SidebarSection>
-      )}
+      <ul className="space-y-0.5">
+        {SETTINGS_SECTIONS.map((id) => {
+          const { label, icon } = sectionChrome()[id];
+          const selected = id === section;
+          return (
+            <SidebarRow
+              key={id}
+              icon={icon}
+              title={label}
+              selected={selected}
+              aria-current={selected ? "page" : undefined}
+              onClick={() => onSelect(id)}
+            />
+          );
+        })}
+      </ul>
     </nav>
   );
 }

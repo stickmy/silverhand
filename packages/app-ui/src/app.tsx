@@ -28,7 +28,7 @@ import { SettingsPeekSidebar } from "@/pages/settings/settings-shell";
 import { useResizableWidth } from "@/hooks/use-resizable-width";
 import { useSidebarStyle } from "@/features/conversation-shell/use-sidebar-style";
 import { WindowStrip } from "@/components/layout/window-strip";
-import { SidebarSearchField } from "@/features/search/sidebar-search-field";
+import { WindowSearchField } from "@/features/search/window-search-field";
 import { TitlebarSearch, type TitlebarSearchNav } from "@/features/search/titlebar-search";
 import { requestOpenSearch } from "@/features/search/search-scope";
 import { NativeTitlebar } from "@/features/app-shell/native-titlebar";
@@ -250,7 +250,6 @@ function RegisteredAppShell({
   useNativeOverlayCutouts(platform.navigation?.setOverlayCutouts);
   const savedActive = appSection === "chat" && conversation.chat.view === "saved";
   const sidebarToggle = hasCollapsibleSidebar(appSection) && !savedActive;
-  const sidebarDocked = !compact && !nativeTitlebar && sidebarToggle && workspaceSidebarVisible;
 
   // Recent rows carry a preview line, so that style keeps its own, wider width.
   const sidebarStyle = useSidebarStyle();
@@ -283,13 +282,12 @@ function RegisteredAppShell({
       value={{
         pane: conversation.chat.workspaceSidebarPane,
         width: sidebarWidth,
-        search: nativeTitlebar ? undefined : <SidebarSearchField />,
       }}
     >
       <MobileHeaderProvider section={appSection}>
         <div
           className="app-shell relative flex h-screen w-screen flex-col overflow-hidden"
-          data-window-strip={sidebarDocked ? "sidebar" : undefined}
+          data-window-strip={compact || nativeTitlebar ? undefined : ""}
           style={{
             backgroundImage: "var(--app-paper, none)",
             backgroundSize: "100vw 100vh",
@@ -312,11 +310,11 @@ function RegisteredAppShell({
           ) : (
             <>
               <WindowStrip
-                sidebarDocked={sidebarDocked}
                 sidebarToggle={sidebarToggle}
                 sidebarVisible={workspaceSidebarVisible}
                 onToggleSidebar={toggleWorkspaceSidebar}
                 workspaceArchived={selectedWorkspace?.archived_at != null}
+                search={<WindowSearchField />}
               />
               <TitlebarSearch nav={searchNav} />
             </>
@@ -325,9 +323,7 @@ function RegisteredAppShell({
             data-app-frame
             className="relative flex min-w-0 flex-1 overflow-hidden"
             style={{
-              padding: sidebarDocked
-                ? "var(--frame-padding, 0)"
-                : "0 var(--frame-padding, 0) var(--frame-padding, 0)",
+              padding: "0 var(--frame-padding, 0) var(--frame-padding, 0)",
               gap: "var(--frame-padding, 0)",
             }}
           >
