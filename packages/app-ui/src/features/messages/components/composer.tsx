@@ -469,121 +469,123 @@ export function Composer({
         (dragOver ? "[outline:2px_solid_var(--border-focus)] -outline-offset-2" : "")
       }
     >
-      {tray}
-      <div data-composer-frame className="relative">
+      <div data-composer-stack className="relative">
         {covered ? null : (
-          // Sits on the shell's top edge but out of flow, so a run starting or
-          // ending never resizes the message list. Hidden under a covering tab.
+          // Above the attachments and the shell, out of flow so a run starting
+          // or ending never resizes the message list. Hidden under a covering tab.
           <ComposerActivityHeader
             conversationId={conversationId}
             restrictToAgentIds={activityAgentIds}
           />
         )}
-        {picker}
-        <div
-          data-composer-shell
-          className="flex flex-col overflow-hidden rounded-(--control-radius) border border-border-subtle bg-bg-floating focus-within:border-border-focus"
-        >
-          <div data-composer-editor>
-            <textarea
-              ref={ref}
-              value={draft}
-              data-composer-input
-              onChange={(e) => {
-                composer.updateDraft(
-                  e.target.value,
-                  e.target.selectionStart ?? e.target.value.length,
-                );
-              }}
-              onKeyUp={(e) => composer.updateCaret(e.currentTarget.selectionStart ?? 0)}
-              onClick={(e) => composer.updateCaret(e.currentTarget.selectionStart ?? 0)}
-              onSelect={(e) => composer.updateCaret(e.currentTarget.selectionStart ?? 0)}
-              onKeyDown={onKeyDown}
-              onPaste={onPaste}
-              onCompositionStart={() => setComposing(true)}
-              onCompositionEnd={() => setComposing(false)}
-              disabled={disabled}
-              placeholder={placeholder}
-              className="block max-h-48 min-h-15 w-full resize-none bg-transparent px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-            />
-          </div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files) {
-                composer.addFiles(e.target.files);
-              }
-              // Reset, so choosing the same file again still fires.
-              e.target.value = "";
-            }}
-          />
+        {tray}
+        <div data-composer-frame className="relative">
+          {picker}
           <div
-            data-composer-toolbar
-            className="flex items-center justify-between gap-2 px-2 py-1.5"
+            data-composer-shell
+            className="flex flex-col overflow-hidden rounded-(--control-radius) border border-border-subtle bg-bg-floating focus-within:border-border-focus"
           >
-            {/* `@` and `#` are absent, not disabled, where the arm offers no
-                candidates: a picker that opens on nothing is worse than none. */}
-            <div className="flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={disabled || pending.length >= MAX_ATTACHMENTS}
-                title={t("messages.attachAFile")}
-                className={COMPOSER_TOOL_CLASS}
-              >
-                <AttachFileIcon className="size-4" />
-              </button>
-              {offersMentions ? (
-                <button
-                  type="button"
-                  onClick={() => insertTrigger("@")}
-                  disabled={disabled}
-                  title={t("messages.mentionAMember")}
-                  aria-label={t("messages.mentionAMember")}
-                  data-composer-tool="mention"
-                  className={COMPOSER_TOOL_CLASS}
-                >
-                  <MentionIcon className="size-4" />
-                </button>
-              ) : null}
-              {offersChannels ? (
-                <button
-                  type="button"
-                  onClick={() => insertTrigger("#")}
-                  disabled={disabled}
-                  title={t("messages.referenceAChannel")}
-                  aria-label={t("messages.referenceAChannel")}
-                  data-composer-tool="channel"
-                  className={COMPOSER_TOOL_CLASS}
-                >
-                  <HashIcon className="size-4" />
-                </button>
-              ) : null}
+            <div data-composer-editor>
+              <textarea
+                ref={ref}
+                value={draft}
+                data-composer-input
+                onChange={(e) => {
+                  composer.updateDraft(
+                    e.target.value,
+                    e.target.selectionStart ?? e.target.value.length,
+                  );
+                }}
+                onKeyUp={(e) => composer.updateCaret(e.currentTarget.selectionStart ?? 0)}
+                onClick={(e) => composer.updateCaret(e.currentTarget.selectionStart ?? 0)}
+                onSelect={(e) => composer.updateCaret(e.currentTarget.selectionStart ?? 0)}
+                onKeyDown={onKeyDown}
+                onPaste={onPaste}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={() => setComposing(false)}
+                disabled={disabled}
+                placeholder={placeholder}
+                className="block max-h-48 min-h-15 w-full resize-none bg-transparent px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              />
             </div>
-            {recipients.length > 0 ? (
-              <span
-                data-composer-notify
-                className="ml-auto min-w-0 truncate text-(length:--text-meta) text-text-muted"
-              >
-                {t("messages.willNotify", { names: recipients.map((h) => `@${h}`).join(" ") })}
-              </span>
-            ) : null}
-            <Button
-              type="submit"
-              variant="default"
-              size="sm"
-              disabled={sendDisabled}
-              title={t("messages.sendEnter")}
-              data-composer-action="send"
-              data-sticker
-              data-sticker-size="md"
-              className="h-7"
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) {
+                  composer.addFiles(e.target.files);
+                }
+                // Reset, so choosing the same file again still fires.
+                e.target.value = "";
+              }}
+            />
+            <div
+              data-composer-toolbar
+              className="flex items-center justify-between gap-2 px-2 py-1.5"
             >
-              {t("messages.send")}
-            </Button>
+              {/* `@` and `#` are absent, not disabled, where the arm offers no
+                candidates: a picker that opens on nothing is worse than none. */}
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={disabled || pending.length >= MAX_ATTACHMENTS}
+                  title={t("messages.attachAFile")}
+                  className={COMPOSER_TOOL_CLASS}
+                >
+                  <AttachFileIcon className="size-4" />
+                </button>
+                {offersMentions ? (
+                  <button
+                    type="button"
+                    onClick={() => insertTrigger("@")}
+                    disabled={disabled}
+                    title={t("messages.mentionAMember")}
+                    aria-label={t("messages.mentionAMember")}
+                    data-composer-tool="mention"
+                    className={COMPOSER_TOOL_CLASS}
+                  >
+                    <MentionIcon className="size-4" />
+                  </button>
+                ) : null}
+                {offersChannels ? (
+                  <button
+                    type="button"
+                    onClick={() => insertTrigger("#")}
+                    disabled={disabled}
+                    title={t("messages.referenceAChannel")}
+                    aria-label={t("messages.referenceAChannel")}
+                    data-composer-tool="channel"
+                    className={COMPOSER_TOOL_CLASS}
+                  >
+                    <HashIcon className="size-4" />
+                  </button>
+                ) : null}
+              </div>
+              {recipients.length > 0 ? (
+                <span
+                  data-composer-notify
+                  className="ml-auto min-w-0 truncate text-(length:--text-meta) text-text-muted"
+                >
+                  {t("messages.willNotify", { names: recipients.map((h) => `@${h}`).join(" ") })}
+                </span>
+              ) : null}
+              <Button
+                type="submit"
+                variant="default"
+                size="sm"
+                disabled={sendDisabled}
+                title={t("messages.sendEnter")}
+                data-composer-action="send"
+                data-sticker
+                data-sticker-size="md"
+                className="h-7"
+              >
+                {t("messages.send")}
+              </Button>
+            </div>
           </div>
         </div>
       </div>

@@ -263,28 +263,33 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(:has([data-native-nav-r
   -webkit-app-region: no-drag;
 }
 
-/* The thread panel is the one raised surface: it floats with a deep shadow
-   while every other pane lies flat. */
-html[data-layout="regular"]
-  [data-pane-clip="side"][data-attached-pane="threads"]:has([data-pane="thread"]) {
-  position: relative;
-  z-index: 1;
-  border-radius: var(--pane-radius, 0);
-  box-shadow:
-    0 18px 48px rgba(0, 0, 0, 0.16),
-    0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
 /* Desktop composer floats over the stream: no top rule, a rounded shell with
    its own shadow. Poster keeps square corners with a hard ink shadow. */
 html[data-layout="regular"] form[data-composer] {
   border-top-color: transparent;
 }
-html[data-layout="regular"] [data-composer-shell] {
+html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-shell] {
+  border-color: transparent;
   border-radius: var(--composer-radius, 14px);
   box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.08),
-    0 1px 3px rgba(0, 0, 0, 0.06);
+    0 0 0 1px color-mix(in srgb, var(--text-primary) 6%, transparent),
+    0 4px 16px rgba(0, 0, 0, 0.05);
+}
+html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-shell]:focus-within {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--text-primary) 22%, transparent),
+    0 6px 20px rgba(0, 0, 0, 0.08);
+}
+/* Send sits concentric in the shell's corner (shell radius minus the 6px
+   toolbar inset); idle it stays neutral instead of a washed-out accent slab. */
+html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-action="send"] {
+  border-radius: calc(var(--composer-radius, 14px) - 6px);
+}
+html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-action="send"]:disabled {
+  opacity: 1;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-muted);
+  box-shadow: none;
 }
 html[data-layout="regular"][data-theme="poster"] [data-composer-shell] {
   border-radius: 0;

@@ -14,21 +14,6 @@ const STATUS_LABEL: Record<string, string> = {
   waiting: "Waiting…",
 };
 
-const ACTIVITY_SNIPPET_KIND_LABEL: Record<
-  NonNullable<AgentRunState["activitySnippetKind"]>,
-  string
-> = {
-  thinking: "Thinking",
-  text: "Writing",
-  api_response: "Notice",
-};
-
-export function activitySnippetKindLabel(
-  kind: AgentRunState["activitySnippetKind"],
-): string | null {
-  return kind ? ACTIVITY_SNIPPET_KIND_LABEL[kind] : null;
-}
-
 /** A run's state in words, without its streamed snippet. */
 export function activityStatusLabel(state: AgentRunState): string {
   return STATUS_LABEL[state.status] || state.status;
@@ -75,28 +60,9 @@ export function selectActiveRunStates(
     .sort(pickOrder);
 }
 
-/**
- * The single tool to show on the line and that tool's own count — never a sum
- * across tools, which would read as "shell ×everything". Prefers the live
- * current tool (`detail`); falls back to the dominant tool by count.
- */
-function currentToolSummary(state: AgentRunState): { name: string; count: number } | null {
-  if (state.status !== "tool_running") return null;
-  const counts = state.toolCallCounts ?? {};
-  const entries = Object.entries(counts).filter(([, count]) => count > 0);
-  let name = state.detail?.trim() || null;
-  if (!name || !(name in counts)) {
-    if (entries.length === 0) return name ? { name, count: 0 } : null;
-    let max = entries[0]![1];
-    name = entries[0]![0];
-    for (const [n, c] of entries) {
-      if (c > max) {
-        max = c;
-        name = n;
-      }
-    }
-  }
-  return { name, count: counts[name] ?? 0 };
+/** The tool the run is in right now, if any. */
+function liveTool(state: AgentRunState): string | null {
+  return state.status === "tool_running" ? state.detail?.trim() || null : null;
 }
 
 export function activityAgentName(agent: ActivityAgent | undefined): string {
@@ -108,15 +74,10 @@ export interface ActivityLine {
   subject: AgentRunState;
   name: string;
   others: number;
-  /** The live tool (with its own count) or compaction; null otherwise. */
+  /** The live tool, else compaction; null otherwise. */
   badge: string | null;
-  compacting: boolean;
-  /** The streamed snippet's kind, shown only when no badge holds the slot. */
-  snippetKindLabel: string | null;
-  /** The state in words, without the snippet. */
+  /** The state in words. */
   status: string;
-  /** The streamed snippet, else the state in words. */
-  progress: string;
 }
 
 /** The line for `active` (from `selectActiveRunStates`); null while none runs. */
@@ -125,32 +86,12 @@ export function activityLineOf(
   agentOf: (id: string) => ActivityAgent | undefined,
 ): ActivityLine | null {
   const subject = active[0];
-  if (!subject) {
-    return null;
-  }
-
-  const tool = currentToolSummary(subject);
-  const compacting = !!subject.compacting && !tool;
-  const badge = tool
-    ? tool.count > 1
-      ? `${tool.name} ×${tool.count}`
-      : tool.name
-    : compacting
-      ? "Compacting"
-      : null;
-  const status = activityStatusLabel(subject);
-
+  if (!subject) return null;
   return {
     subject,
     name: activityAgentName(agentOf(subject.agentId)),
     others: active.length - 1,
-    badge,
-    compacting,
-    snippetKindLabel:
-      subject.activitySnippet && !badge
-        ? activitySnippetKindLabel(subject.activitySnippetKind)
-        : null,
-    status,
-    progress: subject.activitySnippet || status,
+    badge: liveTool(subject) ?? (subject.compacting ? "Compacting" : null),
+    status: activityStatusLabel(subject),
   };
 }

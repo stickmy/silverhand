@@ -15,9 +15,10 @@
   --card-radius: 8px;
   --pane-radius: 14px;
   --pane-corner-shape: squircle;
-  --pane-border: 1px solid #e3e6ec;
+  --pane-border: 0;
   --card-shadow: 0 1px 3px rgba(var(--shadow-base), 0.08);
-  --pane-shadow: 0 0.125rem 0.25rem 0 #0000000d, 0 1px 2px -1px #0000000d;
+  /* One edge per pane: a hairline ring with a soft lift, no separate border. */
+  --pane-shadow: 0 0 0 1px rgba(17, 23, 37, 0.07), 0 1px 3px rgba(17, 23, 37, 0.05);
   --frame-padding: 8px;
   --pane-gap: 8px;
   --splitter-hover-bg: rgba(17, 23, 37, 0.28);

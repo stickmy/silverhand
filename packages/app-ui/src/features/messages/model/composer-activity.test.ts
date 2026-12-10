@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRunState } from "@silverhand/shared";
-import {
-  activityLineOf,
-  activitySnippetKindLabel,
-  selectActiveRunStates,
-} from "./composer-activity";
+import { activityLineOf, selectActiveRunStates } from "./composer-activity";
 
 function runState(overrides: Partial<AgentRunState> = {}): AgentRunState {
   return {
@@ -83,13 +79,6 @@ describe("selectActiveRunStates", () => {
   });
 });
 
-describe("activitySnippetKindLabel", () => {
-  it("keeps snippet content type separate from run status", () => {
-    expect(activitySnippetKindLabel("thinking")).not.toBe(activitySnippetKindLabel("text"));
-    expect(activitySnippetKindLabel(undefined)).toBeNull();
-  });
-});
-
 describe("activityLineOf", () => {
   const agents = new Map([["a-1", { id: "a-1", name: "toby", display_name: "Toby" }]]);
   const line = (states: AgentRunState[]) =>
@@ -107,11 +96,11 @@ describe("activityLineOf", () => {
     expect([result?.name, result?.others, result?.badge]).toEqual(["@Toby", 1, "shell"]);
   });
 
-  it("shows the live tool with its own count, not a sum", () => {
+  it("shows only the live tool, without counts", () => {
     const result = line([
       runState({ status: "tool_running", detail: "read", toolCallCounts: { read: 3, shell: 9 } }),
     ]);
-    expect(result?.badge).toBe("read ×3");
+    expect(result?.badge).toBe("read");
   });
 
   it("gives the badge to compaction only without a running tool", () => {
@@ -121,14 +110,10 @@ describe("activityLineOf", () => {
     ).toBe("shell");
   });
 
-  it("keeps the status apart from the streamed snippet", () => {
+  it("never shows the streamed snippet", () => {
     const result = line([
       runState({ activitySnippet: "Reading the file", activitySnippetKind: "thinking" }),
     ]);
-    expect([result?.status, result?.progress, result?.snippetKindLabel]).toEqual([
-      "Thinking…",
-      "Reading the file",
-      "Thinking",
-    ]);
+    expect([result?.badge, result?.status]).toEqual([null, "Thinking…"]);
   });
 });

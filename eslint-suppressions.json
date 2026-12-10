@@ -127,7 +127,7 @@
   },
   "packages/app-ui/src/features/messages/components/composer-activity-header.tsx": {
     "silverhand/stable-hook-default": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/app-ui/src/features/messages/components/composer.tsx": {
