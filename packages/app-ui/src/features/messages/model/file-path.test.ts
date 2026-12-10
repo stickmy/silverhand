@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filePathLabel, looksLikeFilePath } from "./file-path";
+import { looksLikeFilePath, splitFilePathLine } from "./file-path";
 
 describe("looksLikeFilePath", () => {
   it("accepts relative, absolute and home paths", () => {
@@ -30,14 +30,12 @@ describe("looksLikeFilePath", () => {
   });
 });
 
-describe("filePathLabel", () => {
-  it("keeps short paths whole and folds long ones to their last segment", () => {
-    expect(filePathLabel("runtime/codex-provisioner.ts:41")).toEqual({
-      shown: "runtime/codex-provisioner.ts",
-      line: ":41",
+describe("splitFilePathLine", () => {
+  it("parts the line suffix from the path", () => {
+    expect(splitFilePathLine("runtime/codex-provisioner.ts:41:7")).toEqual({
+      path: "runtime/codex-provisioner.ts",
+      line: ":41:7",
     });
-    expect(
-      filePathLabel("/Users/shiki/workspace/silverhand/apps/desktop/release/app-0.5.5-arm64.dmg"),
-    ).toEqual({ shown: "…/app-0.5.5-arm64.dmg", line: "" });
+    expect(splitFilePathLine("/etc/hosts")).toEqual({ path: "/etc/hosts", line: "" });
   });
 });

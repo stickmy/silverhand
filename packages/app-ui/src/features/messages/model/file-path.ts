@@ -17,17 +17,8 @@ export function looksLikeFilePath(text: string): boolean {
   return rooted || /\.[a-z0-9]{1,8}$/i.test(last);
 }
 
-const SHOWN_MAX = 36;
-
-/**
- * How a path reads in prose, on one unbroken line: whole when short, else
- * `…/` and its last segment (cut from the left when long), with the
- * `:line[:col]` suffix apart. The title and the copy keep the full path.
- */
-export function filePathLabel(text: string): { shown: string; line: string } {
+/** A path split for display: the path, and its `:line[:col]` suffix if any. */
+export function splitFilePathLine(text: string): { path: string; line: string } {
   const line = /:\d+(?::\d+)?$/.exec(text)?.[0] ?? "";
-  const path = line ? text.slice(0, -line.length) : text;
-  if (path.length <= SHOWN_MAX) return { shown: path, line };
-  const last = path.split("/").pop() ?? path;
-  return { shown: `…${last.length > SHOWN_MAX ? last.slice(-SHOWN_MAX) : `/${last}`}`, line };
+  return { path: line ? text.slice(0, -line.length) : text, line };
 }
