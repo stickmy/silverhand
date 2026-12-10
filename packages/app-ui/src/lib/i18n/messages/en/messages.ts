@@ -137,6 +137,7 @@ export const messages = {
   replyBadgeUnread: "{label} {count} new — jump to first unread",
   replyBadgeLast: "{label} last reply {time}",
   newCount: "{count} new",
+  lastReplyAt: "last reply {time}",
   youReacted: ", you reacted",
   clickToRemove: ", click to remove",
   clickToAdd: ", click to add",

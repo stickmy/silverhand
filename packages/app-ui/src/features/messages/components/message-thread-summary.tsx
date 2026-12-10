@@ -207,12 +207,23 @@ export function messageThreadSummary({
             : "h-4.5 rounded-(--chip-radius) bg-(--chip-bg) px-2 hover:bg-(--chip-bg-hover)")
         }
       >
-        <ThreadIcon className="size-3 shrink-0" />
+        {!badgeHeadsPreview && <ThreadIcon className="size-3 shrink-0" />}
         {/* The subject of the row: it never wraps and never shrinks, so the
               count stays readable at any row width. */}
-        <span className="shrink-0 whitespace-nowrap font-medium">{replyBadgeLabel}</span>
+        <span
+          className={
+            "shrink-0 whitespace-nowrap font-medium" + (badgeHeadsPreview ? " text-accent" : "")
+          }
+        >
+          {replyBadgeLabel}
+        </span>
         {threadUnreadNode ??
-          (enrichedReply ? (
+          (enrichedReply && badgeHeadsPreview ? (
+            // As the block's footer it reads as one phrase under the lines.
+            <span className="min-w-0 shrink truncate text-text-muted">
+              · {t("messages.lastReplyAt", { time: replyRelativeTime })}
+            </span>
+          ) : enrichedReply ? (
             // Freshness is the row's DECORATION, so it is the segment that
             // gives way when the row is too narrow: it shrinks and truncates
             // (`truncate` also forbids the wrap that used to make this span

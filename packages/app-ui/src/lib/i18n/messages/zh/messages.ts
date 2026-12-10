@@ -136,6 +136,7 @@ export const messages: Translation<typeof en> = {
   replyBadgeUnread: "{label}，{count} 条新回复，跳到第一条未读",
   replyBadgeLast: "{label}，最后回复于 {time}",
   newCount: "{count} 条未读",
+  lastReplyAt: "最后回复 {time}",
   youReacted: "，你已回应",
   clickToRemove: "，点击移除",
   clickToAdd: "，点击添加",

@@ -32,7 +32,7 @@ const MAX_PREVIEW_LINES = 3;
  *
  * Exported because the CALLER needs the resolved line count before it renders:
  * an empty result means the reply badge stands alone in the bottom adornment
- * row, a non-empty one means the badge becomes this block's header line inside
+ * row, a non-empty one means the badge becomes this block's footer line inside
  * the shared wash. Deriving that twice (once to decide, once to render) would
  * let the two answers drift.
  *
@@ -93,7 +93,7 @@ interface ThreadReplyPreviewProps {
 
 /**
  * A root message's reply-cluster as ONE object under the root row: the reply
- * badge as its header line, then the most recent replies one line each, all
+ * most recent replies one line each, then the badge as its footer line, all
  * inside a single recessed wash (shiki 2026-07-31).
  *
  * ── Why the badge lives INSIDE this block ──────────────────────────────────
@@ -115,7 +115,7 @@ interface ThreadReplyPreviewProps {
  * that open's `stream_head_seq`. So there is deliberately no `observe()` call,
  * no visibility gate and no per-line read state here.
  *
- * Consequently unread is expressed exactly ONCE, by the badge header
+ * Consequently unread is expressed exactly ONCE, by the badge footer
  * (`N replies · 2 new` in the unread ink). These lines are uniformly quiet:
  * they answer "what is being discussed", not "where do I resume" — and they
  * could not answer the latter anyway, since the tail three are not the unread
@@ -175,7 +175,6 @@ export function ThreadReplyPreview({
         "items-start bg-(--thread-preview-bg,var(--chip-bg)) hover:bg-(--thread-preview-bg-hover,var(--chip-bg-hover))"
       }
     >
-      {badge}
       <div
         // The lines carry no click of their own: the WRAPPER owns the block's
         // click, so a line is not a separate target that happens to do the same
@@ -183,9 +182,6 @@ export function ThreadReplyPreview({
         // aria-label restating the badge's.
         data-thread-reply-preview
         className={
-          // The badge stands 8px above the lines, a step more than the 6px
-          // between them, so it reads as the list's header (shiki #3114).
-          //
           // The reply text is the FAINTEST ink on the row (shiki 2026-07-31):
           // it is an excerpt of something that lives elsewhere, so it must not
           // compete with the message body it hangs under. `--text-muted` is the
@@ -239,6 +235,8 @@ export function ThreadReplyPreview({
           </span>
         ))}
       </div>
+      {/* The count and freshness close the block, under the lines they count. */}
+      {badge}
     </div>
   );
 }

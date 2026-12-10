@@ -464,8 +464,8 @@
   box-shadow: var(--poster-shadow);
 }
 
-/* The thread badge heads a list of body-face reply lines; the condensed display
-   face reads as a different voice from the lines it introduces. */
+/* The thread badge closes a list of body-face reply lines; the condensed
+   display face reads as a different voice from the lines it counts. */
 [data-theme="poster"] [data-panel-pill="thread"] {
   font-family: inherit;
   letter-spacing: normal;
