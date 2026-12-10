@@ -1,5 +1,6 @@
 import { ArrowDownToLineIcon } from "@/icons";
 import { t } from "@/lib/i18n";
+import { RollingNumber } from "./rolling-number";
 import { appUpdateEntry, openAppUpdateDialog, useAppUpdateState } from "./app-update-store";
 
 /** The titlebar update entry: a muted icon with the download percent, an "Update" button once ready. */
@@ -34,7 +35,11 @@ export function AppUpdateEntry(): JSX.Element | null {
       className="no-drag flex h-6 min-w-6 items-center justify-center gap-1 rounded-(--control-radius) px-1 text-xs text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
     >
       <ArrowDownToLineIcon className="size-3.5 shrink-0" />
-      {percent !== null ? <span className="tabular-nums">{percent}%</span> : null}
+      {percent !== null ? (
+        <span className="inline-flex items-center">
+          <RollingNumber value={percent} />%
+        </span>
+      ) : null}
     </button>
   );
 }
