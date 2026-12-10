@@ -129,7 +129,7 @@
 }
 
 /* A file path reads as a path, not a link or a chip: body ink behind a file
-   glyph, a dotted rule, a muted line suffix; copies on click. */
+   glyph, an underline, a muted line suffix; copies on click. */
 .markdown-body code[data-file-path] {
   padding: 0;
   margin-inline: 0.1em;
@@ -138,7 +138,7 @@
   background: none;
   border: 0;
   cursor: pointer;
-  text-decoration: underline dotted;
+  text-decoration: underline;
   text-decoration-color: var(--text-faint);
   text-underline-offset: 0.25em;
   transition: text-decoration-color 0.12s;
