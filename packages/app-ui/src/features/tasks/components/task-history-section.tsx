@@ -144,9 +144,7 @@ function describe(meta: TaskSystemMetadata, actor: JSX.Element): React.ReactNode
       return tRich("tasks.history.moved", {
         actor,
         status: (
-          <span data-task-history-status data-task-event-status={meta.task_status}>
-            {statusLabel(meta.task_status)}
-          </span>
+          <span data-task-event-status={meta.task_status}>{statusLabel(meta.task_status)}</span>
         ),
       });
     case "task_create":

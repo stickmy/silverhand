@@ -342,53 +342,34 @@ html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disa
   outline: 1px dashed var(--text-muted);
   outline-offset: -1px;
 }
-/* Status names are chips: a light wash of the status hue with dark text. */
+/* Status names are chips drawn from the cube's own tone: a light wash of it
+   behind its ink darkened toward the text, so chip and cube always agree. */
 [data-task-event-status] {
   padding: 1px 6px;
   border-radius: var(--chip-radius, 4px);
   font-weight: 500;
-  color: var(--task-status-text, var(--text-secondary));
-  background: var(--task-status-bg, transparent);
+  color: color-mix(in srgb, var(--task-event-tone) 60%, var(--text-primary));
+  background: color-mix(in srgb, var(--task-event-tone) 14%, var(--bg-base));
 }
 [data-task-event-dot="todo"],
 [data-task-event-status="todo"] {
   --task-event-tone: var(--task-status-todo-solid);
 }
-[data-task-event-status="todo"] {
-  --task-status-bg: var(--task-status-todo-bg);
-  --task-status-text: var(--task-status-todo-text);
-}
 [data-task-event-dot="in_progress"],
 [data-task-event-status="in_progress"] {
   --task-event-tone: var(--task-status-in-progress-solid);
-}
-[data-task-event-status="in_progress"] {
-  --task-status-bg: var(--task-status-in-progress-bg);
-  --task-status-text: var(--task-status-in-progress-text);
 }
 [data-task-event-dot="in_review"],
 [data-task-event-status="in_review"] {
   --task-event-tone: var(--task-status-in-review-solid);
 }
-[data-task-event-status="in_review"] {
-  --task-status-bg: var(--task-status-in-review-bg);
-  --task-status-text: var(--task-status-in-review-text);
-}
 [data-task-event-dot="done"],
 [data-task-event-status="done"] {
   --task-event-tone: var(--task-status-done-solid);
 }
-[data-task-event-status="done"] {
-  --task-status-bg: var(--task-status-done-bg);
-  --task-status-text: var(--task-status-done-text);
-}
 [data-task-event-dot="closed"],
 [data-task-event-status="closed"] {
   --task-event-tone: var(--task-status-closed-solid);
-}
-[data-task-event-status="closed"] {
-  --task-status-bg: var(--task-status-closed-bg);
-  --task-status-text: var(--task-status-closed-text);
 }
 
 /* A narrow strip keeps a task line to the task and its cube; who did what
@@ -431,7 +412,7 @@ html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disa
   font-variant-numeric: tabular-nums;
 }
 [data-task-fold-returns] {
-  color: var(--task-status-in-review-text);
+  color: color-mix(in srgb, var(--task-status-in-review-solid) 60%, var(--text-primary));
 }
 [data-task-fold-toggle] svg {
   transition: rotate 150ms;
@@ -501,9 +482,6 @@ html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disa
   align-items: center;
   gap: 4px;
   color: var(--text-primary);
-}
-[data-task-history-status] {
-  color: var(--text-secondary);
 }
 [data-task-history-item] time {
   font-size: var(--text-badge);
