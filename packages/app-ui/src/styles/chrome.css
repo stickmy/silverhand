@@ -692,5 +692,4 @@ html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
    pair up the way a selected row does. */
 [data-thread-reply-group][data-thread-open] {
   background-color: var(--thread-preview-bg-hover, var(--chip-bg-hover));
-  box-shadow: inset 0 0 0 1px var(--border-subtle);
 }
