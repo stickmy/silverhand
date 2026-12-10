@@ -96,6 +96,13 @@ body,
   box-shadow: none;
   transform: none;
 }
+/* Sticker tones paint a fixed ground; the ghost hover has to beat it. */
+:root[data-layout="regular"]
+  [data-channel-actions]
+  > button[data-sticker]:is(:hover:not(:disabled), [aria-pressed="true"], [data-state="open"]) {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
 
 .sidebar-row-gutter {
   border-width: var(--sidebar-row-border-width, 2px);
