@@ -271,6 +271,7 @@ html[data-layout="regular"] form[data-composer] {
 html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-shell] {
   border-color: transparent;
   border-radius: var(--composer-radius, 14px);
+  corner-shape: var(--pane-corner-shape, normal);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--text-primary) 6%, transparent),
     0 4px 16px rgba(0, 0, 0, 0.05);
@@ -284,6 +285,7 @@ html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-shell]:foc
    toolbar inset); idle it stays neutral instead of a washed-out accent slab. */
 html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-action="send"] {
   border-radius: calc(var(--composer-radius, 14px) - 6px);
+  corner-shape: var(--pane-corner-shape, normal);
 }
 html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-action="send"]:disabled {
   opacity: 1;

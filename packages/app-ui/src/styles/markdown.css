@@ -528,6 +528,7 @@
    dark-ink themes like Poster stay legible). Code blocks keep their own
    island ground. */
 [data-own-bubble] {
+  corner-shape: var(--pane-corner-shape, normal);
   --text-primary: #fff;
   --text-secondary: rgb(255 255 255 / 0.85);
   --text-muted: rgb(255 255 255 / 0.7);

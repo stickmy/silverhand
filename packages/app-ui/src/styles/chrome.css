@@ -541,6 +541,7 @@ html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disa
 [data-composer-stack] > [data-composer-activity] {
   bottom: calc(100% + 8px);
   border-radius: var(--activity-radius, calc(var(--composer-radius, 14px) - 4px));
+  corner-shape: var(--pane-corner-shape, normal);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--text-primary) 6%, transparent),
     0 4px 14px rgba(0, 0, 0, 0.06);

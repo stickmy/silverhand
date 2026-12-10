@@ -182,7 +182,7 @@ export function SavedListView({
     <PaneShell>
       <FloatingPaneChrome>
         <PaneHeader
-          icon={<BookmarkIcon className="size-3.5 fill-current" />}
+          icon={<BookmarkIcon className="size-3.5" />}
           title={t("chat.saved")}
           count={data ? items.length : undefined}
           trailing={

@@ -28,7 +28,7 @@
   /* Application frame and panes */
   --poster-wall: #121110;
   --bg-app: var(--poster-wall);
-  --card-radius: 2px;
+  --card-radius: 0;
   --card-shadow: 0 1px 2px rgba(var(--shadow-base), 0.06);
   --frame-padding: 8px;
   --pane-gap: 6px;
@@ -45,10 +45,10 @@
   --border: rgba(13, 12, 11, 0.14);
   --border-focus: var(--poster-ink);
   --border-subtle: rgba(13, 12, 11, 0.1);
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
-  --radius-xl: 14px;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
   --text-inverse: var(--poster-paper);
   --text-muted: #3d3a35;
   --text-on-dark-pop: var(--poster-yellow);
@@ -250,5 +250,5 @@
 
   /* Profile activity: explicit theme scope avoids exporting its color to other themes. */
   --message-activity-color: var(--bg-control-primary);
-  --message-activity-radius: 3px;
+  --message-activity-radius: 0;
 }

@@ -16,6 +16,8 @@
   --bg-app: #111316;
   --pane-border: 1px solid rgba(255, 255, 255, 0.06);
   --card-radius: 8px;
+  /* Panes round at 8px; the composer inside them must not be rounder. */
+  --composer-radius: 8px;
   --card-shadow: 0 1px 2px rgba(var(--shadow-base), 0.4);
   --frame-padding: 8px;
   --pane-gap: 8px;
@@ -44,11 +46,11 @@
   --text-secondary: #a9abaf;
 
   /* Brand and semantic colors */
-  --accent: #4a9eff;
+  --accent: #7ea6f7;
   --soft-alpha: 14%;
-  --accent-hover: #7db9ff;
+  --accent-hover: #a3c0fa;
   --accent-soft: color-mix(in srgb, var(--accent), transparent calc(100% - var(--soft-alpha)));
-  --brand-primary: #1164a3;
+  --brand-primary: #3b5fae;
   --error: #e01e5a;
   --error-soft: color-mix(in srgb, var(--error), transparent calc(100% - var(--soft-alpha)));
   --success: #2ebb85;
@@ -68,7 +70,7 @@
   --nav-hover-strength: 6%;
   --bg-nav-hover: rgba(255, 255, 255, 0.06);
   --bg-nav-selected: rgba(255, 255, 255, 0.14);
-  --bg-row-selected: var(--brand-primary);
+  --bg-row-selected: rgba(255, 255, 255, 0.12);
   --border-nav-rail-hover: transparent;
   --border-nav-rail-selected: transparent;
   --border-row-hover: transparent;
@@ -242,7 +244,7 @@
 }
 
 [data-theme="slack-dark"] .sidebar-slot aside[data-sidebar] {
-  --bg-nav-selected: var(--brand-primary);
+  --bg-nav-selected: rgba(255, 255, 255, 0.12);
   --text-nav-selected: #ffffff;
 }
 

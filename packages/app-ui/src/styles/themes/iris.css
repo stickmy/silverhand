@@ -13,6 +13,8 @@
   --app-paper: linear-gradient(to bottom, #e6e6b6, #c4d0da);
   --bg-app: transparent;
   --card-radius: 12px;
+  /* Inside the 12px sheet card, the composer stays the tighter curve. */
+  --composer-radius: 10px;
   --card-shadow: 0 1px 2px rgba(var(--shadow-base), 0.06);
   --frame-padding: 8px;
   --iris-shadow-sheet:

@@ -697,8 +697,9 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   .sidebar-slot
   aside[data-sidebar]
   [data-sidebar-group-heading] {
-  font-family: var(--font-display);
-  font-size: 12.5px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  letter-spacing: 0.06em;
   color: var(--text-muted);
 }
 html[data-layout="regular"]:not([data-vertical-bar]):not(

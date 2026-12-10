@@ -11,7 +11,7 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
 
   /* Application frame and panes */
-  --bg-app: #eef0f3;
+  --bg-app: #f0f0f2;
   --card-radius: 8px;
   --pane-radius: 14px;
   --pane-corner-shape: squircle;
@@ -76,16 +76,16 @@
   --border-row-hover: transparent;
   --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 6%);
   --border-row-selected: transparent;
-  --border-selected-card: rgba(17, 23, 37, 0.1);
+  --border-selected-card: transparent;
   --nav-rail-indicator-color: transparent;
   --nav-rail-indicator-display: none;
   --nav-rail-item-border-width: 1px;
   --row-radius: var(--radius-sm);
   --nav-row-radius: 8px;
   --nav-corner-shape: squircle;
-  --shadow-row-selected: var(--pane-shadow);
+  --shadow-row-selected: none;
   --sidebar-row-border-width: 1px;
-  --text-nav-rail: var(--text-secondary);
+  --text-nav-rail: var(--text-muted);
   --text-nav-rail-hover: var(--text-primary);
   --text-nav-selected: var(--text-primary);
 
@@ -144,8 +144,8 @@
   --chip-bg: rgba(17, 23, 37, 0.06);
   --chip-bg-hover: rgba(17, 23, 37, 0.11);
   --chip-radius: 6px;
-  --bg-message-bubble: #09090b;
-  --message-bubble-radius: var(--card-radius);
+  --bg-message-bubble: #272b35;
+  --message-bubble-radius: 14px;
   --pill-radius: 9999px;
   --message-framed-border: rgba(var(--shadow-base), 0.16);
   --message-framed-bg: color-mix(in oklab, var(--accent) 6%, transparent);

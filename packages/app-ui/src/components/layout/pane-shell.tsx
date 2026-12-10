@@ -116,7 +116,7 @@ export function PaneHeader({
       )}
     >
       <MobileNavigationSlot />
-      <span data-pane-header-icon className="flex shrink-0 items-center text-accent">
+      <span data-pane-header-icon className="flex shrink-0 items-center text-text-muted">
         {icon}
       </span>
       <span data-pane-header-title className="font-serif text-sm font-semibold text-text-primary">
