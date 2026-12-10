@@ -553,6 +553,7 @@ function MarkdownCode({
 }: ComponentProps<"code"> & { node?: unknown }): JSX.Element {
   const text = typeof children === "string" ? children : null;
   if (!className && text && looksLikeFilePath(text)) {
+    const line = /:\d+(?::\d+)?$/.exec(text)?.[0] ?? "";
     const copy = (): void => {
       void navigator.clipboard.writeText(text).then(() => toast.success(t("messages.copied")));
     };
@@ -568,7 +569,8 @@ function MarkdownCode({
           if (event.key === "Enter") copy();
         }}
       >
-        {children}
+        {line ? text.slice(0, -line.length) : text}
+        {line && <span data-file-path-line>{line}</span>}
       </code>
     );
   }

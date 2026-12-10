@@ -128,20 +128,36 @@
   overflow-wrap: anywhere;
 }
 
-/* A file path reads as a path, not a chip: no fill, link ink, copies on click. */
+/* A file path reads as a path, not a link or a chip: body ink, a file glyph,
+   a dotted rule and a muted line suffix; copies on click. */
 .markdown-body code[data-file-path] {
   padding: 0;
   margin-inline: 0;
-  color: var(--accent);
+  color: var(--text-primary);
+  font-weight: 500;
   background: none;
   border: 0;
   cursor: pointer;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
-  text-underline-offset: 0.2em;
+  text-decoration: underline dotted;
+  text-decoration-color: var(--text-faint);
+  text-underline-offset: 0.25em;
+}
+.markdown-body code[data-file-path]::before {
+  content: "";
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-inline-end: 0.3em;
+  vertical-align: -0.08em;
+  background: var(--text-faint);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M4 1.8h5l3 3v9.4H4z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+.markdown-body code[data-file-path] [data-file-path-line] {
+  color: var(--text-faint);
 }
 .markdown-body code[data-file-path]:hover {
-  text-decoration-color: currentColor;
+  text-decoration-color: var(--text-muted);
 }
 
 .markdown-body [data-mention-kind] {
@@ -532,6 +548,7 @@
   --text-primary: #fff;
   --text-secondary: rgb(255 255 255 / 0.85);
   --text-muted: rgb(255 255 255 / 0.7);
+  --text-faint: rgb(255 255 255 / 0.5);
   --accent: #fff;
   --accent-hover: rgb(255 255 255 / 0.85);
   --accent-soft: rgb(255 255 255 / 0.2);
