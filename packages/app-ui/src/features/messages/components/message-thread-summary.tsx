@@ -221,7 +221,7 @@ export function messageThreadSummary({
           (enrichedReply && badgeHeadsPreview ? (
             // As the block's footer it reads as one phrase under the lines.
             <span className="min-w-0 shrink truncate text-text-muted">
-              · {t("messages.lastReplyAt", { time: replyRelativeTime })}
+              {t("messages.lastReplyAt", { time: replyRelativeTime })}
             </span>
           ) : enrichedReply ? (
             // Freshness is the row's DECORATION, so it is the segment that
