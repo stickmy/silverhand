@@ -454,7 +454,7 @@ export function ActivityView({
               className={
                 compact
                   ? "ml-auto glass-surface glass-round focus-outline"
-                  : "ml-auto grid size-7 place-items-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-(--bg-option-hover) hover:text-text-primary focus-outline"
+                  : "ml-auto grid size-7 place-items-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
               }
             >
               <CheckAllIcon size={compact ? 20 : 16} />
@@ -487,7 +487,7 @@ export function ActivityView({
               className={
                 "inline-flex items-center gap-1.5 border-(length:--control-border-width) rounded-(--chip-radius) px-2.5 py-1 text-xs font-medium transition-colors " +
                 (on
-                  ? "border-(--border-control-hover) bg-(--bg-row-selected) text-text-on-selected"
+                  ? "border-(--border-control-hover) bg-chip-selected text-text-chip-selected"
                   : "border-border bg-bg-floating text-text-muted hover:border-(--border-control-hover) hover:text-text-primary")
               }
             >

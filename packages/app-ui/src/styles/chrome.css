@@ -1,5 +1,5 @@
 [data-message-continuation-rail] {
-  line-height: calc(var(--appearance-markdown-font-size, var(--md-prose-size, 14px)) * 1.7);
+  line-height: calc(var(--appearance-markdown-font-size, var(--md-prose-size)) * 1.7);
 }
 
 .system-message-row {
@@ -7,10 +7,10 @@
   overflow-wrap: anywhere;
   --system-message-control-height: max(
     18px,
-    calc(var(--appearance-markdown-font-size, var(--system-message-size, 12px)) * 1.5)
+    calc(var(--appearance-markdown-font-size, var(--system-message-size)) * 1.5)
   );
   font-family: var(--appearance-prose-font, var(--font-sans));
-  font-size: var(--appearance-markdown-font-size, var(--system-message-size, 12px));
+  font-size: var(--appearance-markdown-font-size, var(--system-message-size));
   line-height: 1.5;
   margin-inline-start: 54px;
   margin-inline-end: 16px;
@@ -56,97 +56,23 @@
   border: var(--floating-border);
 }
 
-html[data-theme] [data-sonner-toaster] {
-  --normal-bg: var(--bg-floating);
-  --normal-text: var(--text-primary);
-  --normal-border: var(--border);
-  --border-radius: var(--floating-radius);
-}
-html[data-theme] [data-sonner-toast][data-styled="true"] {
-  box-shadow: var(--shadow-popover);
-}
-html[data-theme="poster"] [data-sonner-toast][data-styled="true"] {
-  border: var(--floating-border);
-}
-html[data-theme] [data-sonner-toast][data-styled="true"] [data-button] {
-  border-radius: var(--control-radius);
-  border: var(--control-border-width) solid var(--border);
-  background: transparent;
-  color: var(--text-primary);
-}
-html[data-theme] [data-sonner-toast][data-styled="true"] [data-button]:hover {
-  background: var(--bg-hover);
-}
-html[data-theme] [data-sonner-toast][data-styled="true"] [data-button]:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
-  box-shadow: none;
-}
-html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disabled="true"] {
-  opacity: 0.5;
-}
-
-.sidebar-row-border.navigation-row:not(.text-text-nav-selected):hover {
-  border-color: var(--border-row-hover);
-}
-
-/* Dragging borrows selection geometry, never its background or text state. */
-.sidebar-row-border.navigation-row.text-text-nav-selected,
-[data-sidebar-sort-dragging="true"] .sidebar-row-border.navigation-row,
-[data-sidebar-sort-dragging="true"] .sidebar-row-border.navigation-row:hover,
-.sidebar-row-gutter[data-sidebar-sort-dragging="true"] {
-  border-color: var(--border-selected-card, var(--border-row-selected));
-  box-shadow: var(--shadow-row-selected, none);
-}
-
-/* Rail and sidebar navigation share selected text; their surfaces remain independent. */
-.nav-rail {
-  --bg-nav-hover: color-mix(
-    in srgb,
-    var(--nav-hover-base, var(--bg-nav-rail)),
-    var(--nav-hover-tint) var(--nav-hover-strength)
-  );
-  background: var(--bg-nav-rail, transparent);
-  box-shadow: var(--nav-rail-shadow, none);
-  border-right: var(--nav-rail-border-width, 0px) solid var(--nav-rail-border-color, transparent);
-}
+/* Rail items select with the same wash as sidebar rows (tokens.css). */
 .nav-rail__item {
   position: relative;
   border-width: var(--nav-rail-item-border-width);
   border-style: solid;
   border-color: transparent;
-  border-radius: var(--nav-row-radius, var(--row-radius));
-  corner-shape: var(--nav-corner-shape, normal);
+  border-radius: var(--row-radius);
+  corner-shape: var(--corner-shape);
   color: var(--text-nav-rail);
 }
 .nav-rail__item:hover:not([aria-current="page"]) {
-  border-color: var(--border-nav-rail-hover);
   background: var(--bg-nav-hover);
   color: var(--text-nav-rail-hover);
 }
 .nav-rail__item[aria-current="page"] {
-  border-color: var(--border-selected-card, var(--border-nav-rail-selected));
-  background: var(--bg-nav-selected);
-  color: var(--text-nav-selected);
-  box-shadow: var(--shadow-row-selected, none);
-}
-/* Studio-light selects with one quiet fill: no card edge or lift. */
-[data-theme="studio-light"] .nav-rail__item[aria-current="page"] {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  box-shadow: none;
-}
-.nav-rail__item[aria-current="page"]::before {
-  content: "";
-  display: var(--nav-rail-indicator-display);
-  position: absolute;
-  left: -6px;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  border-radius: 0 2px 2px 0;
-  background: var(--nav-rail-indicator-color);
-  pointer-events: none;
+  background: var(--bg-selected);
+  color: var(--text-selected);
 }
 
 .chrome-label {
@@ -346,7 +272,7 @@ html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disa
    behind its ink darkened toward the text, so chip and cube always agree. */
 [data-task-event-status] {
   padding: 1px 6px;
-  border-radius: var(--chip-radius, 4px);
+  border-radius: var(--chip-radius);
   font-weight: 500;
   color: color-mix(in srgb, var(--task-event-tone) 60%, var(--text-primary));
   background: color-mix(in srgb, var(--task-event-tone) 14%, var(--bg-base));
@@ -424,7 +350,7 @@ html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disa
   max-width: 520px;
   margin: 2px 0 6px;
   padding: 6px 10px;
-  border-radius: var(--card-radius, 0);
+  border-radius: var(--card-radius);
   background: color-mix(in srgb, var(--text-primary) 3%, transparent);
 }
 [data-task-history-round] {
@@ -510,34 +436,19 @@ html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disa
    inset would square it off in themes whose row corner is smaller than the
    12px between them. */
 [data-recent-avatar] > * {
-  border-radius: calc(var(--nav-row-radius, var(--row-radius)) * 32 / 56);
-  corner-shape: var(--nav-corner-shape, normal);
+  border-radius: calc(var(--row-radius) * 32 / 56);
+  corner-shape: var(--corner-shape);
 }
 
 /* The agent activity capsule floats above the composer stack (attachments
    included) with its own edge; its corner follows the composer's. */
 [data-composer-stack] > [data-composer-activity] {
   bottom: calc(100% + 8px);
-  border-radius: var(--activity-radius, calc(var(--composer-radius, 14px) - 4px));
-  corner-shape: var(--pane-corner-shape, normal);
+  border-radius: max(0px, calc(var(--composer-radius) - 4px));
+  corner-shape: var(--corner-shape);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--text-primary) 6%, transparent),
     0 4px 14px rgba(0, 0, 0, 0.06);
-}
-[data-theme="poster"] [data-composer-stack] > [data-composer-activity] {
-  --activity-radius: 0;
-  box-shadow:
-    0 0 0 2px var(--poster-ink),
-    2px 2px 0 2px var(--poster-ink);
-}
-[data-theme="glass"] [data-composer-stack] > [data-composer-activity] {
-  background: rgba(255, 255, 255, 0.62);
-  backdrop-filter: blur(16px) saturate(1.4);
-}
-[data-theme="slack-dark"] [data-composer-stack] > [data-composer-activity] {
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 6px 16px rgba(0, 0, 0, 0.45);
 }
 [data-panel]:has([data-composer]) [data-composer-activity-room] {
   height: 2.5rem;
@@ -556,33 +467,17 @@ html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
 html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])[data-theme] {
   --bg-app: color-mix(in srgb, var(--bg-base) 93%, var(--text-primary));
 }
-html[data-layout="regular"]:not([data-vertical-bar]):has(
-    [data-native-nav-rail]
-  )[data-theme="slack-dark"] {
-  --bg-app: #111316;
-}
-html[data-layout="regular"]:not([data-vertical-bar]):has(
-    [data-native-nav-rail]
-  )[data-theme="poster"] {
-  --bg-app: var(--poster-wall);
-}
 html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail]) .app-shell {
   --sidebar-inset: 12px;
   --frame-padding: 0px;
   --pane-radius: 22px;
-  --pane-corner-shape: normal;
+  --corner-shape: normal;
   --pane-border: 1px solid var(--border-subtle);
   --pane-shadow: 0 4px 20px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.04);
   --pane-gap: 10px;
   --splitter-bg: transparent;
   --frame-corner-radius: 22px;
   background: var(--bg-app);
-}
-html[data-layout="regular"]:not([data-vertical-bar]):has(
-    [data-native-nav-rail]
-  )[data-theme="slack-dark"]
-  .app-shell {
-  --pane-shadow: 0 8px 28px rgba(0, 0, 0, 0.36), 0 1px 3px rgba(0, 0, 0, 0.28);
 }
 html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
   [data-native-titlebar] {
@@ -669,5 +564,5 @@ html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
 /* The open thread's summary holds its hover wash, so the panel and its root
    pair up the way a selected row does. */
 [data-thread-reply-group][data-thread-open] {
-  background-color: var(--thread-preview-bg-hover, var(--chip-bg-hover));
+  background-color: var(--thread-preview-bg-hover);
 }

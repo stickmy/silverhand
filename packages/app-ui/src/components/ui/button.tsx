@@ -31,13 +31,13 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "transition-colors bg-[var(--bg-control-primary,var(--accent))] text-[color:var(--text-on-control-primary,var(--text-on-accent))] hover:bg-[var(--bg-control-primary-hover,var(--accent-hover))]",
+          "transition-colors bg-(--bg-control-primary) text-(--text-on-control-primary) hover:bg-(--bg-control-primary-hover)",
         soft: "transition-colors bg-accent-soft text-accent hover:bg-[color-mix(in_srgb,var(--accent),transparent_72%)]",
         ghost: "transition-colors text-text-secondary hover:bg-bg-hover hover:text-text-primary",
         outline:
           "transition-colors border border-border bg-bg-floating text-text-primary hover:bg-bg-hover",
         danger: "transition-colors bg-error text-text-on-error hover:opacity-90",
-        primary: `${CONTROL_HOVER_LIFT} bg-[var(--bg-control-primary,var(--accent))] text-[color:var(--text-on-control-primary,var(--text-on-accent))] hover:bg-[var(--bg-primary-action-hover,var(--bg-control-primary-hover,var(--accent-hover)))]`,
+        primary: `${CONTROL_HOVER_LIFT} bg-(--bg-control-primary) text-(--text-on-control-primary) hover:bg-(--bg-control-primary-hover)`,
         destructive: `${CONTROL_HOVER_LIFT} bg-error text-text-on-error hover:opacity-100`,
         "destructive-outline": `${CONTROL_HOVER_LIFT} border-[length:var(--control-border-width)] border-error bg-bg-floating text-error hover:bg-error-soft`,
         cancel: SURFACE_BASE,

@@ -5,8 +5,8 @@
  *
  * Layout/overflow stays with each caller.
  */
-export const PANE_SHADOW = "var(--pane-shadow, var(--card-shadow, none))";
-export const PANE_BG = "var(--pane-bg, var(--bg-base))";
+export const PANE_SHADOW = "var(--pane-shadow)";
+export const PANE_BG = "var(--pane-bg)";
 
 export const paneChrome = {
   background: PANE_BG,

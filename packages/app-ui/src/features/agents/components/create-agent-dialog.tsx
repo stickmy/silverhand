@@ -59,7 +59,7 @@ function chipClass(isSelected: boolean, isDisabled = false): string {
   return (
     CHIP_BASE +
     (isSelected
-      ? "border-text-primary bg-[var(--bg-row-selected)] text-text-on-selected"
+      ? "border-text-primary bg-chip-selected text-text-chip-selected"
       : "border-border-subtle text-text-primary hover:border-border")
   );
 }

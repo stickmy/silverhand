@@ -1,182 +1,60 @@
-/* Theme: studio-light
-   Tokens follow the same module order across themes. Keep explicit initial values
-   to prevent inheritance from the default theme. */
+/* Theme: studio-light — the default theme, so it also owns `:root` (first
+   paint before React sets `data-theme`). Primitives only: everything else is
+   derived in tokens.css. The set is fixed by styles/theme-contract.test.ts. */
 
+:root,
 [data-theme="studio-light"] {
-  /* Typography and motion */
-  --chrome-label-tracking: 0.07em;
-  --font-chrome-label: var(--font-sans);
-  --font-display: var(--font-sans);
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-
-  /* Application frame and panes */
-  --bg-app: #f0f0f2;
-  --card-radius: 8px;
-  --pane-radius: 14px;
-  --pane-corner-shape: squircle;
-  --pane-border: 0;
-  --card-shadow: 0 1px 3px rgba(var(--shadow-base), 0.08);
-  /* One edge per pane: a hairline ring with a soft lift, no separate border. */
-  --pane-shadow: 0 0 0 1px rgba(17, 23, 37, 0.07), 0 1px 3px rgba(17, 23, 37, 0.05);
-  --frame-padding: 8px;
-  --pane-gap: 8px;
-  --splitter-hover-bg: rgba(17, 23, 37, 0.28);
-
-  /* Surface, text and border foundations */
-  --bg-base: #ffffff;
-  --bg-elevated: #e6ebf3;
-  --bg-hover: #eff1f4;
-  --bg-primary: #edf1f7;
-  --bg-selected: #ffffff;
-  --bg-structure-dark: #1b2030;
-  --border: rgba(17, 23, 37, 0.11);
-  --border-focus: color-mix(in oklab, var(--text-primary) 32%, transparent);
-  --border-subtle: rgba(17, 23, 37, 0.07);
-  --radius-lg: 14px;
-  --radius-md: 10px;
-  --radius-sm: 6px;
-  --radius-xl: 20px;
-  --text-inverse: #f7f9fc;
-  --text-muted: #616a7f;
-  --text-on-dark-pop: #9db6f7;
-  --text-on-selected: #ffffff;
-  --text-on-structure: #f2f5f9;
+  /* Ink */
   --text-primary: #111725;
   --text-secondary: #3a4152;
-
-  /* Brand and semantic colors */
-  --accent: #2f5ad0;
-  --soft-alpha: 9%;
-  --accent-hover: #2549b4;
-  --accent-soft: color-mix(in srgb, var(--accent), transparent calc(100% - var(--soft-alpha)));
-  --brand-primary: #2f5ad0;
-  --error: #c0362c;
-  --error-soft: color-mix(in srgb, var(--error), transparent calc(100% - var(--soft-alpha)));
-  --success: #0a7256;
-  --success-soft: color-mix(in srgb, var(--success), transparent calc(100% - var(--soft-alpha)));
-  --text-on-accent: #ffffff;
-  --text-on-brand: #ffffff;
-  --text-on-error: #ffffff;
-  --text-on-success: #ffffff;
-  --text-on-warning: #ffffff;
-  --warning: #b46500;
-  --warning-soft: color-mix(in srgb, var(--warning), transparent calc(100% - var(--soft-alpha)));
-  --warning-surface: #fdf0dc;
-
-  /* Navigation and rows */
-  --bg-nav-rail: transparent;
-  --nav-hover-tint: var(--text-primary);
-  --nav-hover-strength: 6%;
-  --bg-nav-hover: rgba(17, 23, 37, 0.06);
-  --bg-nav-selected: #fff;
-  --bg-row-selected: var(--brand-primary);
-  --border-nav-rail-hover: transparent;
-  --border-nav-rail-selected: transparent;
-  --border-row-hover: transparent;
-  --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 6%);
-  --border-row-selected: transparent;
-  --border-selected-card: transparent;
-  --nav-rail-indicator-color: transparent;
-  --nav-rail-indicator-display: none;
-  --nav-rail-item-border-width: 1px;
-  --row-radius: var(--radius-sm);
-  --nav-row-radius: 8px;
-  --nav-corner-shape: squircle;
-  --shadow-row-selected: none;
-  --sidebar-row-border-width: 1px;
+  --text-muted: #616a7f;
   --text-nav-rail: var(--text-muted);
-  --text-nav-rail-hover: var(--text-primary);
-  --text-nav-selected: var(--text-primary);
 
-  /* Controls and actions */
-  --border-control: rgba(17, 23, 37, 0.32);
-  --border-control-hover: color-mix(in oklab, var(--text-primary) 26%, transparent);
-  --control-border-width: 1px;
-  --control-radius: 8px;
-  --field-border-color: initial;
-  --field-disabled-border-color: initial;
-  --field-disabled-shadow: initial;
-  --field-shadow: initial;
-  --field-shadow-focus: initial;
-  --field-transition: initial;
-  --select-content-radius: 6px;
-  --select-item-radius: 4px;
-  --tab-segment-radius: 4px;
-
-  /* Range controls */
-  --range-cursor: initial;
-  --range-focus-color: initial;
-  --range-focus-offset: initial;
-  --range-height: initial;
-  --range-radius: initial;
-  --range-thumb-active-bg: initial;
-  --range-thumb-active-cursor: initial;
-  --range-thumb-bg: initial;
-  --range-thumb-border: initial;
-  --range-thumb-cursor: initial;
-  --range-thumb-shadow: initial;
-  --range-track-bg: initial;
-  --range-track-height: initial;
-
-  /* Floating surfaces and shadows */
+  /* Paper */
+  --bg-app: #f0f0f2;
+  --app-paper: none;
+  --bg-base: #ffffff;
+  --bg-elevated: #e6ebf3;
   --bg-floating: #ffffff;
-  --bg-message-context: color-mix(in srgb, var(--chip-bg) 50%, transparent);
-  --floating-border: 1px solid var(--border);
-  --floating-item-radius: var(--radius-sm);
-  --floating-radius: var(--radius-md);
-  --overlay-backdrop: rgba(17, 23, 37, 0.36);
-  --shadow-base: 17, 23, 37;
-  --shadow-button: none;
-  --shadow-modal: 0 6px 20px -8px rgba(var(--shadow-base), 0.18);
-  --shadow-popover: 0 4px 12px -4px rgba(var(--shadow-base), 0.14);
+  --pane-bg: var(--bg-base);
+  --bg-primary: #edf1f7;
 
-  /* Identity and profile */
-  --border-avatar: var(--border-subtle);
-  --border-avatar-width: 1px;
-  --profile-section-radius: var(--card-radius);
-  --message-activity-color: var(--accent);
-  --message-activity-radius: 3px;
-
-  /* Messages and activity */
-  --activity-meta: oklab(0 0 0 / 0.4);
-  --activity-params-bg: oklab(0 0 0 / 0.05);
-  --chip-bg: rgba(17, 23, 37, 0.06);
-  --chip-bg-hover: rgba(17, 23, 37, 0.11);
-  --chip-radius: 6px;
-  --bg-message-bubble: #272b35;
-  --message-bubble-radius: 14px;
-  --pill-radius: 9999px;
-  --message-framed-border: rgba(var(--shadow-base), 0.16);
-  --message-framed-bg: color-mix(in oklab, var(--accent) 6%, transparent);
-  --thread-preview-bg: var(--chip-bg);
-  --thread-preview-bg-hover: var(--chip-bg-hover);
-  --thread-preview-text: oklab(0 0 0 / 0.6);
+  /* Hues */
+  --accent: #2f5ad0;
+  --accent-hover: #2549b4;
+  --brand-primary: #2f5ad0;
+  --success: #0a7256;
+  --warning: #b46500;
+  --error: #c0362c;
   --unread: #d32f2f;
+  --soft-alpha: 9%;
+  --bg-control-primary: var(--accent);
+  --bg-control-primary-hover: var(--accent-hover);
+  --text-on-control-primary: var(--text-on-accent);
+  --text-on-accent: #ffffff;
 
-  /* Composer */
-  --composer-border-color: initial;
-  --composer-border-width: 2px;
-  --composer-shadow: initial;
-  --composer-shadow-focus: initial;
-  --composer-transition: initial;
+  /* Task status tones */
+  --status-todo: var(--text-muted);
+  --status-progress: var(--warning);
+  --status-review: var(--accent);
+  --status-done: var(--success);
+  --status-closed: var(--text-muted);
 
-  /* Markdown, code and diagrams */
-  --bg-inline-code: rgba(22, 25, 29, 0.045);
+  /* Special surfaces */
+  --bg-structure-dark: #1b2030;
+  --text-on-structure: #f2f5f9;
   --bg-island: #f5f5f5;
   --bg-island-deep: #dde3ec;
-  --border-inline-code: none;
-  --border-island: rgba(17, 23, 37, 0.1);
-  --code-block-border-width: 1px;
-  --code-block-header-bg: #ffffff;
-  --inline-code-radius: var(--radius-sm);
-  --mermaid-diagram-bg: var(--bg-island);
-  --text-inline-code: #39415a;
   --text-island: #1b2233;
+  --text-inline-code: #39415a;
+  --bg-message-bubble: #272b35;
+  --warning-surface: #fdf0dc;
+  --search-hit-bg-active: #ffd75e;
+  --overlay-backdrop: rgba(17, 23, 37, 0.36);
+  --splitter-hover-bg: rgba(17, 23, 37, 0.28);
 
   /* Syntax highlighting */
   --hljs-addition: #22863a;
-  --hljs-base: var(--text-island);
   --hljs-comment: #6a737d;
   --hljs-deletion: #b31d28;
   --hljs-keyword: #d73a49;
@@ -186,35 +64,36 @@
   --hljs-selection-text: #1b2233;
   --hljs-string: #032f62;
 
-  /* Task references and search */
-  --search-hit-bg: #ffe9a3;
-  --search-hit-bg-active: #ffd75e;
-  --search-hit-text: #111725;
-  --task-ref-cube-radius: 2px;
-  --task-ref-font: initial;
-  --task-ref-hover-mix: 10%;
-  --task-ref-mix: 6%;
-  --task-ref-number-font: initial;
-  --task-ref-number-tracking: initial;
-  --task-ref-number-weight: 500;
-  --task-ref-radius: 8px;
-  --task-ref-weight: 500;
+  /* Edges, selection and depth */
+  --control-edge: 32%;
+  --border-avatar: var(--border-subtle);
+  /* A framed message row: its edge, and the wash inside it. */
+  --border-row-hover: transparent;
+  --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 6%);
+  --selection-strength: 7%;
+  --floating-border: 1px solid var(--border);
+  --shadow-base: 17, 23, 37;
+  --card-shadow: 0 1px 3px rgba(var(--shadow-base), 0.08);
+  --shadow-button: none;
+  --shadow-popover: 0 4px 12px -4px rgba(var(--shadow-base), 0.14);
+  --shadow-modal: 0 6px 20px -8px rgba(var(--shadow-base), 0.18);
 
-  /* Task status */
-  --task-status-closed-solid: var(--text-muted);
-  --task-status-done-solid: var(--success);
-  --task-status-in-progress-solid: var(--warning);
-  --task-status-in-review-solid: var(--accent);
-  --task-status-todo-solid: var(--text-muted);
+  /* Geometry */
+  --line: 1px;
+  --control-radius: 8px;
+  --radius-step: 2px;
+  --row-radius: 8px;
+  --card-radius: 8px;
+  --pane-radius: 14px;
+  --floating-radius: 10px;
+  --corner-shape: squircle;
+  --pane-gap: 8px;
+  --pane-border: 0;
+  /* One edge per pane: a hairline ring with a soft lift, no separate border. */
+  --pane-shadow: 0 0 0 1px rgba(17, 23, 37, 0.07), 0 1px 3px rgba(17, 23, 37, 0.05);
 
-  /* Panel geometry */
-  --panel-border-width: 1px;
-}
-
-/* Hooks: Messages and composer */
-
-/* Hooks: Floating surfaces and actions */
-
-[data-theme="studio-light"] [data-modal-shell] {
-  border-width: 0;
+  /* Type */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-display: var(--font-sans);
 }

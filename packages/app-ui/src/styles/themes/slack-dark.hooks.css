@@ -1,0 +1,46 @@
+/* slack-dark hooks: the few places its dark Slack look departs from the soft
+   family's shared rules. */
+
+[data-theme="slack-dark"] [data-channel-icon] {
+  color: var(--text-muted);
+}
+
+[data-theme="slack-dark"] [data-row-selected] [data-channel-icon] {
+  color: inherit;
+}
+
+[data-theme="slack-dark"] [data-conversation-hash-icon] {
+  color: var(--accent);
+  stroke-width: 2.5;
+}
+
+/* On the dark ground the workspace tile reads as a cut-out of the page. */
+[data-theme="slack-dark"] [data-workspace-icon] {
+  color: var(--bg-base);
+}
+
+/* A lift needs a much darker shadow to show on a dark page. */
+[data-theme="slack-dark"] [data-collection-card]:hover,
+[data-theme="slack-dark"] [data-collection-card][data-active] {
+  box-shadow: 0 2px 8px -2px rgba(var(--shadow-base), 0.45);
+}
+
+[data-theme="slack-dark"] [data-composer-stack] > [data-composer-activity] {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+/* Native iPad shell: the outer canvas stays the desktop's near-black.
+   `:root` outranks chrome.css's every-theme canvas rule. */
+:root[data-layout="regular"]:not([data-vertical-bar]):has(
+    [data-native-nav-rail]
+  )[data-theme="slack-dark"] {
+  --bg-app: #111316;
+}
+html[data-layout="regular"]:not([data-vertical-bar]):has(
+    [data-native-nav-rail]
+  )[data-theme="slack-dark"]
+  .app-shell {
+  --pane-shadow: 0 8px 28px rgba(0, 0, 0, 0.36), 0 1px 3px rgba(0, 0, 0, 0.28);
+}

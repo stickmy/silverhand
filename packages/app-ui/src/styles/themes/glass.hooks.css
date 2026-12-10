@@ -1,0 +1,82 @@
+/* glass hooks: one frosted material for navigation and control layers. */
+
+[data-theme="glass"][data-layout="regular"] [data-panel]:not(.sidebar-slot [data-panel]) {
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+}
+
+/* Controls sit on the page; only floating surfaces (menus, popovers) lift. */
+[data-theme="glass"] :is([data-radix-menu-content], [data-popover-frame], [role="listbox"]) {
+  background-color: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(20px) saturate(1.8);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.9),
+    inset 0 -1px 1px rgba(var(--shadow-base), 0.05),
+    0 0 0 0.5px rgba(var(--shadow-base), 0.08),
+    0 8px 24px -10px rgba(var(--shadow-base), 0.2);
+}
+
+[data-theme="glass"] .glass-surface {
+  background: rgba(255, 255, 255, 0.5);
+  -webkit-backdrop-filter: blur(8px) saturate(1.9) brightness(1.04);
+  backdrop-filter: blur(8px) saturate(1.9) brightness(1.04);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.9),
+    inset 0 -1px 1px rgba(var(--shadow-base), 0.05),
+    0 0 0 0.5px rgba(var(--shadow-base), 0.08),
+    0 1px 3px rgba(var(--shadow-base), 0.08);
+  transition: transform 260ms linear(0, 0.4 12%, 1.08 32%, 0.98 50%, 1.01 68%, 1);
+}
+
+[data-theme="glass"] [data-modal-shell] {
+  border-width: 0;
+}
+
+[data-theme="glass"] [data-composer-stack] > [data-composer-activity] {
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(16px) saturate(1.4);
+}
+
+/* Compact: next to iOS's capsule chrome, single-line controls become
+   capsules; containers that grow taller keep a rounded rectangle, and the
+   bottom sheet follows the screen's corner. */
+[data-theme="glass"][data-layout="compact"]
+  :is(
+    [data-button-action],
+    [data-composer-action],
+    [data-filter-trigger],
+    [data-filter-chip],
+    [data-sidebar-cta],
+    [data-panel-tabs],
+    [data-panel-tabs] button
+  ) {
+  border-radius: 9999px;
+}
+
+[data-theme="glass"][data-layout="compact"] [data-composer-editor] {
+  border-radius: 16px;
+}
+
+[data-theme="glass"][data-layout="compact"] [data-dialog-content] {
+  border-top-left-radius: 28px;
+  border-top-right-radius: 28px;
+}
+
+/* iOS draws a conversation list's pictures as circles. Keyed on touch like
+   the list's proportions (recent-list.tsx), so an open Duo matches the phone. */
+@media (pointer: coarse) {
+  [data-theme="glass"] [data-recent-avatar] > * {
+    border-radius: 9999px;
+  }
+}
+
+/* With Reduce Transparency the glass turns solid; layout stays put. */
+@media (prefers-reduced-transparency: reduce) {
+  [data-theme="glass"]
+    :is([data-radix-menu-content], [data-popover-frame], [role="listbox"], .glass-surface) {
+    background: var(--bg-base);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

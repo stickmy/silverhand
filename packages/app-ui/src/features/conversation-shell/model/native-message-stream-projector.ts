@@ -61,6 +61,7 @@ import {
 } from "@/features/session/current-user";
 import { t } from "@/lib/i18n";
 import { plainTextFromMarkdown } from "@/lib/plain-text-from-markdown";
+import { readColorToken } from "@/lib/color-token";
 
 dayjs.extend(relativeTime);
 
@@ -1376,13 +1377,7 @@ export function diffStreamRows(
 /** Samples ~12 semantic colors from the active document theme so native wide panes
  *  align seamlessly with adjacent Web sidebars and headers. */
 export function sampleStreamPalette(dark: boolean): MessageStreamPalette {
-  const read = (name: string, fallback: string): string => {
-    if (typeof document === "undefined" || typeof getComputedStyle !== "function") {
-      return fallback;
-    }
-    const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    return val || fallback;
-  };
+  const read = readColorToken;
 
   return {
     dark,

@@ -235,7 +235,7 @@ function FilterChip({
       className={cn(
         "h-6 max-w-32 shrink-0 truncate rounded-(--chip-radius) border-(length:--control-border-width) px-2 text-xs font-medium transition-colors focus-outline",
         selected
-          ? "border-(--border-row-selected) bg-(--bg-row-selected) text-text-on-selected"
+          ? "border-chip-selected bg-chip-selected text-text-chip-selected"
           : "border-border-subtle text-text-secondary hover:border-(--border-control-hover) hover:text-text-primary",
       )}
     >

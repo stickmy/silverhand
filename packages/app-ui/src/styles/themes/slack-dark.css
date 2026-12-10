@@ -1,182 +1,57 @@
-/* Theme: slack-dark
-   Tokens follow the same module order across themes. Keep explicit initial values
-   to prevent inheritance from the default theme. */
+/* Theme: slack-dark — primitives only; see studio-light.css. */
 
 [data-theme="slack-dark"] {
-  /* Typography and motion */
-  --chrome-label-tracking: 0.05em;
-  --font-chrome-label: var(--font-sans);
-  --font-display: var(--font-sans);
-  --font-mono: "Hack", "JetBrains Mono", "SF Mono", ui-monospace, monospace;
-  --font-sans:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Lato", "PingFang SC",
-    "Hiragino Sans GB", sans-serif;
-
-  /* Application frame and panes */
-  --bg-app: #111316;
-  --pane-border: 1px solid rgba(255, 255, 255, 0.06);
-  --card-radius: 8px;
-  /* Panes round at 8px; the composer inside them must not be rounder. */
-  --composer-radius: 8px;
-  --card-shadow: 0 1px 2px rgba(var(--shadow-base), 0.4);
-  --frame-padding: 8px;
-  --pane-gap: 8px;
-  --splitter-hover-bg: rgba(255, 255, 255, 0.24);
-
-  /* Surface, text and border foundations */
-  --bg-base: #1a1d21;
-  --bg-elevated: #232529;
-  --bg-hover: rgba(255, 255, 255, 0.05);
-  --bg-primary: #1a1d21;
-  --bg-selected: var(--brand-primary);
-  --bg-structure-dark: #0e1013;
-  --border: rgba(255, 255, 255, 0.1);
-  --border-focus: color-mix(in oklab, var(--text-primary) 32%, transparent);
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --radius-lg: 10px;
-  --radius-md: 6px;
-  --radius-sm: 4px;
-  --radius-xl: 14px;
-  --text-inverse: #1a1d21;
-  --text-muted: #949497;
-  --text-on-dark-pop: var(--accent);
-  --text-on-selected: #ffffff;
-  --text-on-structure: var(--text-primary);
+  /* Ink */
   --text-primary: #e2e3e3;
   --text-secondary: #a9abaf;
-
-  /* Brand and semantic colors */
-  --accent: #7ea6f7;
-  --soft-alpha: 14%;
-  --accent-hover: #a3c0fa;
-  --accent-soft: color-mix(in srgb, var(--accent), transparent calc(100% - var(--soft-alpha)));
-  --brand-primary: #3b5fae;
-  --error: #e01e5a;
-  --error-soft: color-mix(in srgb, var(--error), transparent calc(100% - var(--soft-alpha)));
-  --success: #2ebb85;
-  --success-soft: color-mix(in srgb, var(--success), transparent calc(100% - var(--soft-alpha)));
-  --text-on-accent: #0f1419;
-  --text-on-brand: #ffffff;
-  --text-on-error: #ffffff;
-  --text-on-success: #0f1419;
-  --text-on-warning: #0f1419;
-  --warning: #ecb22e;
-  --warning-soft: color-mix(in srgb, var(--warning), transparent calc(100% - var(--soft-alpha)));
-  --warning-surface: rgba(236, 178, 46, 0.15);
-
-  /* Navigation and rows */
-  --bg-nav-rail: transparent;
-  --nav-hover-tint: white;
-  --nav-hover-strength: 6%;
-  --bg-nav-hover: rgba(255, 255, 255, 0.06);
-  --bg-nav-selected: rgba(255, 255, 255, 0.14);
-  --bg-row-selected: rgba(255, 255, 255, 0.12);
-  --border-nav-rail-hover: transparent;
-  --border-nav-rail-selected: transparent;
-  --border-row-hover: transparent;
-  --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 6%);
-  --border-row-selected: transparent;
-  --nav-rail-indicator-color: transparent;
-  --nav-rail-indicator-display: none;
-  --nav-rail-item-border-width: 2px;
-  --row-radius: 6px;
-  --nav-row-radius: 10px;
-  --sidebar-row-border-width: 2px;
+  --text-muted: #949497;
   --text-nav-rail: var(--text-secondary);
-  --text-nav-rail-hover: var(--text-primary);
-  --text-nav-selected: var(--text-primary);
 
-  /* Controls and actions */
-  --border-control: var(--border);
-  --border-control-hover: var(--border);
-  --control-border-width: 1px;
-  --control-radius: 6px;
-  --field-border-color: initial;
-  --field-disabled-border-color: initial;
-  --field-disabled-shadow: initial;
-  --field-shadow: initial;
-  --field-shadow-focus: initial;
-  --field-transition: initial;
-  --select-content-radius: 6px;
-  --select-item-radius: 4px;
-  --tab-segment-radius: 4px;
-
-  /* Range controls */
-  --range-cursor: initial;
-  --range-focus-color: initial;
-  --range-focus-offset: initial;
-  --range-height: initial;
-  --range-radius: initial;
-  --range-thumb-active-bg: initial;
-  --range-thumb-active-cursor: initial;
-  --range-thumb-bg: initial;
-  --range-thumb-border: initial;
-  --range-thumb-cursor: initial;
-  --range-thumb-shadow: initial;
-  --range-track-bg: initial;
-  --range-track-height: initial;
-
-  /* Floating surfaces and shadows */
+  /* Paper */
+  --bg-app: #111316;
+  --app-paper: none;
+  --bg-base: #1a1d21;
+  --bg-elevated: #232529;
   --bg-floating: #202327;
-  --bg-message-context: color-mix(in srgb, var(--chip-bg) 50%, transparent);
-  --floating-border: 1px solid rgba(255, 255, 255, 0.1);
-  --floating-item-radius: var(--radius-sm);
-  --floating-radius: var(--radius-md);
-  --overlay-backdrop: rgba(0, 0, 0, 0.55);
-  --shadow-base: 0, 0, 0;
-  --shadow-lift-alpha: 0.45;
-  --shadow-button: 0 1px 2px 0 rgba(var(--shadow-base), 0.2);
-  --shadow-modal: 0 25px 50px -12px rgba(var(--shadow-base), 0.6);
-  --shadow-popover:
-    0 8px 24px -8px rgba(var(--shadow-base), 0.5), 0 2px 6px -2px rgba(var(--shadow-base), 0.3);
+  --pane-bg: var(--bg-base);
+  --bg-primary: #1a1d21;
 
-  /* Identity and profile */
-  --border-avatar: rgba(255, 255, 255, 0.12);
-  --border-avatar-width: 1px;
-  --profile-section-radius: var(--card-radius);
-  --message-activity-color: var(--accent);
-  --message-activity-radius: 3px;
-
-  /* Messages and activity */
-  --activity-meta: oklab(1 0 0 / 0.4);
-  --activity-params-bg: var(--bg-elevated);
-  --chip-bg: rgba(255, 255, 255, 0.06);
-  --chip-bg-hover: rgba(255, 255, 255, 0.12);
-  --chip-radius: 4px;
-  --workspace-icon-fg: var(--bg-base);
-  --bg-message-bubble: #55575c;
-  --message-bubble-radius: var(--card-radius);
-  --message-framed-border: rgba(255, 255, 255, 0.26);
-  --message-framed-bg: color-mix(in oklab, var(--accent) 10%, transparent);
-  --pill-radius: 9999px;
-  --thread-preview-bg: var(--chip-bg);
-  --thread-preview-bg-hover: var(--chip-bg-hover);
-  --thread-preview-text: oklab(1 0 0 / 0.5);
+  /* Hues */
+  --accent: #7ea6f7;
+  --accent-hover: #a3c0fa;
+  --brand-primary: #3b5fae;
+  --success: #2ebb85;
+  --warning: #ecb22e;
+  --error: #e01e5a;
   --unread: #e0294b;
+  --soft-alpha: 14%;
+  --bg-control-primary: var(--accent);
+  --bg-control-primary-hover: var(--accent-hover);
+  --text-on-control-primary: var(--text-on-accent);
+  --text-on-accent: #0f1419;
 
-  /* Composer */
-  --composer-border-color: initial;
-  --composer-border-width: 2px;
-  --composer-shadow: initial;
-  --composer-shadow-focus: initial;
-  --composer-transition: initial;
+  /* Task status tones */
+  --status-todo: #ababad;
+  --status-progress: var(--warning);
+  --status-review: var(--accent);
+  --status-done: var(--success);
+  --status-closed: var(--text-muted);
 
-  /* Markdown, code and diagrams */
-  --bg-inline-code: rgba(255, 255, 255, 0.04);
+  /* Special surfaces */
+  --bg-structure-dark: #0e1013;
+  --text-on-structure: var(--text-primary);
   --bg-island: #1e1e22;
   --bg-island-deep: #181b1e;
-  --border-inline-code: none;
-  --border-island: rgba(255, 255, 255, 0.08);
-  --code-block-border-width: 1px;
-  --code-block-header-bg: var(--bg-island-deep);
-  --inline-code-radius: var(--radius-sm);
-  --mermaid-diagram-bg: var(--bg-island);
-  --text-inline-code: #e6c07b;
   --text-island: #d1d2d3;
+  --text-inline-code: #e6c07b;
+  --bg-message-bubble: #55575c;
+  --warning-surface: rgba(236, 178, 46, 0.15);
+  --search-hit-bg-active: #f0d970;
+  --overlay-backdrop: rgba(0, 0, 0, 0.55);
+  --splitter-hover-bg: rgba(255, 255, 255, 0.24);
 
   /* Syntax highlighting */
   --hljs-addition: #7ee787;
-  --hljs-base: var(--text-island);
   --hljs-comment: #8b949e;
   --hljs-deletion: #ffa198;
   --hljs-keyword: #ff7b72;
@@ -186,55 +61,38 @@
   --hljs-selection-text: #ffffff;
   --hljs-string: #a5d6ff;
 
-  /* Task references and search */
-  --search-hit-bg: #d9c158;
-  --search-hit-bg-active: #f0d970;
-  --search-hit-text: #1a1712;
-  --task-ref-cube-radius: 2px;
-  --task-ref-font: initial;
-  --task-ref-hover-mix: 13%;
-  --task-ref-mix: 8%;
-  --task-ref-number-font: initial;
-  --task-ref-number-tracking: initial;
-  --task-ref-number-weight: 500;
-  --task-ref-radius: 6px;
-  --task-ref-weight: 500;
+  /* Edges, selection and depth */
+  --control-edge: 11%;
+  --border-avatar: rgba(255, 255, 255, 0.12);
+  /* A framed message row: its edge, and the wash inside it. */
+  --border-row-hover: transparent;
+  --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 6%);
+  --selection-strength: 12%;
+  --floating-border: 1px solid var(--border);
+  --shadow-base: 0, 0, 0;
+  --card-shadow: 0 1px 2px rgba(var(--shadow-base), 0.4);
+  --shadow-button: 0 1px 2px 0 rgba(var(--shadow-base), 0.2);
+  --shadow-popover:
+    0 8px 24px -8px rgba(var(--shadow-base), 0.5), 0 2px 6px -2px rgba(var(--shadow-base), 0.3);
+  --shadow-modal: 0 25px 50px -12px rgba(var(--shadow-base), 0.6);
 
-  /* Task status */
-  --task-status-closed-solid: var(--text-muted);
-  --task-status-done-solid: #2ebb85;
-  --task-status-in-progress-solid: #ecb22e;
-  --task-status-in-review-solid: var(--accent);
-  --task-status-todo-solid: #ababad;
+  /* Geometry */
+  --line: 1px;
+  --control-radius: 6px;
+  --radius-step: 2px;
+  --row-radius: 10px;
+  --card-radius: 8px;
+  --pane-radius: 8px;
+  --floating-radius: 6px;
+  --corner-shape: normal;
+  --pane-gap: 8px;
+  --pane-border: 1px solid rgba(255, 255, 255, 0.06);
+  --pane-shadow: var(--card-shadow);
 
-  /* Panel geometry */
-  --panel-border-width: 1px;
-}
-
-/* Hooks: Identity */
-
-[data-theme="slack-dark"] [data-channel-icon] {
-  color: var(--text-muted);
-}
-
-[data-theme="slack-dark"] .sidebar-slot aside[data-sidebar] {
-  --bg-nav-selected: rgba(255, 255, 255, 0.12);
-  --text-nav-selected: #ffffff;
-}
-
-[data-theme="slack-dark"] [data-row-selected] [data-channel-icon] {
-  color: inherit;
-}
-
-[data-theme="slack-dark"] [data-conversation-hash-icon] {
-  color: var(--accent);
-  stroke-width: 2.5;
-}
-
-/* Hooks: Messages and composer */
-
-/* Hooks: Agent creation */
-
-[data-theme="slack-dark"] [data-create-agent-dialog] button[aria-pressed="true"] {
-  border-color: var(--bg-row-selected);
+  /* Type */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Lato", "PingFang SC",
+    "Hiragino Sans GB", sans-serif;
+  --font-mono: "Hack", "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+  --font-display: var(--font-sans);
 }

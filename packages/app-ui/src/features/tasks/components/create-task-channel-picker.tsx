@@ -26,9 +26,9 @@ import { t } from "@/lib/i18n";
  * This is a REQUIRED single-select — there is no "All" row (unlike the filter
  * bar's channel filter, whose null value means "no filter"). It reuses the
  * filter bar's `OptionRow` on purpose: the selected row wears the app-wide
- * selected-row vocabulary (`--bg-row-selected` fill + `--text-on-selected` ink),
- * the SAME colour the filter options use — never the magenta `accent-soft` tint
- * (shiki: the pink selected background was wrong). Keyboard nav rides the shared
+ * selected-row wash (`--bg-selected` fill + `--text-selected` ink),
+ * the SAME colour the filter options and triggers use — never the magenta
+ * `accent-soft` tint (shiki: the pink selected background was wrong). Keyboard nav rides the shared
  * `useRovingList` so arrows / Enter / Esc behave like every other task dropdown.
  */
 export function CreateTaskChannelPicker({

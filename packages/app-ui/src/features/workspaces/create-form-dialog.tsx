@@ -300,7 +300,7 @@ function WebVisibilitySelect({
               className={cn(
                 "flex items-center justify-center gap-1.5 rounded-(--control-radius) border-(length:--control-border-width) px-3 py-1.5 text-xs font-medium transition-colors",
                 selected
-                  ? "border-(--border-row-selected) bg-(--bg-row-selected) text-text-on-selected"
+                  ? "border-chip-selected bg-chip-selected text-text-chip-selected"
                   : "border-border-subtle bg-bg-base text-text-secondary hover:border-(--border-control-hover) hover:bg-(--bg-hover) hover:text-text-primary",
               )}
             >

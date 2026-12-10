@@ -23,8 +23,8 @@
 .sidebar-peek {
   position: absolute;
   top: 0;
-  bottom: var(--frame-padding, 0px);
-  left: calc(var(--frame-padding, 0px) * 2 + var(--nav-rail-width));
+  bottom: var(--frame-padding);
+  left: calc(var(--frame-padding) * 2 + var(--nav-rail-width));
   z-index: 30;
   clip-path: inset(-32px -64px -32px 0);
   pointer-events: none;
@@ -39,8 +39,8 @@
 .sidebar-peek > .sidebar-surface {
   overflow: hidden;
   border: var(--floating-border);
-  border-radius: var(--sidebar-peek-radius, var(--pane-radius, var(--card-radius, 0)));
-  corner-shape: var(--pane-corner-shape, normal);
+  border-radius: var(--pane-radius);
+  corner-shape: var(--corner-shape);
   box-shadow: var(--shadow-popover);
 }
 /* The floating frame owns edge and corners; the docked pane's own radius and
@@ -148,12 +148,12 @@ html[data-native-sidebar-animating]:not([data-native-sidebar-dragging])
 .nav-rail,
 [data-panel],
 [data-pane-clip] {
-  border-radius: var(--pane-radius, var(--card-radius, 0));
-  corner-shape: var(--pane-corner-shape, normal);
+  border-radius: var(--pane-radius);
+  corner-shape: var(--corner-shape);
 }
 
 [data-panel] {
-  border: var(--pane-border, none);
+  border: var(--pane-border);
 }
 
 [data-panel-card="row"],
@@ -162,7 +162,7 @@ html[data-native-sidebar-animating]:not([data-native-sidebar-dragging])
   border-radius: var(--row-radius);
 }
 [data-panel-card="profile-section"] {
-  border-radius: var(--profile-section-radius, var(--card-radius));
+  border-radius: var(--profile-section-radius);
 }
 [data-panel-pill] {
   border-radius: var(--chip-radius);
@@ -249,7 +249,7 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(:has([data-native-nav-r
   [data-panel="sidebar"]
   :is([data-recent-filter], [data-sidebar-cta-slot]) {
   background-color: var(--bg-app);
-  background-image: var(--app-paper, none);
+  background-image: var(--app-paper);
   background-size: 100vw 100vh;
   background-repeat: no-repeat;
   background-attachment: fixed;
@@ -263,37 +263,8 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(:has([data-native-nav-r
   -webkit-app-region: no-drag;
 }
 
-/* Desktop composer floats over the stream: no top rule, a rounded shell with
-   its own shadow. Poster keeps square corners with a hard ink shadow. */
+/* Desktop composer floats over the stream: no top rule. Its shell's shape is
+   each theme family's (soft.hooks.css, poster.hooks.css). */
 html[data-layout="regular"] form[data-composer] {
   border-top-color: transparent;
-}
-html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-shell] {
-  border-color: transparent;
-  border-radius: var(--composer-radius, 14px);
-  corner-shape: var(--pane-corner-shape, normal);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--text-primary) 6%, transparent),
-    0 4px 16px rgba(0, 0, 0, 0.05);
-}
-html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-shell]:focus-within {
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--text-primary) 22%, transparent),
-    0 6px 20px rgba(0, 0, 0, 0.08);
-}
-/* Send sits concentric in the shell's corner (shell radius minus the 6px
-   toolbar inset); idle it stays neutral instead of a washed-out accent slab. */
-html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-action="send"] {
-  border-radius: calc(var(--composer-radius, 14px) - 6px);
-  corner-shape: var(--pane-corner-shape, normal);
-}
-html[data-layout="regular"]:not([data-theme="poster"]) [data-composer-action="send"]:disabled {
-  opacity: 1;
-  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-  color: var(--text-muted);
-  box-shadow: none;
-}
-html[data-layout="regular"][data-theme="poster"] [data-composer-shell] {
-  border-radius: 0;
-  box-shadow: 3px 3px 0 var(--poster-ink);
 }

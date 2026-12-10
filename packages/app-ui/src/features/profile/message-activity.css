@@ -1,7 +1,7 @@
 [data-profile-layout],
 [data-profile-host]:has([data-profile-layout]) {
   --profile-week-count: 53;
-  --profile-section-border: 1px;
+  --profile-section-border: var(--line);
   --profile-grid-width: calc(
     var(--profile-week-count) * 12px + (var(--profile-week-count) - 1) * 3px
   );
@@ -13,11 +13,6 @@
 [data-profile-layout]:has([data-activity-columns="54"]),
 [data-profile-host]:has([data-activity-columns="54"]) {
   --profile-week-count: 54;
-}
-
-[data-theme="poster"] [data-profile-layout],
-[data-theme="poster"] [data-profile-host]:has([data-profile-layout]) {
-  --profile-section-border: 2px;
 }
 
 [data-profile-layout] {
@@ -145,10 +140,6 @@
 
 .message-activity-legend span:last-child {
   margin-left: 4px;
-}
-
-[data-theme="poster"] .message-activity-cell:hover {
-  box-shadow: var(--poster-shadow);
 }
 
 /* Fitted: the grid spans its container, columns share the width, and cells

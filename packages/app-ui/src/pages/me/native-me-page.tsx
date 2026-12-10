@@ -17,6 +17,7 @@ import { localeTag, t, useLocale } from "@/lib/i18n";
 import { useCompactLayout } from "@/navigation/layout";
 import { usePageLive, usePageOverlayKey } from "@/navigation/page-stack";
 import { getPlatform } from "@/platform";
+import { readColorToken } from "@/lib/color-token";
 
 export function useNativeMePageEnabled(): boolean {
   return getPlatform().mePage !== undefined;
@@ -26,10 +27,7 @@ function readActivityAccentColor(): string {
   if (typeof document === "undefined") {
     return "#0071e3";
   }
-  const value = getComputedStyle(document.documentElement)
-    .getPropertyValue("--message-activity-color")
-    .trim();
-  return value || "#0071e3";
+  return readColorToken("--message-activity-color", "#0071e3");
 }
 
 function initialOf(name: string): string {

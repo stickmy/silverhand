@@ -172,7 +172,7 @@ export function ThreadReplyPreview({
         // one shape there). All three themes declare the pair — `poster.css`
         // owns `:root`, so an omitted token inherits poster's value instead of
         // reaching the fallback below.
-        "items-start bg-(--thread-preview-bg,var(--chip-bg)) hover:bg-(--thread-preview-bg-hover,var(--chip-bg-hover))"
+        "items-start bg-(--thread-preview-bg) hover:bg-(--thread-preview-bg-hover)"
       }
     >
       <div
@@ -193,7 +193,7 @@ export function ThreadReplyPreview({
           // fallback here only covers a theme that does not exist yet. The ink
           // lifts on a hover ANYWHERE in the block (`group-hover`), not only
           // over the lines: one target, one response.
-          "flex w-full flex-col items-start gap-1.5 text-left text-xs leading-[1.4] text-(--thread-preview-text,var(--text-muted)) transition-colors group-hover:text-text-secondary"
+          "flex w-full flex-col items-start gap-1.5 text-left text-xs leading-[1.4] text-(--thread-preview-text) transition-colors group-hover:text-text-secondary"
         }
       >
         {rows.map((row) => (

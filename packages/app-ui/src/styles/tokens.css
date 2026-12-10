@@ -1,69 +1,110 @@
-@theme inline {
-  --color-bg-base: var(--bg-base);
-  --color-bg-primary: var(--bg-primary);
-  --color-bg-elevated: var(--bg-elevated);
-  --color-bg-hover: var(--bg-hover);
-  --color-bg-selected: var(--bg-selected);
-  --color-bg-floating: var(--bg-floating);
-  --color-bg-message-context: var(--bg-message-context);
-  --color-bg-island: var(--bg-island);
-  --color-bg-island-deep: var(--bg-island-deep);
-  --color-bg-inset: var(--bg-inset);
+/* ── Semantic tokens ──
+   Every value here is derived from the theme primitives (themes/*.css) by one
+   formula, written once. Themes never declare these; styles/theme-contract
+   .test.ts enforces it. The rule also applies to the ink regions (the nav rail,
+   the sidebar, the window bar): a theme that repaints a region's ink there gets
+   its hovers, borders and selection recomputed against that ink for free. */
 
-  --color-text-primary: var(--text-primary);
-  --color-text-secondary: var(--text-secondary);
-  --color-text-muted: var(--text-muted);
-  --color-text-faint: var(--text-faint);
-  --color-text-inverse: var(--text-inverse);
-  --color-text-island: var(--text-island);
-  --color-text-inline-code: var(--text-inline-code);
+:where(:root, .nav-rail, aside[data-sidebar], [data-window-bar]) {
+  /* Ink */
+  --text-faint: color-mix(in oklab, var(--text-muted) 75%, transparent);
+  --text-inverse: var(--bg-base);
+  --text-on-success: var(--text-on-accent);
+  --text-on-warning: var(--text-on-accent);
+  --text-on-error: #ffffff;
+  --search-hit-text: var(--text-primary);
+  --hljs-base: var(--text-island);
+  --text-nav-rail-hover: var(--text-primary);
+  --code-block-header-bg: var(--bg-floating);
+  --mermaid-diagram-bg: var(--bg-island);
 
-  --color-accent: var(--accent);
-  --color-accent-soft: var(--accent-soft);
-  --color-accent-hover: var(--accent-hover);
+  /* Washes of ink over whatever ground they land on */
+  --bg-hover: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  --bg-nav-hover: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  --bg-inset: color-mix(in oklab, var(--text-primary) 7%, transparent);
+  --bg-avatar-ground: color-mix(in oklab, var(--text-primary) 12%, transparent);
+  --chip-bg: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  --chip-bg-hover: color-mix(in srgb, var(--text-primary) 11%, transparent);
+  --bg-message-context: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  --bg-inline-code: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  --activity-params-bg: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  --activity-meta: color-mix(in srgb, var(--text-primary) 40%, transparent);
+  --thread-preview-bg: var(--chip-bg);
+  --thread-preview-bg-hover: var(--chip-bg-hover);
+  --thread-preview-text: color-mix(in srgb, var(--text-primary) 60%, transparent);
 
-  --color-success: var(--success);
-  --color-success-soft: var(--success-soft);
-  --color-warning: var(--warning);
-  --color-warning-soft: var(--warning-soft);
-  --color-error: var(--error);
-  --color-error-soft: var(--error-soft);
+  /* Lines */
+  --border: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  --border-subtle: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  --border-island: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  --border-control: color-mix(in srgb, var(--text-primary) var(--control-edge), transparent);
+  --border-control-hover: var(--border-control);
+  --border-focus: color-mix(
+    in oklab,
+    var(--text-primary) max(var(--control-edge), 32%),
+    transparent
+  );
 
-  --color-border: var(--border);
-  --color-border-subtle: var(--border-subtle);
-  --color-border-island: var(--border-island);
-  --color-border-control: var(--border-control);
-  --color-border-focus: var(--border-focus);
-  --color-border-avatar: var(--border-avatar);
+  /* Selection. A row, a rail item or a filter holding a value is a quiet wash
+     of the region's own ink; a one-of chip is that ink solid, its label in the
+     ground's colour. One strength per theme, nothing else to tune. */
+  --bg-selected: color-mix(in srgb, var(--text-primary) var(--selection-strength), transparent);
+  --text-selected: var(--text-primary);
+  --chip-selected-bg: var(--text-primary);
+  --chip-selected-fg: var(--bg-base);
 
-  --color-text-on-accent: var(--text-on-accent);
-  --color-text-on-success: var(--text-on-success);
-  --color-text-on-warning: var(--text-on-warning);
-  --color-text-on-error: var(--text-on-error);
-  --color-bg-nav-hover: var(--bg-nav-hover);
-  --color-bg-nav-selected: var(--bg-nav-selected);
-  --color-text-nav-selected: var(--text-nav-selected);
-  --color-text-on-selected: var(--text-on-selected);
+  /* Hue washes */
+  --accent-soft: color-mix(in srgb, var(--accent), transparent calc(100% - var(--soft-alpha)));
+  --success-soft: color-mix(in srgb, var(--success), transparent calc(100% - var(--soft-alpha)));
+  --warning-soft: color-mix(in srgb, var(--warning), transparent calc(100% - var(--soft-alpha)));
+  --error-soft: color-mix(in srgb, var(--error), transparent calc(100% - var(--soft-alpha)));
+  --message-framed-bg: color-mix(
+    in oklab,
+    var(--accent) calc(var(--soft-alpha) * 0.66),
+    transparent
+  );
+  --message-framed-border: color-mix(in srgb, var(--text-primary) 16%, transparent);
+  --message-activity-color: var(--accent);
 
-  --color-overlay-backdrop: var(--overlay-backdrop);
+  /* Task status: the cube is the tone; chips and dots derive from it. */
+  --task-status-todo-solid: var(--status-todo);
+  --task-status-in-progress-solid: var(--status-progress);
+  --task-status-in-review-solid: var(--status-review);
+  --task-status-done-solid: var(--status-done);
+  --task-status-closed-solid: var(--status-closed);
 
-  --shadow-popover: var(--shadow-popover);
-  --shadow-modal: var(--shadow-modal);
-  --shadow-button: var(--shadow-button);
+  /* Lines take the theme's one stroke. */
+  --control-border-width: var(--line);
+  --panel-border-width: var(--line);
+  --code-block-border-width: var(--line);
+  --border-avatar-width: var(--line);
+  --sidebar-row-border-width: var(--line);
+  --nav-rail-item-border-width: var(--line);
+  --composer-border-width: 2px;
 
-  --radius-sm: var(--radius-sm);
-  --radius-md: var(--radius-md);
-  --radius-lg: var(--radius-lg);
-  --radius-xl: var(--radius-xl);
+  /* Corners: one control radius and one step. A square theme sets both to 0. */
+  --radius-sm: calc(var(--control-radius) - var(--radius-step));
+  --radius-md: calc(var(--control-radius) + var(--radius-step));
+  --radius-lg: calc(var(--control-radius) + 3 * var(--radius-step));
+  --radius-xl: calc(var(--control-radius) + 6 * var(--radius-step));
+  --chip-radius: var(--radius-sm);
+  --inline-code-radius: var(--radius-sm);
+  --select-item-radius: var(--radius-sm);
+  --tab-segment-radius: var(--radius-sm);
+  --floating-item-radius: var(--radius-sm);
+  --select-content-radius: max(0px, calc(var(--floating-radius) - var(--radius-step)));
+  --task-ref-radius: var(--control-radius);
+  --task-ref-cube-radius: min(2px, var(--radius-step));
+  --message-activity-radius: calc(var(--radius-step) * 1.5);
+  --pill-radius: calc(var(--radius-step) * 5000);
+  --message-bubble-radius: var(--composer-radius);
+  --profile-section-radius: var(--card-radius);
+  --composer-radius: min(14px, max(var(--pane-radius), var(--card-radius)));
+  --frame-padding: 8px;
 
-  --font-sans: var(--font-sans);
-  --font-serif: var(--font-serif);
-  --font-mono: var(--appearance-code-font, var(--font-mono));
-  --font-display: var(--font-display);
-
-  --color-bg-structure-dark: var(--bg-structure-dark);
-  --color-text-on-structure: var(--text-on-structure);
-  --color-text-on-dark-pop: var(--text-on-dark-pop);
+  /* Type */
+  --font-chrome-label: var(--font-display);
+  --chrome-label-tracking: 0.07em;
 }
 
 /* ── Non-themable layout constants ── */
@@ -91,15 +132,14 @@
    One ascending stack for the whole app, named by role so a new overlay
    picks a tier instead of inventing a magic number. Non-themable: stacking
    order is structural, not a palette choice. Consumed as z-[var(--z-*)].
-   raised(10) local lift · sticky(20) pinned headers · drawer(40) side
-   panels · dialog(50) the modal layer · in-dialog(60) menus/selects opened
-   inside a dialog · toolbar(70) floating action bars · popover(80)
-   hover-cards & pickers · popover-nested(85) a picker opened from a popover
-   · lightbox(90) full-screen media, +1 for its own chrome. */
+   raised(10) local lift · sticky(20) pinned headers · dialog(50) the modal
+   layer · in-dialog(60) menus/selects opened inside a dialog · toolbar(70)
+   floating action bars · popover(80) hover-cards & pickers ·
+   popover-nested(85) a picker opened from a popover · lightbox(90) full-screen
+   media, +1 for its own chrome. */
 :root {
   --z-raised: 10;
   --z-sticky: 20;
-  --z-drawer: 40;
   --z-dialog: 50;
   --z-in-dialog: 60;
   --z-toolbar: 70;
@@ -116,12 +156,7 @@
   --text-strong: 13px;
 }
 
-/* ── Theme-agnostic constants ──
-   Values every theme shared verbatim: motion curve, Markdown/system type
-   sizes, the uppercase chrome-label transform, the serif→sans alias, and the
-   two transparent chrome edges. Not palette choices, so they live once here
-   instead of being re-declared (identically) in every theme file. Kept out of
-   the theme files also keeps them off the no-:root-leak contract. */
+/* ── Theme-agnostic constants ── */
 :root {
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --md-code-size: 14px;
@@ -130,28 +165,18 @@
   --chrome-label-transform: uppercase;
   --font-serif: var(--font-sans);
   --splitter-bg: transparent;
-  --titlebar-border: transparent;
-}
+  /* Side padding of every message list. A row keeps 10px inside its own edge
+     (2px frame + 8px) for the hover frame, so text sits gutter + 10px from
+     the pane edge: 26px with a mouse, 16px (the iOS margin) on touch, which
+     has no hover. */
+  --message-list-gutter: 16px;
 
-:root {
   --bg-terminal: #0a0b0a;
   --bg-terminal-chrome: #141715;
   --text-terminal: #a9d877;
   --text-terminal-chrome: rgba(255, 255, 255, 0.62);
   --border-terminal: rgba(255, 255, 255, 0.1);
   --bg-terminal-select: rgba(169, 216, 119, 0.28);
-}
-
-/* Derived from each theme's ink, or fixed across themes, so no theme declares them. */
-:root {
-  --bg-avatar-ground: color-mix(in oklab, var(--text-primary) 12%, transparent);
-  --bg-inset: color-mix(in oklab, var(--text-primary) 7%, transparent);
-  /* Side padding of every message list. A row keeps 10px inside its own edge
-     (2px frame + 8px) for the hover frame, so text sits gutter + 10px from
-     the pane edge: 26px with a mouse, 16px (the iOS margin) on touch, which
-     has no hover. */
-  --message-list-gutter: 16px;
-  --text-faint: color-mix(in oklab, var(--text-muted) 75%, transparent);
 }
 
 @media (pointer: coarse) {

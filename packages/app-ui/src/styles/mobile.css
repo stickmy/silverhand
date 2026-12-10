@@ -6,7 +6,7 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 [data-app-frame] {
-  background: var(--bg-app, transparent);
+  background: var(--bg-app);
 }
 /* On touch devices the frame takes the page paper in every theme, iris's
    gradient included, so the chrome around the panes meets the system bars
@@ -15,25 +15,6 @@
   :root[data-theme] {
     --bg-app: var(--bg-base);
     --app-paper: none;
-  }
-  /* Poster's wide layout keeps the desktop's dark wall behind its paper panes;
-     the native titlebar is told so (`NativeTitlebar`). */
-  :root[data-theme="poster"][data-layout="regular"] {
-    --bg-app: var(--poster-wall);
-  }
-  :root[data-theme="poster"][data-layout="regular"] .app-shell {
-    background-color: var(--bg-app);
-  }
-  /* Iris draws its sheet with a shadow, which the gradient paper sets off.
-     On the plain frame it needs an edge, and a border: the frame clips the
-     shadow above the sheet. */
-  :root[data-theme="iris"] [data-section-sheet] {
-    border: 1px solid var(--border-subtle);
-  }
-  /* Glass separates its panes by shadow and tint over the wallpaper; on the
-     plain frame they keep a hairline edge instead. */
-  :root[data-theme="glass"] {
-    --pane-border: 1px solid var(--border-subtle);
   }
 }
 /* iOS navigation bar: back, centered title, page action. Equal side columns
@@ -46,7 +27,7 @@
   min-height: 44px;
   padding: 0 12px;
   color: var(--text-primary);
-  background: var(--pane-bg, var(--bg-base));
+  background: var(--pane-bg);
 }
 .mobile-header-leading {
   display: flex;
@@ -111,15 +92,13 @@
   min-height: 48px;
   color: var(--text-nav-rail);
   border: var(--nav-rail-item-border-width) solid transparent;
-  border-radius: var(--nav-row-radius, var(--row-radius));
-  corner-shape: var(--nav-corner-shape, normal);
+  border-radius: var(--row-radius);
+  corner-shape: var(--corner-shape);
   font-size: var(--text-meta);
 }
 .mobile-tab[aria-current="page"] {
-  color: var(--text-nav-selected);
-  background: var(--bg-nav-selected);
-  border-color: var(--border-selected-card, var(--border-nav-rail-selected));
-  box-shadow: var(--shadow-row-selected, none);
+  color: var(--text-selected);
+  background: var(--bg-selected);
 }
 .mobile-tab:disabled {
   opacity: 0.5;
@@ -734,7 +713,7 @@
 :where([data-layout="compact"]) [data-composer-editor] {
   display: block;
   overflow: hidden;
-  border: var(--composer-border-width, 1px) solid;
+  border: var(--composer-border-width) solid;
   border-color: inherit;
   border-radius: var(--control-radius);
   background: var(--bg-floating);

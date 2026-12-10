@@ -970,7 +970,7 @@ function ActiveChannelView({
             {tasksTabActive && taskBoardContainer && onOpenTask ? (
               <div
                 data-conversation-overlay
-                className="absolute inset-0 z-(--z-raised) bg-(--pane-bg,var(--bg-base))"
+                className="absolute inset-0 z-(--z-raised) bg-(--pane-bg)"
               >
                 <ChannelTasksTab
                   container={taskBoardContainer}
@@ -988,7 +988,7 @@ function ActiveChannelView({
             {activeAttachmentTab ? (
               <div
                 data-conversation-overlay
-                className="absolute inset-0 z-(--z-raised) bg-(--pane-bg,var(--bg-base))"
+                className="absolute inset-0 z-(--z-raised) bg-(--pane-bg)"
               >
                 <ChannelAttachmentTab
                   key={activeAttachmentTab.attachmentId}
@@ -1015,7 +1015,7 @@ function ActiveChannelView({
             {activePanelTab ? (
               <div
                 data-conversation-overlay
-                className="absolute inset-0 z-(--z-raised) bg-(--pane-bg,var(--bg-base))"
+                className="absolute inset-0 z-(--z-raised) bg-(--pane-bg)"
               >
                 {activePanelHostable ? (
                   <ConversationPanelTab

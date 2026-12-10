@@ -1,196 +1,84 @@
-/* Theme: poster */
+/* Theme: poster — primitives only; see studio-light.css. Its private palette
+   (`--poster-*`) is read only by poster.hooks.css, which carries the
+   brutalist stickers, hard shadows and the dark wall's light-ink regions. */
 
-:root,
 [data-theme="poster"] {
-  /* Theme palette */
-  --poster-code-deep: color-mix(in srgb, var(--poster-code-island) 70%, #000);
-  --poster-code-island: #07111f;
+  /* Private palette */
+  --poster-ink: #0d0c0b;
+  --poster-paper: #fffdf7;
+  --poster-paper-2: #f5f2ea;
+  --poster-wall: #121110;
   --poster-blue: #2448d8;
   --poster-cyan: #22b7e0;
   --poster-green: #1a7f45;
-  --poster-ink: #0d0c0b;
   --poster-lime: #d4f523;
   --poster-orange: #ff7a1a;
-  --poster-paper: #fffdf7;
-  --poster-paper-2: #f5f2ea;
   --poster-pink: #ff2c7a;
   --poster-yellow: #ffe100;
+  --poster-shadow-sm: 1px 1px 0 var(--poster-ink);
+  --poster-shadow: 1.5px 1.5px 0 var(--poster-ink);
+  --poster-shadow-lg: 2px 2px 0 var(--poster-ink);
+  --poster-shadow-xl: 2.5px 2.5px 0 var(--poster-ink);
+  --poster-shadow-hover-md: 3px 3px 0 var(--poster-ink);
+  --poster-shadow-hover-lg: 4px 4px 0 var(--poster-ink);
+  --poster-shadow-error: 1.5px 1.5px 0 var(--error);
+  --poster-shadow-error-xl: 2.5px 2.5px 0 var(--error);
+  /* The primary CTA is avocado, not the pink brand. */
+  --poster-avocado: #9cbf5c;
+  --poster-avocado-hover: #8cac53;
 
-  /* Typography and motion */
-  --chrome-label-tracking: 0.06em;
-  --font-chrome-label: var(--font-display);
-  --font-display: "Barlow Condensed", system-ui, sans-serif;
-  --font-mono: "Space Mono", ui-monospace, monospace;
-  --font-sans:
-    "Space Grotesk", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
-    "PingFang SC", "Hiragino Sans GB", sans-serif;
+  /* Ink */
+  --text-primary: var(--poster-ink);
+  --text-secondary: var(--poster-ink);
+  --text-muted: #3d3a35;
+  --text-nav-rail: var(--text-secondary);
 
-  /* Application frame and panes */
-  --poster-wall: #121110;
+  /* Paper */
   --bg-app: var(--poster-wall);
-  --card-radius: 0;
-  --card-shadow: 0 1px 2px rgba(var(--shadow-base), 0.06);
-  --frame-padding: 8px;
-  --pane-gap: 6px;
+  --app-paper: none;
+  --bg-base: #ffffff;
+  --bg-elevated: #f1f1f0;
+  --bg-floating: #ffffff;
+  --pane-bg: var(--bg-base);
+  --bg-primary: #ebebea;
+
+  /* Hues */
+  --accent: var(--poster-blue);
+  --accent-hover: #1a37ad;
+  --brand-primary: var(--poster-pink);
+  --success: var(--poster-green);
+  --warning: #8a5a00;
+  --error: #c8003c;
+  --unread: #c2185b;
+  --soft-alpha: 16%;
+  --bg-control-primary: var(--poster-avocado);
+  --bg-control-primary-hover: var(--poster-avocado-hover);
+  --text-on-control-primary: var(--poster-ink);
+  --text-on-accent: #ffffff;
+
+  /* Task status tones */
+  --status-todo: #736c62;
+  --status-progress: var(--poster-blue);
+  --status-review: var(--poster-orange);
+  --status-done: var(--poster-green);
+  --status-closed: var(--poster-ink);
+
+  /* Special surfaces */
+  --bg-structure-dark: var(--poster-ink);
+  --text-on-structure: #ffffff;
+  --bg-island: #07111f;
+  --bg-island-deep: color-mix(in srgb, #07111f 70%, #000);
+  --text-island: #e8f1ef;
+  --text-inline-code: var(--poster-ink);
+  --bg-message-bubble: #09090b;
+  --warning-surface: #fff3b8;
+  --search-hit-bg-active: var(--poster-yellow);
+  --overlay-backdrop: rgba(18, 17, 16, 0.45);
   /* Drawn on the dark wall between panes, so it needs a light ink. */
   --splitter-hover-bg: #d4d4d4;
 
-  /* Surface, text and border foundations */
-  --bg-base: #ffffff;
-  --bg-elevated: #f1f1f0;
-  --bg-hover: #f3f3f2;
-  --bg-primary: #ebebea;
-  --bg-selected: var(--brand-primary);
-  --bg-structure-dark: var(--poster-ink);
-  --border: rgba(13, 12, 11, 0.14);
-  --border-focus: var(--poster-ink);
-  --border-subtle: rgba(13, 12, 11, 0.1);
-  --radius-sm: 0;
-  --radius-md: 0;
-  --radius-lg: 0;
-  --radius-xl: 0;
-  --text-inverse: var(--poster-paper);
-  --text-muted: #3d3a35;
-  --text-on-dark-pop: var(--poster-yellow);
-  --text-on-selected: var(--poster-paper);
-  --text-on-structure: #ffffff;
-  --text-primary: var(--poster-ink);
-  --text-secondary: var(--poster-ink);
-
-  /* Brand and semantic colors */
-  --accent: var(--poster-blue);
-  --soft-alpha: 16%;
-  --accent-hover: #1a37ad;
-  --accent-soft: color-mix(in srgb, var(--accent), transparent calc(100% - var(--soft-alpha)));
-  --brand-primary: var(--poster-pink);
-  --error: #c8003c;
-  --error-soft: color-mix(in srgb, var(--error), transparent calc(100% - var(--soft-alpha)));
-  --success: var(--poster-green);
-  --success-soft: color-mix(in srgb, var(--success), transparent calc(100% - var(--soft-alpha)));
-  --text-on-accent: #ffffff;
-  --text-on-brand: var(--poster-ink);
-  --text-on-error: #ffffff;
-  --text-on-success: #ffffff;
-  --text-on-warning: #ffffff;
-  --warning: #8a5a00;
-  --warning-soft: color-mix(in srgb, var(--warning), transparent calc(100% - var(--soft-alpha)));
-  --warning-surface: #fff3b8;
-
-  /* Navigation and rows */
-  --nav-hover-tint: white;
-  --nav-hover-strength: 20%;
-  --bg-nav-hover: #ffffff;
-  --bg-nav-selected: #ffffff;
-  --bg-row-selected: var(--poster-ink);
-  --border-nav-rail-hover: var(--poster-ink);
-  --border-nav-rail-selected: var(--poster-ink);
-  --border-row-hover: var(--poster-ink);
-  --row-frame-hover-bg: transparent;
-  --border-row-selected: var(--poster-ink);
-  --nav-rail-indicator-color: var(--bg-structure-dark);
-  --nav-rail-indicator-display: block;
-  --nav-rail-item-border-width: 2px;
-  --row-radius: 0;
-  --sidebar-row-border-width: 2px;
-  --text-nav-rail: var(--text-secondary);
-  --text-nav-rail-hover: var(--text-primary);
-  --text-nav-selected: var(--text-secondary);
-
-  /* Controls and actions */
-  --border-control: var(--poster-ink);
-  --border-control-hover: var(--poster-ink);
-  --control-border-width: 2px;
-  --control-radius: 0;
-  --field-border-color: var(--poster-ink);
-  --field-disabled-border-color: var(--border);
-  --field-disabled-shadow: none;
-  --field-shadow: var(--poster-shadow);
-  --field-shadow-focus: var(--poster-shadow-xl);
-  --field-transition: box-shadow 150ms ease, border-color 150ms ease;
-  --select-content-radius: 0;
-  --select-item-radius: 0;
-  --tab-segment-radius: 0;
-
-  /* Range controls */
-  --range-cursor: pointer;
-  --range-focus-color: var(--accent);
-  --range-focus-offset: 1px;
-  --range-height: 18px;
-  --range-radius: var(--control-radius);
-  --range-thumb-active-bg: var(--poster-pink);
-  --range-thumb-active-cursor: grabbing;
-  --range-thumb-bg: var(--poster-yellow);
-  --range-thumb-border: var(--poster-ink);
-  --range-thumb-cursor: grab;
-  --range-thumb-shadow: var(--poster-shadow-sm);
-  --range-track-bg: var(--poster-ink);
-  --range-track-height: 4px;
-
-  /* Floating surfaces and shadows */
-  --bg-floating: #ffffff;
-  --bg-message-context: color-mix(in srgb, var(--chip-bg) 50%, transparent);
-  --floating-border: 2px solid var(--poster-ink);
-  --floating-item-radius: 0;
-  --floating-radius: 0;
-  --poster-shadow: 1.5px 1.5px 0 var(--poster-ink);
-  --poster-shadow-error: 1.5px 1.5px 0 var(--error);
-  --poster-shadow-error-xl: 2.5px 2.5px 0 var(--error);
-  --poster-shadow-hover-lg: 4px 4px 0 var(--poster-ink);
-  --poster-shadow-hover-md: 3px 3px 0 var(--poster-ink);
-  --poster-shadow-lg: 2px 2px 0 var(--poster-ink);
-  --poster-shadow-sm: 1px 1px 0 var(--poster-ink);
-  --poster-shadow-xl: 2.5px 2.5px 0 var(--poster-ink);
-  --overlay-backdrop: rgba(18, 17, 16, 0.45);
-  --shadow-base: 18, 17, 16;
-  --shadow-button: 0 1px 2px 0 rgba(var(--shadow-base), 0.06);
-  --shadow-modal: 0 25px 50px -12px rgba(var(--shadow-base), 0.34);
-  --shadow-popover:
-    0 10px 30px -8px rgba(var(--shadow-base), 0.28), 0 2px 6px -2px rgba(var(--shadow-base), 0.1);
-
-  /* Identity and profile */
-  --border-avatar: var(--poster-ink);
-  --border-avatar-width: 2px;
-  --profile-section-radius: 0;
-
-  /* Messages and activity */
-  --activity-meta: oklab(0 0 0 / 0.4);
-  --activity-params-bg: oklab(0 0 0 / 0.05);
-  --chip-bg: rgba(13, 12, 11, 0.06);
-  --chip-bg-hover: rgba(13, 12, 11, 0.12);
-  --chip-radius: 0;
-  --bg-message-bubble: #09090b;
-  --message-bubble-radius: 0;
-  --pill-radius: 0;
-  --thread-preview-bg: oklab(0 0 0 / 0.03);
-  --thread-preview-bg-hover: oklab(0 0 0 / 0.08);
-  --thread-preview-text: oklab(0 0 0 / 0.6);
-  --unread: #c2185b;
-
-  /* Composer */
-  --composer-border-color: var(--field-border-color);
-  --composer-border-width: var(--control-border-width);
-  --composer-shadow: var(--field-shadow);
-  --composer-shadow-focus: var(--field-shadow-focus);
-  --composer-transition: var(--field-transition);
-
-  /* Markdown, code and diagrams */
-  --bg-inline-code: oklab(0 0 0 / 0.04);
-  --bg-island: var(--poster-code-island);
-  --bg-island-deep: var(--poster-code-deep);
-  --border-inline-code: none;
-  --border-island: var(--bg-island);
-  --code-block-border-width: 2px;
-  --code-block-header-bg: var(--bg-floating);
-  --inline-code-radius: 0;
-  /* Diagram surface follows the theme's island (all themes route through
-   *  --bg-island); source code keeps the dark island. */
-  --mermaid-diagram-bg: var(--bg-island);
-  --text-inline-code: var(--poster-ink);
-  --text-island: #e8f1ef;
-
   /* Syntax highlighting */
   --hljs-addition: var(--poster-lime);
-  --hljs-base: var(--text-island);
   --hljs-comment: rgba(255, 255, 255, 0.45);
   --hljs-deletion: #ff6f8c;
   --hljs-keyword: var(--poster-lime);
@@ -200,49 +88,38 @@
   --hljs-selection-text: #ffffff;
   --hljs-string: #ffd7e5;
 
-  /* Task references and search */
-  --search-hit-bg: #fff3a6;
-  --search-hit-bg-active: var(--poster-yellow);
-  --search-hit-text: var(--poster-ink);
-  --task-num: var(--brand-primary);
-  --task-ref-cube-radius: 0;
-  --task-ref-font: var(--appearance-prose-font, var(--font-sans));
-  --task-ref-hover-mix: 12%;
-  --task-ref-mix: 7%;
-  --task-ref-number-font: var(--font-display);
-  --task-ref-number-tracking: 0.01em;
-  --task-ref-number-weight: 700;
-  --task-ref-radius: 0;
-  --task-ref-weight: 400;
+  /* Edges, selection and depth: every edge is full ink. */
+  --control-edge: 100%;
+  --border-avatar: var(--poster-ink);
+  /* A framed message row: its edge, and the wash inside it. */
+  --border-row-hover: var(--poster-ink);
+  --row-frame-hover-bg: transparent;
+  --selection-strength: 12%;
+  --floating-border: 2px solid var(--poster-ink);
+  --shadow-base: 18, 17, 16;
+  --card-shadow: 0 1px 2px rgba(var(--shadow-base), 0.06);
+  --shadow-button: 0 1px 2px 0 rgba(var(--shadow-base), 0.06);
+  --shadow-popover:
+    0 10px 30px -8px rgba(var(--shadow-base), 0.28), 0 2px 6px -2px rgba(var(--shadow-base), 0.1);
+  --shadow-modal: 0 25px 50px -12px rgba(var(--shadow-base), 0.34);
 
-  /* Task status */
-  --task-status-closed-solid: var(--poster-ink);
-  --task-status-done-solid: var(--poster-green);
-  --task-status-in-progress-solid: var(--poster-blue);
-  --task-status-in-review-solid: var(--poster-orange);
-  --task-status-todo-solid: #736c62;
+  /* Geometry: square, with a 2px line. */
+  --line: 2px;
+  --control-radius: 0px;
+  --radius-step: 0px;
+  --row-radius: 0px;
+  --card-radius: 0px;
+  --pane-radius: 0px;
+  --floating-radius: 0px;
+  --corner-shape: normal;
+  --pane-gap: 6px;
+  --pane-border: none;
+  --pane-shadow: var(--card-shadow);
 
-  /* Panel geometry */
-  --panel-border-width: 2px;
-}
-
-[data-theme="poster"] {
-  --bg-nav-rail: transparent;
-  --pane-bg: var(--bg-base);
-
-  /* Primary CTA is poster-only avocado green; kept out of `:root` so other
-   *  themes' CTA falls back to their own `--accent`. */
-  --bg-control-primary: #9cbf5c;
-  --bg-control-primary-hover: #8cac53;
-  --bg-primary-action-hover: var(--bg-control-primary);
-  --text-on-control-primary: var(--poster-ink);
-
-  /* Flat filter chips select as an ink sticker; poster-only so the soft themes
-   *  keep their neutral inset fill. */
-  --flat-chip-selected-bg: var(--poster-ink);
-  --flat-chip-selected-fg: var(--poster-paper);
-
-  /* Profile activity: explicit theme scope avoids exporting its color to other themes. */
-  --message-activity-color: var(--bg-control-primary);
-  --message-activity-radius: 0;
+  /* Type */
+  --font-sans:
+    "Space Grotesk", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
+    "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --font-mono: "Space Mono", ui-monospace, monospace;
+  --font-display: "Barlow Condensed", system-ui, sans-serif;
 }

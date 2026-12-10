@@ -301,7 +301,7 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
             {native.active || !props.fill ? null : (
               <div
                 data-sidebar-cta-slot
-                className="sticky bottom-0 mt-auto shrink-0 bg-(--pane-bg,var(--bg-base)) px-1 pt-2"
+                className="sticky bottom-0 mt-auto shrink-0 bg-(--pane-bg) px-1 pt-2"
               >
                 <Button
                   type="button"

@@ -64,13 +64,13 @@ export function MessageRowsSkeleton({
                     className="flex items-center"
                     style={{
                       height:
-                        "calc(var(--appearance-markdown-font-size, var(--md-prose-size, 14px)) + 8px)",
+                        "calc(var(--appearance-markdown-font-size, var(--md-prose-size)) + 8px)",
                     }}
                   >
                     <div
                       className={`${width} rounded bg-bg-elevated`}
                       style={{
-                        height: "var(--appearance-markdown-font-size, var(--md-prose-size, 14px))",
+                        height: "var(--appearance-markdown-font-size, var(--md-prose-size))",
                       }}
                     />
                   </div>
@@ -125,10 +125,7 @@ export function ConversationViewSkeleton({
         </div>
       ) : null}
       <MessageRowsSkeleton />
-      <div
-        aria-hidden
-        className="shrink-0 border-t border-border-subtle bg-(--pane-bg,var(--bg-base)) px-3 py-3"
-      >
+      <div aria-hidden className="shrink-0 border-t border-border-subtle bg-(--pane-bg) px-3 py-3">
         <div className="overflow-hidden rounded-(--control-radius) border border-border-subtle bg-bg-floating">
           <div className="min-h-15 px-3 py-2">
             <SkeletonBlock className="h-3 w-32" />

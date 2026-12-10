@@ -99,7 +99,7 @@ export function MessageHoverToolbar({
 
 // Concentric with the toolbar frame: its corner minus the frame's `p-0.5`.
 const TOOLBAR_BUTTON_CLASS =
-  "flex size-6 items-center justify-center rounded-[max(0px,calc(var(--floating-radius,var(--radius-md))-2px))] transition-colors hover:bg-(--bg-hover) focus-outline";
+  "flex size-6 items-center justify-center rounded-[max(0px,calc(var(--floating-radius)-2px))] transition-colors hover:bg-(--bg-hover) focus-outline";
 
 function ActionButton({
   icon,

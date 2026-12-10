@@ -4,7 +4,7 @@ import "./profile-fact-band.css";
 
 /** Static frame shared with loading placeholders; interaction stays on live sections. */
 export const PROFILE_SECTION_FRAME_CLASS =
-  "rounded-[var(--profile-section-radius,var(--card-radius))] border-(length:--panel-border-width) border-border-subtle bg-bg-floating/50 p-3";
+  "rounded-(--profile-section-radius) border-(length:--panel-border-width) border-border-subtle bg-bg-floating/50 p-3";
 
 export interface ProfileSectionProps {
   title: string;

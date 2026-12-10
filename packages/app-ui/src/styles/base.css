@@ -67,14 +67,14 @@ body,
 }
 
 .sidebar-row-border {
-  border-width: var(--sidebar-row-border-width, 2px);
-  border-radius: var(--nav-row-radius, var(--row-radius));
-  corner-shape: var(--nav-corner-shape, normal);
+  border-width: var(--sidebar-row-border-width);
+  border-radius: var(--row-radius);
+  corner-shape: var(--corner-shape);
 }
 
 [data-sidebar-cta] {
-  border-radius: var(--nav-row-radius, var(--control-radius));
-  corner-shape: var(--nav-corner-shape, normal);
+  border-radius: var(--row-radius);
+  corner-shape: var(--corner-shape);
 }
 /* Create stays neutral at rest; hover previews it in the action hue as a soft
    tint, never a full fill flashing in under the pointer. */
@@ -82,12 +82,6 @@ body,
   border-color: color-mix(in oklab, var(--accent) 45%, transparent);
   background: var(--accent-soft);
   color: var(--accent);
-}
-
-/* Secondary text inside a selected row follows the row's on-selected ink;
-   theme muted grey disappears into a saturated selected fill. */
-[data-ink-selected] {
-  --text-muted: color-mix(in srgb, var(--text-on-selected) 80%, transparent);
 }
 
 /* Header trailing controls are borderless ghosts on the desktop, poster too. */
@@ -105,11 +99,11 @@ body,
 }
 
 .sidebar-row-gutter {
-  border-width: var(--sidebar-row-border-width, 2px);
+  border-width: var(--sidebar-row-border-width);
   border-style: solid;
   border-color: transparent;
-  border-radius: var(--nav-row-radius, var(--row-radius));
-  corner-shape: var(--nav-corner-shape, normal);
+  border-radius: var(--row-radius);
+  corner-shape: var(--corner-shape);
 }
 
 ::selection {
@@ -126,61 +120,76 @@ button:disabled {
 
 /* Width belongs to the consumer; thumb geometry follows the track tokens. */
 .range-input {
-  height: var(--range-height, 20px);
+  --range-height: 20px;
+  --range-track-height: 2px;
+  --range-track-bg: color-mix(in oklab, var(--text-muted) 30%, transparent);
+  --range-radius: 999px;
+  --range-thumb-size: 14px;
+  --range-thumb-border-width: 1.5px;
+  --range-thumb-border: var(--accent);
+  --range-thumb-bg: var(--bg-floating);
+  --range-thumb-active-bg: var(--range-thumb-bg);
+  --range-thumb-shadow: 0 1px 3px rgba(var(--shadow-base), 0.18);
+  --range-cursor: auto;
+  --range-thumb-cursor: auto;
+  --range-thumb-active-cursor: auto;
+  --range-focus-color: var(--border-focus);
+  --range-focus-offset: 2px;
+  height: var(--range-height);
   appearance: none;
   background: transparent;
-  cursor: var(--range-cursor, auto);
+  cursor: var(--range-cursor);
 }
 .range-input:focus-visible {
   outline: none;
 }
 .range-input::-webkit-slider-runnable-track {
-  height: var(--range-track-height, 2px);
+  height: var(--range-track-height);
   border: 0;
-  border-radius: var(--range-radius, 999px);
-  background: var(--range-track-bg, color-mix(in oklab, var(--text-muted) 30%, transparent));
+  border-radius: var(--range-radius);
+  background: var(--range-track-bg);
 }
 .range-input::-webkit-slider-thumb {
-  width: var(--range-thumb-size, 14px);
-  height: var(--range-thumb-size, 14px);
-  margin-top: calc((var(--range-track-height, 2px) - var(--range-thumb-size, 14px)) / 2);
+  width: var(--range-thumb-size);
+  height: var(--range-thumb-size);
+  margin-top: calc((var(--range-track-height) - var(--range-thumb-size)) / 2);
   appearance: none;
-  border: var(--range-thumb-border-width, 1.5px) solid var(--range-thumb-border, var(--accent));
-  border-radius: var(--range-radius, 999px);
-  background: var(--range-thumb-bg, var(--bg-floating));
-  box-shadow: var(--range-thumb-shadow, 0 1px 3px rgba(var(--shadow-base), 0.18));
-  cursor: var(--range-thumb-cursor, auto);
+  border: var(--range-thumb-border-width) solid var(--range-thumb-border);
+  border-radius: var(--range-radius);
+  background: var(--range-thumb-bg);
+  box-shadow: var(--range-thumb-shadow);
+  cursor: var(--range-thumb-cursor);
 }
 .range-input:active::-webkit-slider-thumb {
-  background: var(--range-thumb-active-bg, var(--range-thumb-bg, var(--bg-floating)));
-  cursor: var(--range-thumb-active-cursor, auto);
+  background: var(--range-thumb-active-bg);
+  cursor: var(--range-thumb-active-cursor);
 }
 .range-input:focus-visible::-webkit-slider-thumb {
-  outline: 2px solid var(--range-focus-color, var(--border-focus));
-  outline-offset: var(--range-focus-offset, 2px);
+  outline: 2px solid var(--range-focus-color);
+  outline-offset: var(--range-focus-offset);
 }
 .range-input::-moz-range-track {
-  height: var(--range-track-height, 2px);
+  height: var(--range-track-height);
   border: 0;
-  border-radius: var(--range-radius, 999px);
-  background: var(--range-track-bg, color-mix(in oklab, var(--text-muted) 30%, transparent));
+  border-radius: var(--range-radius);
+  background: var(--range-track-bg);
 }
 .range-input::-moz-range-thumb {
-  width: var(--range-thumb-size, 14px);
-  height: var(--range-thumb-size, 14px);
-  border: var(--range-thumb-border-width, 1.5px) solid var(--range-thumb-border, var(--accent));
-  border-radius: var(--range-radius, 999px);
-  background: var(--range-thumb-bg, var(--bg-floating));
-  box-shadow: var(--range-thumb-shadow, 0 1px 3px rgba(var(--shadow-base), 0.18));
-  cursor: var(--range-thumb-cursor, auto);
+  width: var(--range-thumb-size);
+  height: var(--range-thumb-size);
+  border: var(--range-thumb-border-width) solid var(--range-thumb-border);
+  border-radius: var(--range-radius);
+  background: var(--range-thumb-bg);
+  box-shadow: var(--range-thumb-shadow);
+  cursor: var(--range-thumb-cursor);
 }
 .range-input:active::-moz-range-thumb {
-  background: var(--range-thumb-active-bg, var(--range-thumb-bg, var(--bg-floating)));
-  cursor: var(--range-thumb-active-cursor, auto);
+  background: var(--range-thumb-active-bg);
+  cursor: var(--range-thumb-active-cursor);
 }
 .range-input:focus-visible::-moz-range-thumb {
-  outline: 2px solid var(--range-focus-color, var(--border-focus));
-  outline-offset: var(--range-focus-offset, 2px);
+  outline: 2px solid var(--range-focus-color);
+  outline-offset: var(--range-focus-offset);
 }
 
 /* Unset painting slots defer to the component's existing utility styles. */
@@ -199,7 +208,7 @@ button:disabled {
   box-shadow: var(--field-disabled-shadow, revert-layer);
 }
 :where([data-composer-shell]) {
-  border-width: var(--composer-border-width, revert-layer);
+  border-width: var(--composer-border-width);
   border-color: var(--composer-border-color, revert-layer);
   box-shadow: var(--composer-shadow, revert-layer);
   transition: var(--composer-transition, revert-layer);

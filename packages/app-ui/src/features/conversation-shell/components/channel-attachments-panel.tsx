@@ -341,7 +341,7 @@ export function ChannelAttachmentsContent({
             firstItemIndex={attachWindow.firstItemIndex}
             groupCounts={groupCounts}
             groupContent={(index) => (
-              <div className="bg-(--pane-bg,var(--bg-base))">
+              <div className="bg-(--pane-bg)">
                 <div className="pb-1 pt-2 text-(length:--text-badge) font-medium uppercase tracking-wide text-text-muted">
                   {groups[index]?.label ?? ""}
                 </div>

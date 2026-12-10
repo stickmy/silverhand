@@ -71,6 +71,7 @@ import { channelRowMenuSections } from "./channel-row-menu-items";
 import { directPairMenuSections } from "./direct-messages-panel";
 import { projectMenuSections } from "./workspace-context-menu";
 import type { WorkspaceItem } from "./workspaces-panel";
+import { readColorToken } from "@/lib/color-token";
 
 /** Whether this Chats list is drawn natively, when the platform provides it. */
 export function useNativeChatList(enabled: boolean | undefined): boolean {
@@ -452,10 +453,9 @@ function readWideDockChrome(verticalBar: boolean, theme: string): WideDockChrome
   if (typeof document === "undefined" || typeof getComputedStyle === "undefined") {
     return { ...base };
   }
-  const rootStyle = getComputedStyle(document.documentElement);
-  const borderColor = rootStyle.getPropertyValue("--border-subtle").trim() || undefined;
-  const hairlineColor = rootStyle.getPropertyValue("--border").trim() || undefined;
-  const gripColor = rootStyle.getPropertyValue("--splitter-hover-bg").trim() || hairlineColor;
+  const borderColor = readColorToken("--border-subtle", "") || undefined;
+  const hairlineColor = readColorToken("--border", "") || undefined;
+  const gripColor = readColorToken("--splitter-hover-bg", "") || hairlineColor;
 
   return {
     ...base,

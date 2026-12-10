@@ -1,31 +1,34 @@
 @import "tailwindcss";
 @source "../";
 
-/* Themes — each one defines the full token contract.
-   The default theme MUST be imported FIRST: it doubles as `:root` so
-   first paint (before React mounts and sets `<html data-theme=...>`)
-   has full token coverage. Other themes import AFTER, where their
-   `[data-theme=…]` rules — equal CSS specificity to `:root` — win
-   purely by source order. Reordering imports without also updating
-   `DEFAULT_APPEARANCE` (or vice versa) silently leaks the late
-   default's tokens into other themes; do both together. */
-@import "./themes/poster.css";
-@import "./themes/studio-light.css";
-@import "./themes/slack-dark.css";
-@import "./themes/iris.css";
-@import "./themes/glass.css";
+/* Cascade: three layers of our own, all above Tailwind's utilities, so the
+   winner never depends on file order between them:
+     sh-theme   primitives, one block per theme (themes/<id>.css)
+     sh-tokens  semantic tokens derived from the primitives (tokens.css)
+     sh-app     component and surface rules, and each theme's own hooks
+   Inside sh-app, import order still breaks ties between equal selectors. */
+@layer sh-theme, sh-tokens, sh-app;
 
-/* Component layers. `soft.css` paints the studio-light, slack-dark, iris and glass
-   family; `poster-components.css` paints poster only. Both read the tokens
-   declared above. */
-@import "./themes/soft.css";
-@import "./themes/poster-components.css";
-@import "./mobile.css";
-@import "./vertical-bar.css";
+/* Tailwind reads `@theme` only at the top level, and third-party CSS that is
+   injected at runtime (sonner) is unlayered, so its bridge must be too. */
+@import "./bridge.css";
 
-/* Shared layers, in cascade order after every theme. */
-@import "./tokens.css";
-@import "./base.css";
-@import "./chrome.css";
-@import "./markdown.css";
-@import "./surfaces.css";
+@import "./themes/studio-light.css" layer(sh-theme);
+@import "./themes/glass.css" layer(sh-theme);
+@import "./themes/iris.css" layer(sh-theme);
+@import "./themes/slack-dark.css" layer(sh-theme);
+@import "./themes/poster.css" layer(sh-theme);
+
+@import "./tokens.css" layer(sh-tokens);
+
+@import "./themes/soft.hooks.css" layer(sh-app);
+@import "./themes/iris.hooks.css" layer(sh-app);
+@import "./themes/glass.hooks.css" layer(sh-app);
+@import "./themes/slack-dark.hooks.css" layer(sh-app);
+@import "./themes/poster.hooks.css" layer(sh-app);
+@import "./mobile.css" layer(sh-app);
+@import "./vertical-bar.css" layer(sh-app);
+@import "./base.css" layer(sh-app);
+@import "./chrome.css" layer(sh-app);
+@import "./markdown.css" layer(sh-app);
+@import "./surfaces.css" layer(sh-app);

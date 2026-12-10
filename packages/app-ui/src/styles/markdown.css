@@ -5,7 +5,7 @@
   line-height: 1.7;
   overflow-wrap: anywhere;
   font-family: var(--appearance-prose-font, var(--font-sans));
-  font-size: var(--appearance-markdown-font-size, var(--md-prose-size, 14px));
+  font-size: var(--appearance-markdown-font-size, var(--md-prose-size));
 }
 .markdown-body > *:first-child {
   margin-top: 0;
@@ -120,10 +120,10 @@
   padding: 0.06em 0.3em;
   margin-inline: 0.15em;
   font-family: var(--appearance-code-font, var(--font-mono));
-  font-size: calc(var(--appearance-markdown-font-size, var(--md-prose-size, 14px)) - 2px);
+  font-size: calc(var(--appearance-markdown-font-size, var(--md-prose-size)) - 2px);
   color: var(--text-inline-code);
   background: var(--bg-inline-code);
-  border: var(--border-inline-code);
+  border: none;
   border-radius: var(--inline-code-radius);
   overflow-wrap: anywhere;
 }
@@ -173,7 +173,7 @@
 [data-channel-ref-state],
 [data-conversation-ref],
 [data-locator-ref] {
-  font-size: calc(var(--appearance-markdown-font-size, var(--md-prose-size, 14px)) - 2px);
+  font-size: calc(var(--appearance-markdown-font-size, var(--md-prose-size)) - 2px);
 }
 
 .markdown-body [data-task-ref],
@@ -187,8 +187,7 @@
   min-width: 0;
   max-width: 100%;
   align-items: center;
-  font-family: var(--task-ref-font, inherit);
-  font-weight: var(--task-ref-weight);
+  font-weight: 500;
 }
 [data-task-ref] [data-task-ref-label] {
   min-width: 0;
@@ -197,9 +196,7 @@
   white-space: nowrap;
 }
 [data-task-ref] [data-task-ref-num] {
-  font-family: var(--task-ref-number-font, inherit);
-  font-weight: var(--task-ref-number-weight, inherit);
-  letter-spacing: var(--task-ref-number-tracking, inherit);
+  font-weight: 500;
 }
 /* Event rows state the status next to the reference, so only prose shows it. */
 [data-task-ref] [data-task-ref-status] {
@@ -215,13 +212,13 @@
   align-items: center;
   gap: 0.45em;
   padding: var(--task-ref-inset) 0.55em;
-  font-size: calc(var(--appearance-markdown-font-size, var(--md-prose-size, 14px)) * 0.86);
+  font-size: calc(var(--appearance-markdown-font-size, var(--md-prose-size)) * 0.86);
   font-weight: 400;
   line-height: 1.45;
   color: var(--text-primary);
   white-space: nowrap;
   vertical-align: baseline;
-  background-color: color-mix(in srgb, var(--text-primary) var(--task-ref-mix), transparent);
+  background-color: var(--chip-bg);
   border-radius: var(--task-ref-radius);
   transition: background-color 120ms ease;
 }
@@ -235,7 +232,7 @@
   color: var(--text-muted);
 }
 .markdown-body [data-task-ref][data-task-ref-state="resolved"]:hover {
-  background-color: color-mix(in srgb, var(--text-primary) var(--task-ref-hover-mix), transparent);
+  background-color: color-mix(in srgb, var(--text-primary) 10%, transparent);
 }
 /* The cube is 9px, so its button stretches over the chip's leading edge and
    full height to stay an easy target. */
@@ -283,7 +280,7 @@
 .markdown-body .code-block {
   max-width: 100%;
   margin: 0.5em 0;
-  border: var(--code-block-border-width, 1px) solid var(--border-island);
+  border: var(--code-block-border-width) solid var(--border-island);
   border-radius: var(--control-radius);
   background: var(--bg-island);
   overflow: hidden;
@@ -296,7 +293,7 @@
   --code-block-header-height: 32px;
   height: var(--code-block-header-height);
   padding: 0 0.6em;
-  background: var(--code-block-header-bg, var(--bg-island-deep));
+  background: var(--code-block-header-bg);
   border-bottom: var(--control-border-width) solid var(--border-island);
   font-family: var(--appearance-code-font, var(--font-mono));
   font-size: 0.75em;
@@ -327,7 +324,7 @@
   border-radius: 0;
   color: var(--text-island);
   font-family: var(--appearance-code-font, var(--font-mono));
-  font-size: var(--appearance-markdown-font-size, var(--md-code-size, 14px));
+  font-size: var(--appearance-markdown-font-size, var(--md-code-size));
   line-height: 1.5;
 }
 .markdown-body .code-block--expanded pre {
@@ -513,7 +510,7 @@
   padding: 0.7em 0.9em;
   overflow: visible;
   text-align: center;
-  background: var(--mermaid-diagram-bg, var(--bg-island));
+  background: var(--mermaid-diagram-bg);
 }
 .markdown-body .mermaid-block__canvas {
   width: max-content;
@@ -548,7 +545,7 @@
    dark-ink themes like Poster stay legible). Code blocks keep their own
    island ground. */
 [data-own-bubble] {
-  corner-shape: var(--pane-corner-shape, normal);
+  corner-shape: var(--corner-shape);
   --text-primary: #fff;
   --text-secondary: rgb(255 255 255 / 0.85);
   --text-muted: rgb(255 255 255 / 0.7);
@@ -558,7 +555,6 @@
   --accent-soft: rgb(255 255 255 / 0.2);
   --text-inline-code: #fff;
   --bg-inline-code: rgb(255 255 255 / 0.2);
-  --border-inline-code: none;
   --border: rgb(255 255 255 / 0.5);
   --border-subtle: rgb(255 255 255 / 0.3);
   --bg-elevated: rgb(255 255 255 / 0.12);

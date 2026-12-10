@@ -1,181 +1,58 @@
-/* Theme: iris
-   Tokens follow the same module order across themes. Keep explicit initial values
-   to prevent inheritance from the default theme. */
+/* Theme: iris — primitives only; see studio-light.css. Its sheet-card look
+   lives in iris.hooks.css. */
+
 [data-theme="iris"] {
-  /* Typography and motion */
-  --chrome-label-tracking: 0.07em;
-  --font-chrome-label: var(--font-sans);
-  --font-display: var(--font-sans);
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-
-  /* Application frame and panes */
-  --app-paper: linear-gradient(to bottom, #e6e6b6, #c4d0da);
-  --bg-app: transparent;
-  --card-radius: 12px;
-  /* Inside the 12px sheet card, the composer stays the tighter curve. */
-  --composer-radius: 10px;
-  --card-shadow: 0 1px 2px rgba(var(--shadow-base), 0.06);
-  --frame-padding: 8px;
-  --iris-shadow-sheet:
-    0 1px 2px rgba(var(--shadow-base), 0.06), 0 6px 20px rgba(var(--shadow-base), 0.07);
-  --pane-gap: 0px;
-  --pane-radius: 0;
-  --sidebar-peek-radius: var(--card-radius);
-  --pane-shadow: none;
-  --splitter-hover-bg: rgba(31, 26, 18, 0.16);
-
-  /* Surface, text and border foundations */
-  --bg-base: #ffffff;
-  --bg-elevated: #f6f4f0;
-  --bg-hover: #f5f2ec;
-  --bg-primary: #ffffff;
-  --bg-selected: rgba(31, 26, 18, 0.07);
-  --bg-structure-dark: #2a2519;
-  --border: rgba(31, 26, 18, 0.14);
-  --border-focus: color-mix(in oklab, var(--text-primary) 32%, transparent);
-  --border-subtle: rgba(31, 26, 18, 0.07);
-  --radius-lg: 14px;
-  --radius-md: 10px;
-  --radius-sm: 6px;
-  --radius-xl: 20px;
-  --text-inverse: #fdfcfa;
-  --text-muted: #736a5c;
-  --text-on-dark-pop: #c3a0f2;
-  --text-on-selected: var(--text-primary);
-  --text-on-structure: #fdfcfa;
+  /* Ink */
   --text-primary: #17130c;
   --text-secondary: #241e14;
-
-  /* Brand and semantic colors */
-  --accent: #6d28c9;
-  --soft-alpha: 10%;
-  --accent-hover: #5c1faf;
-  --accent-soft: color-mix(in srgb, var(--accent), transparent calc(100% - var(--soft-alpha)));
-  --brand-primary: #6d28c9;
-  --error: #b3382c;
-  --error-soft: color-mix(in srgb, var(--error), transparent calc(100% - var(--soft-alpha)));
-  --success: #2f7043;
-  --success-soft: color-mix(in srgb, var(--success), transparent calc(100% - var(--soft-alpha)));
-  --text-on-accent: #ffffff;
-  --text-on-brand: #ffffff;
-  --text-on-error: #ffffff;
-  --text-on-success: #ffffff;
-  --text-on-warning: #ffffff;
-  --warning: #b46500;
-  --warning-soft: color-mix(in srgb, var(--warning), transparent calc(100% - var(--soft-alpha)));
-  --warning-surface: #fdf3e2;
-
-  /* Navigation and rows */
-  /* Transparent rail preserves the app gradient; the mix becomes a tint overlay. */
-  --bg-nav-rail: transparent;
-  --nav-hover-tint: #1f1a12;
-  --nav-hover-strength: 6%;
-  --bg-nav-hover: rgba(31, 26, 18, 0.06);
-  --bg-nav-selected: rgba(255, 255, 255, 0.55);
-  --bg-row-selected: var(--accent-soft);
-  --border-nav-rail-hover: transparent;
-  --border-nav-rail-selected: transparent;
-  --border-row-hover: transparent;
-  --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 6%);
-  --border-row-selected: transparent;
-  --nav-rail-indicator-color: transparent;
-  --nav-rail-indicator-display: none;
-  --nav-rail-item-border-width: 2px;
-  --row-radius: 10px;
-  --sidebar-row-border-width: 1px;
+  --text-muted: #736a5c;
   --text-nav-rail: var(--text-secondary);
-  --text-nav-rail-hover: var(--text-primary);
-  --text-nav-selected: var(--text-primary);
 
-  /* Controls and actions */
-  --border-control: rgba(31, 26, 18, 0.34);
-  --border-control-hover: rgba(31, 26, 18, 0.28);
-  --control-border-width: 1px;
-  --control-radius: 8px;
-  --field-border-color: initial;
-  --field-disabled-border-color: initial;
-  --field-disabled-shadow: initial;
-  --field-shadow: initial;
-  --field-shadow-focus: initial;
-  --field-transition: initial;
-  --select-content-radius: 8px;
-  --select-item-radius: 6px;
-  --tab-segment-radius: 6px;
-
-  /* Range controls */
-  --range-cursor: initial;
-  --range-focus-color: initial;
-  --range-focus-offset: initial;
-  --range-height: initial;
-  --range-radius: initial;
-  --range-thumb-active-bg: initial;
-  --range-thumb-active-cursor: initial;
-  --range-thumb-bg: initial;
-  --range-thumb-border: initial;
-  --range-thumb-cursor: initial;
-  --range-thumb-shadow: initial;
-  --range-track-bg: initial;
-  --range-track-height: initial;
-
-  /* Floating surfaces and shadows */
+  /* Paper */
+  --bg-app: transparent;
+  --app-paper: linear-gradient(to bottom, #e6e6b6, #c4d0da);
+  --bg-base: #ffffff;
+  --bg-elevated: #f6f4f0;
   --bg-floating: #ffffff;
-  --bg-message-context: color-mix(in srgb, var(--chip-bg) 50%, transparent);
-  --floating-border: 1px solid var(--border);
-  --floating-item-radius: 8px;
-  --floating-radius: 14px;
-  --overlay-backdrop: rgba(31, 26, 18, 0.3);
-  --shadow-base: 31, 26, 18;
-  --shadow-button: none;
-  --shadow-modal: 0 8px 28px -10px rgba(var(--shadow-base), 0.22);
-  --shadow-popover: 0 4px 14px -4px rgba(var(--shadow-base), 0.16);
+  --pane-bg: var(--bg-base);
+  --bg-primary: #ffffff;
 
-  /* Identity and profile */
-  --border-avatar: var(--border-subtle);
-  --border-avatar-width: 1px;
-  --profile-section-radius: var(--card-radius);
-  --message-activity-color: var(--accent);
-  --message-activity-radius: 4px;
-
-  /* Messages and activity */
-  --activity-meta: oklab(0 0 0 / 0.4);
-  --activity-params-bg: oklab(0 0 0 / 0.05);
-  --chip-bg: rgba(31, 26, 18, 0.06);
-  --chip-bg-hover: rgba(31, 26, 18, 0.11);
-  --chip-radius: 6px;
-  --message-framed-border: rgba(var(--shadow-base), 0.14);
-  --message-framed-bg: color-mix(in oklab, var(--accent) 6%, transparent);
-  --bg-message-bubble: #09090b;
-  --message-bubble-radius: var(--card-radius);
-  --pill-radius: 9999px;
-  --thread-preview-bg: var(--chip-bg);
-  --thread-preview-bg-hover: var(--chip-bg-hover);
-  --thread-preview-text: oklab(0 0 0 / 0.6);
+  /* Hues */
+  --accent: #6d28c9;
+  --accent-hover: #5c1faf;
+  --brand-primary: #6d28c9;
+  --success: #2f7043;
+  --warning: #b46500;
+  --error: #b3382c;
   --unread: #d32f2f;
+  --soft-alpha: 10%;
+  --bg-control-primary: var(--accent);
+  --bg-control-primary-hover: var(--accent-hover);
+  --text-on-control-primary: var(--text-on-accent);
+  --text-on-accent: #ffffff;
 
-  /* Composer */
-  --composer-border-color: initial;
-  --composer-border-width: 2px;
-  --composer-shadow: initial;
-  --composer-shadow-focus: initial;
-  --composer-transition: initial;
+  /* Task status tones */
+  --status-todo: var(--text-muted);
+  --status-progress: var(--warning);
+  --status-review: var(--accent);
+  --status-done: var(--success);
+  --status-closed: var(--text-muted);
 
-  /* Markdown, code and diagrams */
-  --bg-inline-code: rgba(60, 45, 20, 0.05);
+  /* Special surfaces */
+  --bg-structure-dark: #2a2519;
+  --text-on-structure: #fdfcfa;
   --bg-island: #f6f4f0;
   --bg-island-deep: #f1eee8;
-  --border-inline-code: none;
-  --border-island: rgba(31, 26, 18, 0.1);
-  --code-block-border-width: 1px;
-  --code-block-header-bg: #ffffff;
-  --inline-code-radius: var(--chip-radius);
-  --mermaid-diagram-bg: var(--bg-island);
-  --text-inline-code: #4a4235;
   --text-island: #1f1a12;
+  --text-inline-code: #4a4235;
+  --bg-message-bubble: #09090b;
+  --warning-surface: #fdf3e2;
+  --search-hit-bg-active: #ffd75e;
+  --overlay-backdrop: rgba(31, 26, 18, 0.3);
+  --splitter-hover-bg: rgba(31, 26, 18, 0.16);
 
   /* Syntax highlighting */
   --hljs-addition: #22863a;
-  --hljs-base: var(--text-island);
   --hljs-comment: #6a737d;
   --hljs-deletion: #b31d28;
   --hljs-keyword: #d73a49;
@@ -185,92 +62,35 @@
   --hljs-selection-text: #1f1a12;
   --hljs-string: #032f62;
 
-  /* Task references and search */
-  --search-hit-bg: #ffe9a3;
-  --search-hit-bg-active: #ffd75e;
-  --search-hit-text: #1f1a12;
-  --task-ref-cube-radius: 2px;
-  --task-ref-font: initial;
-  --task-ref-hover-mix: 10%;
-  --task-ref-mix: 6%;
-  --task-ref-number-font: initial;
-  --task-ref-number-tracking: initial;
-  --task-ref-number-weight: 500;
-  --task-ref-radius: 8px;
-  --task-ref-weight: 500;
+  /* Edges, selection and depth */
+  --control-edge: 34%;
+  --border-avatar: var(--border-subtle);
+  /* A framed message row: its edge, and the wash inside it. */
+  --border-row-hover: transparent;
+  --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 6%);
+  --selection-strength: 7%;
+  --floating-border: 1px solid var(--border);
+  --shadow-base: 31, 26, 18;
+  --card-shadow: 0 1px 2px rgba(var(--shadow-base), 0.06);
+  --shadow-button: none;
+  --shadow-popover: 0 4px 14px -4px rgba(var(--shadow-base), 0.16);
+  --shadow-modal: 0 8px 28px -10px rgba(var(--shadow-base), 0.22);
 
-  /* Task status */
-  --task-status-closed-solid: var(--text-muted);
-  --task-status-done-solid: var(--success);
-  --task-status-in-progress-solid: var(--warning);
-  --task-status-in-review-solid: var(--accent);
-  --task-status-todo-solid: var(--text-muted);
+  /* Geometry: panes sit flush inside one sheet card. */
+  --line: 1px;
+  --control-radius: 8px;
+  --radius-step: 2px;
+  --row-radius: 10px;
+  --card-radius: 12px;
+  --pane-radius: 0px;
+  --floating-radius: 14px;
+  --corner-shape: normal;
+  --pane-gap: 0px;
+  --pane-border: none;
+  --pane-shadow: none;
 
-  /* Panel geometry */
-  --panel-border-width: 1px;
-}
-
-/* Hooks: Application frame */
-
-[data-theme="iris"] [data-section-sheet] {
-  background-color: var(--bg-base);
-  border-radius: var(--card-radius);
-  box-shadow: var(--iris-shadow-sheet);
-  overflow: hidden;
-}
-
-/* A docked sidebar sits on the window ground, outside the sheet card: the
-   card paint moves to the panes beside it. */
-html[data-layout="regular"][data-theme="iris"]
-  [data-section-sheet]:has(> * > .sidebar-slot, > .sidebar-slot) {
-  background-color: transparent;
-  box-shadow: none;
-  overflow: visible;
-}
-html[data-layout="regular"][data-theme="iris"] .sidebar-slot ~ :not([role="separator"]) {
-  background-color: var(--bg-base);
-  border-radius: var(--card-radius);
-  box-shadow: var(--iris-shadow-sheet);
-  overflow: hidden;
-}
-
-/* A shown docked sidebar sits on the window ground, outside the sheet card:
-   the card paint moves to the panes beside it. */
-html[data-layout="regular"][data-theme="iris"]
-  [data-section-sheet]:has(.sidebar-slot:not([aria-hidden])) {
-  background-color: transparent;
-  box-shadow: none;
-  overflow: visible;
-}
-html[data-layout="regular"][data-theme="iris"]
-  .sidebar-slot:not([aria-hidden])
-  ~ :not([role="separator"]) {
-  background-color: var(--bg-base);
-  border-radius: var(--card-radius);
-  box-shadow: var(--iris-shadow-sheet);
-  overflow: hidden;
-}
-
-/* The card edge already separates a docked sidebar; no hairline on its splitter. */
-html[data-layout="regular"][data-theme="iris"]
-  .sidebar-slot:not([aria-hidden])
-  + [role="separator"]::after {
-  display: none;
-}
-
-[data-theme="iris"] [role="separator"][aria-orientation="vertical"]::after {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  left: 50%;
-  width: 1px;
-  transform: translateX(-50%);
-  background-color: var(--border);
-  pointer-events: none;
-}
-
-/* Hooks: Floating surfaces and actions */
-
-[data-theme="iris"] [data-modal-shell] {
-  border-width: 0;
+  /* Type */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-display: var(--font-sans);
 }

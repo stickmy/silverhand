@@ -1,4 +1,6 @@
-/* Poster component hooks. Shared primitives precede specialized consumers. */
+/* poster hooks: stickers, hard ink shadows and the dark wall's light-ink
+   regions. Regions repaint only primitives (ink, rail ink); their hovers,
+   borders and selection follow from tokens.css. */
 
 /* Hooks: Application frame */
 
@@ -12,36 +14,21 @@
    compact touch layouts paint the frame with the page paper (mobile.css). */
 @media not (pointer: coarse) {
   [data-theme="poster"] .nav-rail {
-    /* The rail sits on the dark frame; selection is a lifted grey, the same
-       material as the sidebar's selected row. */
+    /* The rail sits on the dark frame: light ink, so selection is a lifted
+       grey, the same material as the sidebar's selected row. */
+    --text-primary: #ffffff;
     --text-nav-rail: #8f8d88;
-    --text-nav-rail-hover: #ffffff;
-    --bg-nav-hover: rgba(255, 255, 255, 0.07);
-    --bg-nav-selected: #2c2b29;
-    --text-nav-selected: #ffffff;
-    --border-nav-rail-hover: transparent;
-    --border-nav-rail-selected: transparent;
-    --shadow-row-selected: none;
-    --nav-rail-indicator-display: none;
   }
   [data-theme="poster"] [data-window-bar] {
     --text-muted: rgba(255, 255, 255, 0.78);
     --text-primary: #ffffff;
     --text-secondary: rgba(255, 255, 255, 0.92);
-    --bg-hover: rgba(255, 255, 255, 0.12);
   }
 }
 @media (pointer: coarse) {
   [data-theme="poster"][data-layout="regular"] .nav-rail {
+    --text-primary: #ffffff;
     --text-nav-rail: #8f8d88;
-    --text-nav-rail-hover: #ffffff;
-    --bg-nav-hover: rgba(255, 255, 255, 0.07);
-    --bg-nav-selected: #2c2b29;
-    --text-nav-selected: #ffffff;
-    --border-nav-rail-hover: transparent;
-    --border-nav-rail-selected: transparent;
-    --shadow-row-selected: none;
-    --nav-rail-indicator-display: none;
   }
 }
 [data-theme="poster"] [data-section-sheet] {
@@ -68,9 +55,9 @@
   box-shadow: none;
 }
 [data-theme="poster"] [data-search-filter][data-filtered] {
-  border-color: var(--flat-chip-selected-bg);
-  background-color: var(--flat-chip-selected-bg);
-  color: var(--flat-chip-selected-fg);
+  border-color: var(--chip-selected-bg);
+  background-color: var(--chip-selected-bg);
+  color: var(--chip-selected-fg);
 }
 
 [data-theme="poster"] [data-search-tab] {
@@ -80,12 +67,12 @@
 }
 [data-theme="poster"] [data-search-tab]:not([data-selected]):hover {
   background-color: var(--bg-hover);
-  color: var(--poster-ink);
+  color: var(--text-primary);
 }
 [data-theme="poster"] [data-search-tab][data-selected] {
-  border-color: var(--poster-ink);
-  background-color: var(--poster-ink);
-  color: var(--poster-paper);
+  border-color: var(--chip-selected-bg);
+  background-color: var(--chip-selected-bg);
+  color: var(--chip-selected-fg);
 }
 
 [data-theme="poster"] [data-search-row-list] {
@@ -227,27 +214,29 @@
 }
 
 [data-theme="poster"] aside[data-sidebar] {
-  --text-primary: var(--poster-ink);
-  --text-secondary: var(--poster-ink);
   --text-muted: #6b645a;
-  --bg-hover: rgba(0, 0, 0, 0.06);
   --bg-elevated: rgba(0, 0, 0, 0.1);
+}
+
+/* On paper a hovered row takes an ink frame (the dark wall clears it below). */
+[data-theme="poster"] .sidebar-row-border.navigation-row:not(.text-text-selected):hover {
+  border-color: var(--border-row-hover);
 }
 
 /* Touch has no resting hover, so the press borrows the poster shadow as its
    feedback. Pointer hover stays an ink frame on white paper. */
 @media (hover: none) {
   [data-theme="poster"]
-    .sidebar-row-border.navigation-row:not(.text-text-nav-selected):is(:hover, :active) {
+    .sidebar-row-border.navigation-row:not(.text-text-selected):is(:hover, :active) {
     box-shadow: var(--poster-shadow);
   }
 }
 
-/* Feed the shared row rule rather than competing with its hover specificity. */
-[data-theme="poster"] .sidebar-row-border.navigation-row.text-text-nav-selected,
+/* A dragged row lifts off the paper as a sticker. */
 [data-theme="poster"] [data-sidebar-sort-dragging="true"] .sidebar-row-border.navigation-row,
 [data-theme="poster"] .sidebar-row-gutter[data-sidebar-sort-dragging="true"] {
-  --shadow-row-selected: var(--poster-shadow-xl);
+  border-color: var(--border-row-hover);
+  box-shadow: var(--poster-shadow-xl);
 }
 
 [data-theme="poster"] aside[data-sidebar] [data-sidebar-count] {
@@ -275,17 +264,13 @@
   opacity: 0.7;
 }
 
-/* Option rows print the channel glyph without
-   its sticker body, so the selected value is the loudest thing in the list.
-   The transparent frame keeps the sticker's footprint. Ink-selected surfaces
-   print the glyph yellow straight onto the ink and invert sublabels to paper. */
+/* Option rows print the channel glyph without its sticker body, so the
+   selected row stays calm. The transparent frame keeps the sticker's
+   footprint. */
 [data-theme="poster"] [data-option-row] [data-sticker-tone="channel"] {
   --sticker-bg: transparent;
   --sticker-fg: currentColor;
   --sticker-frame: transparent;
-}
-[data-theme="poster"] [data-ink-selected] [data-sticker-tone="channel"] {
-  --sticker-fg: var(--text-on-dark-pop);
 }
 
 /* Hooks: Messages and composer */
@@ -323,14 +308,14 @@
 
 [data-theme="poster"] [data-composer-picker] [role="option"][aria-selected="true"] {
   background-color: var(--brand-primary);
-  color: var(--text-on-brand);
+  color: var(--poster-ink);
 }
 
 [data-theme="poster"]
   [data-composer-picker]
   [role="option"][aria-selected="true"]
   .text-text-muted {
-  color: var(--text-on-brand);
+  color: var(--poster-ink);
 }
 
 /* Interactive options card uses Poster's ink frame and subtle hard shadow so
@@ -382,7 +367,7 @@
 /* Hooks: Tasks */
 
 [data-theme="poster"] [data-tasks-num] {
-  color: var(--task-num);
+  color: var(--brand-primary);
   font-family: var(--font-display);
   font-weight: 800;
   font-size: 12px;
@@ -398,7 +383,7 @@
 
 [data-theme="poster"] [data-collection-card] {
   transition:
-    transform 150ms var(--ease, ease),
+    transform 150ms var(--ease),
     border-color 150ms ease,
     box-shadow 150ms ease;
 }
@@ -556,9 +541,9 @@
 }
 
 [data-theme="poster"] [data-settings-pill][data-selected] {
-  background-color: var(--poster-ink);
-  border-color: var(--poster-ink);
-  color: var(--poster-paper);
+  background-color: var(--chip-selected-bg);
+  border-color: var(--chip-selected-bg);
+  color: var(--chip-selected-fg);
 }
 
 [data-theme="poster"] [data-settings-theme-preview] {
@@ -574,9 +559,9 @@
 }
 
 [data-theme="poster"] [data-settings-mini-choice][aria-checked="true"] {
-  border-color: var(--poster-ink);
-  background-color: var(--poster-ink);
-  color: var(--poster-paper);
+  border-color: var(--chip-selected-bg);
+  background-color: var(--chip-selected-bg);
+  color: var(--chip-selected-fg);
 }
 
 /* Hooks: Floating surfaces and actions */
@@ -664,21 +649,8 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   --text-primary: #f5f2ea;
   --text-secondary: #d8d3c7;
   --text-muted: #9c968a;
-  --bg-hover: rgba(255, 255, 255, 0.07);
   --bg-elevated: rgba(255, 255, 255, 0.1);
-  --bg-nav-hover: rgba(255, 255, 255, 0.07);
   --border-row-hover: transparent;
-  --border-row-selected: transparent;
-  --border: rgba(255, 255, 255, 0.14);
-  --bg-nav-selected: #2c2b29;
-  --text-nav-selected: #ffffff;
-}
-html[data-layout="regular"]:not([data-vertical-bar]):not(
-    :has([data-native-nav-rail])
-  )[data-theme="poster"]
-  .sidebar-slot
-  .sidebar-row-border.navigation-row.text-text-nav-selected {
-  --shadow-row-selected: none;
 }
 html[data-layout="regular"]:not([data-vertical-bar]):not(
     :has([data-native-nav-rail])
@@ -710,4 +682,83 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   [data-sidebar-section-icon] {
   color: var(--text-muted);
   opacity: 1;
+}
+
+/* Hooks: moved surfaces */
+
+[data-theme="poster"] [data-composer-stack] > [data-composer-activity] {
+  box-shadow:
+    0 0 0 2px var(--poster-ink),
+    2px 2px 0 2px var(--poster-ink);
+}
+
+html[data-layout="regular"][data-theme="poster"] [data-composer-shell] {
+  border-radius: 0;
+  box-shadow: 3px 3px 0 var(--poster-ink);
+}
+
+/* Fields and the composer frame in ink, lifted by the hard shadow. */
+[data-theme="poster"] :is([data-input], button[role="combobox"]) {
+  --field-border-color: var(--poster-ink);
+  --field-shadow: var(--poster-shadow);
+  --field-shadow-focus: var(--poster-shadow-xl);
+  --field-transition: box-shadow 150ms ease, border-color 150ms ease;
+  --field-disabled-border-color: var(--border);
+  --field-disabled-shadow: none;
+}
+[data-theme="poster"] [data-composer-shell] {
+  --composer-border-color: var(--poster-ink);
+  --composer-shadow: var(--poster-shadow);
+  --composer-shadow-focus: var(--poster-shadow-xl);
+  --composer-transition: box-shadow 150ms ease, border-color 150ms ease;
+}
+
+[data-theme="poster"] .range-input {
+  --range-height: 18px;
+  --range-track-height: 4px;
+  --range-track-bg: var(--poster-ink);
+  --range-radius: 0;
+  --range-thumb-border: var(--poster-ink);
+  --range-thumb-bg: var(--poster-yellow);
+  --range-thumb-active-bg: var(--poster-pink);
+  --range-thumb-shadow: var(--poster-shadow-sm);
+  --range-cursor: pointer;
+  --range-thumb-cursor: grab;
+  --range-thumb-active-cursor: grabbing;
+  --range-focus-color: var(--accent);
+  --range-focus-offset: 1px;
+}
+
+/* Task references speak in the prose face; the number in the display face. */
+[data-theme="poster"] [data-task-ref] {
+  font-family: var(--appearance-prose-font, var(--font-sans));
+  font-weight: 400;
+}
+[data-theme="poster"] [data-task-ref] [data-task-ref-num] {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* Touch keeps the desktop's dark wall behind the paper panes in the wide
+   layout; the native titlebar is told so (`NativeTitlebar`). */
+@media (pointer: coarse) {
+  :root[data-theme="poster"][data-layout="regular"] {
+    --bg-app: var(--poster-wall);
+  }
+  :root[data-theme="poster"][data-layout="regular"] .app-shell {
+    background-color: var(--bg-app);
+  }
+}
+
+[data-theme="poster"] .message-activity-cell:hover {
+  box-shadow: var(--poster-shadow);
+}
+
+/* Native iPad shell keeps the wall too. `:root` outranks chrome.css's
+   every-theme canvas rule. */
+:root[data-layout="regular"]:not([data-vertical-bar]):has(
+    [data-native-nav-rail]
+  )[data-theme="poster"] {
+  --bg-app: var(--poster-wall);
 }

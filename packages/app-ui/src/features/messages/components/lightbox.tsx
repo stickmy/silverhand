@@ -428,7 +428,7 @@ export function Lightbox({
           // stays crisp, whereas a 50% translate on an odd size lands mid-pixel
           // and blurs it (shiki "有时候图片不清晰"). `fit-content` is what makes
           // that trick shrink-to-fit — plain `auto` would stretch to `inset: 0`.
-          className="fixed inset-0 z-(--z-lightbox-chrome) m-auto flex flex-col overflow-hidden rounded-(--floating-radius,var(--radius-md)) bg-bg-floating shadow-xl focus:outline-none"
+          className="fixed inset-0 z-(--z-lightbox-chrome) m-auto flex flex-col overflow-hidden rounded-(--floating-radius) bg-bg-floating shadow-xl focus:outline-none"
           style={{
             width: frozenBox ? `${frozenBox.w}px` : "fit-content",
             height: frozenBox ? `${frozenBox.h}px` : "fit-content",

@@ -197,7 +197,7 @@ export function ConversationStage({
       <div
         data-pane-primary
         className="order-first flex h-full flex-1"
-        style={{ minWidth: PRIMARY_MIN_WIDTH, borderRadius: "var(--pane-radius, 0px)" }}
+        style={{ minWidth: PRIMARY_MIN_WIDTH, borderRadius: "var(--pane-radius)" }}
       >
         <PrimaryPaneContent model={content.primary} />
       </div>
@@ -269,8 +269,8 @@ function ExitingPaneOverlay({
         right: entry.right,
         width: entry.width,
         background: PANE_BG,
-        borderRadius: "var(--pane-radius, 0px)",
-        border: "var(--pane-border, none)",
+        borderRadius: "var(--pane-radius)",
+        border: "var(--pane-border)",
         boxShadow: PANE_SHADOW,
       }}
     >

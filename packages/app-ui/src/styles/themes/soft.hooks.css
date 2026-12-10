@@ -1,5 +1,5 @@
-/* Soft surface family: studio-light, slack-dark, iris and glass share one card and
-   message language. Per-theme differences arrive as tokens from each theme file.
+/* Soft family hooks: studio-light, slack-dark, iris and glass share one card,
+   message and composer language. Per-theme differences arrive as primitives.
    `:is()` keeps the specificity of a single `[data-theme]` selector. */
 
 :is(
@@ -10,7 +10,7 @@
 ) {
   & [data-workspace-icon] {
     background-color: var(--text-secondary);
-    color: var(--workspace-icon-fg, var(--text-on-structure));
+    color: var(--text-on-structure);
     border-radius: var(--chip-radius);
     font-size: 11px;
   }
@@ -32,7 +32,7 @@
   & [data-collection-card]:hover,
   & [data-collection-card][data-active] {
     background-color: var(--bg-hover);
-    box-shadow: 0 2px 8px -2px rgba(var(--shadow-base), var(--shadow-lift-alpha, 0.12));
+    box-shadow: 0 2px 8px -2px rgba(var(--shadow-base), 0.12);
     transform: translateY(-1px);
   }
 
@@ -53,13 +53,13 @@
   }
 
   & [data-search-filter][data-filtered] {
-    background-color: var(--text-primary);
-    color: var(--text-inverse);
+    background-color: var(--chip-selected-bg);
+    color: var(--chip-selected-fg);
     font-weight: 500;
   }
 
   & [data-search-filter][data-filtered]:hover {
-    background-color: color-mix(in srgb, var(--text-primary) 86%, transparent);
+    background-color: color-mix(in srgb, var(--chip-selected-bg) 86%, transparent);
   }
 
   & [data-search-tab] {
@@ -75,5 +75,39 @@
   & [data-search-tab][data-selected] {
     background-color: var(--chip-bg-hover);
     color: var(--text-primary);
+  }
+}
+
+/* Desktop composer floats over the stream: a rounded shell with its own
+   shadow; send sits concentric in its corner (shell radius minus the 6px
+   toolbar inset) and stays neutral while idle. */
+html[data-layout="regular"]:is(
+    [data-theme="studio-light"],
+    [data-theme="slack-dark"],
+    [data-theme="iris"],
+    [data-theme="glass"]
+  ) {
+  & [data-composer-shell] {
+    border-color: transparent;
+    border-radius: var(--composer-radius);
+    corner-shape: var(--corner-shape);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 6%, transparent),
+      0 4px 16px rgba(0, 0, 0, 0.05);
+  }
+  & [data-composer-shell]:focus-within {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 22%, transparent),
+      0 6px 20px rgba(0, 0, 0, 0.08);
+  }
+  & [data-composer-action="send"] {
+    border-radius: calc(var(--composer-radius) - 6px);
+    corner-shape: var(--corner-shape);
+  }
+  & [data-composer-action="send"]:disabled {
+    opacity: 1;
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    color: var(--text-muted);
+    box-shadow: none;
   }
 }

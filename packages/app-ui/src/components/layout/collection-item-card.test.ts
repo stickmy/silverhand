@@ -49,11 +49,11 @@ const CONSUMERS = [
 ] as const;
 
 const THEME_CSS = [
-  "../../styles/themes/poster-components.css",
-  "../../styles/themes/slack-dark.css",
-  "../../styles/themes/studio-light.css",
-  "../../styles/themes/iris.css",
-  "../../styles/themes/soft.css",
+  "../../styles/themes/poster.hooks.css",
+  "../../styles/themes/slack-dark.hooks.css",
+  "../../styles/themes/iris.hooks.css",
+  "../../styles/themes/glass.hooks.css",
+  "../../styles/themes/soft.hooks.css",
 ] as const;
 
 describe("CollectionItemCard — the shell owns the theme-paint marker", () => {

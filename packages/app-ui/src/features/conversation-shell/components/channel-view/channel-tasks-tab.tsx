@@ -148,7 +148,7 @@ export function ChannelTasksTab({
   }, [barActions]);
 
   return (
-    <div className={cn("flex h-full min-h-0 flex-col bg-(--pane-bg,var(--bg-base))")}>
+    <div className={cn("flex h-full min-h-0 flex-col bg-(--pane-bg)")}>
       {barActions ? null : <TaskToolbar onCreate={openCreate} {...filterInput} />}
 
       <TaskBoardColumns

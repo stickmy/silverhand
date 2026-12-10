@@ -27,7 +27,7 @@ export function WindowStrip({
   return (
     <div
       data-window-bar
-      className="drag-region relative flex h-(--window-strip-height) shrink-0 items-center gap-1 bg-(--bg-app,transparent) pl-[calc(var(--window-controls-width)+4px)]"
+      className="drag-region relative flex h-(--window-strip-height) shrink-0 items-center gap-1 bg-(--bg-app) pl-[calc(var(--window-controls-width)+4px)]"
     >
       {sidebarToggle ? (
         <button

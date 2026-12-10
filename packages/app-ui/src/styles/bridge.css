@@ -1,0 +1,100 @@
+/* Unlayered by necessity (see global.css): Tailwind's token bridge, and the
+   sonner toaster whose own styles are injected unlayered at runtime. */
+
+@theme inline {
+  --color-bg-base: var(--bg-base);
+  --color-bg-primary: var(--bg-primary);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-bg-hover: var(--bg-hover);
+  --color-bg-selected: var(--bg-selected);
+  --color-bg-floating: var(--bg-floating);
+  --color-bg-message-context: var(--bg-message-context);
+  --color-bg-island: var(--bg-island);
+  --color-bg-island-deep: var(--bg-island-deep);
+  --color-bg-inset: var(--bg-inset);
+
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-text-faint: var(--text-faint);
+  --color-text-inverse: var(--text-inverse);
+  --color-text-island: var(--text-island);
+  --color-text-inline-code: var(--text-inline-code);
+  --color-text-selected: var(--text-selected);
+
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-hover: var(--accent-hover);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-error: var(--error);
+  --color-error-soft: var(--error-soft);
+
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-island: var(--border-island);
+  --color-border-control: var(--border-control);
+  --color-border-focus: var(--border-focus);
+  --color-border-avatar: var(--border-avatar);
+
+  --color-text-on-accent: var(--text-on-accent);
+  --color-text-on-success: var(--text-on-success);
+  --color-text-on-warning: var(--text-on-warning);
+  --color-text-on-error: var(--text-on-error);
+  --color-bg-nav-hover: var(--bg-nav-hover);
+  --color-chip-selected: var(--chip-selected-bg);
+  --color-text-chip-selected: var(--chip-selected-fg);
+
+  --color-overlay-backdrop: var(--overlay-backdrop);
+
+  --shadow-popover: var(--shadow-popover);
+  --shadow-modal: var(--shadow-modal);
+  --shadow-button: var(--shadow-button);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+
+  --font-sans: var(--font-sans);
+  --font-serif: var(--font-serif);
+  --font-mono: var(--appearance-code-font, var(--font-mono));
+  --font-display: var(--font-display);
+
+  --color-bg-structure-dark: var(--bg-structure-dark);
+  --color-text-on-structure: var(--text-on-structure);
+}
+
+html[data-theme] [data-sonner-toaster] {
+  --normal-bg: var(--bg-floating);
+  --normal-text: var(--text-primary);
+  --normal-border: var(--border);
+  --border-radius: var(--floating-radius);
+}
+html[data-theme] [data-sonner-toast][data-styled="true"] {
+  box-shadow: var(--shadow-popover);
+}
+/* Poster frames its toasts like every floating surface. */
+html[data-theme="poster"] [data-sonner-toast][data-styled="true"] {
+  border: var(--floating-border);
+}
+html[data-theme] [data-sonner-toast][data-styled="true"] [data-button] {
+  border-radius: var(--control-radius);
+  border: var(--control-border-width) solid var(--border);
+  background: transparent;
+  color: var(--text-primary);
+}
+html[data-theme] [data-sonner-toast][data-styled="true"] [data-button]:hover {
+  background: var(--bg-hover);
+}
+html[data-theme] [data-sonner-toast][data-styled="true"] [data-button]:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+html[data-theme] [data-sonner-toast][data-styled="true"] [data-button][data-disabled="true"] {
+  opacity: 0.5;
+}

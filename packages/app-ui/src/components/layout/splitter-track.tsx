@@ -63,7 +63,7 @@ export const SplitterTrack = forwardRef<HTMLDivElement, SplitterTrackProps>(func
       // A touch drag would otherwise scroll the page, or a held press select
       // the track as text instead of resizing.
       className={
-        "group relative w-1 shrink-0 cursor-col-resize touch-none select-none [-webkit-touch-callout:none] bg-(--splitter-bg,var(--border-subtle))"
+        "group relative w-1 shrink-0 cursor-col-resize touch-none select-none [-webkit-touch-callout:none] bg-(--splitter-bg)"
       }
     >
       {/* Wider invisible hit-target so users don't need pixel-perfect aim. */}
@@ -71,7 +71,7 @@ export const SplitterTrack = forwardRef<HTMLDivElement, SplitterTrackProps>(func
       {/* Hover and drag show a short grip, vertically centred, not a full-height bar. */}
       <div
         aria-hidden
-        className="pointer-events-none absolute top-1/2 left-1/2 h-8 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-(--splitter-hover-bg,var(--border)) opacity-0 transition-opacity group-hover:opacity-100 group-data-[active=true]:opacity-100"
+        className="pointer-events-none absolute top-1/2 left-1/2 h-8 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-(--splitter-hover-bg) opacity-0 transition-opacity group-hover:opacity-100 group-data-[active=true]:opacity-100"
       />
     </div>
   );

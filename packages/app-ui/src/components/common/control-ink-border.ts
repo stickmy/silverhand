@@ -12,7 +12,7 @@ export const CONTROL_INK_BORDER =
  * fighting a `transition-colors` from elsewhere.
  */
 const CONTROL_HOVER_TRANSITION =
-  "transition-[color,background-color,border-color,box-shadow,translate] duration-150 ease-[var(--ease,ease)]";
+  "transition-[color,background-color,border-color,box-shadow,translate] duration-150 ease-[var(--ease)]";
 
 /**
  * 1px hover lift motion + the transition tuple it needs. Colour is a

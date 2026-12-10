@@ -197,7 +197,7 @@ export function MessageOptions({
               }
             }}
             placeholder={t("messages.optionOtherPlaceholder")}
-            className="block w-full resize-none rounded-(--control-radius) border-(length:--control-border-width) border-border bg-transparent px-2.5 py-1.5 text-sm leading-relaxed text-text-primary placeholder:text-text-muted outline-none focus:border-(--border-control-hover,var(--text-muted))"
+            className="block w-full resize-none rounded-(--control-radius) border-(length:--control-border-width) border-border bg-transparent px-2.5 py-1.5 text-sm leading-relaxed text-text-primary placeholder:text-text-muted outline-none focus:border-(--border-control-hover)"
           />
           {multi ? null : (
             <div className="flex justify-end">

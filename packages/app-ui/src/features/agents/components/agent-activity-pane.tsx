@@ -235,7 +235,7 @@ function RosterItem({
       >
         <ConversationGlyph
           kind={glyphKind}
-          className={selected ? "text-text-nav-selected" : "text-text-muted"}
+          className={selected ? "text-text-selected" : "text-text-muted"}
         />
         <span className="min-w-0 flex-1 truncate text-xs">{row.channel_title}</span>
         {live ? (

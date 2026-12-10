@@ -372,7 +372,7 @@ const FilterTrigger = forwardRef<
         "flex max-w-50 shrink-0 items-center gap-1.5 rounded-(--control-radius)",
         "border-(length:--control-border-width) border-border px-2 py-1 text-(length:--text-meta) transition-colors focus-outline",
         active
-          ? "bg-(--flat-chip-selected-bg,var(--bg-inset)) text-(--flat-chip-selected-fg,var(--text-primary))"
+          ? "bg-bg-selected text-text-selected"
           : "text-text-secondary hover:bg-bg-hover hover:text-text-primary",
         className,
       )}
@@ -452,7 +452,6 @@ export function OptionRow({
       aria-selected={selected}
       data-active-option={active || undefined}
       data-option-row=""
-      data-ink-selected={activeSelected || undefined}
       onMouseMove={onHover}
       onClick={onSelect}
       className={cn(
@@ -464,14 +463,14 @@ export function OptionRow({
         "flex w-full items-center gap-2 rounded-(--select-item-radius) px-2 py-1.5 text-left text-xs transition-colors",
         "border border-transparent",
         !activeSelected && "hover:bg-(--bg-hover) hover:text-text-primary",
-        // A real (non-default) current value = the app-wide selected-row
-        // vocabulary (festive lime fill + on-selected ink), NOT the magenta
-        // `accent-soft` tint. The ALL/All-channels default row stays plain
-        // text even when current (shiki #task:790: ALL was reading pink).
-        // Keyboard-highlighted (but not the current value) → neutral hover
-        // fill, so mouse and keyboard share one visual language.
+        // A real (non-default) current value shares the same quiet ink wash as
+        // the active `FilterTrigger` above it (`--bg-selected` / `--text-selected`),
+        // so the dropdown row and its trigger label speak one visual language.
+        // The ALL/All-channels default row stays plain text even when current
+        // (shiki #task:790: ALL was reading pink). Keyboard-highlighted (but
+        // not the current value) → neutral hover fill.
         activeSelected
-          ? "bg-(--bg-row-selected) text-text-on-selected"
+          ? "bg-bg-selected font-medium text-text-selected"
           : active
             ? "bg-(--bg-hover) text-text-primary"
             : "text-text-secondary",
@@ -482,10 +481,10 @@ export function OptionRow({
         <CheckIcon
           className={cn(
             "size-3.5 shrink-0",
-            // Real selection → on-selected ink on the lime fill; the
-            // neutral default current row → a muted check (no pink, no
-            // lime) so it reads as "current" without the active look.
-            activeSelected ? "text-text-on-selected" : "text-text-muted",
+            // Real selection → selected ink on the wash fill; the neutral
+            // default current row → a muted check so it reads as "current"
+            // without the active look.
+            activeSelected ? "text-text-selected" : "text-text-muted",
           )}
         />
       ) : null}

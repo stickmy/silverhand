@@ -490,7 +490,7 @@ export function ImagePreviewModal({
         <Dialog.Content
           data-modal-shell
           data-image-export-preview
-          className="fixed left-0 top-0 md:left-1/2 md:top-1/2 z-(--z-lightbox-chrome) flex max-h-[80vh] w-205 md:-translate-x-1/2 md:-translate-y-1/2 flex-col rounded-(--floating-radius,var(--radius-md)) bg-bg-floating p-4 shadow-xl"
+          className="fixed left-0 top-0 md:left-1/2 md:top-1/2 z-(--z-lightbox-chrome) flex max-h-[80vh] w-205 md:-translate-x-1/2 md:-translate-y-1/2 flex-col rounded-(--floating-radius) bg-bg-floating p-4 shadow-xl"
         >
           <div className="flex items-center gap-2">
             <Dialog.Title className="min-w-0 flex-1 truncate text-sm font-semibold text-text-primary">

@@ -78,10 +78,7 @@ export function RecentList(props: {
     <>
       {/* Pinned while the list scrolls: the project filter stays in reach. */}
       {liveWorkspaces.length > 1 || focusedWorkspace ? (
-        <div
-          data-recent-filter
-          className="sticky top-0 z-10 shrink-0 bg-(--pane-bg,var(--bg-base)) pb-2"
-        >
+        <div data-recent-filter className="sticky top-0 z-10 shrink-0 bg-(--pane-bg) pb-2">
           {liveWorkspaces.length > 1 ? (
             <div className="flex items-center gap-1">
               <ProjectFilterStrip
@@ -242,8 +239,8 @@ const RecentRow = forwardRef<HTMLButtonElement, RecentRowProps>(function RecentR
         "sidebar-row-border flex w-full items-center border px-2 text-left",
         compact ? "h-[72px] gap-3" : "h-14 gap-2.5",
         selected
-          ? "navigation-row border-accent bg-bg-nav-selected text-text-nav-selected"
-          : "navigation-row border-transparent text-text-secondary hover:border-accent hover:bg-bg-nav-hover hover:text-text-primary",
+          ? "navigation-row border-transparent bg-bg-selected text-text-selected"
+          : "navigation-row border-transparent text-text-secondary hover:bg-bg-nav-hover hover:text-text-primary",
       )}
     >
       <span
@@ -279,7 +276,7 @@ const RecentRow = forwardRef<HTMLButtonElement, RecentRowProps>(function RecentR
               "min-w-0 truncate text-text-primary",
               compact ? "text-base leading-5" : "text-[13px] leading-4",
               selected || unread ? "font-semibold" : compact ? "font-normal" : "font-medium",
-              selected && "text-text-nav-selected",
+              selected && "text-text-selected",
             )}
           >
             {title}

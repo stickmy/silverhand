@@ -1,201 +1,59 @@
-/* Theme: glass
-   Tokens follow the same module order across themes. Keep explicit initial values
-   to prevent inheritance from the default theme. */
+/* Theme: glass — primitives only; see studio-light.css. */
 
 [data-theme="glass"] {
-  /* Typography and motion */
-  --chrome-label-tracking: 0.07em;
-  --font-chrome-label: var(--font-sans);
-  --font-display: var(--font-sans);
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  /* Ink */
+  --text-primary: #16191d;
+  --text-secondary: #2f343b;
+  --text-muted: #5b616b;
+  --text-nav-rail: var(--text-secondary);
 
-  /* Application frame and panes */
-  /* One cool light from the top-left over a cool grey: a single focus. */
+  /* Paper: one cool light from the top-left over a cool grey, a single focus. */
+  --bg-app: transparent;
   --app-paper:
     radial-gradient(120% 90% at 0% 0%, #cfe0f5 0%, transparent 55%),
     linear-gradient(180deg, #e9eef5, #e4e8ef);
-  --bg-app: transparent;
-  --card-radius: 12px;
-  --pane-radius: 16px;
-  /* Not squircle: on this theme's borderless, transparent panes Chromium stops
-     painting parts of a long message list clipped by a superellipse corner. */
-  --pane-corner-shape: normal;
-  --pane-border: none;
-  --card-shadow: 0 1px 2px rgba(var(--shadow-base), 0.06);
-  --pane-shadow: 0 1px 2px rgba(var(--shadow-base), 0.06);
-  --frame-padding: 8px;
-  --pane-gap: 8px;
-  --splitter-hover-bg: rgba(22, 25, 29, 0.2);
-
-  /* Glass material: one recipe for navigation and control layers. */
-  --glass-tint: rgba(255, 255, 255, 0.5);
-  --glass-tint-strong: rgba(255, 255, 255, 0.72);
-  --glass-blur: 20px;
-  --glass-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.9), inset 0 -1px 1px rgba(var(--shadow-base), 0.05),
-    0 0 0 0.5px rgba(var(--shadow-base), 0.08), 0 8px 24px -10px rgba(var(--shadow-base), 0.2);
-  /* Controls sit on the page; only floating surfaces (menus, popovers) lift. */
-  --glass-control-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.9), inset 0 -1px 1px rgba(var(--shadow-base), 0.05),
-    0 0 0 0.5px rgba(var(--shadow-base), 0.08), 0 1px 3px rgba(var(--shadow-base), 0.08);
-
-  /* Surface, text and border foundations */
   --bg-base: #ffffff;
   --bg-elevated: #eef1f5;
-  --bg-hover: #f0f2f5;
-  --bg-primary: #f4f6f9;
-  --bg-selected: rgba(22, 25, 29, 0.07);
-  --bg-structure-dark: #1d2127;
-  --border: rgba(22, 25, 29, 0.11);
-  --border-focus: color-mix(in oklab, var(--text-primary) 32%, transparent);
-  --border-subtle: rgba(22, 25, 29, 0.07);
-  --radius-lg: 16px;
-  --radius-md: 12px;
-  --radius-sm: 8px;
-  --radius-xl: 22px;
-  --text-inverse: #fbfcfd;
-  --text-muted: #5b616b;
-  --text-on-dark-pop: #8ec5ff;
-  --text-on-selected: var(--text-primary);
-  --text-on-structure: #f5f7fa;
-  --text-primary: #16191d;
-  --text-secondary: #2f343b;
-
-  /* Brand and semantic colors */
-  --accent: #0071e3;
-  --soft-alpha: 10%;
-  --accent-hover: #0062c4;
-  --accent-soft: color-mix(in srgb, var(--accent), transparent calc(100% - var(--soft-alpha)));
-  --brand-primary: #0071e3;
-  --error: #c4314b;
-  --error-soft: color-mix(in srgb, var(--error), transparent calc(100% - var(--soft-alpha)));
-  --success: #1f7a3a;
-  --success-soft: color-mix(in srgb, var(--success), transparent calc(100% - var(--soft-alpha)));
-  --text-on-accent: #ffffff;
-  --text-on-brand: #ffffff;
-  --text-on-error: #ffffff;
-  --text-on-success: #ffffff;
-  --text-on-warning: #ffffff;
-  --warning: #b25000;
-  --warning-soft: color-mix(in srgb, var(--warning), transparent calc(100% - var(--soft-alpha)));
-  --warning-surface: #fdf1e3;
-
-  /* Navigation and rows */
-  --bg-nav-rail: transparent;
-  --nav-hover-tint: var(--text-primary);
-  --nav-hover-strength: 5%;
-  --bg-nav-hover: rgba(22, 25, 29, 0.05);
-  --bg-nav-selected: rgba(22, 25, 29, 0.07);
-  --bg-row-selected: var(--accent-soft);
-  --border-nav-rail-hover: transparent;
-  --border-nav-rail-selected: transparent;
-  --border-row-hover: transparent;
-  --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 6%);
-  --border-row-selected: transparent;
-  --border-selected-card: transparent;
-  --nav-rail-indicator-color: transparent;
-  --nav-rail-indicator-display: none;
-  --nav-rail-item-border-width: 1px;
-  --row-radius: 10px;
-  --nav-row-radius: 10px;
-  --nav-corner-shape: normal;
-  --shadow-row-selected: none;
-  --sidebar-row-border-width: 1px;
-  --text-nav-rail: var(--text-secondary);
-  --text-nav-rail-hover: var(--text-primary);
-  --text-nav-selected: var(--text-primary);
-
-  /* Controls and actions */
-  --border-control: rgba(22, 25, 29, 0.28);
-  --border-control-hover: color-mix(in oklab, var(--text-primary) 26%, transparent);
-  --control-border-width: 1px;
-  --control-radius: 10px;
-  --field-border-color: initial;
-  --field-disabled-border-color: initial;
-  --field-disabled-shadow: initial;
-  --field-shadow: initial;
-  --field-shadow-focus: initial;
-  --field-transition: initial;
-  --select-content-radius: 14px;
-  --select-item-radius: 8px;
-  --tab-segment-radius: 8px;
-
-  /* Range controls */
-  --range-cursor: initial;
-  --range-focus-color: initial;
-  --range-focus-offset: initial;
-  --range-height: initial;
-  --range-radius: initial;
-  --range-thumb-active-bg: initial;
-  --range-thumb-active-cursor: initial;
-  --range-thumb-bg: initial;
-  --range-thumb-border: initial;
-  --range-thumb-cursor: initial;
-  --range-thumb-shadow: initial;
-  --range-track-bg: initial;
-  --range-track-height: initial;
-
-  /* Floating surfaces and shadows */
   --bg-floating: #ffffff;
-  --bg-message-context: color-mix(in srgb, var(--chip-bg) 50%, transparent);
-  --floating-border: 0 solid transparent;
-  --floating-item-radius: 8px;
-  --floating-radius: 16px;
-  --overlay-backdrop: rgba(22, 25, 29, 0.28);
-  --shadow-base: 22, 25, 29;
-  --shadow-button: none;
-  --shadow-modal:
-    0 18px 48px -16px rgba(var(--shadow-base), 0.28), 0 0 0 0.5px rgba(var(--shadow-base), 0.08);
-  --shadow-popover:
-    0 10px 30px -10px rgba(var(--shadow-base), 0.24), 0 0 0 0.5px rgba(var(--shadow-base), 0.08);
+  --pane-bg: var(--bg-base);
+  --bg-primary: #f4f6f9;
 
-  /* Identity and profile */
-  --border-avatar: var(--border-subtle);
-  --border-avatar-width: 1px;
-  --profile-section-radius: var(--card-radius);
-  --message-activity-color: var(--accent);
-  --message-activity-radius: 3px;
-
-  /* Messages and activity */
-  --activity-meta: oklab(0 0 0 / 0.4);
-  --activity-params-bg: oklab(0 0 0 / 0.05);
-  --chip-bg: rgba(22, 25, 29, 0.06);
-  --chip-bg-hover: rgba(22, 25, 29, 0.1);
-  --chip-radius: 8px;
-  --bg-message-bubble: #272b35;
-  --message-bubble-radius: var(--card-radius);
-  --pill-radius: 9999px;
-  --message-framed-border: rgba(var(--shadow-base), 0.16);
-  --message-framed-bg: color-mix(in oklab, var(--accent) 6%, transparent);
-  --thread-preview-bg: var(--chip-bg);
-  --thread-preview-bg-hover: var(--chip-bg-hover);
-  --thread-preview-text: oklab(0 0 0 / 0.6);
+  /* Hues */
+  --accent: #0071e3;
+  --accent-hover: #0062c4;
+  --brand-primary: #0071e3;
+  --success: #1f7a3a;
+  --warning: #b25000;
+  --error: #c4314b;
   --unread: #d32f2f;
+  --soft-alpha: 10%;
+  --bg-control-primary: var(--accent);
+  --bg-control-primary-hover: var(--accent-hover);
+  --text-on-control-primary: var(--text-on-accent);
+  --text-on-accent: #ffffff;
 
-  /* Composer */
-  --composer-border-color: initial;
-  --composer-border-width: 2px;
-  --composer-shadow: initial;
-  --composer-shadow-focus: initial;
-  --composer-transition: initial;
+  /* Task status tones */
+  --status-todo: var(--text-muted);
+  --status-progress: var(--warning);
+  --status-review: var(--accent);
+  --status-done: var(--success);
+  --status-closed: var(--text-muted);
 
-  /* Markdown, code and diagrams */
-  --bg-inline-code: rgba(22, 25, 29, 0.04);
+  /* Special surfaces */
+  --bg-structure-dark: #1d2127;
+  --text-on-structure: #f5f7fa;
   --bg-island: #f5f6f8;
   --bg-island-deep: #e7ebf0;
-  --border-inline-code: none;
-  --border-island: rgba(22, 25, 29, 0.09);
-  --code-block-border-width: 1px;
-  --code-block-header-bg: #ffffff;
-  --inline-code-radius: var(--radius-sm);
-  --mermaid-diagram-bg: var(--bg-island);
-  --text-inline-code: #353b44;
   --text-island: #1d2127;
+  --text-inline-code: #353b44;
+  --bg-message-bubble: #272b35;
+  --warning-surface: #fdf1e3;
+  --search-hit-bg-active: #ffd75e;
+  --overlay-backdrop: rgba(22, 25, 29, 0.28);
+  --splitter-hover-bg: rgba(22, 25, 29, 0.2);
 
   /* Syntax highlighting */
   --hljs-addition: #22863a;
-  --hljs-base: var(--text-island);
   --hljs-comment: #6a737d;
   --hljs-deletion: #b31d28;
   --hljs-keyword: #d73a49;
@@ -205,116 +63,58 @@
   --hljs-selection-text: #1d2127;
   --hljs-string: #032f62;
 
-  /* Task references and search */
-  --search-hit-bg: #ffe9a3;
-  --search-hit-bg-active: #ffd75e;
-  --search-hit-text: #16191d;
-  --task-ref-cube-radius: 2px;
-  --task-ref-font: initial;
-  --task-ref-hover-mix: 10%;
-  --task-ref-mix: 6%;
-  --task-ref-number-font: initial;
-  --task-ref-number-tracking: initial;
-  --task-ref-number-weight: 500;
-  --task-ref-radius: 8px;
-  --task-ref-weight: 500;
+  /* Edges, selection and depth */
+  --control-edge: 28%;
+  --border-avatar: var(--border-subtle);
+  /* A framed message row: its edge, and the wash inside it. */
+  --border-row-hover: transparent;
+  --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 6%);
+  --selection-strength: 7%;
+  --floating-border: 0 solid transparent;
+  --shadow-base: 22, 25, 29;
+  --card-shadow: 0 1px 2px rgba(var(--shadow-base), 0.06);
+  --shadow-button: none;
+  --shadow-popover:
+    0 10px 30px -10px rgba(var(--shadow-base), 0.24), 0 0 0 0.5px rgba(var(--shadow-base), 0.08);
+  --shadow-modal:
+    0 18px 48px -16px rgba(var(--shadow-base), 0.28), 0 0 0 0.5px rgba(var(--shadow-base), 0.08);
 
-  /* Task status */
-  --task-status-closed-solid: var(--text-muted);
-  --task-status-done-solid: var(--success);
-  --task-status-in-progress-solid: var(--warning);
-  --task-status-in-review-solid: var(--accent);
-  --task-status-todo-solid: var(--text-muted);
+  /* Geometry */
+  --line: 1px;
+  --control-radius: 10px;
+  --radius-step: 2px;
+  --row-radius: 10px;
+  --card-radius: 12px;
+  --pane-radius: 16px;
+  --floating-radius: 16px;
+  /* Not squircle: on this theme's borderless, transparent panes Chromium stops
+     painting parts of a long message list clipped by a superellipse corner. */
+  --corner-shape: normal;
+  --pane-gap: 8px;
+  --pane-border: none;
+  --pane-shadow: 0 1px 2px rgba(var(--shadow-base), 0.06);
 
-  /* Panel geometry */
-  --panel-border-width: 1px;
+  /* Type */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-display: var(--font-sans);
 }
 
-/* Hooks: Application frame */
-
-/* Content panes are frosted so the window gradient reads through them. */
+/* Regular: content panes are frosted so the window gradient reads through. */
 [data-theme="glass"][data-layout="regular"] {
   --pane-bg: rgba(255, 255, 255, 0.8);
 }
-[data-theme="glass"][data-layout="regular"] [data-panel]:not(.sidebar-slot [data-panel]) {
-  -webkit-backdrop-filter: blur(20px) saturate(1.6);
-  backdrop-filter: blur(20px) saturate(1.6);
-}
 
-/* Hooks: Floating surfaces and actions */
-
-[data-theme="glass"] :is([data-radix-menu-content], [data-popover-frame], [role="listbox"]) {
-  background-color: var(--glass-tint-strong);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.8);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.8);
-  box-shadow: var(--glass-shadow);
-}
-
-[data-theme="glass"] .glass-surface {
-  background: var(--glass-tint);
-  -webkit-backdrop-filter: blur(8px) saturate(1.9) brightness(1.04);
-  backdrop-filter: blur(8px) saturate(1.9) brightness(1.04);
-  box-shadow: var(--glass-control-shadow);
-  transition: transform 260ms linear(0, 0.4 12%, 1.08 32%, 0.98 50%, 1.01 68%, 1);
-}
-
-[data-theme="glass"] [data-modal-shell] {
-  border-width: 0;
-}
-
-/* Compact: next to iOS's capsule chrome, single-line controls become
-   capsules; containers that grow taller keep a rounded rectangle, and the
-   bottom sheet follows the screen's corner. */
+/* Compact: next to iOS's capsule chrome the geometry rounds up a step. */
 [data-theme="glass"][data-layout="compact"] {
   --card-radius: 14px;
   --floating-radius: 20px;
-  --floating-item-radius: 12px;
-  --select-content-radius: 20px;
-  --select-item-radius: 12px;
   --row-radius: 12px;
-  --nav-row-radius: 12px;
 }
 
-[data-theme="glass"][data-layout="compact"]
-  :is(
-    [data-button-action],
-    [data-composer-action],
-    [data-filter-trigger],
-    [data-filter-chip],
-    [data-sidebar-cta],
-    [data-panel-tabs],
-    [data-panel-tabs] button
-  ) {
-  border-radius: 9999px;
-}
-
-/* iOS draws a conversation list's pictures as circles. Keyed on touch like
-   the list's proportions (recent-list.tsx), so an open Duo matches the phone. */
+/* On the plain touch frame (no wallpaper) panes keep a hairline instead. */
 @media (pointer: coarse) {
-  [data-theme="glass"] [data-recent-avatar] > * {
-    border-radius: 9999px;
-  }
-}
-
-[data-theme="glass"][data-layout="compact"] [data-composer-editor] {
-  border-radius: 16px;
-}
-
-[data-theme="glass"][data-layout="compact"] [data-dialog-content] {
-  border-top-left-radius: 28px;
-  border-top-right-radius: 28px;
-}
-
-/* With Reduce Transparency the glass turns solid; layout stays put. */
-@media (prefers-reduced-transparency: reduce) {
   [data-theme="glass"] {
-    --glass-tint: var(--bg-base);
-    --glass-tint-strong: var(--bg-base);
-  }
-
-  [data-theme="glass"]
-    :is([data-radix-menu-content], [data-popover-frame], [role="listbox"], .glass-surface) {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    --pane-border: 1px solid var(--border-subtle);
   }
 }

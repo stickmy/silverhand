@@ -169,7 +169,7 @@ export function MermaidLightbox({ open, onOpenChange, svg }: MermaidLightboxProp
           data-modal-shell
           onKeyDown={onKeyDown}
           aria-label={t("messages.diagramPreview")}
-          className="fixed inset-0 z-(--z-lightbox-chrome) m-auto flex flex-col overflow-hidden rounded-(--floating-radius,var(--radius-md)) bg-bg-floating shadow-xl focus:outline-none"
+          className="fixed inset-0 z-(--z-lightbox-chrome) m-auto flex flex-col overflow-hidden rounded-(--floating-radius) bg-bg-floating shadow-xl focus:outline-none"
           style={{ width: "min(1100px, 92vw)", height: "86vh" }}
         >
           <div
@@ -201,7 +201,7 @@ export function MermaidLightbox({ open, onOpenChange, svg }: MermaidLightboxProp
             // The diagram surface reads the theme's diagram ground (poster is
             // white, not its dark code island); other themes fall back to the
             // modal's elevated surface.
-            style={{ background: "var(--mermaid-diagram-bg, var(--bg-elevated))" }}
+            style={{ background: "var(--mermaid-diagram-bg)" }}
           >
             <div
               className="m-auto shrink-0"

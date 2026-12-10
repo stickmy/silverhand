@@ -284,7 +284,7 @@ function RegisteredAppShell({
           className="app-shell relative flex h-screen w-screen flex-col overflow-hidden"
           data-window-strip={compact || nativeTitlebar ? undefined : ""}
           style={{
-            backgroundImage: "var(--app-paper, none)",
+            backgroundImage: "var(--app-paper)",
             backgroundSize: "100vw 100vh",
             backgroundRepeat: "no-repeat",
           }}
@@ -319,8 +319,8 @@ function RegisteredAppShell({
             data-app-frame
             className="relative flex min-w-0 flex-1 overflow-hidden"
             style={{
-              padding: "0 var(--frame-padding, 0) var(--frame-padding, 0)",
-              gap: "var(--frame-padding, 0)",
+              padding: "0 var(--frame-padding) var(--frame-padding)",
+              gap: "var(--frame-padding)",
             }}
           >
             {!compact &&

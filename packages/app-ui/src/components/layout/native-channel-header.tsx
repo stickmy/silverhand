@@ -15,12 +15,15 @@ import { measurePaneRect, observePaneGeometry } from "@/hooks/observe-pane-geome
 import { usePageOverlayKey } from "@/navigation/page-instance";
 import { usePageLive } from "@/navigation/page-stack";
 import { getPlatform } from "@/platform";
+import { readColorToken } from "@/lib/color-token";
 
 const HEADER_HEIGHT = 56;
 const TAB_STRIP_HEIGHT = 44;
 
 function readCss(style: CSSStyleDeclaration, fallback: CSSStyleDeclaration, prop: string): string {
-  return style.getPropertyValue(prop).trim() || fallback.getPropertyValue(prop).trim();
+  const raw = style.getPropertyValue(prop).trim() || fallback.getPropertyValue(prop).trim();
+  // Derived tokens are formulas (styles/tokens.css); native parses only hex and rgb().
+  return raw && !/^(#|rgba?\()/i.test(raw) ? readColorToken(prop, raw) : raw;
 }
 
 function sampleHeaderPalette(el: HTMLElement | null): ChannelHeaderPalette {
