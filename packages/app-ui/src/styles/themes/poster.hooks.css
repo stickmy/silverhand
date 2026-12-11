@@ -169,15 +169,11 @@
   background-color: var(--bg-floating);
   border: 1.5px solid var(--poster-ink);
   color: var(--poster-ink);
-  box-shadow: var(--poster-shadow-sm);
-  transition:
-    transform 120ms ease,
-    box-shadow 120ms ease;
+  transition: transform 120ms ease;
 }
 [data-theme="poster"] [data-member-chip="add"]:hover:not(:disabled) {
   color: var(--poster-ink);
   transform: translateY(-1px);
-  box-shadow: var(--poster-shadow);
 }
 
 [data-theme="poster"] [data-conversation-title] {
