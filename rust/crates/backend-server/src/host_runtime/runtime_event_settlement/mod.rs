@@ -322,6 +322,8 @@ struct RuntimeOwnerState {
 #[derive(Default)]
 struct RuntimeEntry {
     run: Option<AgentRunStateWire>,
+    ready: bool,
+    last_activity_at: Option<i64>,
     pending_text: Option<PendingTextActivity>,
     timeout_reason: Option<InitTimeoutReason>,
     init_failed: bool,
@@ -330,14 +332,51 @@ struct RuntimeEntry {
 }
 
 impl RuntimeEntry {
+    fn touch_activity(&mut self, ts: i64) {
+        self.last_activity_at = Some(match self.last_activity_at {
+            Some(existing) => existing.max(ts),
+            None => ts,
+        });
+    }
+
     fn is_empty(&self) -> bool {
         self.run.is_none()
+            && !self.ready
+            && self.last_activity_at.is_none()
             && self.pending_text.is_none()
             && self.timeout_reason.is_none()
             && !self.init_failed
             && !self.fatal
             && !self.clear_cli_session_on_exit
     }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct IdleReapCandidate {
+    pub admission: RuntimeEventAdmission,
+    pub connection_id: String,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct IdleReapSnapshot {
+    pub considered: usize,
+    pub skipped: usize,
+    pub candidates: Vec<IdleReapCandidate>,
+}
+
+fn is_idle_reap_candidate(entry: &RuntimeEntry, now_ms: i64, ttl_ms: i64) -> bool {
+    if ttl_ms <= 0 || !entry.ready || entry.init_failed || entry.fatal {
+        return false;
+    }
+    if let Some(run) = &entry.run
+        && (run.status != AgentRunStatus::Idle || run.compacting == Some(true))
+    {
+        return false;
+    }
+    let Some(last_activity_at) = entry.last_activity_at else {
+        return false;
+    };
+    now_ms.saturating_sub(last_activity_at) > ttl_ms
 }
 
 impl RuntimeOwnerState {
@@ -535,6 +574,102 @@ where
         &self.durable
     }
 
+    pub(crate) fn snapshot_idle_reap_candidates(
+        &self,
+        now_ms: i64,
+        ttl_ms: i64,
+    ) -> Result<IdleReapSnapshot, DaemonRuntimeEventError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| DaemonRuntimeEventError::StatePoisoned)?;
+        let mut snapshot = IdleReapSnapshot::default();
+        for (admission, entry) in &state.runtimes {
+            let Some(activity) = state
+                .host_activity
+                .get(admission.host_id())
+                .filter(|activity| {
+                    activity.daemon_instance == *admission.principal().custody().daemon_instance()
+                })
+            else {
+                continue;
+            };
+            snapshot.considered += 1;
+            if is_idle_reap_candidate(entry, now_ms, ttl_ms) {
+                snapshot.candidates.push(IdleReapCandidate {
+                    admission: admission.clone(),
+                    connection_id: activity.connection_id.clone(),
+                });
+            } else {
+                snapshot.skipped += 1;
+            }
+        }
+        snapshot.candidates.sort_by(|left, right| {
+            (
+                left.admission.host_id(),
+                left.admission.principal().agent().as_str(),
+                left.admission
+                    .principal()
+                    .source()
+                    .map(ConversationId::as_str),
+                left.admission.principal().custody().generation().as_i64(),
+            )
+                .cmp(&(
+                    right.admission.host_id(),
+                    right.admission.principal().agent().as_str(),
+                    right
+                        .admission
+                        .principal()
+                        .source()
+                        .map(ConversationId::as_str),
+                    right.admission.principal().custody().generation().as_i64(),
+                ))
+        });
+        Ok(snapshot)
+    }
+
+    pub(crate) fn is_still_idle_reap_candidate(
+        &self,
+        admission: &RuntimeEventAdmission,
+        expected_connection_id: &str,
+        now_ms: i64,
+        ttl_ms: i64,
+    ) -> Result<bool, DaemonRuntimeEventError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| DaemonRuntimeEventError::StatePoisoned)?;
+        let attached = state
+            .host_activity
+            .get(admission.host_id())
+            .is_some_and(|activity| {
+                activity.daemon_instance == *admission.principal().custody().daemon_instance()
+                    && activity.connection_id == expected_connection_id
+            });
+        if !attached {
+            return Ok(false);
+        }
+        Ok(state
+            .runtimes
+            .get(admission)
+            .is_some_and(|entry| is_idle_reap_candidate(entry, now_ms, ttl_ms)))
+    }
+
+    pub(crate) fn record_activity_timestamp(
+        &self,
+        admission: &RuntimeEventAdmission,
+        observed_at: i64,
+    ) -> Result<(), DaemonRuntimeEventError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| DaemonRuntimeEventError::StatePoisoned)?;
+        if let Some(entry) = state.runtimes.get_mut(admission) {
+            entry.touch_activity(observed_at);
+        }
+        Ok(())
+    }
+
     pub(crate) async fn hydrate(
         &self,
         host_id: &str,
@@ -556,15 +691,24 @@ where
                 || !hydrated_daemons.contains(admission.principal().custody().daemon_instance())
         });
         for runtime in runtimes {
-            if let Some(run_state) = runtime.run_state {
-                state
+            let last_activity_at = runtime
+                .run_state
+                .as_ref()
+                .and_then(|run| run.last_activity_at.as_i64())
+                .or(runtime.started_at);
+            if runtime.run_state.is_some() || runtime.ready || last_activity_at.is_some() {
+                let entry = state
                     .runtimes
                     .entry(RuntimeEventAdmission::new(
                         host_id.to_owned(),
                         runtime.principal,
                     ))
-                    .or_default()
-                    .run = Some(run_state);
+                    .or_default();
+                entry.run = runtime.run_state;
+                entry.ready = runtime.ready;
+                if let Some(ts) = last_activity_at {
+                    entry.touch_activity(ts);
+                }
             }
         }
         state.host_activity.insert(
@@ -646,8 +790,9 @@ where
                     activity
                         .active_agents
                         .insert(admission.principal().agent().clone());
-                    state.runtimes.entry(admission.clone()).or_default().run =
-                        Some(event.state.clone());
+                    let entry = state.runtimes.entry(admission.clone()).or_default();
+                    entry.run = Some(event.state.clone());
+                    entry.touch_activity(event.state.last_activity_at.as_i64().unwrap_or(event.ts));
                 }
                 let mut first_failure = None;
                 for target in targets {
@@ -717,7 +862,7 @@ where
                 let Some(projected) = self
                     .durable
                     .project_status(ProjectRuntimeStatus::new(
-                        admission,
+                        admission.clone(),
                         event.coordinate.conversation()?,
                         RuntimeObservedStatus::Active,
                         None,
@@ -727,6 +872,20 @@ where
                 else {
                     return Ok(RuntimeEventDirective::None);
                 };
+                {
+                    let mut state = self
+                        .state
+                        .lock()
+                        .map_err(|_| DaemonRuntimeEventError::StatePoisoned)?;
+                    if state.host_activity.get(host_id).is_some_and(|activity| {
+                        activity.daemon_instance == *daemon
+                            && activity.connection_id == connection_id
+                    }) {
+                        let entry = state.runtimes.entry(admission).or_default();
+                        entry.ready = true;
+                        entry.touch_activity(event.ts);
+                    }
+                }
                 let post_commit_failure = self
                     .publish_status(
                         projected.targets(),
@@ -785,12 +944,16 @@ where
                         event.runtime_generation,
                     )
                     .await?;
-                let timeout = self
-                    .state
-                    .lock()
-                    .map_err(|_| DaemonRuntimeEventError::StatePoisoned)?
-                    .get(&admission)
-                    .and_then(|entry| entry.timeout_reason);
+                let timeout = {
+                    let mut state = self
+                        .state
+                        .lock()
+                        .map_err(|_| DaemonRuntimeEventError::StatePoisoned)?;
+                    state.update(&admission, |entry| {
+                        entry.ready = false;
+                    });
+                    state.get(&admission).and_then(|entry| entry.timeout_reason)
+                };
                 if let Some(projected) = self
                     .durable
                     .project_status(ProjectRuntimeStatus::new(
@@ -829,6 +992,7 @@ where
                         .lock()
                         .map_err(|_| DaemonRuntimeEventError::StatePoisoned)?;
                     state.update(&admission, |entry| {
+                        entry.ready = false;
                         entry.timeout_reason = None;
                         entry.init_failed = true;
                     });
@@ -1125,6 +1289,7 @@ where
         let admission = self
             .admission_for_generation(host_id, daemon, &event.coordinate, event.runtime_generation)
             .await?;
+        self.record_activity_timestamp(&admission, event.ts)?;
         let parsed_kind = event.parsed.kind();
         if let ParsedEventWire::InputLifecycle {
             command_uuid,
@@ -2346,6 +2511,8 @@ mod tests {
 pub(crate) struct HydratedRuntime {
     pub principal: RuntimePrincipal,
     pub run_state: Option<AgentRunStateWire>,
+    pub ready: bool,
+    pub started_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -1117,6 +1117,48 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
         Ok(pending)
     }
 
+    async fn has_undelivered_work_for_reap(
+        &self,
+        admission: RuntimeEventAdmission,
+    ) -> Result<Option<bool>, PersistenceFailure> {
+        let mut tx = self.pool.begin().await.map_err(persistence)?;
+        if !principal_is_current_in_tx(&mut tx, &admission).await? {
+            tx.commit().await.map_err(persistence)?;
+            return Ok(None);
+        }
+        let has_work: bool = match admission.principal().scope() {
+            RuntimeScope::ConversationSlot { agent, source } => sqlx::query_scalar(concat!(
+                "SELECT EXISTS (SELECT 1 FROM conversation_inboxes i ",
+                "JOIN conversations c ON c.id = i.conversation_id ",
+                "WHERE i.conversation_id = ? AND i.agent_id = ? ",
+                "AND ",
+                conversation_open!("c."),
+                " AND i.delivered_at IS NULL AND i.failed_at IS NULL ",
+                "AND (i.in_flight_owner IS NOT NULL OR COALESCE(i.delivery_kind, 'turn') = 'turn'))",
+            ))
+            .bind(source.as_str())
+            .bind(agent.as_str())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(persistence)?,
+            RuntimeScope::AgentSlot { agent } => sqlx::query_scalar(concat!(
+                "SELECT EXISTS (SELECT 1 FROM conversation_inboxes i ",
+                "JOIN conversations c ON c.id = i.conversation_id ",
+                "WHERE i.agent_id = ? ",
+                "AND ",
+                conversation_open!("c."),
+                " AND i.delivered_at IS NULL AND i.failed_at IS NULL ",
+                "AND (i.in_flight_owner IS NOT NULL OR COALESCE(i.delivery_kind, 'turn') = 'turn'))",
+            ))
+            .bind(agent.as_str())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(persistence)?,
+        };
+        tx.commit().await.map_err(persistence)?;
+        Ok(Some(has_work))
+    }
+
     async fn current_admission(
         &self,
         host_id: String,

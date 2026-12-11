@@ -1559,8 +1559,14 @@ pub(super) async fn compose_after_audit(
         SystemProcessClock,
     )
     .await?;
+    let idle_runtime_reaper = IdleRuntimeReaper::start(
+        daemon_runtime,
+        SystemProcessClock,
+        IdleRuntimeReaperConfig::production(),
+    );
     Ok(FinalAssembly {
         activity_retention,
+        idle_runtime_reaper,
         router: Router::new()
             .merge(human_products)
             // #2223 CP3: the five human identity/session routes mount at the top level,

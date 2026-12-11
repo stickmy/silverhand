@@ -5,6 +5,7 @@ use crate::*;
 /// its runtime owners; the bound socket and audit lifecycle remain uniquely outside.
 pub(super) struct FinalAssembly {
     pub(super) activity_retention: super::activity_retention::ActivityRetention,
+    pub(super) idle_runtime_reaper: IdleRuntimeReaper,
     pub(super) router: Router,
     pub(super) boot: BootProgress,
     pub(super) event_controller: EventWebSocketController,
@@ -29,6 +30,7 @@ pub(super) fn commit(
 ) -> (tokio::net::TcpListener, PreparedApp) {
     let FinalAssembly {
         activity_retention,
+        idle_runtime_reaper,
         router,
         boot,
         event_controller,
@@ -43,6 +45,7 @@ pub(super) fn commit(
     let (cli_audit_sink, agent_audit_sink) = audit.into_parts();
     let app = PreparedApp {
         activity_retention,
+        idle_runtime_reaper,
         router,
         boot,
         event_controller,

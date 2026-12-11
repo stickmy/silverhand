@@ -8,8 +8,8 @@ use silverhand_backend_core::{
     foundation::persistence::PersistenceFailure,
     host_runtime::agent_presence,
     host_runtime::runtime_credential::{
-        ClaimRuntimeCustody, RuntimeCredentialHash, RuntimeCustodyPort, RuntimeEventTime,
-        RuntimeScope,
+        ClaimRuntimeCustody, RuntimeCredentialHash, RuntimeCustody, RuntimeCustodyPort,
+        RuntimeEventTime, RuntimeGeneration, RuntimePrincipal, RuntimeScope,
     },
     host_runtime::runtime_event::{
         CommitRuntimeConsumed, CommitRuntimeExit, CommitRuntimeSessionInit, DaemonEventDurablePort,
@@ -1867,4 +1867,202 @@ async fn pending_turn_is_reported_only_for_unclaimed_turn_rows_of_current_custod
             .unwrap(),
         "observe-only, in-flight and delivered rows owe no run"
     );
+}
+
+#[tokio::test]
+async fn undelivered_work_for_reap_respects_custody_turn_in_flight_observe_archived_and_agent_slot()
+{
+    let fixture = fixture().await;
+    let principal = claim_runtime(&fixture, "daemon-1").await;
+    let admission = RuntimeEventAdmission::new("host-1".into(), principal.clone());
+
+    // Seeded fixture has pending turn rows -> blocks idle reaping.
+    assert_eq!(
+        fixture
+            .delivery
+            .has_undelivered_work_for_reap(admission.clone())
+            .await
+            .unwrap(),
+        Some(true)
+    );
+
+    // Stale custody (wrong daemon or generation) returns None.
+    let stale_principal = RuntimePrincipal::for_scope(
+        principal.scope(),
+        RuntimeCustody::new(
+            RuntimeGeneration::new(principal.custody().generation().as_i64() + 99).unwrap(),
+            DaemonInstanceId::parse("daemon-1").unwrap(),
+        ),
+    );
+    assert_eq!(
+        fixture
+            .delivery
+            .has_undelivered_work_for_reap(RuntimeEventAdmission::new(
+                "host-1".into(),
+                stale_principal,
+            ))
+            .await
+            .unwrap(),
+        None
+    );
+
+    // Clear turn rows except one in-flight observe row -> in-flight STILL blocks reaping.
+    let mut db = open(&fixture.path).await;
+    sqlx::query("UPDATE conversation_inboxes SET delivered_at = 100")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE conversation_inboxes
+            SET delivered_at = NULL, delivery_kind = 'observe',
+                in_flight_owner = 'conn-1', in_flight_at = 100
+          WHERE message_id = 'message-1'",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(
+        fixture
+            .delivery
+            .has_undelivered_work_for_reap(admission.clone())
+            .await
+            .unwrap(),
+        Some(true),
+        "in-flight delivery batch must block idle reaping"
+    );
+
+    // Unclaimed observe-only row must NOT block idle reaping.
+    sqlx::query(
+        "UPDATE conversation_inboxes
+            SET in_flight_owner = NULL, in_flight_at = NULL
+          WHERE message_id = 'message-1'",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(
+        fixture
+            .delivery
+            .has_undelivered_work_for_reap(admission.clone())
+            .await
+            .unwrap(),
+        Some(false),
+        "unclaimed observe-only rows must not prevent idle reaping"
+    );
+
+    // Pending turn row in an ARCHIVED conversation must NOT block idle reaping.
+    sqlx::query(
+        "UPDATE conversation_inboxes
+            SET delivered_at = NULL, delivery_kind = 'turn'
+          WHERE message_id = 'message-2'",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE conversations SET archived_at = 200 WHERE id = ?")
+        .bind(CONVERSATION)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture
+            .delivery
+            .has_undelivered_work_for_reap(admission)
+            .await
+            .unwrap(),
+        Some(false),
+        "archived conversation rows must not prevent idle reaping"
+    );
+
+    // AgentSlot checks ALL open conversations for that agent, not only one.
+    sqlx::query("UPDATE conversations SET archived_at = NULL WHERE id = ?")
+        .bind(CONVERSATION)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE conversation_inboxes SET delivered_at = 300")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO conversations (id, workspace_id, title, title_key, placement_kind, roster_policy, created_at, updated_at)
+         VALUES ('conv-second', 'workspace-1', 'second', 'second', 'workspace', 'open', 1, 1)",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::query(seed_agent!(
+        id = "agent-slot-1",
+        name = "agent-slot-1",
+        runtime = "codex",
+        host_id = "host-1",
+        display_name = "Agent Slot",
+        created_by_user_id = "user-1",
+        session_scope = "agent",
+    ))
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO messages (id, conversation_id, from_kind, from_user_id, content, seq, created_at)
+         VALUES ('msg-second', 'conv-second', 'user', 'user-1', 'ping', 1, 400)",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO conversation_inboxes (conversation_id, agent_id, message_id, delivery_kind, created_at)
+         VALUES ('conv-second', 'agent-slot-1', 'msg-second', 'turn', 400)",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE agent_runtime_slots
+            SET generation = 1,
+                claimed_by_daemon_instance_id = 'daemon-1',
+                observed_status = 'active'
+          WHERE agent_id = 'agent-slot-1' AND conversation_id IS NULL",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+
+    let agent_admission = RuntimeEventAdmission::new(
+        "host-1".into(),
+        RuntimePrincipal::for_scope(
+            RuntimeScope::AgentSlot {
+                agent: AgentId::parse("agent-slot-1").unwrap(),
+            },
+            RuntimeCustody::new(
+                RuntimeGeneration::new(1).unwrap(),
+                DaemonInstanceId::parse("daemon-1").unwrap(),
+            ),
+        ),
+    );
+    assert_eq!(
+        fixture
+            .delivery
+            .has_undelivered_work_for_reap(agent_admission.clone())
+            .await
+            .unwrap(),
+        Some(true),
+        "agent-slot runtime must be protected by pending turn in another open conversation"
+    );
+
+    sqlx::query(
+        "UPDATE conversation_inboxes SET delivered_at = 500 WHERE conversation_id = 'conv-second'",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(
+        fixture
+            .delivery
+            .has_undelivered_work_for_reap(agent_admission)
+            .await
+            .unwrap(),
+        Some(false)
+    );
+    db.close().await.unwrap();
 }

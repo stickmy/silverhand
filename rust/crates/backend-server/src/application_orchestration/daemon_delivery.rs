@@ -47,7 +47,7 @@ pub use crate::foundation::daemon_transport::{
 pub use crate::host_runtime::cascade_effects::{
     DaemonAgentDeletionFence, DaemonCascadeEffects, DaemonHostConnections,
 };
-pub use crate::host_runtime::daemon_runtime_owner::DaemonDeliveryError;
+pub use crate::host_runtime::daemon_runtime_owner::{DaemonDeliveryError, ReapIdleRuntimesResult};
 pub use crate::host_runtime::detail::ConnectedHostNameView;
 pub use crate::host_runtime::host_control::management::disconnect::DaemonConnectionControlHandle;
 pub use crate::host_runtime::rotate_token::{DaemonRotationDeliveryError, DaemonTokenRotation};
@@ -252,6 +252,10 @@ where
         agent: &silverhand_backend_core::foundation::identity::AgentId,
     ) -> Result<(), DaemonDeliveryError> {
         self.runtime.deliver(conversation, agent).await
+    }
+
+    pub async fn reap_idle_runtimes(&self, now_ms: i64, ttl_ms: i64) -> ReapIdleRuntimesResult {
+        self.runtime.reap_idle_runtimes(now_ms, ttl_ms).await
     }
 
     #[cfg(test)]

@@ -104,7 +104,9 @@ use silverhand_backend_server::{
         self, agent_clear_session, agent_presence, agent_runtime_state, agent_runtime_switch,
         agent_stop, availability,
         host_agent_background::{
-            agent_deletion_resumer::AgentDeletionResumer, presence_grace_timer::PresenceGraceTimers,
+            agent_deletion_resumer::AgentDeletionResumer,
+            idle_runtime_reaper::{IdleRuntimeReaper, IdleRuntimeReaperConfig},
+            presence_grace_timer::PresenceGraceTimers,
         },
         host_control::management::{self},
         host_control::runtime_availability::DataPlaneRuntimeAvailabilityProbe,
@@ -626,6 +628,7 @@ type ProductionAgentDeletionResumer = AgentDeletionResumer<
 
 pub struct PreparedApp {
     activity_retention: application_orchestration::activity_retention::ActivityRetention,
+    idle_runtime_reaper: IdleRuntimeReaper,
     pub router: Router,
     /// The live boot facts the `/readyz` router reads. Carried out of bound-listener
     /// finalization so [`serve`] can mark `listen_ready` as a witnessed consequence of
@@ -686,6 +689,7 @@ pub struct PreparedApp {
 impl PreparedApp {
     pub async fn close_connections(&self) {
         self.activity_retention.close().await;
+        self.idle_runtime_reaper.close().await;
         // The resumer stops scheduling FIRST, synchronously, while the daemon controller
         // and the SQLite owner it holds are both still alive — a stopped worker cannot
         // start a new attempt during the transport teardown below.
@@ -896,6 +900,7 @@ where
 {
     let PreparedApp {
         activity_retention,
+        idle_runtime_reaper,
         router,
         boot,
         event_controller,
@@ -940,6 +945,7 @@ where
         // cleanup tail). Transports/aftermath were composed but not driven; closing them
         // is the correct teardown.
         activity_retention.close().await;
+        idle_runtime_reaper.close().await;
         deletion_resumer.close();
         create_aftermath.close().await;
         shut_down_transports(&event_controller, &daemon_controller, &presence_timers).await;
@@ -976,6 +982,7 @@ where
             // daemon controller and its SQLite owner are both still alive — so no attempt
             // can be started during the transport teardown that follows.
             activity_retention.close().await;
+            idle_runtime_reaper.close().await;
         deletion_resumer.close();
             // #2234 CP6: the create-aftermath boundary closes alongside it — same window,
             // ahead of transport teardown — cancelling any in-flight leg and awaiting its
@@ -1000,6 +1007,7 @@ where
     // arm tore down. Idempotent, so it is a safe no-op if any other entry point already
     // closed the shared instance.
     activity_retention.close().await;
+    idle_runtime_reaper.close().await;
     cli_audit_sink.close().await;
     // #2254/#2257: the agent-chat audit sink drains on the SAME last-step footing —
     // idempotent.

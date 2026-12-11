@@ -33,6 +33,11 @@ async fn main() -> ExitCode {
                         .expect("static log directive"),
                 )
                 .add_directive(
+                    "idle_runtime_reaper=info"
+                        .parse()
+                        .expect("static log directive"),
+                )
+                .add_directive(
                     "operator_console_access=warn"
                         .parse()
                         .expect("static log directive"),

@@ -751,6 +751,18 @@ pub trait DaemonEventDurablePort: Clone + Send + Sync + 'static {
         conversation: ConversationId,
     ) -> impl Future<Output = Result<bool, PersistenceFailure>> + Send;
 
+    /// Whether `admission` is still the current custody for its scope AND has
+    /// any undelivered work that blocks idle reaping (any pending `turn`
+    /// delivery or any in-flight delivery batch in an open conversation).
+    ///
+    /// Returns `Ok(None)` when `admission` is no longer the current custody,
+    /// `Ok(Some(true))` when undelivered work exists, and `Ok(Some(false))`
+    /// when custody is current and the inbox is clear.
+    fn has_undelivered_work_for_reap(
+        &self,
+        admission: RuntimeEventAdmission,
+    ) -> impl Future<Output = Result<Option<bool>, PersistenceFailure>> + Send;
+
     fn commit_exit(
         &self,
         event: CommitRuntimeExit,

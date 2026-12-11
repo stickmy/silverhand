@@ -1244,6 +1244,8 @@ mod run_states_same_owner {
                 vec![HydratedRuntime {
                     principal,
                     run_state: Some(wire),
+                    ready: true,
+                    started_at: Some(1),
                 }],
             )
             .await

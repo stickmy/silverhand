@@ -165,6 +165,7 @@ struct Fixture {
     _directory: tempfile::TempDir,
     path: std::path::PathBuf,
     address: std::net::SocketAddr,
+    runtime: Runtime,
     effects: Effects,
     runtime_control: RuntimeControl,
     run_states: Router,
@@ -340,6 +341,7 @@ async fn build_fixture(name: &str, seed_inbox: bool) -> Fixture {
         _directory: directory,
         path,
         address,
+        runtime,
         effects,
         runtime_control,
         run_states,
@@ -511,6 +513,13 @@ impl DaemonEventDurablePort for CountingRuntimeDeliveryStore {
         conversation: ConversationId,
     ) -> Result<bool, PersistenceFailure> {
         self.inner.has_pending_turn(admission, conversation).await
+    }
+
+    async fn has_undelivered_work_for_reap(
+        &self,
+        admission: RuntimeEventAdmission,
+    ) -> Result<Option<bool>, PersistenceFailure> {
+        self.inner.has_undelivered_work_for_reap(admission).await
     }
 
     async fn commit_exit(
@@ -7158,6 +7167,619 @@ async fn a_turn_end_drains_queued_turns_but_not_observe_only_context() {
             .is_err(),
         "observe-only pending context must not be drained"
     );
+
+    daemon.close(None).await.unwrap();
+    fixture.controller.close().await;
+    fixture.server.abort();
+}
+
+async fn wait_for_run_state(run_states: &Router, expected_run_id: &str) {
+    let path = format!("/api/channels/{CONVERSATION}/agent-run-states");
+    for _ in 0..200 {
+        let (status, page) = management_request(run_states, "GET", &path, "").await;
+        if status == StatusCode::OK
+            && page["states"]
+                .as_array()
+                .is_some_and(|states| states.iter().any(|s| s["runId"] == expected_run_id))
+        {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting for run_state {expected_run_id} to settle");
+}
+
+#[tokio::test]
+async fn idle_reaper_reaps_live_idle_runtime_preserves_cli_session_and_wakes_on_next_delivery() {
+    let fixture = fixture_without_seeded_inbox("daemon-idle-reap-lifecycle.sqlite").await;
+    let mut daemon = connect(fixture.address).await;
+    complete_attachment(&mut daemon, &fixture.controller).await;
+
+    let effects = fixture.effects.clone();
+    let start = tokio::spawn(async move {
+        IdleStart::start_if_idle(
+            &effects,
+            &AgentId::parse(AGENT).unwrap(),
+            &ConversationId::parse(CONVERSATION).unwrap(),
+        )
+        .await
+    });
+    let start_command = next_json(&mut daemon).await;
+    assert_eq!(start_command["kind"], "runtime_start");
+    let generation = start_command["params"]["runtime_generation"]
+        .as_i64()
+        .unwrap();
+    respond(
+        &mut daemon,
+        &start_command,
+        json!({ "started": true, "pid": 77, "started_at": 1000 }),
+    )
+    .await;
+    start.await.unwrap().unwrap();
+
+    // Establish cli_session_id, ready phase, and idle run state at t = 1000.
+    // Sending runtime_state LAST means observing "run-idle-1" guarantees all
+    // prior frames on this WS connection (session_init + ready_for_drain) settled.
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_parsed_event",
+            Some(generation),
+            json!({
+                "parsed": { "kind": "session_init", "sessionId": "sess-idle-reap" },
+                "ts": 1000,
+            }),
+        ),
+    )
+    .await;
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_ready_for_drain",
+            Some(generation),
+            json!({ "ts": 1000 }),
+        ),
+    )
+    .await;
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_state",
+            Some(generation),
+            json!({
+                "state": {
+                    "runId": "run-idle-1",
+                    "agentId": AGENT,
+                    "conversationId": CONVERSATION,
+                    "status": "idle",
+                    "startedAt": 1000,
+                    "updatedAt": 1000,
+                    "lastActivityAt": 1000,
+                },
+                "ts": 1000,
+            }),
+        ),
+    )
+    .await;
+    wait_for_run_state(&fixture.run_states, "run-idle-1").await;
+
+    let mut db = open(&fixture.path).await;
+    let ttl_ms = 30 * 60_000_i64;
+    // Exact boundary (now - last_activity == ttl) must NOT reap.
+    let boundary = fixture
+        .runtime
+        .reap_idle_runtimes(1000 + ttl_ms, ttl_ms)
+        .await;
+    assert_eq!(boundary.considered, 1);
+    assert_eq!(boundary.reaped, 0);
+    assert_eq!(boundary.skipped, 1);
+
+    // Strictly past TTL: reaper issues exact-generation hard stop.
+    let runtime = fixture.runtime.clone();
+    let reap =
+        tokio::spawn(async move { runtime.reap_idle_runtimes(1000 + ttl_ms + 1, ttl_ms).await });
+    let stop_command = next_json(&mut daemon).await;
+    assert_eq!(stop_command["kind"], "runtime_stop");
+    assert_eq!(stop_command["params"]["mode"], "hard");
+    assert_eq!(stop_command["params"]["runtime_generation"], generation);
+    assert_eq!(
+        stop_command["params"]["runtime_scope"],
+        json!({ "kind": "conversation", "conversation_id": CONVERSATION, "agent_id": AGENT })
+    );
+    respond(
+        &mut daemon,
+        &stop_command,
+        json!({ "mode": "hard", "stopped": true, "exit_code": 0 }),
+    )
+    .await;
+    let outcome = reap.await.unwrap();
+    assert_eq!(outcome.considered, 1);
+    assert_eq!(outcome.eligible, 1);
+    assert_eq!(outcome.reaped, 1);
+    assert_eq!(outcome.failed, 0);
+
+    // Daemon emits intentional runtime_exit -> status returns to idle,
+    // cli_session_id is preserved, and NO auto-respawn occurs.
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_exit",
+            Some(generation),
+            json!({ "code": 0, "intentional": true, "ts": 1000 + ttl_ms + 5 }),
+        ),
+    )
+    .await;
+    for _ in 0..200 {
+        let status: Option<String> = sqlx::query_scalar(
+            "SELECT observed_status FROM agent_runtime_slots
+              WHERE agent_id = ? AND conversation_id = ?",
+        )
+        .bind(AGENT)
+        .bind(CONVERSATION)
+        .fetch_optional(&mut db)
+        .await
+        .unwrap();
+        if status.as_deref() == Some("idle") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let preserved_session: Option<String> = sqlx::query_scalar(
+        "SELECT cli_session_id FROM agent_runtime_slots
+          WHERE agent_id = ? AND conversation_id = ?",
+    )
+    .bind(AGENT)
+    .bind(CONVERSATION)
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(preserved_session.as_deref(), Some("sess-idle-reap"));
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(200), daemon.next())
+            .await
+            .is_err(),
+        "intentional idle-reap exit must not trigger auto-respawn"
+    );
+
+    // Next inbox message wakes a new generation carrying cli_session_id resume.
+    add_inbox(&mut db, "msg-after-reap", 1).await;
+    let effects = fixture.effects.clone();
+    let wake = tokio::spawn(async move {
+        MainDelivery::deliver_to(
+            &effects,
+            &AgentId::parse(AGENT).unwrap(),
+            &created_message(),
+        )
+        .await
+    });
+    let deliver_command = next_json(&mut daemon).await;
+    assert_eq!(deliver_command["kind"], "runtime_deliver");
+    assert!(
+        deliver_command["params"]["runtime_generation"]
+            .as_i64()
+            .unwrap()
+            > generation,
+        "wake after reap must advance runtime_generation"
+    );
+    assert_eq!(
+        deliver_command["params"]["spawn_options"]["driver"]["cli_session_id"],
+        "sess-idle-reap"
+    );
+    respond(
+        &mut daemon,
+        &deliver_command,
+        json!({ "disposition": "spawning", "pid": 88, "started_at": 1000 + ttl_ms + 50 }),
+    )
+    .await;
+    wake.await.unwrap().unwrap();
+
+    db.close().await.unwrap();
+    daemon.close(None).await.unwrap();
+    fixture.controller.close().await;
+    fixture.server.abort();
+}
+
+#[tokio::test]
+async fn idle_reaper_skips_unready_active_compacting_pending_in_flight_recent_consumed_and_reaps_observe_only()
+ {
+    let fixture = fixture_without_seeded_inbox("daemon-idle-reap-guards.sqlite").await;
+    let mut daemon = connect(fixture.address).await;
+    complete_attachment(&mut daemon, &fixture.controller).await;
+
+    let effects = fixture.effects.clone();
+    let start = tokio::spawn(async move {
+        IdleStart::start_if_idle(
+            &effects,
+            &AgentId::parse(AGENT).unwrap(),
+            &ConversationId::parse(CONVERSATION).unwrap(),
+        )
+        .await
+    });
+    let start_command = next_json(&mut daemon).await;
+    let generation = start_command["params"]["runtime_generation"]
+        .as_i64()
+        .unwrap();
+    respond(
+        &mut daemon,
+        &start_command,
+        json!({ "started": true, "pid": 77, "started_at": 1000 }),
+    )
+    .await;
+    start.await.unwrap().unwrap();
+
+    let ttl_ms = 30 * 60_000_i64;
+    let sweep_now = 1000 + ttl_ms + 10_000;
+
+    let emit_state = |run_id: &str, status: &str, compacting: Option<bool>, ts: i64| {
+        let mut state = json!({
+            "runId": run_id,
+            "agentId": AGENT,
+            "conversationId": CONVERSATION,
+            "status": status,
+            "startedAt": 1000,
+            "updatedAt": ts,
+            "lastActivityAt": ts,
+        });
+        if let Some(compacting) = compacting {
+            state["compacting"] = json!(compacting);
+        }
+        product_frame(
+            "runtime_state",
+            Some(generation),
+            json!({ "state": state, "ts": ts }),
+        )
+    };
+
+    // 1) Idle run_state before runtime_ready_for_drain -> NOT ready -> skipped.
+    send_product(&mut daemon, emit_state("run-unready", "idle", None, 1000)).await;
+    wait_for_run_state(&fixture.run_states, "run-unready").await;
+    let unready = fixture.runtime.reap_idle_runtimes(sweep_now, ttl_ms).await;
+    assert_eq!(unready.reaped, 0);
+    assert_eq!(unready.skipped, 1);
+
+    // Mark ready, then test active / compacting guards.
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_ready_for_drain",
+            Some(generation),
+            json!({ "ts": 1000 }),
+        ),
+    )
+    .await;
+    send_product(
+        &mut daemon,
+        emit_state("run-thinking", "thinking", None, 1000),
+    )
+    .await;
+    wait_for_run_state(&fixture.run_states, "run-thinking").await;
+    assert_eq!(
+        fixture
+            .runtime
+            .reap_idle_runtimes(sweep_now, ttl_ms)
+            .await
+            .reaped,
+        0,
+        "thinking runtime must not be reaped"
+    );
+
+    send_product(
+        &mut daemon,
+        emit_state("run-compacting", "idle", Some(true), 1000),
+    )
+    .await;
+    wait_for_run_state(&fixture.run_states, "run-compacting").await;
+    assert_eq!(
+        fixture
+            .runtime
+            .reap_idle_runtimes(sweep_now, ttl_ms)
+            .await
+            .reaped,
+        0,
+        "compacting runtime must not be reaped"
+    );
+
+    // Return to clean idle at t = 1000.
+    send_product(
+        &mut daemon,
+        emit_state("run-clean-idle", "idle", Some(false), 1000),
+    )
+    .await;
+    wait_for_run_state(&fixture.run_states, "run-clean-idle").await;
+
+    // 2) Pending turn inbox -> skipped.
+    let mut db = open(&fixture.path).await;
+    add_inbox(&mut db, "msg-pending-turn", 1).await;
+    assert_eq!(
+        fixture
+            .runtime
+            .reap_idle_runtimes(sweep_now, ttl_ms)
+            .await
+            .reaped,
+        0,
+        "pending turn inbox must block idle reaping"
+    );
+
+    // 3) In-flight inbox -> skipped.
+    sqlx::query(
+        "UPDATE conversation_inboxes
+            SET in_flight_owner = 'conn-active', in_flight_at = 1000
+          WHERE message_id = 'msg-pending-turn'",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(
+        fixture
+            .runtime
+            .reap_idle_runtimes(sweep_now, ttl_ms)
+            .await
+            .reaped,
+        0,
+        "in-flight inbox must block idle reaping"
+    );
+
+    // 4) Unclaimed observe-only row -> MUST NOT block reaping, so reap succeeds.
+    sqlx::query(
+        "UPDATE conversation_inboxes
+            SET delivery_kind = 'observe', in_flight_owner = NULL, in_flight_at = NULL
+          WHERE message_id = 'msg-pending-turn'",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    let runtime = fixture.runtime.clone();
+    let reap = tokio::spawn(async move { runtime.reap_idle_runtimes(sweep_now, ttl_ms).await });
+    let stop_command = next_json(&mut daemon).await;
+    assert_eq!(stop_command["kind"], "runtime_stop");
+    respond(
+        &mut daemon,
+        &stop_command,
+        json!({ "mode": "hard", "stopped": true, "exit_code": 0 }),
+    )
+    .await;
+    let outcome = reap.await.unwrap();
+    assert_eq!(outcome.reaped, 1);
+
+    db.close().await.unwrap();
+    daemon.close(None).await.unwrap();
+    fixture.controller.close().await;
+    fixture.server.abort();
+}
+
+#[tokio::test]
+async fn idle_reaper_handles_hydrated_ready_without_run_state_and_skips_spawning() {
+    let fixture = fixture_without_seeded_inbox("daemon-idle-reap-hydrated.sqlite").await;
+    let mut db = open(&fixture.path).await;
+    sqlx::query(seed_agent!(
+        id = "agent-spawning",
+        name = "spawner",
+        runtime = "claude",
+        host_id = "host-1",
+        display_name = "Spawner",
+        created_by_user_id = "user-1",
+    ))
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO conversation_agents (conversation_id, agent_id, joined_at)
+         VALUES (?, 'agent-spawning', 1)",
+    )
+    .bind(CONVERSATION)
+    .execute(&mut db)
+    .await
+    .unwrap();
+    db.close().await.unwrap();
+
+    // Claim both slots through the real custody store so credentials + slot rows match.
+    let custody_store = SqliteRuntimeCustodyStore::open(&fixture.path)
+        .await
+        .unwrap();
+    let ready_claim = custody_store
+        .claim_or_current(
+            silverhand_backend_core::host_runtime::runtime_credential::ClaimRuntimeCustody::new(
+                RuntimeScope::ConversationSlot {
+                    agent: AgentId::parse(AGENT).unwrap(),
+                    source: ConversationId::parse(CONVERSATION).unwrap(),
+                },
+                DaemonInstanceId::parse("instance-hydrate").unwrap(),
+                silverhand_backend_core::host_runtime::runtime_credential::RuntimeCredentialHash::of_plaintext(
+                    "tok-hydrate-ready",
+                ),
+                silverhand_backend_core::host_runtime::runtime_credential::RuntimeEventTime::from_unix_millis(
+                    100,
+                ),
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let spawning_claim = custody_store
+        .claim_or_current(
+            silverhand_backend_core::host_runtime::runtime_credential::ClaimRuntimeCustody::new(
+                RuntimeScope::ConversationSlot {
+                    agent: AgentId::parse("agent-spawning").unwrap(),
+                    source: ConversationId::parse(CONVERSATION).unwrap(),
+                },
+                DaemonInstanceId::parse("instance-hydrate").unwrap(),
+                silverhand_backend_core::host_runtime::runtime_credential::RuntimeCredentialHash::of_plaintext(
+                    "tok-hydrate-spawning",
+                ),
+                silverhand_backend_core::host_runtime::runtime_credential::RuntimeEventTime::from_unix_millis(
+                    100,
+                ),
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let ready_gen = ready_claim.principal().custody().generation().as_i64();
+    let spawning_gen = spawning_claim.principal().custody().generation().as_i64();
+
+    let mut daemon = connect(fixture.address).await;
+    send_ready_with_instance(&mut daemon, OUTBOUND_PROTOCOL_VERSION, "instance-hydrate").await;
+    let status_cmd = next_json(&mut daemon).await;
+    assert_eq!(status_cmd["kind"], "runtime_status");
+    respond(
+        &mut daemon,
+        &status_cmd,
+        json!({
+            "runtimes": [
+                {
+                    "runtime_scope": { "kind": "conversation", "conversation_id": CONVERSATION, "agent_id": AGENT },
+                    "conversation_id": CONVERSATION,
+                    "agent_id": AGENT,
+                    "runtime_generation": ready_gen,
+                    "pid": 101,
+                    "phase": "ready",
+                    "run_state": null,
+                    "started_at": 100
+                },
+                {
+                    "runtime_scope": { "kind": "conversation", "conversation_id": CONVERSATION, "agent_id": "agent-spawning" },
+                    "conversation_id": CONVERSATION,
+                    "agent_id": "agent-spawning",
+                    "runtime_generation": spawning_gen,
+                    "pid": 102,
+                    "phase": "spawning",
+                    "run_state": null,
+                    "started_at": 100
+                }
+            ]
+        }),
+    )
+    .await;
+    wait_for_attached_count(&fixture.controller, 1).await;
+    answer_status_seed(&mut daemon, &fixture.controller, "host-1").await;
+
+    let ttl_ms = 30 * 60_000_i64;
+    let runtime = fixture.runtime.clone();
+    let reap =
+        tokio::spawn(async move { runtime.reap_idle_runtimes(100 + ttl_ms + 1, ttl_ms).await });
+    let stop_cmd = next_json(&mut daemon).await;
+    assert_eq!(stop_cmd["kind"], "runtime_stop");
+    assert_eq!(stop_cmd["params"]["runtime_scope"]["agent_id"], AGENT);
+    assert_eq!(stop_cmd["params"]["runtime_generation"], ready_gen);
+    respond(
+        &mut daemon,
+        &stop_cmd,
+        json!({ "mode": "hard", "stopped": true, "exit_code": 0 }),
+    )
+    .await;
+    let outcome = reap.await.unwrap();
+    assert_eq!(outcome.considered, 2);
+    assert_eq!(outcome.eligible, 1);
+    assert_eq!(outcome.reaped, 1);
+    assert_eq!(outcome.skipped, 1);
+
+    daemon.close(None).await.unwrap();
+    fixture.controller.close().await;
+    fixture.server.abort();
+}
+
+#[tokio::test]
+async fn idle_reaper_recent_consumed_delivery_prevents_reap_before_first_thinking_event() {
+    let fixture = fixture("daemon-idle-reap-consumed-race.sqlite").await;
+    let mut daemon = connect(fixture.address).await;
+    complete_attachment(&mut daemon, &fixture.controller).await;
+
+    let effects = fixture.effects.clone();
+    let deliver = tokio::spawn(async move {
+        MainDelivery::deliver_to(
+            &effects,
+            &AgentId::parse(AGENT).unwrap(),
+            &created_message(),
+        )
+        .await
+    });
+    let deliver_cmd = next_json(&mut daemon).await;
+    assert_eq!(deliver_cmd["kind"], "runtime_deliver");
+    let generation = deliver_cmd["params"]["runtime_generation"]
+        .as_i64()
+        .unwrap();
+    let delivery_ids = deliver_cmd["params"]["delivery_ids"].clone();
+    respond(
+        &mut daemon,
+        &deliver_cmd,
+        json!({ "disposition": "spawning", "pid": 55, "started_at": 1000 }),
+    )
+    .await;
+    deliver.await.unwrap().unwrap();
+
+    // Runtime settled idle at t = 1000 and is ready.
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_ready_for_drain",
+            Some(generation),
+            json!({ "ts": 1000 }),
+        ),
+    )
+    .await;
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_state",
+            Some(generation),
+            json!({
+                "state": {
+                    "runId": "run-consumed",
+                    "agentId": AGENT,
+                    "conversationId": CONVERSATION,
+                    "status": "idle",
+                    "startedAt": 1000,
+                    "updatedAt": 1000,
+                    "lastActivityAt": 1000,
+                },
+                "ts": 1000,
+            }),
+        ),
+    )
+    .await;
+    wait_for_run_state(&fixture.run_states, "run-consumed").await;
+
+    let ttl_ms = 30 * 60_000_i64;
+    let consumed_ts = 1000 + ttl_ms + 5_000;
+    // Delivery consumed at t = 30min + 5s (inbox becomes empty BEFORE any thinking event).
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_delivery_consumed",
+            Some(generation),
+            json!({
+                "delivery_ids": delivery_ids,
+                "ts": consumed_ts,
+            }),
+        ),
+    )
+    .await;
+    let mut db = open(&fixture.path).await;
+    for _ in 0..200 {
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM conversation_inboxes WHERE delivered_at IS NULL",
+        )
+        .fetch_one(&mut db)
+        .await
+        .unwrap();
+        if remaining == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    db.close().await.unwrap();
+    // Let the synchronous post-commit `record_activity_timestamp` complete.
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+
+    // Sweeping 1s after consumed_ts MUST NOT reap even though run_state is still idle@1000
+    // and inbox is now empty.
+    let outcome = fixture
+        .runtime
+        .reap_idle_runtimes(consumed_ts + 1_000, ttl_ms)
+        .await;
+    assert_eq!(outcome.considered, 1);
+    assert_eq!(outcome.reaped, 0);
+    assert_eq!(outcome.skipped, 1);
 
     daemon.close(None).await.unwrap();
     fixture.controller.close().await;

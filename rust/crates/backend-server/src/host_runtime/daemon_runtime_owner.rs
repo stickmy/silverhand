@@ -638,6 +638,155 @@ where
         }
     }
 
+    pub(crate) async fn reap_idle_runtimes(
+        &self,
+        now_ms: i64,
+        ttl_ms: i64,
+    ) -> ReapIdleRuntimesResult {
+        if ttl_ms <= 0 {
+            return ReapIdleRuntimesResult::default();
+        }
+        let snapshot = match self.events.snapshot_idle_reap_candidates(now_ms, ttl_ms) {
+            Ok(snapshot) => snapshot,
+            Err(cause) => {
+                tracing::error!(
+                    target: "idle_runtime_reaper",
+                    error_chain = crate::foundation::safe_log_field::safe_display(
+                        &(error::describe(&cause))
+                    ),
+                    "idle runtime reaper snapshot failed"
+                );
+                return ReapIdleRuntimesResult {
+                    failed: 1,
+                    ..ReapIdleRuntimesResult::default()
+                };
+            }
+        };
+        let mut result = ReapIdleRuntimesResult {
+            considered: snapshot.considered,
+            skipped: snapshot.skipped,
+            ..ReapIdleRuntimesResult::default()
+        };
+        for candidate in snapshot.candidates {
+            let admission = candidate.admission;
+            let expected_connection_id = candidate.connection_id;
+            let plane = match self.data_plane.capture_attached(admission.host_id()) {
+                Ok(Some(plane))
+                    if plane.daemon_instance()
+                        == admission.principal().custody().daemon_instance()
+                        && plane.connection_id() == expected_connection_id =>
+                {
+                    plane
+                }
+                Ok(_) => {
+                    result.skipped += 1;
+                    continue;
+                }
+                Err(cause) => {
+                    result.failed += 1;
+                    tracing::warn!(
+                        target: "idle_runtime_reaper",
+                        host_id = crate::foundation::safe_log_field::safe_display(
+                            &(admission.host_id())
+                        ),
+                        agent_id = crate::foundation::safe_log_field::safe_display(
+                            &(admission.principal().agent().as_str())
+                        ),
+                        error_chain = crate::foundation::safe_log_field::safe_display(
+                            &(error::describe(&cause))
+                        ),
+                        "idle runtime reaper attachment capture failed; continuing"
+                    );
+                    continue;
+                }
+            };
+            match self
+                .data
+                .has_undelivered_work_for_reap(admission.clone())
+                .await
+            {
+                Ok(Some(false)) => {}
+                Ok(Some(true)) | Ok(None) => {
+                    result.skipped += 1;
+                    continue;
+                }
+                Err(cause) => {
+                    result.failed += 1;
+                    tracing::warn!(
+                        target: "idle_runtime_reaper",
+                        host_id = crate::foundation::safe_log_field::safe_display(
+                            &(admission.host_id())
+                        ),
+                        agent_id = crate::foundation::safe_log_field::safe_display(
+                            &(admission.principal().agent().as_str())
+                        ),
+                        error_chain = crate::foundation::safe_log_field::safe_display(
+                            &(error::describe(&cause))
+                        ),
+                        "idle runtime reaper inbox check failed; continuing"
+                    );
+                    continue;
+                }
+            }
+            // Re-check live state after awaiting SQLite so a runtime that woke
+            // or reconnected during the DB round-trip is never stopped.
+            match self.events.is_still_idle_reap_candidate(
+                &admission,
+                &expected_connection_id,
+                now_ms,
+                ttl_ms,
+            ) {
+                Ok(true) => {}
+                Ok(false) => {
+                    result.skipped += 1;
+                    continue;
+                }
+                Err(cause) => {
+                    result.failed += 1;
+                    tracing::warn!(
+                        target: "idle_runtime_reaper",
+                        host_id = crate::foundation::safe_log_field::safe_display(
+                            &(admission.host_id())
+                        ),
+                        agent_id = crate::foundation::safe_log_field::safe_display(
+                            &(admission.principal().agent().as_str())
+                        ),
+                        error_chain = crate::foundation::safe_log_field::safe_display(
+                            &(error::describe(&cause))
+                        ),
+                        "idle runtime reaper pre-stop verification failed; continuing"
+                    );
+                    continue;
+                }
+            }
+            result.eligible += 1;
+            let stop = StopTransport::new(plane, self.command_timeout);
+            match stop.stop_exact(admission.principal()).await {
+                Ok(()) => {
+                    result.reaped += 1;
+                }
+                Err(cause) => {
+                    result.failed += 1;
+                    tracing::warn!(
+                        target: "idle_runtime_reaper",
+                        host_id = crate::foundation::safe_log_field::safe_display(
+                            &(admission.host_id())
+                        ),
+                        agent_id = crate::foundation::safe_log_field::safe_display(
+                            &(admission.principal().agent().as_str())
+                        ),
+                        runtime_generation = admission.principal().custody().generation().as_i64(),
+                        error_chain = crate::foundation::safe_log_field::safe_display(
+                            &(error::describe(&cause))
+                        ),
+                        "idle runtime reaper failed to stop runtime; continuing"
+                    );
+                }
+            }
+        }
+        result
+    }
+
     async fn hydrate_captured(
         &self,
         plane: AttachedHostDataPlane,
@@ -846,11 +995,12 @@ where
         let agent = principal.agent().clone();
         let activity_scope = principal.scope();
         let observed_at = event.ts;
+        let admission = RuntimeEventAdmission::new(host_id.to_owned(), principal);
         let result = self
             .events
             .durable()
             .commit_consumed(CommitRuntimeConsumed::new(
-                RuntimeEventAdmission::new(host_id.to_owned(), principal),
+                admission.clone(),
                 conversation.clone(),
                 owner,
                 delivery_ids,
@@ -863,6 +1013,14 @@ where
                 if result.disposition()
                     == silverhand_backend_core::conversation_messaging::runtime_delivery::InboxSettlementDisposition::Applied =>
             {
+                if let Err(cause) = self.events.record_activity_timestamp(&admission, observed_at) {
+                    tracing::error!(
+                        error_chain = crate::foundation::safe_log_field::safe_display(
+                            &(error::describe(&cause))
+                        ),
+                        "daemon consumed activity timestamp update failed"
+                    );
+                }
                 if let Some(activity_id) = result.activity_id()
                     && let Err(cause) = self.events.complete_consumed(
                         activity_scope,
@@ -1153,6 +1311,15 @@ where
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ReapIdleRuntimesResult {
+    pub considered: usize,
+    pub eligible: usize,
+    pub reaped: usize,
+    pub skipped: usize,
+    pub failed: usize,
+}
+
 #[derive(Debug)]
 pub enum DaemonDeliveryError {
     TargetMissing,
@@ -1284,6 +1451,8 @@ impl RuntimeStatusResult {
                 Ok(HydratedRuntime {
                     principal,
                     run_state,
+                    ready: row.phase == "ready",
+                    started_at: row.started_at.as_i64(),
                 })
             })
             .collect()
