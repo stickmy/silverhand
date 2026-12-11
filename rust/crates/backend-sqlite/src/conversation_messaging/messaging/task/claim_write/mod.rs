@@ -24,7 +24,7 @@ use silverhand_backend_core::conversation_messaging::messaging::task::{
     AgentClaimOutcome, AgentEventNames, AssignOutcome, AssignTarget, Assignee, TaskAssigner,
     TaskClaimWrite, TaskEventAssignee, TaskEventFacts, TaskEventKind, TaskEventMessage, TaskId,
     TaskMutationWitness, TaskNumber, TaskStatus, TaskStatusChange, TaskSystemActor, TaskWriteClock,
-    UnclaimOutcome,
+    ThreadRootId, UnclaimOutcome,
 };
 use silverhand_backend_core::foundation::identity::{AgentId, ConversationId, UserId};
 use silverhand_backend_core::foundation::persistence::PersistenceFailure;
@@ -38,9 +38,10 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const WRITE_BEGIN: &str = "BEGIN IMMEDIATE";
 
 /// The conversation + the columns the claim/unclaim classification reads under the
-/// lock: assignment (already-taken / ownership) and status (terminal / promotion).
-const SELECT_CLAIM_ROW: &str = "SELECT conversation_id, task_number, status, assignee_agent_id, \
-     assignee_user_id FROM tasks WHERE id = ?";
+/// lock: assignment (already-taken / ownership), status (terminal / promotion),
+/// and current thread binding (for the no-op `AlreadyYours` target echo).
+const SELECT_CLAIM_ROW: &str = "SELECT conversation_id, thread_root_id, task_number, status, \
+     assignee_agent_id, assignee_user_id FROM tasks WHERE id = ?";
 
 /// The SQLite task claim/unclaim writer. Holds only a pool.
 #[derive(Clone)]
@@ -82,6 +83,7 @@ impl SqliteTaskClaimWrite {
 /// The decision-relevant assignment/status facts read under the lock.
 pub(super) struct ClaimRow {
     pub(super) conversation_id: ConversationId,
+    pub(super) thread_root_id: Option<ThreadRootId>,
     pub(super) task_number: TaskNumber,
     pub(super) status: TaskStatus,
     pub(super) assignee_agent_id: Option<String>,
@@ -108,10 +110,15 @@ pub(super) async fn fetch_claim_row(
         return Ok(None);
     };
     let conversation_id_raw: String = row.try_get("conversation_id").map_err(driver)?;
+    let thread_root_raw: Option<String> = row.try_get("thread_root_id").map_err(driver)?;
     let status_token: String = row.try_get("status").map_err(driver)?;
     Ok(Some(ClaimRow {
         conversation_id: ConversationId::parse(conversation_id_raw)
             .map_err(|_| corrupt("tasks.conversation_id"))?,
+        thread_root_id: thread_root_raw
+            .map(ThreadRootId::parse)
+            .transpose()
+            .map_err(|_| corrupt("tasks.thread_root_id"))?,
         task_number: TaskNumber::new(row.try_get("task_number").map_err(driver)?)
             .map_err(|_| corrupt("tasks.task_number"))?,
         status: TaskStatus::parse(&status_token).map_err(|_| corrupt("tasks.status"))?,

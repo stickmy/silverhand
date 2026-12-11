@@ -15,7 +15,8 @@ use axum::{
 use serde_json::{Value, json};
 use silverhand_backend_core::conversation_messaging::messaging::task::{
     AgentExistenceReader, TaskByIdCapability, TaskId, TaskNumber, TaskNumberResolver,
-    TaskWriteCapability, TaskWriteDoorReads,
+    TaskStreamTarget, TaskWriteCapability, TaskWriteDoorReads, ThreadRootId,
+    format_fallback_task_target,
 };
 use silverhand_backend_core::foundation::identity::{AgentId, ConversationId};
 
@@ -305,6 +306,178 @@ fn capability_name(capability: TaskWriteCapability) -> &'static str {
 /// `{ success: true }`.
 pub(crate) fn success() -> Response {
     (StatusCode::OK, Json(json!({ "success": true }))).into_response()
+}
+
+/// Best-effort resolution of a task's canonical `--target` address (plus whether
+/// a thread-bound task's thread already has at least one non-system reply) for
+/// enriching agent CLI responses after a read/write has already succeeded.
+///
+/// Never fails a committed write or authorized read: if the lookup errors, falls
+/// back to `#conv:<conversation_id>[/thread:<root>]` without a `hint`.
+pub(crate) async fn resolve_agent_task_target<D>(
+    door: &D,
+    conversation: &ConversationId,
+    thread_root: Option<&ThreadRootId>,
+    actor: &AgentId,
+) -> TaskStreamTarget
+where
+    D: TaskWriteDoorReads + Clone,
+{
+    let mut reader = door.clone();
+    match reader
+        .task_stream_target(conversation, thread_root, actor)
+        .await
+    {
+        Ok(info) => info,
+        Err(_) => TaskStreamTarget {
+            target: format_fallback_task_target(conversation, thread_root),
+            thread_has_replies: None,
+        },
+    }
+}
+
+/// Attach `target` (always) and `hint` (only when a thread-bound task's thread
+/// currently has zero non-system replies) onto an agent task JSON object.
+pub(crate) fn insert_target_fields(
+    object: &mut serde_json::Map<String, Value>,
+    info: &TaskStreamTarget,
+) {
+    object.insert("target".to_owned(), Value::String(info.target.clone()));
+    if info.thread_has_replies == Some(false) {
+        object.insert(
+            "hint".to_owned(),
+            Value::String(format!(
+                "This thread has no replies yet and is not visible on the main line until a message is sent to {}.",
+                info.target
+            )),
+        );
+    }
+}
+
+/// `{ success: true, target, hint? }`.
+pub(crate) fn success_with_target(info: &TaskStreamTarget) -> Response {
+    let mut body = json!({ "success": true });
+    if let Some(map) = body.as_object_mut() {
+        insert_target_fields(map, info);
+    }
+    (StatusCode::OK, Json(body)).into_response()
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+    use silverhand_backend_core::conversation_messaging::messaging::task::{
+        BoardKey, WorkspaceMembership,
+    };
+    use silverhand_backend_core::foundation::identity::WorkspaceId;
+    use silverhand_backend_core::foundation::persistence::PersistenceFailure;
+    use silverhand_backend_core::identity_access::workspace_name::CanonicalWorkspaceName;
+
+    #[derive(Clone)]
+    struct StubDoor {
+        result: Option<TaskStreamTarget>,
+    }
+
+    impl TaskWriteDoorReads for StubDoor {
+        async fn may_mutate_task_by_id(
+            &mut self,
+            _: &TaskId,
+            _: &AgentId,
+            _: TaskByIdCapability,
+        ) -> Result<bool, PersistenceFailure> {
+            Ok(true)
+        }
+        async fn workspaces_named(
+            &mut self,
+            _: &CanonicalWorkspaceName,
+        ) -> Result<Vec<WorkspaceId>, PersistenceFailure> {
+            Ok(vec![])
+        }
+        async fn conversation_board(
+            &mut self,
+            _: &ConversationId,
+        ) -> Result<Option<BoardKey>, PersistenceFailure> {
+            Ok(None)
+        }
+        async fn workspace_membership(
+            &mut self,
+            _: &WorkspaceId,
+            _: &AgentId,
+        ) -> Result<WorkspaceMembership, PersistenceFailure> {
+            Ok(WorkspaceMembership::Member)
+        }
+        async fn has_capability(
+            &mut self,
+            _: TaskWriteCapability,
+            _: &WorkspaceId,
+            _: &AgentId,
+        ) -> Result<bool, PersistenceFailure> {
+            Ok(true)
+        }
+        async fn task_stream_target(
+            &mut self,
+            _: &ConversationId,
+            _: Option<&ThreadRootId>,
+            _: &AgentId,
+        ) -> Result<TaskStreamTarget, PersistenceFailure> {
+            self.result.clone().ok_or_else(|| {
+                PersistenceFailure::from_source(std::io::Error::other("simulated db failure"))
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn insert_target_fields_emits_hint_only_for_unopened_thread() {
+        let mut mainline = serde_json::Map::new();
+        insert_target_fields(
+            &mut mainline,
+            &TaskStreamTarget {
+                target: "dm:@shiki".to_owned(),
+                thread_has_replies: None,
+            },
+        );
+        assert_eq!(mainline["target"], "dm:@shiki");
+        assert!(!mainline.contains_key("hint"));
+
+        let mut active_thread = serde_json::Map::new();
+        insert_target_fields(
+            &mut active_thread,
+            &TaskStreamTarget {
+                target: "dm:@shiki/thread:m1".to_owned(),
+                thread_has_replies: Some(true),
+            },
+        );
+        assert_eq!(active_thread["target"], "dm:@shiki/thread:m1");
+        assert!(!active_thread.contains_key("hint"));
+
+        let mut empty_thread = serde_json::Map::new();
+        insert_target_fields(
+            &mut empty_thread,
+            &TaskStreamTarget {
+                target: "dm:@shiki/thread:m1".to_owned(),
+                thread_has_replies: Some(false),
+            },
+        );
+        assert_eq!(empty_thread["target"], "dm:@shiki/thread:m1");
+        assert!(
+            empty_thread["hint"]
+                .as_str()
+                .unwrap()
+                .contains("dm:@shiki/thread:m1")
+        );
+    }
+
+    #[tokio::test]
+    async fn resolve_agent_task_target_falls_back_cleanly_on_lookup_error() {
+        let door = StubDoor { result: None };
+        let conv = ConversationId::parse("conv-1").unwrap();
+        let root = ThreadRootId::parse("msg-root").unwrap();
+        let actor = AgentId::parse("agent-1").unwrap();
+
+        let info = resolve_agent_task_target(&door, &conv, Some(&root), &actor).await;
+        assert_eq!(info.target, "#conv:conv-1/thread:msg-root");
+        assert_eq!(info.thread_has_replies, None);
+    }
 }
 
 /// The `{ success: false, code, reason, ...extra }` envelope, always `200` so the

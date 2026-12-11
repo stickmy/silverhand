@@ -126,5 +126,6 @@ pub use write::{
 };
 pub use write_door::{
     AgentDisplayNameReader, AgentExistenceReader, TaskByIdCapability, TaskNumberResolver,
-    TaskWriteCapability, TaskWriteDoorReads, WorkspaceMembership,
+    TaskStreamTarget, TaskWriteCapability, TaskWriteDoorReads, WorkspaceMembership,
+    format_fallback_task_target,
 };

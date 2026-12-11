@@ -62,6 +62,8 @@ pub(super) async fn agent_claim(
         return Ok(AgentClaimOutcome::AlreadyYours {
             task_id: task_id.clone(),
             task_number: row.task_number,
+            conversation_id: row.conversation_id,
+            thread_root_id: row.thread_root_id,
         });
     }
     let change = match claim_status_change(row.status) {

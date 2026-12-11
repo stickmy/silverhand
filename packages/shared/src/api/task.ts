@@ -213,6 +213,13 @@ export const TaskDetailDtoSchema = TaskSummaryDtoSchema.extend({
    *  fallback logic: jump if a `ref` is present, hide the affordance on
    *  `unavailable`. */
   nav: TaskNavDtoSchema,
+  /** Canonical `--target` stream address of this task for the calling agent
+   *  (populated on internal agent task detail/edit responses; absent on human
+   *  UI responses). */
+  target: z.string().optional(),
+  /** Present on agent responses only when the task is bound to a thread that
+   *  currently has zero non-system replies (not visible on the main line yet). */
+  hint: z.string().optional(),
 });
 export type TaskDetailDto = z.infer<typeof TaskDetailDtoSchema>;
 
@@ -575,6 +582,10 @@ export const CreatedTaskIdentitySchema = z.object({
   id: z.string(),
   task_number: z.number(),
   title: z.string(),
+  /** Canonical `--target` stream address of the created task (agent create). */
+  target: z.string().optional(),
+  /** Present when created in a thread that currently has zero non-system replies. */
+  hint: z.string().optional(),
 });
 export type CreatedTaskIdentity = z.infer<typeof CreatedTaskIdentitySchema>;
 
@@ -715,6 +726,10 @@ export const ClaimResultEntrySchema = z.object({
   task_number: z.number().optional(),
   /** The task identity (`tasks.id`) of the claimed task; present on success. */
   id: z.string().optional(),
+  /** Canonical `--target` stream address of the claimed task; present on success. */
+  target: z.string().optional(),
+  /** Present on success when the task sits in a thread with zero non-system replies. */
+  hint: z.string().optional(),
   reason: z.string().optional(),
   /** Typed failure code; present whenever `success === false`. */
   code: ClaimErrorCodeSchema.optional(),
@@ -810,6 +825,10 @@ export type TaskMutationErrorCode = z.infer<typeof TaskMutationErrorCodeSchema>;
 // Simple success/failure envelope reused by unclaim / update-status.
 export const TaskMutationResultSchema = z.object({
   success: z.boolean(),
+  /** Canonical `--target` stream address of the mutated task (status updates). */
+  target: z.string().optional(),
+  /** Present on status updates when the task sits in a thread with zero non-system replies. */
+  hint: z.string().optional(),
   reason: z.string().optional(),
   /** Typed failure code; present whenever `success === false`. */
   code: TaskMutationErrorCodeSchema.optional(),

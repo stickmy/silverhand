@@ -266,6 +266,7 @@ where
                                 claim_outcome_number(
                                     outcome,
                                     number,
+                                    &state.door,
                                     &state.aftermath,
                                     actor,
                                     source_snapshot.as_ref(),
@@ -302,27 +303,42 @@ async fn claim_one<D, N, W, A, AF>(
     actor_name: &AgentEventNames,
 ) -> Result<Value, ()>
 where
+    D: TaskWriteDoorReads + Clone + Send + Sync + 'static,
     W: TaskClaimWrite + Send + Sync + 'static,
     AF: TaskMutationAftermath,
 {
     match state.write.agent_claim(id, actor, actor_name).await {
-        Ok(outcome) => Ok(claim_outcome_id(outcome, id, &state.aftermath, actor, source).await),
+        Ok(outcome) => {
+            Ok(claim_outcome_id(outcome, id, &state.door, &state.aftermath, actor, source).await)
+        }
         Err(_) => Err(()),
     }
 }
 
 /// A claim outcome for a BY-ID entry → the result entry, echoing `id`. Fires the
 /// aftermath once on a committed claim.
-async fn claim_outcome_id<AF: TaskMutationAftermath>(
+async fn claim_outcome_id<D, AF>(
     outcome: AgentClaimOutcome,
     id: &TaskId,
+    door: &D,
     aftermath: &AF,
     actor: &AgentId,
     source: Option<&TaskSourcePlacementSnapshot>,
-) -> Value {
+) -> Value
+where
+    D: TaskWriteDoorReads + Clone,
+    AF: TaskMutationAftermath,
+{
     match outcome {
         AgentClaimOutcome::Claimed { status: _, witness } => {
-            let entry = claimed(&witness);
+            let target_info = super::door::resolve_agent_task_target(
+                door,
+                &witness.conversation_id,
+                witness.thread_root_id.as_ref(),
+                actor,
+            )
+            .await;
+            let entry = claimed(&witness, &target_info);
             crate::conversation_messaging::messaging::task::aftermath::run_agent_aftermath(
                 aftermath,
                 *witness,
@@ -335,7 +351,18 @@ async fn claim_outcome_id<AF: TaskMutationAftermath>(
         AgentClaimOutcome::AlreadyYours {
             task_id,
             task_number,
-        } => claimed_entry(&task_id, task_number),
+            conversation_id,
+            thread_root_id,
+        } => {
+            let target_info = super::door::resolve_agent_task_target(
+                door,
+                &conversation_id,
+                thread_root_id.as_ref(),
+                actor,
+            )
+            .await;
+            claimed_entry(&task_id, task_number, &target_info)
+        }
         AgentClaimOutcome::AgentNotFound => {
             fail_id("agent_not_found", "agent not found", id.as_str(), json!({}))
         }
@@ -365,16 +392,28 @@ async fn claim_outcome_id<AF: TaskMutationAftermath>(
 
 /// A claim outcome for a BY-NUMBER entry → the result entry, echoing `task_number`.
 /// Fires the aftermath once on a committed claim.
-async fn claim_outcome_number<AF: TaskMutationAftermath>(
+async fn claim_outcome_number<D, AF>(
     outcome: AgentClaimOutcome,
     number: i64,
+    door: &D,
     aftermath: &AF,
     actor: &AgentId,
     source: Option<&TaskSourcePlacementSnapshot>,
-) -> Value {
+) -> Value
+where
+    D: TaskWriteDoorReads + Clone,
+    AF: TaskMutationAftermath,
+{
     match outcome {
         AgentClaimOutcome::Claimed { status: _, witness } => {
-            let entry = claimed(&witness);
+            let target_info = super::door::resolve_agent_task_target(
+                door,
+                &witness.conversation_id,
+                witness.thread_root_id.as_ref(),
+                actor,
+            )
+            .await;
+            let entry = claimed(&witness, &target_info);
             crate::conversation_messaging::messaging::task::aftermath::run_agent_aftermath(
                 aftermath,
                 *witness,
@@ -387,7 +426,18 @@ async fn claim_outcome_number<AF: TaskMutationAftermath>(
         AgentClaimOutcome::AlreadyYours {
             task_id,
             task_number,
-        } => claimed_entry(&task_id, task_number),
+            conversation_id,
+            thread_root_id,
+        } => {
+            let target_info = super::door::resolve_agent_task_target(
+                door,
+                &conversation_id,
+                thread_root_id.as_ref(),
+                actor,
+            )
+            .await;
+            claimed_entry(&task_id, task_number, &target_info)
+        }
         AgentClaimOutcome::AgentNotFound => {
             fail_number("agent_not_found", "agent not found", number, json!({}))
         }
@@ -432,12 +482,21 @@ fn number_refusal_for_all(numbers: &[i64], code: &str, reason: &str, extra: Valu
 
 fn claimed(
     witness: &silverhand_backend_core::conversation_messaging::messaging::task::TaskMutationWitness,
+    target_info: &silverhand_backend_core::conversation_messaging::messaging::task::TaskStreamTarget,
 ) -> Value {
-    claimed_entry(&witness.task_id, witness.task_number)
+    claimed_entry(&witness.task_id, witness.task_number, target_info)
 }
 
-fn claimed_entry(id: &TaskId, number: TaskNumber) -> Value {
-    json!({ "success": true, "task_number": number.get(), "id": id.as_str() })
+fn claimed_entry(
+    id: &TaskId,
+    number: TaskNumber,
+    target_info: &silverhand_backend_core::conversation_messaging::messaging::task::TaskStreamTarget,
+) -> Value {
+    let mut entry = json!({ "success": true, "task_number": number.get(), "id": id.as_str() });
+    if let Some(map) = entry.as_object_mut() {
+        super::door::insert_target_fields(map, target_info);
+    }
+    entry
 }
 
 fn fail_id(code: &str, reason: &str, id: &str, extra: Value) -> Value {
@@ -931,6 +990,7 @@ mod tests {
             let (status, value) = call(app, body.to_owned()).await;
             assert_eq!(status, StatusCode::OK, "{body}");
             assert_eq!(value["results"][0]["success"], true);
+            assert_eq!(value["results"][0]["target"], "#conv:conv-1");
             assert_eq!(counts.write.load(Ordering::SeqCst), 1, "{body}");
         }
 

@@ -45,7 +45,7 @@ use silverhand_backend_core::host_runtime::runtime_credential::RuntimePrincipal;
 
 use super::door::{
     Located, RequiredCapability, TaskRef, agent_not_found, conversation_readonly, locate,
-    mutation_failure, success, task_not_found,
+    mutation_failure, task_not_found,
 };
 use crate::conversation_messaging::messaging::task::aftermath::TaskMutationAftermath;
 use crate::foundation::http_error::plain_500 as safe_500;
@@ -212,6 +212,13 @@ where
         .await
     {
         Ok(AgentStatusWriteOutcome::Applied(witness)) => {
+            let target_info = super::door::resolve_agent_task_target(
+                &state.door,
+                &witness.conversation_id,
+                witness.thread_root_id.as_ref(),
+                actor,
+            )
+            .await;
             // Post-commit aftermath, fired once on the committed witness. Its failure
             // never rewrites the committed change as a failure.
             crate::conversation_messaging::messaging::task::aftermath::run_agent_aftermath(
@@ -221,7 +228,7 @@ where
                 source_snapshot,
             )
             .await;
-            success()
+            super::door::success_with_target(&target_info)
         }
         Ok(AgentStatusWriteOutcome::AgentNotFound) => agent_not_found(),
         Ok(AgentStatusWriteOutcome::NotFound) => task_not_found(),
@@ -973,6 +980,8 @@ mod tests {
         let (status, body) = call(app, r#"{"task_number":7,"status":"done"}"#.to_owned()).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["success"], true);
+        assert_eq!(body["target"], "#conv:conv-1");
+        assert!(body.get("hint").is_none());
         assert_eq!(
             counts.board.load(Ordering::SeqCst),
             1,

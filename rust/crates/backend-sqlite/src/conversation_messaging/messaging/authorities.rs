@@ -4,8 +4,9 @@ use std::error::Error;
 use silverhand_backend_core::conversation_messaging::messaging::task::{
     AgentBoardResolver, AgentDisplayNameReader, AgentEventNames, AgentReadableBoards, BoardKey,
     BoardResolution, BoardScopeRequest, BoardScopeSource, PairKey, ReadableBoard, ResolvedBoard,
-    TaskByIdCapability, TaskId, TaskParticipationReads, TaskReadCapability, TaskWriteCapability,
-    TaskWriteDoorReads, WorkspaceMembership,
+    TaskByIdCapability, TaskId, TaskParticipationReads, TaskReadCapability, TaskStreamTarget,
+    TaskWriteCapability, TaskWriteDoorReads, ThreadRootId as TaskThreadRootId, WorkspaceMembership,
+    format_fallback_task_target,
 };
 use silverhand_backend_core::identity_access::agent_peer_profile::{
     CallerConversationPlacement, CallerReadMessagesCapability, CallerWorkspaceHorizon,
@@ -1424,6 +1425,122 @@ where
             TaskWriteCapability::Write => reader.may_write_tasks(workspace, agent).await,
             TaskWriteCapability::Read => reader.may_read_tasks(workspace, agent).await,
         }
+    }
+
+    async fn task_stream_target(
+        &mut self,
+        conversation: &ConversationId,
+        thread_root: Option<&TaskThreadRootId>,
+        agent: &AgentId,
+    ) -> Result<TaskStreamTarget, PersistenceFailure> {
+        let mut connection = self.pool.acquire().await.map_err(driver)?;
+        let fallback = format_fallback_task_target(conversation, thread_root);
+        let suffix =
+            thread_root.map_or_else(String::new, |root| format!("/thread:{}", root.as_str()));
+        let row = sqlx::query(
+            "SELECT c.placement_kind, c.title AS conversation_title, w.name AS workspace_name, \
+                    c.endpoint_a_kind, c.endpoint_a_id, \
+                    ea_agent.name AS endpoint_a_agent_name, ea_user.name AS endpoint_a_user_name, \
+                    c.endpoint_b_kind, c.endpoint_b_id, \
+                    eb_agent.name AS endpoint_b_agent_name, eb_user.name AS endpoint_b_user_name \
+               FROM conversations c \
+          LEFT JOIN workspaces w ON w.id = c.workspace_id \
+          LEFT JOIN agents ea_agent ON c.endpoint_a_kind = 'agent' AND ea_agent.id = c.endpoint_a_id \
+          LEFT JOIN users ea_user ON c.endpoint_a_kind = 'human' AND ea_user.id = c.endpoint_a_id \
+          LEFT JOIN agents eb_agent ON c.endpoint_b_kind = 'agent' AND eb_agent.id = c.endpoint_b_id \
+          LEFT JOIN users eb_user ON c.endpoint_b_kind = 'human' AND eb_user.id = c.endpoint_b_id \
+              WHERE c.id = ?",
+        )
+        .bind(conversation.as_str())
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(driver)?;
+
+        let target = match row {
+            None => fallback,
+            Some(row) => {
+                let placement_kind: String = row.try_get("placement_kind").map_err(driver)?;
+                match placement_kind.as_str() {
+                    "workspace" => {
+                        let workspace: Option<String> =
+                            row.try_get("workspace_name").map_err(driver)?;
+                        let title: String = row.try_get("conversation_title").map_err(driver)?;
+                        match (
+                            workspace.and_then(|value| encode_name_segment(&value, 64)),
+                            encode_name_segment(&title, 128),
+                        ) {
+                            (Some(ws), Some(ch)) => {
+                                let named = format!("#{ws}/{ch}{suffix}");
+                                if named.len() <= 512 { named } else { fallback }
+                            }
+                            _ => fallback,
+                        }
+                    }
+                    "direct_pair" => {
+                        let a_kind: Option<String> =
+                            row.try_get("endpoint_a_kind").map_err(driver)?;
+                        let a_id: Option<String> = row.try_get("endpoint_a_id").map_err(driver)?;
+                        let b_kind: Option<String> =
+                            row.try_get("endpoint_b_kind").map_err(driver)?;
+                        let b_id: Option<String> = row.try_get("endpoint_b_id").map_err(driver)?;
+                        let other: Option<String> = match (
+                            a_kind.as_deref(),
+                            a_id.as_deref(),
+                            b_kind.as_deref(),
+                            b_id.as_deref(),
+                        ) {
+                            (Some("agent"), Some(a), Some("agent"), Some(_))
+                                if a == agent.as_str() =>
+                            {
+                                row.try_get("endpoint_b_agent_name").map_err(driver)?
+                            }
+                            (Some("agent"), Some(a), Some("human"), Some(_))
+                                if a == agent.as_str() =>
+                            {
+                                row.try_get("endpoint_b_user_name").map_err(driver)?
+                            }
+                            (Some("agent"), Some(_), Some("agent"), Some(b))
+                                if b == agent.as_str() =>
+                            {
+                                row.try_get("endpoint_a_agent_name").map_err(driver)?
+                            }
+                            (Some("human"), Some(_), Some("agent"), Some(b))
+                                if b == agent.as_str() =>
+                            {
+                                row.try_get("endpoint_a_user_name").map_err(driver)?
+                            }
+                            _ => None,
+                        };
+                        other
+                            .map(|handle| format!("dm:@{handle}{suffix}"))
+                            .unwrap_or(fallback)
+                    }
+                    _ => fallback,
+                }
+            }
+        };
+
+        let thread_has_replies = match thread_root {
+            None => None,
+            Some(root) => {
+                let exists: Option<i64> = sqlx::query_scalar(
+                    "SELECT 1 FROM messages \
+                      WHERE conversation_id = ? AND thread_root_id = ? AND from_kind != 'system' \
+                      LIMIT 1",
+                )
+                .bind(conversation.as_str())
+                .bind(root.as_str())
+                .fetch_optional(&mut *connection)
+                .await
+                .map_err(driver)?;
+                Some(exists.is_some())
+            }
+        };
+
+        Ok(TaskStreamTarget {
+            target,
+            thread_has_replies,
+        })
     }
 }
 

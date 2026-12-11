@@ -15,8 +15,36 @@ use crate::foundation::identity::{AgentId, ConversationId, WorkspaceId};
 use crate::foundation::persistence::PersistenceFailure;
 use crate::identity_access::workspace_name::CanonicalWorkspaceName;
 
-use super::aggregate::BoardKey;
+use super::aggregate::{BoardKey, ThreadRootId};
 use super::spec::TaskId;
+
+/// Canonical `--target` stream address of a task for a specific acting agent,
+/// paired with whether a thread-bound task's thread currently has at least one
+/// non-system reply.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TaskStreamTarget {
+    /// Canonical `--target` address usable directly with `silverhand message send`:
+    /// `#<workspace>/<channel>[/thread:<root>]`, `dm:@<handle>[/thread:<root>]`,
+    /// or the `#conv:<id>[/thread:<root>]` fallback.
+    pub target: String,
+    /// `None` when the task lives on the main line (`thread_root_id == None`).
+    /// `Some(true)` when its thread already has at least one non-system reply.
+    /// `Some(false)` when its thread currently has zero non-system replies (not
+    /// yet visible on the main line until someone sends a message to `target`).
+    pub thread_has_replies: Option<bool>,
+}
+
+/// Fallback canonical stream address (`#conv:<conversation_id>[/thread:<root>]`)
+/// when a named or direct-pair display target is unavailable.
+pub fn format_fallback_task_target(
+    conversation: &ConversationId,
+    thread_root: Option<&ThreadRootId>,
+) -> String {
+    match thread_root {
+        Some(root) => format!("#conv:{}/thread:{}", conversation.as_str(), root.as_str()),
+        None => format!("#conv:{}", conversation.as_str()),
+    }
+}
 
 /// Three-valued workspace membership for the write door: `Absent` (no such
 /// workspace → the caller's `unknown_workspace`/404), `NotMember` (present but not
@@ -96,6 +124,24 @@ pub trait TaskWriteDoorReads {
         workspace: &WorkspaceId,
         agent: &AgentId,
     ) -> impl Future<Output = Result<bool, PersistenceFailure>> + Send;
+
+    /// Resolve the canonical `--target` token of a task's current stream for
+    /// `agent`, plus whether a thread-bound task's thread already has at least
+    /// one non-system reply. Used solely to enrich agent task responses after a
+    /// read/write has already succeeded; never an authorization source.
+    fn task_stream_target(
+        &mut self,
+        conversation: &ConversationId,
+        thread_root: Option<&ThreadRootId>,
+        _agent: &AgentId,
+    ) -> impl Future<Output = Result<TaskStreamTarget, PersistenceFailure>> + Send {
+        let target = format_fallback_task_target(conversation, thread_root);
+        let thread_has_replies = thread_root.map(|_| true);
+        std::future::ready(Ok(TaskStreamTarget {
+            target,
+            thread_has_replies,
+        }))
+    }
 }
 
 /// Resolve an agent's display name for a task event's actor pill — the DB-backed

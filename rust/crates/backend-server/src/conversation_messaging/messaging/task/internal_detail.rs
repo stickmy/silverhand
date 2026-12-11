@@ -197,8 +197,22 @@ where
     let Some(source) = point.for_viewer(&viewer) else {
         return safe_500("bind_viewer");
     };
+    let conversation = source.summary.task.conversation_id().clone();
+    let thread_root = source.summary.task.thread_root_id().cloned();
     match project_detail(source) {
-        Ok(task) => (StatusCode::OK, Json(serde_json::json!({"task":task}))).into_response(),
+        Ok(mut task) => {
+            let target_info = super::internal_write::door::resolve_agent_task_target(
+                &state.boards,
+                &conversation,
+                thread_root.as_ref(),
+                principal.agent(),
+            )
+            .await;
+            if let Some(map) = task.as_object_mut() {
+                super::internal_write::door::insert_target_fields(map, &target_info);
+            }
+            (StatusCode::OK, Json(serde_json::json!({"task":task}))).into_response()
+        }
         Err(corruption) => {
             tracing::error!(
                 operation = "task.detail",

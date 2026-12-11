@@ -218,9 +218,11 @@ where
                 source_snapshot,
             )
             .await;
-            edit_success(success.detail, actor)
+            edit_success(&state.door, success.detail, actor).await
         }
-        Ok(TaskEditWriteOutcome::NoOp(success)) => edit_success(success.detail, actor),
+        Ok(TaskEditWriteOutcome::NoOp(success)) => {
+            edit_success(&state.door, success.detail, actor).await
+        }
         Ok(TaskEditWriteOutcome::AgentNotFound) => agent_not_found(),
         Ok(TaskEditWriteOutcome::NotFound) => task_not_found(),
         Ok(TaskEditWriteOutcome::ConversationReadonly) => conversation_readonly(),
@@ -228,19 +230,34 @@ where
     }
 }
 
-fn edit_success(
+async fn edit_success<D: TaskWriteDoorReads + Clone>(
+    door: &D,
     detail: silverhand_backend_core::conversation_messaging::messaging::task::VisibleTaskPoint,
     actor: &AgentId,
 ) -> Response {
     let Some(source) = detail.for_viewer(&ReadViewer::Agent(actor.clone())) else {
         return safe_500();
     };
+    let conversation = source.summary.task.conversation_id().clone();
+    let thread_root = source.summary.task.thread_root_id().cloned();
     match super::super::wire::project_detail(source) {
-        Ok(task) => (
-            StatusCode::OK,
-            Json(json!({ "success": true, "task": task })),
-        )
-            .into_response(),
+        Ok(mut task) => {
+            let target_info = super::door::resolve_agent_task_target(
+                door,
+                &conversation,
+                thread_root.as_ref(),
+                actor,
+            )
+            .await;
+            if let Some(map) = task.as_object_mut() {
+                super::door::insert_target_fields(map, &target_info);
+            }
+            (
+                StatusCode::OK,
+                Json(json!({ "success": true, "task": task })),
+            )
+                .into_response()
+        }
         Err(_) => safe_500(),
     }
 }
@@ -754,6 +771,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(value["success"], true);
         assert_eq!(value["task"]["id"], "task-1");
+        assert_eq!(value["task"]["target"], "#conv:conv-1");
         assert_eq!(counts.board.load(Ordering::SeqCst), 1);
         assert_eq!(counts.write.load(Ordering::SeqCst), 1);
     }

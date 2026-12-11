@@ -432,9 +432,16 @@ where
     match state.write.create_tasks(&batch).await {
         Ok(TaskCreateOutcome::Created(witnesses)) => {
             // Post-commit: fire the aftermath once per committed task, then ACK the
-            // whole batch as {tasks:[{id,task_number,title}]}.
+            // whole batch as {tasks:[{id,task_number,title,target,hint?}]}.
             let mut tasks = Vec::with_capacity(witnesses.len());
             for witness in &witnesses {
+                let target_info = super::door::resolve_agent_task_target(
+                    &state.door,
+                    &witness.mutation().conversation_id,
+                    witness.mutation().thread_root_id.as_ref(),
+                    actor,
+                )
+                .await;
                 run_agent_aftermath(
                     &state.aftermath,
                     mutation_witness(witness),
@@ -442,7 +449,7 @@ where
                     source_snapshot.clone(),
                 )
                 .await;
-                tasks.push(created_entry(witness));
+                tasks.push(created_entry(witness, &target_info));
             }
             (StatusCode::OK, Json(json!({ "tasks": tasks }))).into_response()
         }
@@ -498,12 +505,19 @@ fn mutation_witness(witness: &TaskCreatedWitness) -> TaskMutationWitness {
     witness.mutation().clone()
 }
 
-fn created_entry(witness: &TaskCreatedWitness) -> Value {
-    json!({
+fn created_entry(
+    witness: &TaskCreatedWitness,
+    target_info: &silverhand_backend_core::conversation_messaging::messaging::task::TaskStreamTarget,
+) -> Value {
+    let mut entry = json!({
         "id": witness.task_id().as_str(),
         "task_number": witness.task_number().get(),
         "title": witness.title().as_str(),
-    })
+    });
+    if let Some(map) = entry.as_object_mut() {
+        super::door::insert_target_fields(map, target_info);
+    }
+    entry
 }
 
 /// The whole-create source-conflict envelope, `{error:'source_conflict',
@@ -1220,6 +1234,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["tasks"][0]["id"], "task-1");
         assert_eq!(body["tasks"][0]["task_number"], 1);
+        assert_eq!(body["tasks"][0]["target"], "#conv:conv-1");
+        assert!(body["tasks"][0].get("hint").is_none());
         assert_eq!(counts.write.load(Ordering::SeqCst), 1);
         assert_eq!(
             counts.aftermath.load(Ordering::SeqCst),

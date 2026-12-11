@@ -199,4 +199,12 @@ describe('platform prompt teaches the absolute delivery target', () => {
     expect(prompt).not.toContain('workdir');
     expect(prompt).not.toContain('cwd');
   });
+
+  it('teaches using the task CLI target when reporting on a task and stops pinning delivery reports to main line', () => {
+    for (const scope of SCOPES) {
+      const prompt = promptFor(scope.sessionContext);
+      expect(prompt).toContain("pass the task's current `target` returned by the task");
+      expect(prompt).not.toContain('and delivery reports.');
+    }
+  });
 });

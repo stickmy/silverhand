@@ -1199,9 +1199,11 @@ Read a single task's full definition: title, complete content,
 last-editor attribution, the provenance \`source_message_id\`,
 and a viewer-resolved \`nav\` target for "view in conversation".
 
-To DISCUSS a task, post where its conversational footprint already is:
-\`nav.kind\` \`source\`/\`created_event\` carries \`nav.ref\`, and the address
-is \`${CONVERSATION_ADDRESS_PREFIX}<nav.ref.conversation_id>\` plus
+To DISCUSS or REPORT ON a task, pass the returned \`task.target\` directly to
+\`silverhand message send --target\` (it reflects the task's current stream,
+including any \`/thread:<root>\` it was filed in or adopted by). For navigation
+links, \`nav.kind\` \`source\`/\`created_event\` carries \`nav.ref\`, whose address is
+\`${CONVERSATION_ADDRESS_PREFIX}<nav.ref.conversation_id>\` plus
 \`${THREAD_ADDRESS_SEPARATOR}<nav.ref.thread_root_id>\` when that field is
 non-null. Use \`thread_root_id\`, never \`message_id\`: a cluster is addressed
 by its ROOT, so a mid-cluster anchor is refused rather than widened.

@@ -17,7 +17,8 @@ use silverhand_backend_core::conversation_messaging::messaging::task::{
     AgentEventNames, AgentStatusWriteOutcome, BoardKey, CreatePlacement, SourceMessageId,
     TaskClaimWrite, TaskContent, TaskCreateBatch, TaskCreateOutcome, TaskCreatePlan,
     TaskCreateWrite, TaskCreator, TaskEditWrite, TaskEditWriteOutcome, TaskEditor, TaskId,
-    TaskStatus, TaskStatusWrite, TaskSystemActor, TaskTitle, UnclaimOutcome,
+    TaskStatus, TaskStatusWrite, TaskStreamTarget, TaskSystemActor, TaskTitle, TaskWriteDoorReads,
+    ThreadRootId as TaskThreadRootId, UnclaimOutcome,
 };
 use silverhand_backend_core::conversation_messaging::messaging::{
     AddressedPrincipals, DirectLineAuthority, MessageContent, MessageId, ReferencePositions,
@@ -542,4 +543,135 @@ async fn negative_boundaries_unrelated_reply_unlinked_task_and_system_only_threa
         Some("msg-b")
     );
     let _ = ThreadRootId::parse("msg-b").unwrap();
+}
+
+#[tokio::test]
+async fn task_stream_target_formats_workspace_and_dm_and_tracks_empty_thread_replies() {
+    let (_dir, path) = open_db().await;
+    let mut c = conn(&path).await;
+    // Give the workspace channel a slash + space name to verify percent-encoding parity.
+    sqlx::query("UPDATE workspaces SET name = 'silverhand' WHERE id = 'ws-1'")
+        .execute(&mut c)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE conversations SET title = 'UI/UX 优化' WHERE id = 'conv-1'")
+        .execute(&mut c)
+        .await
+        .unwrap();
+    // Seed a DirectPair between user-1 (shiki) and agent-1 (shannon).
+    sqlx::query(
+        "INSERT INTO conversations
+            (id, placement_kind, title, visibility, roster_policy,
+             endpoint_a_kind, endpoint_a_id, endpoint_b_kind, endpoint_b_id,
+             created_at, updated_at)
+         VALUES
+            ('conv-dm', 'direct_pair', 'DM', 'private', 'fixed',
+             'agent', 'agent-1', 'human', 'user-1', 1, 1)",
+    )
+    .execute(&mut c)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO messages
+            (id, conversation_id, from_kind, from_user_id, content, seq, created_at, thread_root_id)
+         VALUES
+            ('msg-dm-root', 'conv-dm', 'user', 'user-1', 'dm prompt', 1, 1, NULL)",
+    )
+    .execute(&mut c)
+    .await
+    .unwrap();
+    c.close().await.unwrap();
+
+    // Workspace main-line message + a system-only thread row under it (0 real replies).
+    seed_message(&path, "msg-ws-root", 1, "user", None).await;
+    seed_message(&path, "msg-ws-sys", 2, "system", Some("msg-ws-root")).await;
+
+    let mut store = MessagingStore::open(&path).await.unwrap();
+    let ws_conv = ConversationId::parse(CONV).unwrap();
+    let dm_conv = ConversationId::parse("conv-dm").unwrap();
+    let agent = AgentId::parse(AGENT).unwrap();
+    let ws_root = TaskThreadRootId::parse("msg-ws-root").unwrap();
+    let dm_root = TaskThreadRootId::parse("msg-dm-root").unwrap();
+
+    // 1. Workspace main line -> encoded #workspace/channel, thread_has_replies = None.
+    assert_eq!(
+        store
+            .task_stream_target(&ws_conv, None, &agent)
+            .await
+            .unwrap(),
+        TaskStreamTarget {
+            target: "#silverhand/UI%2FUX%20优化".to_owned(),
+            thread_has_replies: None,
+        }
+    );
+
+    // 2. Workspace thread with ONLY a system event -> thread_has_replies = Some(false).
+    assert_eq!(
+        store
+            .task_stream_target(&ws_conv, Some(&ws_root), &agent)
+            .await
+            .unwrap(),
+        TaskStreamTarget {
+            target: "#silverhand/UI%2FUX%20优化/thread:msg-ws-root".to_owned(),
+            thread_has_replies: Some(false),
+        }
+    );
+
+    // 3. Once a real user/agent reply lands in the thread -> thread_has_replies = Some(true).
+    seed_message(&path, "msg-ws-reply", 3, "user", Some("msg-ws-root")).await;
+    assert_eq!(
+        store
+            .task_stream_target(&ws_conv, Some(&ws_root), &agent)
+            .await
+            .unwrap(),
+        TaskStreamTarget {
+            target: "#silverhand/UI%2FUX%20优化/thread:msg-ws-root".to_owned(),
+            thread_has_replies: Some(true),
+        }
+    );
+
+    // 4. Direct pair main line and unopened thread -> viewer-relative dm:@shiki.
+    assert_eq!(
+        store
+            .task_stream_target(&dm_conv, None, &agent)
+            .await
+            .unwrap(),
+        TaskStreamTarget {
+            target: "dm:@shiki".to_owned(),
+            thread_has_replies: None,
+        }
+    );
+    assert_eq!(
+        store
+            .task_stream_target(&dm_conv, Some(&dm_root), &agent)
+            .await
+            .unwrap(),
+        TaskStreamTarget {
+            target: "dm:@shiki/thread:msg-dm-root".to_owned(),
+            thread_has_replies: Some(false),
+        }
+    );
+
+    // 5. After an agent reply lands in the DM thread -> thread_has_replies = Some(true).
+    let mut c = conn(&path).await;
+    sqlx::query(
+        "INSERT INTO messages
+            (id, conversation_id, from_kind, from_agent_id, content, seq, created_at, thread_root_id)
+         VALUES
+            ('msg-dm-reply', 'conv-dm', 'agent', 'agent-1', 'done in thread', 2, 2, 'msg-dm-root')",
+    )
+    .execute(&mut c)
+    .await
+    .unwrap();
+    c.close().await.unwrap();
+    assert_eq!(
+        store
+            .task_stream_target(&dm_conv, Some(&dm_root), &agent)
+            .await
+            .unwrap(),
+        TaskStreamTarget {
+            target: "dm:@shiki/thread:msg-dm-root".to_owned(),
+            thread_has_replies: Some(true),
+        }
+    );
 }

@@ -408,7 +408,10 @@ Rules:
 3. **No duplicates.** Check ${listTasks}; a source message permanently backs at
    most one task, so reopen the existing task after \`source_conflict\`.
 4. **State before speech.** Update task status before reporting completion.
-   ${unclaimTask} only releases ownership; it does not complete work.
+   ${unclaimTask} only releases ownership; it does not complete work. When
+   reporting on a task, pass the task's current \`target\` returned by the task
+   CLI to ${sendMessage} rather than the original message header when they
+   differ (e.g., a task filed in or adopted by a thread).
 5. **Assign to hand off; claim to start.** Give a task to another member with
    \`silverhand task assign\`; when a task is assigned to you, claim it as you
    begin.
@@ -437,8 +440,8 @@ header's \`target=\` token unchanged. Keep your thread follow state aligned with
 your part in the work. Unfollowing is silent; announce departure first. A later
 reference restores participation.
 
-Keep the main line for what the whole channel must act on: work assignment, task
-state, human decisions, contract changes, and delivery reports. A thread must
+Keep the main line for what the whole channel must act on: work assignment,
+human decisions, contract changes, and channel-wide updates. A thread must
 never be the only carrier of a decision the channel needs. Use
 \`silverhand thread --help\` to manage following.
 

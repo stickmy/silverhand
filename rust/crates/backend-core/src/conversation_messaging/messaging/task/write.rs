@@ -424,6 +424,8 @@ pub enum AgentClaimOutcome {
     AlreadyYours {
         task_id: TaskId,
         task_number: TaskNumber,
+        conversation_id: ConversationId,
+        thread_root_id: Option<ThreadRootId>,
     },
 }
 
