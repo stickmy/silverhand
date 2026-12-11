@@ -700,6 +700,13 @@ where
                     continue;
                 }
             };
+            // Old daemons without `runtime.idle_stop.v1` cannot enforce the local
+            // atomic idle check under the lifecycle lock; skip auto-reaping them
+            // rather than issuing an unconditional hard stop.
+            if !plane.features().idle_stop {
+                result.skipped += 1;
+                continue;
+            }
             match self
                 .data
                 .has_undelivered_work_for_reap(admission.clone())
@@ -761,9 +768,12 @@ where
             }
             result.eligible += 1;
             let stop = StopTransport::new(plane, self.command_timeout);
-            match stop.stop_exact(admission.principal()).await {
-                Ok(()) => {
+            match stop.stop_if_idle(admission.principal(), ttl_ms).await {
+                Ok(true) => {
                     result.reaped += 1;
+                }
+                Ok(false) => {
+                    result.skipped += 1;
                 }
                 Err(cause) => {
                     result.failed += 1;

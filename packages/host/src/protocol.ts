@@ -127,6 +127,9 @@ export const HOST_PROTOCOL_VERSION = PROTOCOL_VERSIONS.host;
 // `runtime.model_discovery.v1`: `host_runtime_catalog` accepts `models_for`; the
 // server answers `unsupported` itself for a daemon without it.
 // `runtime.service_tier.v1`: `runtime_start` carries `service_tier`, not `fast_mode`.
+// `runtime.idle_stop.v1`: `runtime_stop` accepts optional `if_idle_ms`, and
+// executes the stop only when the runtime is locally ready, has no active turn,
+// compaction, or queued input, and has been continuously idle for > `if_idle_ms`.
 
 /**
  * #task:1614 — this daemon serves the `agent_stale_receive` intent
@@ -145,6 +148,7 @@ export const KNOWN_CAPABILITIES_V1 = [
   'runtime.codex.reasoning.v1',
   'runtime.model_discovery.v1',
   'runtime.service_tier.v1',
+  'runtime.idle_stop.v1',
   'transport.unix_socket',
   'fs.local',
   'proxy.env_inherit',
@@ -1001,6 +1005,11 @@ export const RuntimeStopParamsSchema = z.object({
   runtime_scope: RuntimeScopeSchema,
   runtime_generation: z.number().int().positive(),
   mode: z.literal('hard'),
+  /** Optional conditional idle-reap guard (`runtime.idle_stop.v1`). When set,
+   *  the daemon stops the runtime ONLY IF it is locally ready, has no active
+   *  turn/compaction/input, and has been continuously idle for strictly more
+   *  than `if_idle_ms` ms; otherwise returns `{ stopped: false }`. */
+  if_idle_ms: z.number().int().positive().optional(),
 });
 export type RuntimeStopParams = z.infer<typeof RuntimeStopParamsSchema>;
 

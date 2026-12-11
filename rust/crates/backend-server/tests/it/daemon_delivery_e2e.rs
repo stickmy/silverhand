@@ -7173,6 +7173,18 @@ async fn a_turn_end_drains_queued_turns_but_not_observe_only_context() {
     fixture.server.abort();
 }
 
+async fn complete_attachment_with_idle_stop(
+    socket: &mut Socket,
+    controller: &DaemonDeliveryController,
+) {
+    send_ready_with_capabilities(socket, json!(["runtime.idle_stop.v1"])).await;
+    let status = next_json(socket).await;
+    assert_eq!(status["kind"], "runtime_status");
+    respond(socket, &status, json!({ "runtimes": [] })).await;
+    wait_for_attached_count(controller, 1).await;
+    answer_status_seed(socket, controller, "host-1").await;
+}
+
 async fn wait_for_run_state(run_states: &Router, expected_run_id: &str) {
     let path = format!("/api/channels/{CONVERSATION}/agent-run-states");
     for _ in 0..200 {
@@ -7193,7 +7205,7 @@ async fn wait_for_run_state(run_states: &Router, expected_run_id: &str) {
 async fn idle_reaper_reaps_live_idle_runtime_preserves_cli_session_and_wakes_on_next_delivery() {
     let fixture = fixture_without_seeded_inbox("daemon-idle-reap-lifecycle.sqlite").await;
     let mut daemon = connect(fixture.address).await;
-    complete_attachment(&mut daemon, &fixture.controller).await;
+    complete_attachment_with_idle_stop(&mut daemon, &fixture.controller).await;
 
     let effects = fixture.effects.clone();
     let start = tokio::spawn(async move {
@@ -7282,6 +7294,7 @@ async fn idle_reaper_reaps_live_idle_runtime_preserves_cli_session_and_wakes_on_
     assert_eq!(stop_command["kind"], "runtime_stop");
     assert_eq!(stop_command["params"]["mode"], "hard");
     assert_eq!(stop_command["params"]["runtime_generation"], generation);
+    assert_eq!(stop_command["params"]["if_idle_ms"], ttl_ms);
     assert_eq!(
         stop_command["params"]["runtime_scope"],
         json!({ "kind": "conversation", "conversation_id": CONVERSATION, "agent_id": AGENT })
@@ -7384,7 +7397,7 @@ async fn idle_reaper_skips_unready_active_compacting_pending_in_flight_recent_co
  {
     let fixture = fixture_without_seeded_inbox("daemon-idle-reap-guards.sqlite").await;
     let mut daemon = connect(fixture.address).await;
-    complete_attachment(&mut daemon, &fixture.controller).await;
+    complete_attachment_with_idle_stop(&mut daemon, &fixture.controller).await;
 
     let effects = fixture.effects.clone();
     let start = tokio::spawn(async move {
@@ -7532,6 +7545,7 @@ async fn idle_reaper_skips_unready_active_compacting_pending_in_flight_recent_co
     let reap = tokio::spawn(async move { runtime.reap_idle_runtimes(sweep_now, ttl_ms).await });
     let stop_command = next_json(&mut daemon).await;
     assert_eq!(stop_command["kind"], "runtime_stop");
+    assert_eq!(stop_command["params"]["if_idle_ms"], ttl_ms);
     respond(
         &mut daemon,
         &stop_command,
@@ -7618,7 +7632,26 @@ async fn idle_reaper_handles_hydrated_ready_without_run_state_and_skips_spawning
     let spawning_gen = spawning_claim.principal().custody().generation().as_i64();
 
     let mut daemon = connect(fixture.address).await;
-    send_ready_with_instance(&mut daemon, OUTBOUND_PROTOCOL_VERSION, "instance-hydrate").await;
+    daemon
+        .send(Message::Text(
+            json!({
+                "direction": "daemon_to_server",
+                "type": "event",
+                "kind": "ready",
+                "protocol_version": OUTBOUND_PROTOCOL_VERSION,
+                "daemon_version": "test",
+                "daemon_id": "daemon-test",
+                "instance_id": "instance-hydrate",
+                "host_descriptor": { "name": "Test host", "kind": "remote" },
+                "capabilities": ["runtime.idle_stop.v1"],
+                "daemon_pid": 42,
+                "started_at": 100,
+            })
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
     let status_cmd = next_json(&mut daemon).await;
     assert_eq!(status_cmd["kind"], "runtime_status");
     respond(
@@ -7661,6 +7694,7 @@ async fn idle_reaper_handles_hydrated_ready_without_run_state_and_skips_spawning
     assert_eq!(stop_cmd["kind"], "runtime_stop");
     assert_eq!(stop_cmd["params"]["runtime_scope"]["agent_id"], AGENT);
     assert_eq!(stop_cmd["params"]["runtime_generation"], ready_gen);
+    assert_eq!(stop_cmd["params"]["if_idle_ms"], ttl_ms);
     respond(
         &mut daemon,
         &stop_cmd,
@@ -7682,7 +7716,7 @@ async fn idle_reaper_handles_hydrated_ready_without_run_state_and_skips_spawning
 async fn idle_reaper_recent_consumed_delivery_prevents_reap_before_first_thinking_event() {
     let fixture = fixture("daemon-idle-reap-consumed-race.sqlite").await;
     let mut daemon = connect(fixture.address).await;
-    complete_attachment(&mut daemon, &fixture.controller).await;
+    complete_attachment_with_idle_stop(&mut daemon, &fixture.controller).await;
 
     let effects = fixture.effects.clone();
     let deliver = tokio::spawn(async move {
@@ -7780,6 +7814,174 @@ async fn idle_reaper_recent_consumed_delivery_prevents_reap_before_first_thinkin
     assert_eq!(outcome.considered, 1);
     assert_eq!(outcome.reaped, 0);
     assert_eq!(outcome.skipped, 1);
+
+    daemon.close(None).await.unwrap();
+    fixture.controller.close().await;
+    fixture.server.abort();
+}
+
+#[tokio::test]
+async fn idle_reaper_skips_old_daemon_without_idle_stop_capability() {
+    let fixture = fixture_without_seeded_inbox("daemon-idle-reap-old-daemon.sqlite").await;
+    let mut daemon = connect(fixture.address).await;
+    // Connect with capabilities: [] (old daemon without runtime.idle_stop.v1).
+    complete_attachment(&mut daemon, &fixture.controller).await;
+
+    let effects = fixture.effects.clone();
+    let start = tokio::spawn(async move {
+        IdleStart::start_if_idle(
+            &effects,
+            &AgentId::parse(AGENT).unwrap(),
+            &ConversationId::parse(CONVERSATION).unwrap(),
+        )
+        .await
+    });
+    let start_command = next_json(&mut daemon).await;
+    let generation = start_command["params"]["runtime_generation"]
+        .as_i64()
+        .unwrap();
+    respond(
+        &mut daemon,
+        &start_command,
+        json!({ "started": true, "pid": 77, "started_at": 1000 }),
+    )
+    .await;
+    start.await.unwrap().unwrap();
+
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_ready_for_drain",
+            Some(generation),
+            json!({ "ts": 1000 }),
+        ),
+    )
+    .await;
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_state",
+            Some(generation),
+            json!({
+                "state": {
+                    "runId": "run-old-daemon",
+                    "agentId": AGENT,
+                    "conversationId": CONVERSATION,
+                    "status": "idle",
+                    "startedAt": 1000,
+                    "updatedAt": 1000,
+                    "lastActivityAt": 1000,
+                },
+                "ts": 1000,
+            }),
+        ),
+    )
+    .await;
+    wait_for_run_state(&fixture.run_states, "run-old-daemon").await;
+
+    let ttl_ms = 30 * 60_000_i64;
+    let outcome = fixture
+        .runtime
+        .reap_idle_runtimes(1000 + ttl_ms + 10_000, ttl_ms)
+        .await;
+    assert_eq!(outcome.considered, 1);
+    assert_eq!(outcome.eligible, 0);
+    assert_eq!(outcome.reaped, 0);
+    assert_eq!(outcome.skipped, 1);
+    assert_eq!(outcome.failed, 0);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(200), daemon.next())
+            .await
+            .is_err(),
+        "old daemon without runtime.idle_stop.v1 must receive no runtime_stop"
+    );
+
+    daemon.close(None).await.unwrap();
+    fixture.controller.close().await;
+    fixture.server.abort();
+}
+
+#[tokio::test]
+async fn idle_reaper_counts_skipped_when_daemon_refuses_conditional_idle_stop() {
+    let fixture = fixture_without_seeded_inbox("daemon-idle-reap-busy-refusal.sqlite").await;
+    let mut daemon = connect(fixture.address).await;
+    complete_attachment_with_idle_stop(&mut daemon, &fixture.controller).await;
+
+    let effects = fixture.effects.clone();
+    let start = tokio::spawn(async move {
+        IdleStart::start_if_idle(
+            &effects,
+            &AgentId::parse(AGENT).unwrap(),
+            &ConversationId::parse(CONVERSATION).unwrap(),
+        )
+        .await
+    });
+    let start_command = next_json(&mut daemon).await;
+    let generation = start_command["params"]["runtime_generation"]
+        .as_i64()
+        .unwrap();
+    respond(
+        &mut daemon,
+        &start_command,
+        json!({ "started": true, "pid": 77, "started_at": 1000 }),
+    )
+    .await;
+    start.await.unwrap().unwrap();
+
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_ready_for_drain",
+            Some(generation),
+            json!({ "ts": 1000 }),
+        ),
+    )
+    .await;
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_state",
+            Some(generation),
+            json!({
+                "state": {
+                    "runId": "run-busy-refusal",
+                    "agentId": AGENT,
+                    "conversationId": CONVERSATION,
+                    "status": "idle",
+                    "startedAt": 1000,
+                    "updatedAt": 1000,
+                    "lastActivityAt": 1000,
+                },
+                "ts": 1000,
+            }),
+        ),
+    )
+    .await;
+    wait_for_run_state(&fixture.run_states, "run-busy-refusal").await;
+
+    let ttl_ms = 30 * 60_000_i64;
+    let runtime = fixture.runtime.clone();
+    let reap = tokio::spawn(async move {
+        runtime
+            .reap_idle_runtimes(1000 + ttl_ms + 10_000, ttl_ms)
+            .await
+    });
+    let stop_cmd = next_json(&mut daemon).await;
+    assert_eq!(stop_cmd["kind"], "runtime_stop");
+    assert_eq!(stop_cmd["params"]["if_idle_ms"], ttl_ms);
+    // Simulate daemon rejecting conditional idle stop because a new turn started locally.
+    respond(
+        &mut daemon,
+        &stop_cmd,
+        json!({ "mode": "hard", "stopped": false, "exit_code": null }),
+    )
+    .await;
+    let outcome = reap.await.unwrap();
+    assert_eq!(outcome.considered, 1);
+    assert_eq!(outcome.eligible, 1);
+    assert_eq!(outcome.reaped, 0);
+    assert_eq!(outcome.skipped, 1);
+    assert_eq!(outcome.failed, 0);
 
     daemon.close(None).await.unwrap();
     fixture.controller.close().await;

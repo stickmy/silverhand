@@ -234,6 +234,11 @@ export interface RuntimeHandle {
   /** Wall-clock ms at spawn. Combined with `pid` to derive a stable
    *  `runId` for `runtime_state` events. */
   readonly startedAt: number;
+  /** Monotonic daemon-clock ms of the last observed activity on this handle
+   *  (spawn, delivery admit/write/consume, parsed output, run-state change,
+   *  turn end, or pull handoff). Authoritative for conditional idle stops
+   *  even when `runState` is null (e.g. post-turn-end or pre-first-token). */
+  lastActivityAt: number;
   /** Live driver instance (per-spawn factory output). Holds any
    *  per-handle protocol counters codex/cursor accumulate. */
   readonly driver: Driver;

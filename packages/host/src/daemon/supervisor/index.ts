@@ -1767,6 +1767,7 @@ export class Supervisor implements SupervisorContract {
       runtimeGeneration: params.runtime_generation,
       pid,
       startedAt,
+      lastActivityAt: startedAt,
       driver,
       child,
       lastDeliveredSeqPath: spawnPrep.lastDeliveredSeqPath,
@@ -2125,7 +2126,9 @@ export class Supervisor implements SupervisorContract {
       // — holding the queue forever (#1558 final-gate P1-1). Both are therefore
       // guarded by the one `turnEndsBeforeWrite` snapshot below.
       const turnEndsBeforeWrite = handle.turnEndCount;
+      this.touchHandleActivity(handle);
       await this.writeStdinPayload(handle, encoded);
+      this.touchHandleActivity(handle);
       const turnStartedByThisWriteStillRunning = handle.turnEndCount === turnEndsBeforeWrite;
       if (turnStartedByThisWriteStillRunning) {
         // Profile-independent lifecycle fact (F25): set under the snapshot
@@ -2401,6 +2404,8 @@ export class Supervisor implements SupervisorContract {
    * `delivered_at`.
    */
   private emitStartupDeliveryConsumed(handle: RuntimeHandle, deliveryIds: readonly number[]): void {
+    const ts = this.now();
+    this.touchHandleActivity(handle, ts);
     this.emit({
       event: 'runtime_delivery_consumed',
       runtime_scope: handle.runtimeScope,
@@ -2408,7 +2413,7 @@ export class Supervisor implements SupervisorContract {
       agent_id: handle.agentId,
       runtime_generation: handle.runtimeGeneration,
       delivery_ids: [...deliveryIds],
-      ts: this.now(),
+      ts,
     });
   }
 
@@ -2500,8 +2505,56 @@ export class Supervisor implements SupervisorContract {
       if (handle.runtimeGeneration !== params.runtime_generation) {
         return { mode: 'hard', stopped: false, exit_code: null };
       }
+      if (
+        params.if_idle_ms !== undefined &&
+        !this.isHandleIdleForReap(handle, params.if_idle_ms, this.now())
+      ) {
+        return { mode: 'hard', stopped: false, exit_code: null };
+      }
       return this.hardStopHandle(handle);
     });
+  }
+
+  private touchHandleActivity(handle: RuntimeHandle, ts = this.now()): void {
+    if (ts > handle.lastActivityAt) {
+      handle.lastActivityAt = ts;
+    }
+  }
+
+  /**
+   * Authoritative local idle check executed inside `withLifecycleLock` for
+   * conditional `runtime_stop({ if_idle_ms })` (`runtime.idle_stop.v1`).
+   * Rejects any handle with an active turn, pending/queued input, compaction,
+   * outstanding tool calls, active pull reservation/waiter, busy driver, or
+   * continuous idle duration <= `ifIdleMs` on the daemon's own clock.
+   */
+  private isHandleIdleForReap(handle: RuntimeHandle, ifIdleMs: number, now: number): boolean {
+    if (!Number.isFinite(ifIdleMs) || ifIdleMs <= 0) return false;
+    if (handle.phase !== 'ready') return false;
+    if (
+      handle.startupDelivery !== null ||
+      handle.startupAdmission !== null ||
+      handle.startupConsumeInFlight
+    ) {
+      return false;
+    }
+    if (handle.deferredQueue.length > 0 || handle.flushingDeferred) return false;
+    if (handle.pullReservation !== null || handle.pullWaiter !== null) return false;
+    if (handle.inputTurnActive || handle.nextTurnReserved) return false;
+    if (handle.busy.outstandingToolUses > 0 || handle.busy.compacting) return false;
+    if (!driverReadyToEncode(handle.driver)) return false;
+    if (
+      handle.runState !== null &&
+      (handle.runState.status !== 'idle' || handle.runState.compacting === true)
+    ) {
+      return false;
+    }
+    const lastActivityAt = Math.max(
+      handle.lastActivityAt,
+      handle.runState?.lastActivityAt ?? 0,
+      handle.startedAt,
+    );
+    return now - lastActivityAt > ifIdleMs;
   }
 
   /**
@@ -2829,6 +2882,7 @@ export class Supervisor implements SupervisorContract {
         (gated && !boundaryOpen) ||
         !driverReadyToEncode(handle.driver)
       ) {
+        this.touchHandleActivity(handle);
         this.enqueueDeferred(handle, params, actionWorkdir, ctx.owner);
         this.scheduleReservationStallCheck(handle);
         return {
@@ -2843,6 +2897,7 @@ export class Supervisor implements SupervisorContract {
       // uses (init-proof deferral, encode, write, admit, seq flush,
       // consumed/failed emit). Custody transfers the instant the batch
       // sits on the handle; the async ack settles `delivered_at`.
+      this.touchHandleActivity(handle);
       handle.startupDelivery = {
         conversationId: params.conversation_id,
         actionWorkdir,
@@ -3655,6 +3710,7 @@ export class Supervisor implements SupervisorContract {
   }
 
   private dispatchParsedLine(handle: RuntimeHandle, line: string): void {
+    this.touchHandleActivity(handle);
     // 3c-b: observe init-progress BEFORE parseLine so a driver's
     // classifyInitProgress (pure line classifier) can advance the
     // watchdog state machine even if parseLine returns no events for
@@ -4342,6 +4398,7 @@ export class Supervisor implements SupervisorContract {
     const terminalStatus: AgentRunState['status'] =
       reason === 'replied' || reason === 'turn_ended' || reason === 'replaced' ? 'idle' : 'failed';
     const ts = this.now();
+    this.touchHandleActivity(handle, ts);
     const base: AgentRunState = handle.runState
       ? {
           ...handle.runState,
@@ -4800,6 +4857,7 @@ export class Supervisor implements SupervisorContract {
    */
   private emitState(handle: RuntimeHandle): void {
     const ts = this.now();
+    this.touchHandleActivity(handle, ts);
     const base: AgentRunState = handle.runState
       ? {
           ...handle.runState,

@@ -329,6 +329,10 @@ pub(crate) struct DaemonFeatures {
     pub(crate) model_discovery: bool,
     /// `runtime.service_tier.v1`: `runtime_start` takes `service_tier` instead of `fast_mode`.
     pub(crate) service_tier: bool,
+    /// `runtime.idle_stop.v1`: `runtime_stop` accepts `if_idle_ms` and executes
+    /// the stop only when the runtime is locally ready, has no active turn,
+    /// compaction, or queued input, and has been continuously idle > `if_idle_ms`.
+    pub(crate) idle_stop: bool,
 }
 
 impl DaemonFeatures {
@@ -338,6 +342,7 @@ impl DaemonFeatures {
             machine_facts: has("host_status.machine.v1"),
             model_discovery: has("runtime.model_discovery.v1"),
             service_tier: has("runtime.service_tier.v1"),
+            idle_stop: has("runtime.idle_stop.v1"),
         }
     }
 }

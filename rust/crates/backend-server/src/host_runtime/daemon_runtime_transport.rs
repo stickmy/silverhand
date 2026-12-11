@@ -175,6 +175,32 @@ impl StopTransport {
     pub(crate) fn new(plane: AttachedHostDataPlane, timeout: Duration) -> Self {
         Self { plane, timeout }
     }
+
+    /// Conditional idle stop (`runtime.idle_stop.v1`): returns `Ok(true)` when
+    /// the daemon locally confirmed the handle was still idle and stopped it,
+    /// or `Ok(false)` when the daemon skipped it (busy / not idle long enough /
+    /// already gone).
+    pub(crate) async fn stop_if_idle(
+        &self,
+        principal: &RuntimePrincipal,
+        if_idle_ms: i64,
+    ) -> Result<bool, StopTransportError> {
+        let encoded = RuntimeStopCommand::encode_if_idle(
+            &principal.scope(),
+            principal.custody().generation(),
+            if_idle_ms,
+        )
+        .map_err(StopTransportError::InvalidRequest)?;
+        let result = self
+            .plane
+            .dispatch(
+                crate::foundation::daemon_command::runtime_stop(encoded.into_params()),
+                self.timeout,
+            )
+            .await
+            .map_err(StopTransportError::Command)?;
+        runtime_stop::decode_stopped(&result).ok_or(StopTransportError::InvalidResponse)
+    }
 }
 
 impl RuntimeStopTransport for StopTransport {

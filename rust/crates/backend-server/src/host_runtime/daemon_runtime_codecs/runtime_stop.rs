@@ -42,6 +42,37 @@ impl RuntimeStopCommand {
         })
     }
 
+    pub(crate) fn encode_if_idle(
+        scope: &RuntimeScope,
+        generation: RuntimeGeneration,
+        if_idle_ms: i64,
+    ) -> Result<Self, RuntimeStopCodecError> {
+        let generation = generation.as_i64();
+        let generation =
+            JsSafeInteger::new(generation).map_err(|_| RuntimeStopCodecError { generation })?;
+        if generation.get() <= 0 {
+            return Err(RuntimeStopCodecError {
+                generation: generation.get(),
+            });
+        }
+        let idle = JsSafeInteger::new(if_idle_ms).map_err(|_| RuntimeStopCodecError {
+            generation: if_idle_ms,
+        })?;
+        if idle.get() <= 0 {
+            return Err(RuntimeStopCodecError {
+                generation: idle.get(),
+            });
+        }
+        Ok(Self {
+            params: json!({
+                "runtime_scope": super::scope_wire(scope),
+                "runtime_generation": generation.get(),
+                "mode": "hard",
+                "if_idle_ms": idle.get(),
+            }),
+        })
+    }
+
     pub(crate) fn into_params(self) -> Value {
         self.params
     }
@@ -70,16 +101,21 @@ impl fmt::Display for RuntimeStopCodecError {
 
 impl Error for RuntimeStopCodecError {}
 
-pub(crate) fn valid_result(result: &Value) -> bool {
-    let Some(object) = result.as_object() else {
-        return false;
-    };
-    object.len() == 3
-        && object.get("mode").and_then(Value::as_str) == Some("hard")
-        && object.get("stopped").and_then(Value::as_bool).is_some()
-        && object
+pub(crate) fn decode_stopped(result: &Value) -> Option<bool> {
+    let object = result.as_object()?;
+    if object.len() != 3
+        || object.get("mode").and_then(Value::as_str) != Some("hard")
+        || !object
             .get("exit_code")
             .is_some_and(|value| value.is_null() || value.as_i64().is_some())
+    {
+        return None;
+    }
+    object.get("stopped").and_then(Value::as_bool)
+}
+
+pub(crate) fn valid_result(result: &Value) -> bool {
+    decode_stopped(result).is_some()
 }
 
 #[cfg(test)]
@@ -160,5 +196,46 @@ mod tests {
         ] {
             assert_eq!(valid_result(&result), expected, "{result}");
         }
+        assert_eq!(
+            decode_stopped(&json!({"mode":"hard","stopped":true,"exit_code":0})),
+            Some(true)
+        );
+        assert_eq!(
+            decode_stopped(&json!({"mode":"hard","stopped":false,"exit_code":null})),
+            Some(false)
+        );
+        assert_eq!(
+            decode_stopped(&json!({"mode":"hard","stopped":1,"exit_code":null})),
+            None
+        );
+
+        let idle_cmd = RuntimeStopCommand::encode_if_idle(
+            &RuntimeScope::AgentSlot {
+                agent: AgentId::parse("agent-a").unwrap(),
+            },
+            RuntimeGeneration::new(2).unwrap(),
+            1_800_000,
+        )
+        .unwrap()
+        .into_params();
+        assert_eq!(
+            idle_cmd,
+            json!({
+                "runtime_scope": { "kind": "agent", "agent_id": "agent-a" },
+                "runtime_generation": 2,
+                "mode": "hard",
+                "if_idle_ms": 1_800_000,
+            })
+        );
+        assert!(
+            RuntimeStopCommand::encode_if_idle(
+                &RuntimeScope::AgentSlot {
+                    agent: AgentId::parse("agent-a").unwrap(),
+                },
+                RuntimeGeneration::new(2).unwrap(),
+                0,
+            )
+            .is_err()
+        );
     }
 }
