@@ -13,7 +13,7 @@ import { type TaskHistoryEntry, useTaskHistory } from "@/features/tasks/hooks/us
 import { t, tRich } from "@/lib/i18n";
 import { progressRounds } from "@/features/messages/model/fold-task-runs";
 
-const PREVIEW_COUNT = 5;
+export const TASK_HISTORY_PREVIEW_COUNT = 5;
 
 // Collapse is a session preference shared by every task's History, so folding
 // it once keeps it folded while moving between tasks.
@@ -37,7 +37,6 @@ export function TaskHistorySection({ taskId }: { taskId: string }): JSX.Element 
 
   if (!entries || entries.length === 0) return null;
 
-  const visible = showAll ? entries : entries.slice(0, PREVIEW_COUNT);
   const Chevron = isCollapsed ? ChevronRightIcon : ChevronDownIcon;
 
   return (
@@ -55,8 +54,11 @@ export function TaskHistorySection({ taskId }: { taskId: string }): JSX.Element 
       </button>
       {isCollapsed ? null : (
         <>
-          <TaskHistoryList entries={visible} />
-          {entries.length > PREVIEW_COUNT ? (
+          <TaskHistoryList
+            entries={entries}
+            limit={showAll ? undefined : TASK_HISTORY_PREVIEW_COUNT}
+          />
+          {entries.length > TASK_HISTORY_PREVIEW_COUNT ? (
             <button
               type="button"
               onClick={() => setShowAll(!showAll)}
@@ -73,11 +75,15 @@ export function TaskHistorySection({ taskId }: { taskId: string }): JSX.Element 
   );
 }
 
-/** Timeline rows, newest first; each entry into in-progress is tagged with its round. */
+/** Timeline rows, newest first; each entry into in-progress is tagged with its round.
+ *  Rounds are computed over the full history BEFORE applying `limit`, so a truncated
+ *  preview keeps accurate lifetime round numbers (e.g. round 3 instead of round 1). */
 export function TaskHistoryList({
   entries,
+  limit,
 }: {
   entries: readonly TaskHistoryEntry[];
+  limit?: number;
 }): JSX.Element {
   const oldestFirst = [...entries].reverse();
   const rounds = progressRounds(
@@ -86,9 +92,10 @@ export function TaskHistoryList({
     ),
   ).reverse();
   const multipleRounds = rounds.some((round) => round !== null && round > 1);
+  const visible = limit !== undefined ? entries.slice(0, limit) : entries;
   return (
     <ol data-task-history-list>
-      {entries.map((entry, index) => (
+      {visible.map((entry, index) => (
         <TaskHistoryItem
           key={entry.id}
           entry={entry}

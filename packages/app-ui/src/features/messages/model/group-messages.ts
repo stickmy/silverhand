@@ -10,12 +10,19 @@ export const CLUSTERABLE_SUBTYPES: ReadonlySet<SystemSubtype> = new Set<SystemSu
   "task_edit",
 ]);
 
-/** 5-minute window between consecutive activity events to remain in
- *  the same run. Long enough to absorb a normal flurry of task
- *  mutations during active work; short enough that an idle channel's
- *  next-day audit rows form a fresh cluster instead of being glued to
- *  yesterday's. */
-export const ACTIVITY_RUN_GAP_MS = 5 * 60 * 1000;
+/** Whether two timestamps fall on the same local calendar day. Contiguous
+ *  task events on the same day fold into one cluster regardless of how many
+ *  minutes elapsed between them; crossing midnight starts a fresh cluster so
+ *  the stream's day divider lands cleanly above the new day's activity. */
+function isSameLocalDay(a: number, b: number): boolean {
+  const da = new Date(a);
+  const db = new Date(b);
+  return (
+    da.getFullYear() === db.getFullYear() &&
+    da.getMonth() === db.getMonth() &&
+    da.getDate() === db.getDate()
+  );
+}
 
 export interface ActivityCluster {
   kind: "cluster";
@@ -91,10 +98,10 @@ export function groupMessages(
     }
 
     const prev = run[run.length - 1]!;
-    const tooFar = m.created_at - prev.created_at > ACTIVITY_RUN_GAP_MS;
+    const crossesDay = !isSameLocalDay(prev.created_at, m.created_at);
     const crossesUnread = unreadId !== null && m.id === unreadId;
 
-    if (tooFar || crossesUnread) {
+    if (crossesDay || crossesUnread) {
       flushRun();
     }
     run.push(m);

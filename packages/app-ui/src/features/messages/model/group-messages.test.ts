@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MessageDto } from "@silverhand/shared";
 import { decodeMessageSeq } from "@silverhand/shared";
-import {
-  ACTIVITY_RUN_GAP_MS,
-  CLUSTERABLE_SUBTYPES,
-  groupMessages,
-  isClusterableMessage,
-} from "./group-messages";
+import { CLUSTERABLE_SUBTYPES, groupMessages, isClusterableMessage } from "./group-messages";
 
 /** Minimal MessageDto factory; only the fields grouping reads need
  *  meaningful values. */
@@ -177,31 +172,27 @@ describe("groupMessages — adjacency rule", () => {
   });
 });
 
-describe("groupMessages — time gap rule", () => {
-  it("keeps two clusterable messages in one cluster when gap <= 5min", () => {
-    const a = makeMsg({ id: "a", subtype: "task_claim", createdAt: T0 });
-    const b = makeMsg({
-      id: "b",
-      subtype: "task_status",
-      createdAt: T0 + ACTIVITY_RUN_GAP_MS, // exactly at the boundary; <= passes
-    });
+describe("groupMessages — calendar day boundary rule", () => {
+  it("keeps contiguous task events hours apart on the same local day in one cluster", () => {
+    const morning = new Date(2026, 11, 11, 11, 5, 0).getTime();
+    const afternoon = new Date(2026, 11, 11, 14, 49, 0).getTime();
+    const a = makeMsg({ id: "a", subtype: "task_create", createdAt: morning });
+    const b = makeMsg({ id: "b", subtype: "task_status", createdAt: afternoon });
     const out = groupMessages([a, b]);
     expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ kind: "cluster", messages: [a, b] });
+    expect(out[0]).toMatchObject({ kind: "cluster", id: "activity-cluster:a", messages: [a, b] });
   });
 
-  it("starts a new cluster when gap > 5min, even with no real message between", () => {
-    // The headline reason this rule exists: an idle channel overnight
-    // shouldn't fold morning audit rows into yesterday afternoon's run.
-    const a = makeMsg({ id: "a", subtype: "task_claim", createdAt: T0 });
-    const b = makeMsg({
-      id: "b",
-      subtype: "task_status",
-      createdAt: T0 + ACTIVITY_RUN_GAP_MS + 1, // just past the boundary
-    });
+  it("starts a new cluster when contiguous events cross a local calendar day boundary", () => {
+    // Crossing midnight starts a fresh cluster so the stream's day divider
+    // ("Today") renders cleanly above the new day's activity.
+    const lateYesterday = new Date(2026, 11, 10, 23, 59, 0).getTime();
+    const earlyToday = new Date(2026, 11, 11, 0, 1, 0).getTime();
+    const a = makeMsg({ id: "a", subtype: "task_claim", createdAt: lateYesterday });
+    const b = makeMsg({ id: "b", subtype: "task_status", createdAt: earlyToday });
     const out = groupMessages([a, b]);
     expect(out).toHaveLength(2);
-    expect(out[0]).toMatchObject({ kind: "cluster", messages: [a] });
+    expect(out[0]).toMatchObject({ kind: "cluster", id: "activity-cluster:a", messages: [a] });
     expect(out[1]).toMatchObject({ kind: "cluster", id: "activity-cluster:b", messages: [b] });
   });
 });

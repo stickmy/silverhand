@@ -8,7 +8,10 @@ import {
 } from "@silverhand/shared";
 import { ChevronDownIcon } from "@/icons";
 import { t } from "@/lib/i18n";
-import { TaskHistoryList } from "@/features/tasks/components/task-history-section";
+import {
+  TASK_HISTORY_PREVIEW_COUNT,
+  TaskHistoryList,
+} from "@/features/tasks/components/task-history-section";
 import { useTaskHistory } from "@/features/tasks/hooks/use-task-history";
 import { SystemMessage } from "./system-message";
 import type { ChannelReference } from "./channel-ref";
@@ -114,12 +117,40 @@ function TaskEventFoldRow({ events, ...rowProps }: RowProps & { events: MessageD
   );
 }
 
-function TaskFoldTimeline({ taskId }: { taskId: string }): JSX.Element | null {
+export function TaskFoldTimeline({
+  taskId,
+  initialShowAll = false,
+}: {
+  taskId: string;
+  initialShowAll?: boolean;
+}): JSX.Element | null {
   const { data: entries } = useTaskHistory(taskId);
+  const [showAll, setShowAll] = useState(initialShowAll);
   if (!entries || entries.length === 0) return null;
+
+  const hasMore = entries.length > TASK_HISTORY_PREVIEW_COUNT;
+  const list = (
+    <TaskHistoryList
+      entries={entries}
+      limit={showAll || !hasMore ? undefined : TASK_HISTORY_PREVIEW_COUNT}
+    />
+  );
+
   return (
-    <div data-task-fold-timeline>
-      <TaskHistoryList entries={entries} />
+    <div data-task-fold-timeline data-task-fold-expanded={showAll && hasMore ? "all" : "preview"}>
+      {showAll && hasMore ? <div data-task-fold-scroll>{list}</div> : list}
+      {hasMore ? (
+        <button
+          type="button"
+          data-task-fold-more
+          onClick={() => setShowAll(!showAll)}
+          className="w-fit cursor-pointer text-(length:--text-meta) text-text-muted underline-offset-2 hover:text-text-secondary hover:underline focus-outline"
+        >
+          {showAll
+            ? t("tasks.history.showLess")
+            : t("tasks.history.showAll", { count: entries.length })}
+        </button>
+      ) : null}
     </div>
   );
 }

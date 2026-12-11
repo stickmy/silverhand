@@ -3,11 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
 import { describe, expect, it } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { MessageDto, TaskSummaryDto } from "@silverhand/shared";
+import type { MessageDto, TaskSummaryDto, TaskSystemMetadata } from "@silverhand/shared";
 import { decodeMessageSeq } from "@silverhand/shared";
-import { SystemActivityCluster } from "./system-activity-cluster";
+import { SystemActivityCluster, TaskFoldTimeline } from "./system-activity-cluster";
 import { TaskRefContextProvider } from "@/features/tasks/components/task-ref-context";
 import { taskBoardCacheScope, taskByNumberKey } from "@/features/tasks/hooks/use-task-by-number";
+import { type TaskHistoryEntry, taskHistoryKey } from "@/features/tasks/hooks/use-task-history";
 
 /** Minimal MessageDto factory — same shape as Markdown.test's helper,
  *  duplicated locally so the cluster tests don't reach into another
@@ -175,5 +176,88 @@ describe("SystemActivityCluster (PR-10)", () => {
     const html = renderCluster([only], [seededTask()]);
     expect(html).toMatch(/^<div[^>]*\bdata-system-activity-cluster="1"/);
     expect(html).toContain('data-system-event-row="1"');
+  });
+});
+
+function makeHistoryEntry(
+  id: string,
+  createdAt: number,
+  meta: Partial<TaskSystemMetadata> & { subtype: TaskSystemMetadata["subtype"] },
+): TaskHistoryEntry {
+  return {
+    id,
+    createdAt,
+    meta: {
+      task_id: "task-42",
+      task_number: 42,
+      task_status: "in_progress",
+      task_title: "wire registry",
+      task_assignee: null,
+      actor: { kind: "agent", id: "a-alice", name: "Alice" },
+      ...meta,
+    } as TaskSystemMetadata,
+  };
+}
+
+function renderFoldTimeline(entries: TaskHistoryEntry[], initialShowAll = false): string {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(taskHistoryKey("task-42"), entries);
+  return renderToStaticMarkup(
+    React.createElement(
+      StaticRouter,
+      { location: "/" },
+      React.createElement(
+        QueryClientProvider,
+        { client: qc },
+        React.createElement(TaskFoldTimeline, { taskId: "task-42", initialShowAll }),
+      ),
+    ),
+  );
+}
+
+describe("TaskFoldTimeline — preview truncation, scroll cap, and lifetime round numbering", () => {
+  // 8 entries newest-first spanning 3 in_progress rounds:
+  // oldest -> newest: create, in_progress (r1), in_review, in_progress (r2), edit, in_review, in_progress (r3), in_review
+  const longHistory: TaskHistoryEntry[] = [
+    makeHistoryEntry("e8", 8_000, { subtype: "task_status", task_status: "in_review" }),
+    makeHistoryEntry("e7", 7_000, { subtype: "task_status", task_status: "in_progress" }),
+    makeHistoryEntry("e6", 6_000, { subtype: "task_status", task_status: "in_review" }),
+    makeHistoryEntry("e5", 5_000, { subtype: "task_edit", task_status: "in_progress" }),
+    makeHistoryEntry("e4", 4_000, { subtype: "task_status", task_status: "in_progress" }),
+    makeHistoryEntry("e3", 3_000, { subtype: "task_status", task_status: "in_review" }),
+    makeHistoryEntry("e2", 2_000, { subtype: "task_status", task_status: "in_progress" }),
+    makeHistoryEntry("e1", 1_000, { subtype: "task_create", task_status: "todo" }),
+  ];
+
+  it("shows only the newest 5 items by default without a scroll container, preserving lifetime round numbers", () => {
+    const html = renderFoldTimeline(longHistory, false);
+    expect(html.match(/data-task-history-item/g) ?? []).toHaveLength(5);
+    expect(html).toContain('data-task-fold-expanded="preview"');
+    expect(html).not.toContain("data-task-fold-scroll");
+    expect(html).toContain("data-task-fold-more");
+    expect(html).toContain("8");
+    // e7 is lifetime round 3 and e4 is lifetime round 2 — NOT misnumbered as round 2 / round 1.
+    expect(html).toContain("round 3");
+    expect(html).toContain("round 2");
+    expect(html).not.toContain("round 1");
+  });
+
+  it("wraps all items inside the max-height scroll container when expanded to full history", () => {
+    const html = renderFoldTimeline(longHistory, true);
+    expect(html.match(/data-task-history-item/g) ?? []).toHaveLength(8);
+    expect(html).toContain('data-task-fold-expanded="all"');
+    expect(html).toContain("data-task-fold-scroll");
+    expect(html).toContain("data-task-fold-more");
+    expect(html).toContain("round 3");
+    expect(html).toContain("round 2");
+    expect(html).toContain("round 1");
+  });
+
+  it("omits both the scroll wrapper and show-more button when history has <= 5 entries", () => {
+    const shortHistory = longHistory.slice(0, 5);
+    const html = renderFoldTimeline(shortHistory, false);
+    expect(html.match(/data-task-history-item/g) ?? []).toHaveLength(5);
+    expect(html).not.toContain("data-task-fold-scroll");
+    expect(html).not.toContain("data-task-fold-more");
   });
 });

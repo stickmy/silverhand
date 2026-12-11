@@ -353,11 +353,19 @@
   rotate: -90deg;
 }
 [data-task-fold-timeline] {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   max-width: 520px;
   margin: 2px 0 6px;
   padding: 6px 10px;
   border-radius: var(--card-radius);
   background: color-mix(in srgb, var(--text-primary) 3%, transparent);
+}
+[data-task-fold-scroll] {
+  max-height: 18rem;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 [data-task-history-round] {
   font-size: var(--text-badge);

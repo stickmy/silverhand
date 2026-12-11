@@ -4,9 +4,7 @@ import type { StreamItem } from "./group-messages";
 
 /** How long after the previous row a message may still join its group.
  *  5 minutes — Slack's observed window (Discord uses ~7min); it absorbs one
- *  author's burst while keeping two separate visits to the channel separate.
- *  Matches `ACTIVITY_RUN_GAP_MS`, the same 5-minute judgement for activity
- *  runs, so the stream has ONE notion of "still the same breath". */
+ *  author's burst while keeping two separate visits to the channel separate. */
 export const AUTHOR_GROUP_GAP_MS = 5 * 60 * 1000;
 
 /** Stable author identity for grouping, or `null` when the row has no
