@@ -81,6 +81,12 @@
   text-transform: var(--chrome-label-transform);
 }
 
+/* System UI sans so modifier glyphs (⌘) and letters (K) share one font and
+   optical weight instead of falling back out of custom display/mono faces. */
+.kbd-key {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+}
+
 .task-pane {
   container-type: inline-size;
   container-name: task-pane;
