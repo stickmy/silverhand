@@ -172,11 +172,9 @@
   box-shadow: var(--poster-shadow-sm);
   transition:
     transform 120ms ease,
-    box-shadow 120ms ease,
-    background-color 120ms ease;
+    box-shadow 120ms ease;
 }
 [data-theme="poster"] [data-member-chip="add"]:hover:not(:disabled) {
-  background-color: var(--poster-yellow);
   color: var(--poster-ink);
   transform: translateY(-1px);
   box-shadow: var(--poster-shadow);
