@@ -9,7 +9,8 @@
 
 use silverhand_backend_core::conversation_messaging::messaging::ThreadRootId as MessagingThreadRootId;
 use silverhand_backend_core::conversation_messaging::messaging::task::{
-    CreatedEventMessageId, TaskCommittedEventMessage, TaskEventMessage,
+    CreatedEventMessageId, SourceMessageId, TaskCommittedEventMessage, TaskEventMessage, TaskId,
+    ThreadRootId as TaskThreadRootId,
 };
 use silverhand_backend_core::foundation::identity::ConversationId;
 use silverhand_backend_core::foundation::persistence::PersistenceFailure;
@@ -20,6 +21,61 @@ use super::super::{
     reserve_next_seq_on,
 };
 use super::{corrupt, driver};
+
+/// Whether a main-line message already has at least one non-system thread reply
+/// in `conversation`. Threads do not nest, so only a main-line message can have
+/// rows with `thread_root_id = source_message_id`.
+pub(super) async fn source_message_has_thread_replies(
+    tx: &mut sqlx::Transaction<'_, Sqlite>,
+    conversation: &ConversationId,
+    source_message_id: &str,
+) -> Result<bool, PersistenceFailure> {
+    let exists: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM messages \
+         WHERE conversation_id = ? AND thread_root_id = ? AND from_kind != 'system' \
+         LIMIT 1",
+    )
+    .bind(conversation.as_str())
+    .bind(source_message_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(driver)?;
+    Ok(exists.is_some())
+}
+
+/// Resolve the effective thread root for a task mutation, lazily upgrading a
+/// main-line task (`current_thread_root == None`) into `thread:<source_message_id>`
+/// when its anchored source message already has real thread replies.
+///
+/// New replies also eagerly update `tasks.thread_root_id` in `send.rs`; this
+/// lazy check covers pre-existing tasks and keeps every task write path
+/// self-consistent inside its own `BEGIN IMMEDIATE` transaction.
+pub(super) async fn resolve_or_adopt_task_thread_root(
+    tx: &mut sqlx::Transaction<'_, Sqlite>,
+    task_id: &TaskId,
+    conversation: &ConversationId,
+    current_thread_root: Option<&TaskThreadRootId>,
+    source_message_id: Option<&SourceMessageId>,
+) -> Result<Option<TaskThreadRootId>, PersistenceFailure> {
+    if let Some(root) = current_thread_root {
+        return Ok(Some(root.clone()));
+    }
+    let Some(source_id) = source_message_id else {
+        return Ok(None);
+    };
+    if !source_message_has_thread_replies(tx, conversation, source_id.as_str()).await? {
+        return Ok(None);
+    }
+    sqlx::query("UPDATE tasks SET thread_root_id = ? WHERE id = ? AND thread_root_id IS NULL")
+        .bind(source_id.as_str())
+        .bind(task_id.as_str())
+        .execute(&mut **tx)
+        .await
+        .map_err(driver)?;
+    TaskThreadRootId::parse(source_id.as_str())
+        .map(Some)
+        .map_err(|_| corrupt("tasks.source_message_id"))
+}
 
 /// A random base64url message id (12 bytes, mirroring `randomBytes(12).base64url`).
 fn new_message_id() -> Result<String, PersistenceFailure> {

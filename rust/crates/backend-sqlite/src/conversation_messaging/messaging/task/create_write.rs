@@ -23,7 +23,7 @@ use silverhand_backend_core::conversation_messaging::messaging::task::{
     BoardKey, CreatedEventMessageId, ExistingSourceTask, TaskCommittedEventMessage,
     TaskCreateBatch, TaskCreateOutcome, TaskCreateWrite, TaskCreatedWitness, TaskCreator,
     TaskEventFacts, TaskEventKind, TaskId, TaskMutationWitness, TaskNumber, TaskStatus,
-    TaskWriteCapability, TaskWriteClock, compose_create_event,
+    TaskWriteCapability, TaskWriteClock, ThreadRootId as TaskThreadRootId, compose_create_event,
 };
 use silverhand_backend_core::foundation::persistence::PersistenceFailure;
 use sqlx::Row;
@@ -32,6 +32,7 @@ use super::super::{
     FROM_KIND_SYSTEM, INSERT_MESSAGE, MessagingStoreError, ReserveSeqFault, bump_stream_head_on,
     reserve_next_seq_on,
 };
+use super::event_append::source_message_has_thread_replies;
 use super::write_gate::{GateVerdict, agent_exists, agent_gate, user_gate};
 use super::{SystemTaskWriteClock, TaskStoreError, corrupt, driver};
 
@@ -300,6 +301,26 @@ impl TaskCreateWrite for SqliteTaskCreateWrite {
             };
             let (creator_kind, creator_agent, creator_user) = creator_columns(batch.creator());
 
+            // If this main-line task anchors to a source message that already has
+            // real thread replies, adopt `thread:<source_message_id>` immediately.
+            let effective_thread_root = match (&plan.thread_root_id, &plan.source_message_id) {
+                (Some(root), _) => Some(root.clone()),
+                (None, Some(source_id))
+                    if source_message_has_thread_replies(
+                        &mut tx,
+                        batch.conversation_id(),
+                        source_id.as_str(),
+                    )
+                    .await? =>
+                {
+                    Some(
+                        TaskThreadRootId::parse(source_id.as_str())
+                            .map_err(|_| corrupt("tasks.source_message_id"))?,
+                    )
+                }
+                (None, _) => None,
+            };
+
             // 2. Insert the task row. A duplicate source_message_id — from a prior
             //    task OR an earlier item in THIS batch naming the same source — is the
             //    typed SourceConflict; it rolls the WHOLE batch back (nothing written).
@@ -309,7 +330,7 @@ impl TaskCreateWrite for SqliteTaskCreateWrite {
                 .bind(&board_key)
                 .bind(next_number)
                 .bind(batch.conversation_id().as_str())
-                .bind(plan.thread_root_id.as_ref().map(|t| t.as_str()))
+                .bind(effective_thread_root.as_ref().map(|t| t.as_str()))
                 .bind(plan.title.as_str())
                 .bind(plan.content.as_str())
                 .bind(status.as_str())
@@ -362,7 +383,7 @@ impl TaskCreateWrite for SqliteTaskCreateWrite {
                 .bind(&event.metadata)
                 .bind(seq.get())
                 .bind(now)
-                .bind(plan.thread_root_id.as_ref().map(|t| t.as_str()))
+                .bind(effective_thread_root.as_ref().map(|t| t.as_str()))
                 .bind(None::<&str>)
                 .bind(None::<&str>)
                 .bind(None::<&str>)
@@ -370,8 +391,7 @@ impl TaskCreateWrite for SqliteTaskCreateWrite {
                 .execute(&mut *tx)
                 .await
                 .map_err(driver)?;
-            let message_thread_root = plan
-                .thread_root_id
+            let message_thread_root = effective_thread_root
                 .as_ref()
                 .map(|t| MessagingThreadRootId::parse(t.as_str()))
                 .transpose()
@@ -402,14 +422,14 @@ impl TaskCreateWrite for SqliteTaskCreateWrite {
                     id: CreatedEventMessageId::parse(message_id)
                         .map_err(|_| corrupt("tasks.created_event_message_id"))?,
                     conversation_id: batch.conversation_id().clone(),
-                    thread_root_id: plan.thread_root_id.clone(),
+                    thread_root_id: effective_thread_root.clone(),
                     message: event,
                     seq: seq.get(),
                     created_at: now,
                 },
                 conversation_id: batch.conversation_id().clone(),
                 board: batch.board().clone(),
-                thread_root_id: plan.thread_root_id.clone(),
+                thread_root_id: effective_thread_root,
                 title: plan.title.clone(),
                 status,
                 assignee: plan.event_assignee.clone(),

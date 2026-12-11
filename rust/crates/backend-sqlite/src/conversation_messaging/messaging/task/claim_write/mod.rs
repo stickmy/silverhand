@@ -30,7 +30,7 @@ use silverhand_backend_core::foundation::identity::{AgentId, ConversationId, Use
 use silverhand_backend_core::foundation::persistence::PersistenceFailure;
 use sqlx::{QueryBuilder, Row, Sqlite};
 
-use super::event_append::append_task_event;
+use super::event_append::{append_task_event, resolve_or_adopt_task_thread_root};
 use super::row::{SELECT_TASK_JOINED, agent_event_names, decode_row, decode_sidecars};
 use super::{SystemTaskWriteClock, TaskStoreError, corrupt, driver};
 
@@ -172,11 +172,18 @@ where
         actor,
     };
     let event = compose(&facts);
-    let thread_root = aggregate.thread_root_id().map(|t| t.as_str().to_owned());
+    let effective_thread_root = resolve_or_adopt_task_thread_root(
+        tx,
+        task_id,
+        aggregate.conversation_id(),
+        aggregate.thread_root_id(),
+        aggregate.source_message(),
+    )
+    .await?;
     let event_message = append_task_event(
         tx,
         aggregate.conversation_id(),
-        thread_root.as_deref(),
+        effective_thread_root.as_ref().map(|t| t.as_str()),
         &event,
         now,
     )
@@ -188,7 +195,7 @@ where
         event_message,
         conversation_id: aggregate.conversation_id().clone(),
         board: aggregate.board().clone(),
-        thread_root_id: aggregate.thread_root_id().cloned(),
+        thread_root_id: effective_thread_root,
         title: aggregate.title().clone(),
         status: aggregate.status(),
         assignee,

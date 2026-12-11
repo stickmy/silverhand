@@ -64,6 +64,7 @@ mod task_history_read;
 mod task_human_board_read;
 mod task_point_snapshot;
 mod task_status_write;
+mod task_thread_adoption;
 mod task_write_clock;
 mod workspace_cold_read;
 mod workspace_data_plane_scope;

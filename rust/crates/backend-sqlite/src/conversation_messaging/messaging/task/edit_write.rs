@@ -13,22 +13,17 @@
 
 use std::{path::Path, sync::Arc, time::Duration};
 
-use silverhand_backend_core::conversation_messaging::messaging::ThreadRootId as MessagingThreadRootId;
 use silverhand_backend_core::conversation_messaging::messaging::task::{
-    AgentEventNames, Assignee, CreatedEventMessageId, EditPlan, ReadViewer,
-    TaskCommittedEventMessage, TaskContent, TaskEditSuccess, TaskEditWitness, TaskEditWrite,
-    TaskEditWriteOutcome, TaskEditor, TaskEventAssignee, TaskEventFacts, TaskEventKind, TaskId,
-    TaskReadAddress, TaskSystemActor, TaskTitle, TaskWriteClock, VisibleTaskPoint,
-    compose_edit_event, plan_edit,
+    AgentEventNames, Assignee, EditPlan, ReadViewer, TaskContent, TaskEditSuccess, TaskEditWitness,
+    TaskEditWrite, TaskEditWriteOutcome, TaskEditor, TaskEventAssignee, TaskEventFacts,
+    TaskEventKind, TaskId, TaskReadAddress, TaskSystemActor, TaskTitle, TaskWriteClock,
+    VisibleTaskPoint, compose_edit_event, plan_edit,
 };
 use silverhand_backend_core::foundation::identity::ConversationId;
 use silverhand_backend_core::foundation::persistence::PersistenceFailure;
 use sqlx::{QueryBuilder, Row, Sqlite};
 
-use super::super::{
-    FROM_KIND_SYSTEM, INSERT_MESSAGE, MessagingStoreError, ReserveSeqFault, bump_stream_head_on,
-    reserve_next_seq_on,
-};
+use super::event_append::{append_task_event, resolve_or_adopt_task_thread_root};
 use super::point_detail::fetch_point_on;
 use super::row::{SELECT_TASK_JOINED, agent_event_names, decode_row, decode_sidecars};
 use super::write_gate::{AgentTaskCapabilityGate, GateVerdict, agent_task_gate, user_gate};
@@ -41,17 +36,6 @@ const WRITE_BEGIN: &str = "BEGIN IMMEDIATE";
 /// conversation (participation + read-only) and the current title/content the
 /// no-op guard compares against.
 const SELECT_EDIT_ROW: &str = "SELECT conversation_id, title, content FROM tasks WHERE id = ?";
-
-/// A random base64url id (12 bytes, mirroring `randomBytes(12).base64url`).
-const ID_BYTES: usize = 12;
-
-fn new_id() -> Result<String, PersistenceFailure> {
-    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-    let mut bytes = [0_u8; ID_BYTES];
-    getrandom::fill(&mut bytes)
-        .map_err(|error| PersistenceFailure::from_source(TaskStoreError::Entropy(error)))?;
-    Ok(URL_SAFE_NO_PAD.encode(bytes))
-}
 
 /// The edit UPDATE: `COALESCE(?, column)` leaves a `None`-bound field unchanged; a
 /// change witness carries the requested values verbatim. The `last_editor` triple
@@ -269,62 +253,33 @@ impl TaskEditWrite for SqliteTaskEditWrite {
         };
         let event = compose_edit_event(&facts);
 
-        // Append the `task_edit` system message on the same connection, reusing the
-        // shared seq reservation + insert + stream-head advance — the same
-        // primitives the create writer uses. UPDATE + this append commit atomically.
-        let message_id = new_id()?;
-        let thread_root = aggregate.thread_root_id().map(|t| t.as_str().to_owned());
-        let seq = reserve_next_seq_on(&mut tx, &conversation_id)
-            .await
-            .map_err(|fault| match fault {
-                ReserveSeqFault::Driver(error) => driver(error),
-                ReserveSeqFault::Ordinal(error) => {
-                    PersistenceFailure::from_source(MessagingStoreError::Ordinal(error))
-                }
-            })?;
-        sqlx::query(INSERT_MESSAGE)
-            .bind(&message_id)
-            .bind(conversation_id.as_str())
-            .bind(FROM_KIND_SYSTEM)
-            .bind(None::<&str>)
-            .bind(None::<&str>)
-            .bind(&event.content)
-            .bind(&event.metadata)
-            .bind(seq.get())
-            .bind(now)
-            .bind(thread_root.as_deref())
-            .bind(None::<&str>)
-            .bind(None::<&str>)
-            .bind(None::<&str>)
-            .bind(None::<&str>)
-            .execute(&mut *tx)
-            .await
-            .map_err(driver)?;
-        let message_thread_root = thread_root
-            .as_deref()
-            .map(MessagingThreadRootId::parse)
-            .transpose()
-            .map_err(|_| corrupt("tasks.thread_root_id"))?;
-        bump_stream_head_on(&mut tx, &conversation_id, message_thread_root.as_ref(), seq)
-            .await
-            .map_err(driver)?;
+        // Append the `task_edit` system message on the same connection via the
+        // shared task-event helper (including lazy source-thread adoption).
+        let effective_thread_root = resolve_or_adopt_task_thread_root(
+            &mut tx,
+            task_id,
+            &conversation_id,
+            aggregate.thread_root_id(),
+            aggregate.source_message(),
+        )
+        .await?;
+        let event_message = append_task_event(
+            &mut tx,
+            &conversation_id,
+            effective_thread_root.as_ref().map(|t| t.as_str()),
+            &event,
+            now,
+        )
+        .await?;
 
         let witness = TaskEditWitness {
             kind: TaskEventKind::Edit,
             task_id: task_id.clone(),
             task_number: aggregate.task_number(),
-            event_message: TaskCommittedEventMessage {
-                id: CreatedEventMessageId::parse(message_id)
-                    .map_err(|_| corrupt("task_edit.event_message_id"))?,
-                conversation_id: conversation_id.clone(),
-                thread_root_id: aggregate.thread_root_id().cloned(),
-                message: event,
-                seq: seq.get(),
-                created_at: now,
-            },
+            event_message,
             conversation_id,
             board: aggregate.board().clone(),
-            thread_root_id: aggregate.thread_root_id().cloned(),
+            thread_root_id: effective_thread_root,
             title: aggregate.title().clone(),
             status: aggregate.status(),
             assignee,

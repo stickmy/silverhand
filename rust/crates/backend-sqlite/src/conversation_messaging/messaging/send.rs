@@ -738,6 +738,21 @@ impl<E: SendEntropy + Send + Sync> TxScope<'_, '_, E> {
                 .await
                 .map_err(driver)?;
         }
+        if let Some(root) = thread_root.as_ref() {
+            // Once a main-line message with a linked task grows a thread, bind that
+            // task's thread_root_id to the root so subsequent task lifecycle events
+            // land in the thread alongside the discussion instead of the main line.
+            sqlx::query(
+                "UPDATE tasks SET thread_root_id = ? \
+                 WHERE conversation_id = ? AND source_message_id = ? AND thread_root_id IS NULL",
+            )
+            .bind(root.as_str())
+            .bind(conversation.as_str())
+            .bind(root.as_str())
+            .execute(&mut *self.tx)
+            .await
+            .map_err(driver)?;
+        }
 
         Ok(CreatedMessage {
             client_message_id: command.client_message_id().map(|id| id.as_str().to_owned()),
