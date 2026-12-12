@@ -1052,7 +1052,9 @@ function TitlebarSearchResults({
           ref={listRef}
           className={cn(
             "search-list scrollbar-hide overflow-y-auto",
-            mode === "popover" ? "max-h-[min(56vh,420px)] px-1.5" : "min-h-0 flex-1 px-2",
+            mode === "popover"
+              ? "max-h-[min(56vh,420px)] px-1.5"
+              : "flex min-h-0 flex-1 flex-col px-2",
             showTypeTabs ? "pt-1 pb-2" : "py-2",
           )}
         >
@@ -1061,7 +1063,7 @@ function TitlebarSearchResults({
           ) : hideEmptyList ? null : sections.length === 0 &&
             !search.isFetching &&
             !search.isError ? (
-            <SearchEmptyState text={t("search.noResults")} />
+            <SearchEmptyState text={t("search.noResults")} fill={mode !== "popover"} />
           ) : (
             sections.map((section) => (
               <section key={section.key} className="mb-2.5 last:mb-0">
@@ -1251,8 +1253,15 @@ interface Section {
   rows: FlatRow[];
 }
 
-function SearchEmptyState({ text }: { text: string }): JSX.Element {
-  return <EmptyState size="compact" title={text} className="min-h-55 py-0" />;
+function SearchEmptyState({ text, fill }: { text: string; fill: boolean }): JSX.Element {
+  return (
+    <EmptyState
+      size="compact"
+      fill={fill}
+      title={text}
+      className={fill ? undefined : "min-h-55 py-0"}
+    />
+  );
 }
 
 function FooterHint({ keys, label }: { keys: ReactNode[]; label: string }): JSX.Element {

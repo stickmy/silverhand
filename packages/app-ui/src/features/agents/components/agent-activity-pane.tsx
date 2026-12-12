@@ -9,6 +9,7 @@ import type {
 import { cn } from "@/lib/cn";
 import { sidebarRowStateClass } from "@/components/layout/sidebar-shared";
 import { ConversationGlyph } from "@/components/conversation-glyph";
+import { EmptyState } from "@/components/ui/empty-state";
 import { AgentActivityTimeline, AgentStreamActivityTimeline } from "./agent-activity-timeline";
 import { t } from "@/lib/i18n";
 
@@ -72,9 +73,10 @@ export function AgentActivityPane(props: AgentActivityPaneProps): JSX.Element {
 }
 
 function ConversationActivityPane({ agentId, state }: AgentActivityPaneProps): JSX.Element {
-  const rows = state?.visible_participations ?? [];
-  const seats = state?.seats ?? [];
-  const groups = useMemo(() => partitionRoster(rows, seats), [rows, seats]);
+  const groups = useMemo(
+    () => partitionRoster(state?.visible_participations ?? [], state?.seats ?? []),
+    [state?.visible_participations, state?.seats],
+  );
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -130,8 +132,8 @@ function ConversationActivityPane({ agentId, state }: AgentActivityPaneProps): J
           agentId={agentId}
         />
       ) : (
-        <div className="flex flex-1 items-center justify-center text-xs text-text-muted">
-          {t("agents.selectAChannelTo")}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <EmptyState fill title={t("agents.selectAChannelTo")} />
         </div>
       )}
     </div>

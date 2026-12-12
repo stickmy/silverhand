@@ -94,7 +94,7 @@ function DrillInPane({
     <div className="relative h-full min-h-0 w-full">
       <motion.div
         ref={listRef}
-        className="h-full"
+        className="flex h-full min-h-0 flex-col"
         custom={1}
         variants={pageSwapVariants(!!reducedMotion, PAGE_SWAP_EXIT_S)}
         initial={false}

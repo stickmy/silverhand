@@ -30,6 +30,7 @@ import { isBackendUnreachable, isUpdateRequired, useViewerUser } from "@/feature
 import { t } from "@/lib/i18n";
 import { isNotFound } from "@/lib/by-id-selection";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 
 const SECTION_STORAGE_KEYS = {
   full: "silverhand:layout.agent-section",
@@ -321,14 +322,10 @@ function AgentContextActivity({
   conversationId: string | null;
 }): JSX.Element {
   if (agent.session_scope === "agent") {
-    return <AgentStreamActivityTimeline key={agent.id} agentId={agent.id} />;
+    return <AgentStreamActivityTimeline key={agent.id} agentId={agent.id} emptySize="compact" />;
   }
   if (!conversationId) {
-    return (
-      <div className="flex flex-1 items-center justify-center px-6 text-center text-xs text-text-muted">
-        {t("agents.openAChannelTo")}
-      </div>
-    );
+    return <EmptyState size="compact" fill title={t("agents.openAChannelTo")} />;
   }
   if (!runtimeState) {
     return <AgentActivitySkeleton />;
@@ -336,9 +333,11 @@ function AgentContextActivity({
   // The activity endpoint requires participation; absence is not a network error.
   if (!runtimeState.participations.some((item) => item.conversation_id === conversationId)) {
     return (
-      <div className="flex flex-1 items-center justify-center px-6 text-center text-xs text-text-muted">
-        {t("agents.notInChannel", { name: agent.display_name || agent.name })}
-      </div>
+      <EmptyState
+        size="compact"
+        fill
+        title={t("agents.notInChannel", { name: agent.display_name || agent.name })}
+      />
     );
   }
   return (
@@ -346,6 +345,7 @@ function AgentContextActivity({
       key={conversationId}
       conversationId={conversationId}
       agentId={agent.id}
+      emptySize="compact"
     />
   );
 }

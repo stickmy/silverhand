@@ -175,7 +175,7 @@ function WebWorkspaceSettingsDialog({
             </ul>
           </nav>
 
-          <div className="scrollbar-hide min-w-0 flex-1 overflow-y-auto pr-1">
+          <div className="scrollbar-hide flex min-w-0 flex-1 flex-col overflow-y-auto pr-1">
             {activeSection === "general" ? (
               <GeneralSection
                 key={workspaceId}
@@ -206,14 +206,14 @@ function WebWorkspaceSettingsDialog({
                 onNavigate={() => onOpenChange(false)}
               />
             ) : (
-              <div className="flex flex-col gap-4">
+              <div className="flex flex-1 flex-col gap-4">
                 {/* Permission sub-tabs: agent capabilities vs human roles.
                     Horizontal segmented control pinned above the active
                     panel. */}
                 <div
                   role="tablist"
                   aria-label={t("workspaces.permissionTarget")}
-                  className="flex items-center gap-1 border-b-(length:--control-border-width) border-border-subtle"
+                  className="flex shrink-0 items-center gap-1 border-b-(length:--control-border-width) border-border-subtle"
                 >
                   {permissionTabs().map((tab) => {
                     const active = permTab === tab.id;

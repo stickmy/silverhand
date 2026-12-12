@@ -11,7 +11,7 @@ export function PanelEmpty({
   icon?: ReactNode;
   children: ReactNode;
 }): JSX.Element {
-  return <EmptyState title={children} />;
+  return <EmptyState fill title={children} />;
 }
 
 /** Load failure of a permissions panel, with a retry. */

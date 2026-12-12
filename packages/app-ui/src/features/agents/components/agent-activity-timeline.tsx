@@ -48,25 +48,36 @@ interface AgentActivityTimelineProps {
   /** Parent channel / dm conversation id (never a thread — see pane). */
   conversationId: string;
   agentId: string;
+  emptySize?: "compact" | "default";
 }
 
 /** The source owns cache identity; both source types share the same timeline renderer. */
 export function AgentActivityTimeline({
   conversationId,
   agentId,
+  emptySize = "default",
 }: AgentActivityTimelineProps): JSX.Element {
   const feed = useAgentActivityFeed(conversationId, agentId);
-  return <ActivityTimeline identity={`${conversationId}:${agentId}`} feed={feed} />;
+  return (
+    <ActivityTimeline identity={`${conversationId}:${agentId}`} feed={feed} emptySize={emptySize} />
+  );
 }
 
-export function AgentStreamActivityTimeline({ agentId }: { agentId: string }): JSX.Element {
+export function AgentStreamActivityTimeline({
+  agentId,
+  emptySize = "default",
+}: {
+  agentId: string;
+  emptySize?: "compact" | "default";
+}): JSX.Element {
   const feed = useAgentStreamActivity(agentId);
-  return <ActivityTimeline identity={`agent:${agentId}`} feed={feed} />;
+  return <ActivityTimeline identity={`agent:${agentId}`} feed={feed} emptySize={emptySize} />;
 }
 
 function ActivityTimeline({
   identity,
   feed,
+  emptySize,
 }: {
   identity: string;
   feed: {
@@ -76,6 +87,7 @@ function ActivityTimeline({
     isLoadingMore: boolean;
     loadEarlier(): Promise<void>;
   };
+  emptySize: "compact" | "default";
 }): JSX.Element {
   const { events, nextBeforeId, phase, isLoadingMore, loadEarlier } = feed;
 
@@ -185,7 +197,11 @@ function ActivityTimeline({
     // right-pinned time with no horizontal scroll (#task:1288). With min-w-0
     // the chain is width-bounded and `.code-block` scrolls internally instead.
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto px-5 py-3">
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-3"
+      >
         {phase === "loading" ? (
           <AgentActivitySkeleton />
         ) : phase === "error" ? (
@@ -193,7 +209,7 @@ function ActivityTimeline({
             {t("agents.couldntLoadActivity")}
           </p>
         ) : events.length === 0 ? (
-          <EmptyState size="compact" title={t("agents.noActivityYetIn")} className="py-8" />
+          <EmptyState size={emptySize} fill title={t("agents.noActivityYetIn")} />
         ) : (
           <>
             {nextBeforeId !== null ? (
@@ -201,13 +217,13 @@ function ActivityTimeline({
                 type="button"
                 onClick={() => void onLoadEarlier()}
                 disabled={isLoadingMore}
-                className="mx-auto mb-1 flex items-center gap-1 px-2 py-1.5 text-(length:--text-meta) text-text-muted transition-colors hover:text-text-primary disabled:opacity-50"
+                className="mx-auto mb-1 flex shrink-0 items-center gap-1 px-2 py-1.5 text-(length:--text-meta) text-text-muted transition-colors hover:text-text-primary disabled:opacity-50"
               >
                 <ChevronUpIcon className="size-3" />
                 {isLoadingMore ? t("agents.loading") : t("agents.loadEarlier")}
               </button>
             ) : null}
-            <ol ref={setListRef} className="flex flex-col">
+            <ol ref={setListRef} className="flex shrink-0 flex-col">
               {items.map((item) =>
                 item.type === "group" ? (
                   <GroupRow key={item.key} item={item} />
