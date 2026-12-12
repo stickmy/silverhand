@@ -1,33 +1,16 @@
 import UIKit
 
 /// Seamless cold-launch curtain that continues `LaunchScreen.storyboard` pixel-for-pixel
-/// until the first real native surface or WebView page is ready, eliminating the bare
-/// white WebView flash while JS boots and authenticates.
+/// until the first real native surface or WebView page is ready. While waiting, a soft
+/// top-to-bottom luminance wave sweeps across the Brandmark on the GPU instead of showing
+/// a generic spinner.
 @MainActor
 final class LaunchCurtainView: UIView {
   private static let brandmarkSize: CGFloat = 72
-  private static let indicatorDelay: TimeInterval = 0.35
   private static let fallbackTimeout: TimeInterval = 6.0
   private static let dismissDuration: TimeInterval = 0.20
 
-  private let brandmarkView: UIImageView = {
-    let view = UIImageView(image: UIImage(named: "Brandmark"))
-    view.contentMode = .scaleAspectFit
-    view.tintColor = .label
-    view.translatesAutoresizingMaskIntoConstraints = false
-    return view
-  }()
-
-  private let spinner: UIActivityIndicatorView = {
-    let view = UIActivityIndicatorView(style: .medium)
-    view.color = .tertiaryLabel
-    view.alpha = 0
-    view.hidesWhenStopped = false
-    view.translatesAutoresizingMaskIntoConstraints = false
-    return view
-  }()
-
-  private var indicatorWorkItem: DispatchWorkItem?
+  private let brandmarkWaveView = BrandmarkWaveView()
   private var fallbackWorkItem: DispatchWorkItem?
   private var dismissed = false
   var onDismissed: (() -> Void)?
@@ -38,37 +21,31 @@ final class LaunchCurtainView: UIView {
     isUserInteractionEnabled = true
     accessibilityIdentifier = "silverhand.launchCurtain"
 
-    addSubview(brandmarkView)
-    addSubview(spinner)
+    brandmarkWaveView.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(brandmarkWaveView)
 
     NSLayoutConstraint.activate([
-      brandmarkView.centerXAnchor.constraint(equalTo: centerXAnchor),
-      brandmarkView.centerYAnchor.constraint(equalTo: centerYAnchor),
-      brandmarkView.widthAnchor.constraint(equalToConstant: Self.brandmarkSize),
-      brandmarkView.heightAnchor.constraint(equalToConstant: Self.brandmarkSize),
-
-      spinner.centerXAnchor.constraint(equalTo: centerXAnchor),
-      spinner.topAnchor.constraint(equalTo: brandmarkView.bottomAnchor, constant: 24),
+      brandmarkWaveView.centerXAnchor.constraint(equalTo: centerXAnchor),
+      brandmarkWaveView.centerYAnchor.constraint(equalTo: centerYAnchor),
+      brandmarkWaveView.widthAnchor.constraint(equalToConstant: Self.brandmarkSize),
+      brandmarkWaveView.heightAnchor.constraint(equalToConstant: Self.brandmarkSize),
     ])
 
-    scheduleTimers()
+    scheduleFallback()
   }
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) is not supported")
   }
 
-  private func scheduleTimers() {
-    let showIndicator = DispatchWorkItem { [weak self] in
-      guard let self, !self.dismissed else { return }
-      self.spinner.startAnimating()
-      UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut]) {
-        self.spinner.alpha = 1
-      }
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window != nil && !dismissed {
+      brandmarkWaveView.startWave()
     }
-    indicatorWorkItem = showIndicator
-    DispatchQueue.main.asyncAfter(deadline: .now() + Self.indicatorDelay, execute: showIndicator)
+  }
 
+  private func scheduleFallback() {
     let fallback = DispatchWorkItem { [weak self] in
       self?.dismiss(animated: true)
     }
@@ -79,15 +56,13 @@ final class LaunchCurtainView: UIView {
   func dismiss(animated: Bool = true) {
     guard !dismissed else { return }
     dismissed = true
-    indicatorWorkItem?.cancel()
-    indicatorWorkItem = nil
     fallbackWorkItem?.cancel()
     fallbackWorkItem = nil
     isUserInteractionEnabled = false
 
     let finish = { [weak self] in
       guard let self else { return }
-      self.spinner.stopAnimating()
+      self.brandmarkWaveView.stopWave()
       self.removeFromSuperview()
       self.onDismissed?()
     }
@@ -106,5 +81,92 @@ final class LaunchCurtainView: UIView {
     } completion: { _ in
       finish()
     }
+  }
+}
+
+/// Renders the vector `Brandmark` through a `CAGradientLayer` whose alpha trough glides
+/// smoothly from top to bottom. Starts at solid 1.0 ink so frame 0 matches
+/// `LaunchScreen.storyboard` with zero jump.
+@MainActor
+private final class BrandmarkWaveView: UIView {
+  private static let waveAnimationKey = "silverhand.brandmarkLuminanceWave"
+  private static let startLocations: [NSNumber] = [-1.0, -0.75, -0.50, -0.25, 0.0]
+  private static let endLocations: [NSNumber] = [1.0, 1.25, 1.50, 1.75, 2.0]
+  private static let waveStartDelay: CFTimeInterval = 0.12
+  private static let sweepDuration: CFTimeInterval = 1.25
+  private static let cycleDuration: CFTimeInterval = 1.55
+
+  override class var layerClass: AnyClass {
+    CAGradientLayer.self
+  }
+
+  private var gradientLayer: CAGradientLayer {
+    layer as! CAGradientLayer
+  }
+
+  private let maskImageView: UIImageView = {
+    let view = UIImageView(image: UIImage(named: "Brandmark"))
+    view.contentMode = .scaleAspectFit
+    return view
+  }()
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    gradientLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+    gradientLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+    gradientLayer.locations = Self.startLocations
+    mask = maskImageView
+    updateColors()
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) is not supported")
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    maskImageView.frame = bounds
+  }
+
+  override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+    super.traitCollectionDidChange(previous)
+    if previous?.hasDifferentColorAppearance(comparedTo: traitCollection) == true {
+      updateColors()
+    }
+  }
+
+  private func updateColors() {
+    let ink = UIColor.label.resolvedColor(with: traitCollection)
+    gradientLayer.colors = [
+      ink.cgColor,
+      ink.withAlphaComponent(0.68).cgColor,
+      ink.withAlphaComponent(0.24).cgColor,
+      ink.withAlphaComponent(0.68).cgColor,
+      ink.cgColor,
+    ]
+  }
+
+  func startWave() {
+    guard !UIAccessibility.isReduceMotionEnabled else { return }
+    guard gradientLayer.animation(forKey: Self.waveAnimationKey) == nil else { return }
+
+    let sweep = CABasicAnimation(keyPath: "locations")
+    sweep.fromValue = Self.startLocations
+    sweep.toValue = Self.endLocations
+    sweep.duration = Self.sweepDuration
+    sweep.timingFunction = CAMediaTimingFunction(controlPoints: 0.42, 0.0, 0.58, 1.0)
+
+    let group = CAAnimationGroup()
+    group.animations = [sweep]
+    group.duration = Self.cycleDuration
+    group.repeatCount = .infinity
+    group.beginTime = CACurrentMediaTime() + Self.waveStartDelay
+    group.isRemovedOnCompletion = false
+    gradientLayer.add(group, forKey: Self.waveAnimationKey)
+  }
+
+  func stopWave() {
+    gradientLayer.removeAnimation(forKey: Self.waveAnimationKey)
   }
 }
