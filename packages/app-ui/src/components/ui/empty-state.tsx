@@ -15,6 +15,12 @@ export interface EmptyStateProps {
   action?: EmptyStateAction | ReactNode;
   /** `compact` fits narrow sidebars and popovers; `default` fits main panes. */
   size?: "compact" | "default";
+  /**
+   * Expand to fill the remaining height of a flex-column pane/sidebar and
+   * place the card at optical vertical center (~1:2 top/bottom space ratio,
+   * compensating for headers or pinned rows above).
+   */
+  fill?: boolean;
   className?: string;
 }
 
@@ -43,6 +49,7 @@ export function EmptyState({
   description,
   action,
   size = "default",
+  fill = false,
   className,
 }: EmptyStateProps): JSX.Element {
   const compact = size === "compact";
@@ -64,16 +71,20 @@ export function EmptyState({
     <div
       data-empty-state
       data-empty-state-size={size}
+      data-empty-state-fill={fill ? "" : undefined}
       className={cn(
-        "flex w-full items-center justify-center",
-        compact ? "px-1.5 py-5" : "px-4 py-12",
+        "flex w-full flex-col items-center",
+        fill
+          ? "min-h-36 flex-1 before:flex-1 before:content-[''] after:flex-[2] after:content-['']"
+          : "justify-center",
+        fill ? (compact ? "px-1.5 py-4" : "px-4 py-6") : compact ? "px-1.5 py-5" : "px-4 py-12",
         className,
       )}
     >
       <div
         data-empty-state-stack
         className={cn(
-          "flex w-full flex-col items-center",
+          "flex w-full shrink-0 flex-col items-center",
           compact ? "max-w-[240px]" : "max-w-[276px]",
         )}
       >

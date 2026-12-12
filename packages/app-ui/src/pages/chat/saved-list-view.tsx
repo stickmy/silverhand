@@ -237,6 +237,7 @@ export function SavedListView({
           <SavedListSkeleton />
         ) : items.length === 0 ? (
           <EmptyState
+            fill
             title={hasFilters ? t("chat.noMatches") : t("chat.noSavedMessages")}
             action={
               hasFilters
@@ -246,7 +247,6 @@ export function SavedListView({
                   }
                 : undefined
             }
-            className="min-h-40 flex-1"
           />
         ) : (
           <ul className="space-y-2">

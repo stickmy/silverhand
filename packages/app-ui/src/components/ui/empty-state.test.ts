@@ -41,4 +41,17 @@ describe("EmptyState", () => {
     expect(html).toContain('href="#reset"');
     expect(html).toContain("Reset");
   });
+
+  it("applies optical vertical centering spacers when fill is enabled", () => {
+    const html = renderToStaticMarkup(
+      createElement(EmptyState, {
+        size: "compact",
+        fill: true,
+        title: "No other unread chats",
+      }),
+    );
+    expect(html).toContain("data-empty-state-fill");
+    expect(html).toContain("before:flex-1");
+    expect(html).toContain("after:flex-[2]");
+  });
 });

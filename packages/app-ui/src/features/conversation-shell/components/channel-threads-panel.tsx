@@ -261,16 +261,12 @@ export function ChannelThreadsContent({
           tab === "followed-unread" ? (
             <EmptyState
               size="compact"
+              fill
               title={t("conversationShell.allCaughtUp")}
               action={{ label: t("chat.showAllChats"), onClick: () => setTab("all") }}
-              className="min-h-36 flex-1 py-0"
             />
           ) : (
-            <EmptyState
-              size="compact"
-              title={t("conversationShell.noThreadsYet")}
-              className="min-h-36 flex-1 py-0"
-            />
+            <EmptyState size="compact" fill title={t("conversationShell.noThreadsYet")} />
           )
         ) : (
           <ul className="flex flex-col gap-1.5">

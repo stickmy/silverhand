@@ -213,6 +213,7 @@ export function ArchivedChannelsPanel({
           </section>
         ) : workspaceRows.length === 0 ? (
           <EmptyState
+            fill
             title={hasFilters ? t("chat.noArchivedProjectsOr") : t("chat.nothingArchived")}
             action={
               hasFilters
@@ -222,7 +223,6 @@ export function ArchivedChannelsPanel({
                   }
                 : undefined
             }
-            className="min-h-40 flex-1"
           />
         ) : null}
       </div>

@@ -16,9 +16,9 @@ export function UnreadEmptyState({
   return (
     <EmptyState
       size="compact"
+      fill
       title={hasSelectedRow ? t("chat.noOtherUnreadChats") : t("chat.noUnreadChats")}
       action={{ label: t("chat.showAllChats"), onClick: onShowAll }}
-      className="min-h-36 flex-1"
     />
   );
 }

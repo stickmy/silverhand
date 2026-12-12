@@ -520,18 +520,18 @@ export function ActivityView({
         ) : filtered.length === 0 ? (
           items.length === 0 ? (
             // The whole queue is empty — genuinely caught up.
-            <EmptyState title={t("activity.allCaughtUp")} className="min-h-40 flex-1" />
+            <EmptyState fill title={t("activity.allCaughtUp")} />
           ) : (
             // Items exist but the active filter excludes them; don't imply the
             // whole queue is empty.
             <EmptyState
+              fill
               title={t(`activity.emptyFilter.${filter}`)}
               action={
                 filter !== "all"
                   ? { label: t("chat.showAllChats"), onClick: () => setFilter("all") }
                   : undefined
               }
-              className="min-h-40 flex-1"
             />
           )
         ) : (
