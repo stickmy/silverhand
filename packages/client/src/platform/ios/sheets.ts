@@ -280,23 +280,17 @@ export interface ProjectSettingsState {
     renamePending: boolean;
     renameError?: string;
     archive?: {
-      title: string;
-      description: string;
       buttonLabel: string;
       pendingLabel: string;
       pending: boolean;
     };
     deleteAction?: {
-      title: string;
-      description: string;
       buttonLabel: string;
       pendingLabel: string;
       pending: boolean;
       confirm: ProjectSettingsConfirmCopy;
     };
     leaveAction?: {
-      title: string;
-      description: string;
       buttonLabel: string;
       pendingLabel: string;
       pending: boolean;

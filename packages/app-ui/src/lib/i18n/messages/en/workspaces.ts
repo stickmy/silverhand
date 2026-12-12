@@ -114,9 +114,7 @@ export const workspaces = {
   permissionTarget: "Permission target",
   anAgentSpaceTakes: "An agent space takes its name from its agent and cannot be renamed.",
   archiveProject: "Archive project",
-  collapsedIntoTheSidebar: "Collapsed into the sidebar Archived group; still accessible.",
-  collapseIntoTheSidebar:
-    "Collapse into the sidebar Archived group, keep all content, restore anytime.",
+  unarchiveProject: "Unarchive project",
   working: "Working…",
   unarchive: "Unarchive",
   archive: "Archive",

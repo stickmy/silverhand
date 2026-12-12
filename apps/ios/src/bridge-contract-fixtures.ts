@@ -646,15 +646,11 @@ const projectSettingsMaximal = {
     renamePending: false,
     renameError: "Name already exists",
     archive: {
-      title: "Archive project",
-      description: "Collapsed into the Archived group.",
-      buttonLabel: "Archive",
+      buttonLabel: "Archive project",
       pendingLabel: "Working...",
       pending: false,
     },
     deleteAction: {
-      title: "Delete project",
-      description: "Permanently deletes all channels and messages.",
       buttonLabel: "Delete project",
       pendingLabel: "Deleting...",
       pending: false,
@@ -667,8 +663,6 @@ const projectSettingsMaximal = {
       },
     },
     leaveAction: {
-      title: "Leave project",
-      description: "You leave this project and all its channels.",
       buttonLabel: "Leave project",
       pendingLabel: "Leaving...",
       pending: false,

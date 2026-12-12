@@ -184,21 +184,17 @@ export function useWorkspaceGeneralModel({
     );
   };
 
-  const deleteProject = (): void => {
+  const deleteProject = async (): Promise<void> => {
     if (!workspaceId || deleteWorkspace.isPending) return;
-    deleteWorkspace.mutate(workspaceId, {
-      onSuccess: () => {
-        onOpenChange(false);
-        onDeleted?.();
-      },
-    });
+    await deleteWorkspace.mutateAsync(workspaceId);
+    onOpenChange(false);
+    onDeleted?.();
   };
 
-  const leaveProject = (): void => {
+  const leaveProject = async (): Promise<void> => {
     if (!workspaceId || leaveWorkspace.isPending) return;
-    leaveWorkspace.mutate(workspaceId, {
-      onSuccess: () => onOpenChange(false),
-    });
+    await leaveWorkspace.mutateAsync(workspaceId);
+    onOpenChange(false);
   };
 
   return {

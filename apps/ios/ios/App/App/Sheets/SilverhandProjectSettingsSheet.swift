@@ -106,16 +106,12 @@ struct ProjectSettingsState: Decodable, Equatable {
   }
 
   struct ArchiveAction: Decodable, Equatable {
-    let title: String
-    let description: String
     let buttonLabel: String
     let pendingLabel: String
     let pending: Bool
   }
 
   struct LifecycleAction: Decodable, Equatable {
-    let title: String
-    let description: String
     let buttonLabel: String
     let pendingLabel: String
     let pending: Bool
@@ -288,14 +284,11 @@ private struct ProjectSettingsRootView: View {
         if let permissions = state.permissions {
           permissionsSection(permissions)
         }
-        if let archive = state.general.archive {
-          archiveSection(archive)
-        }
-        if let deleteAction = state.general.deleteAction {
-          lifecycleActionSection(deleteAction, eventKind: "deleteProject", destructive: true)
-        }
-        if let leaveAction = state.general.leaveAction {
-          lifecycleActionSection(leaveAction, eventKind: "leaveProject", destructive: false)
+        if state.general.archive != nil
+          || state.general.deleteAction != nil
+          || state.general.leaveAction != nil
+        {
+          lifecycleSection
         }
       }
       .navigationBarTitleDisplayMode(.inline)
@@ -447,47 +440,53 @@ private struct ProjectSettingsRootView: View {
     }
   }
 
-  private func archiveSection(_ archive: ProjectSettingsState.ArchiveAction) -> some View {
+  private var lifecycleSection: some View {
     Section {
-      Button {
-        model.send(["kind": "toggleArchive"])
-      } label: {
-        HStack {
-          Text(archive.pending ? archive.pendingLabel : archive.buttonLabel)
-          Spacer()
-          if archive.pending {
-            ProgressView().controlSize(.small)
-          }
-        }
+      if let archive = state.general.archive {
+        archiveButton(archive)
       }
-      .disabled(archive.pending)
-    } footer: {
-      Text(archive.description)
+      if let deleteAction = state.general.deleteAction {
+        lifecycleActionButton(deleteAction, eventKind: "deleteProject", destructive: true)
+      }
+      if let leaveAction = state.general.leaveAction {
+        lifecycleActionButton(leaveAction, eventKind: "leaveProject", destructive: false)
+      }
     }
   }
 
-  private func lifecycleActionSection(
+  private func archiveButton(_ archive: ProjectSettingsState.ArchiveAction) -> some View {
+    Button {
+      model.send(["kind": "toggleArchive"])
+    } label: {
+      HStack {
+        Text(archive.pending ? archive.pendingLabel : archive.buttonLabel)
+        Spacer()
+        if archive.pending {
+          ProgressView().controlSize(.small)
+        }
+      }
+    }
+    .disabled(archive.pending)
+  }
+
+  private func lifecycleActionButton(
     _ action: ProjectSettingsState.LifecycleAction,
     eventKind: String,
     destructive: Bool
   ) -> some View {
-    Section {
-      Button(role: destructive ? .destructive : nil) {
-        pendingAlert = PendingProjectAlert(copy: action.confirm) {
-          model.send(["kind": eventKind])
-        }
-      } label: {
-        HStack {
-          Text(action.pending ? action.pendingLabel : action.buttonLabel)
-          Spacer()
-          if action.pending {
-            ProgressView().controlSize(.small)
-          }
+    Button(role: destructive ? .destructive : nil) {
+      pendingAlert = PendingProjectAlert(copy: action.confirm) {
+        model.send(["kind": eventKind])
+      }
+    } label: {
+      HStack {
+        Text(action.pending ? action.pendingLabel : action.buttonLabel)
+        Spacer()
+        if action.pending {
+          ProgressView().controlSize(.small)
         }
       }
-      .disabled(action.pending)
-    } footer: {
-      Text(action.description)
     }
+    .disabled(action.pending)
   }
 }

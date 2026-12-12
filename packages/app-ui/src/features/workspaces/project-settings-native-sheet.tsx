@@ -10,6 +10,7 @@ import type { AgentCapability, WorkspaceRole } from "@silverhand/shared";
 import { useNativeSheetBridge } from "@/components/ui/native-sheet-bridge";
 import { useNav } from "@/router";
 import { t, useLocale } from "@/lib/i18n";
+import { toast } from "@/lib/toast";
 import { getCurrentUserId } from "@/features/session/current-user";
 import { buildCapabilityGroups, CAPABILITY_COUNT } from "./capability-meta";
 import { canEditAgentCapabilities } from "./agent-permissions";
@@ -283,11 +284,9 @@ function OpenProjectSettingsSheet({
         archive:
           hasLifecycle && canManageLifecycle
             ? {
-                title: isArchived ? t("common.archived") : t("workspaces.archiveProject"),
-                description: isArchived
-                  ? t("workspaces.collapsedIntoTheSidebar")
-                  : t("workspaces.collapseIntoTheSidebar"),
-                buttonLabel: isArchived ? t("workspaces.unarchive") : t("workspaces.archive"),
+                buttonLabel: isArchived
+                  ? t("workspaces.unarchiveProject")
+                  : t("workspaces.archiveProject"),
                 pendingLabel: t("workspaces.working"),
                 pending: general.archivePending,
               }
@@ -295,8 +294,6 @@ function OpenProjectSettingsSheet({
         deleteAction:
           hasLifecycle && canManageLifecycle
             ? {
-                title: t("workspaces.deleteProject"),
-                description: t("workspaces.allChannelsThreadsAnd"),
                 buttonLabel: t("workspaces.deleteProject"),
                 pendingLabel: t("workspaces.deleting"),
                 pending: general.deletePending,
@@ -312,8 +309,6 @@ function OpenProjectSettingsSheet({
         leaveAction:
           hasLifecycle && canLeave
             ? {
-                title: t("workspaces.leaveProject"),
-                description: t("workspaces.youLeaveThisProject"),
                 buttonLabel: t("workspaces.leaveProject"),
                 pendingLabel: t("workspaces.leaving"),
                 pending: general.leavePending,
@@ -457,12 +452,16 @@ function OpenProjectSettingsSheet({
     }
 
     if (event.kind === "deleteProject") {
-      general.deleteProject();
+      void general.deleteProject().catch((err) => {
+        toast.error(String(err));
+      });
       return;
     }
 
     if (event.kind === "leaveProject") {
-      general.leaveProject();
+      void general.leaveProject().catch((err) => {
+        toast.error(String(err));
+      });
       return;
     }
 

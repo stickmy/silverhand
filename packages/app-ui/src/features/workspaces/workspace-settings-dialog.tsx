@@ -11,7 +11,7 @@ import type { AgentCapability } from "@silverhand/shared";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { ConfirmButton } from "@/components/ui/confirm-button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/cn";
 import { SidebarRow } from "@/components/layout/sidebar-shared";
 import { getOptionalPlatform } from "@/platform";
@@ -87,6 +87,8 @@ function WebWorkspaceSettingsDialog({
   const [permTab, setPermTab] = useState<PermissionTab>("agents");
   const [name, setName] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
+  const [confirmKind, setConfirmKind] = useState<"delete" | "leave" | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const general = useWorkspaceGeneralModel({
     workspaceId,
     workspaceName,
@@ -113,6 +115,8 @@ function WebWorkspaceSettingsDialog({
       setPermTab("agents");
       setName(workspaceName ?? "");
       setRenameError(null);
+      setConfirmKind(null);
+      setConfirmError(null);
     }
   }, [open, workspaceId, workspaceName, initialSection, hasMembers]);
 
@@ -125,9 +129,26 @@ function WebWorkspaceSettingsDialog({
     }
   };
 
-  const handleDelete = general.deleteProject;
-  const handleLeave = general.leaveProject;
   const handleToggleArchive = general.toggleArchive;
+
+  const openConfirm = (kind: "delete" | "leave") => {
+    setConfirmError(null);
+    setConfirmKind(kind);
+  };
+
+  const handleConfirmLifecycle = async () => {
+    setConfirmError(null);
+    try {
+      if (confirmKind === "delete") {
+        await general.deleteProject();
+      } else if (confirmKind === "leave") {
+        await general.leaveProject();
+      }
+      setConfirmKind(null);
+    } catch (err) {
+      setConfirmError(String(err));
+    }
+  };
 
   const renameDirty = name.trim() !== (workspaceName ?? "");
   const renameDisabled = !nameSettable || general.renamePending || !renameDirty || !workspaceId;
@@ -194,9 +215,9 @@ function WebWorkspaceSettingsDialog({
                 workspaceId={workspaceId}
                 onToggleArchive={handleToggleArchive}
                 archivePending={general.archivePending}
-                onDelete={handleDelete}
+                onRequestDelete={() => openConfirm("delete")}
                 deletePending={general.deletePending}
-                onLeave={handleLeave}
+                onRequestLeave={() => openConfirm("leave")}
                 leavePending={general.leavePending}
               />
             ) : activeSection === "members" && workspaceId ? (
@@ -251,6 +272,41 @@ function WebWorkspaceSettingsDialog({
           </div>
         </div>
       </DialogContent>
+      <ConfirmDialog
+        open={confirmKind === "delete"}
+        onOpenChange={(next) => {
+          if (!next) {
+            setConfirmKind(null);
+            setConfirmError(null);
+          }
+        }}
+        title={t("workspaces.deleteProject")}
+        description={t("workspaces.allChannelsThreadsAnd")}
+        confirmLabel={t("workspaces.deletePermanently")}
+        pendingLabel={t("workspaces.deleting")}
+        variant="destructive"
+        pending={general.deletePending}
+        error={confirmError}
+        onConfirm={handleConfirmLifecycle}
+      />
+      <ConfirmDialog
+        open={confirmKind === "leave"}
+        onOpenChange={(next) => {
+          if (!next) {
+            setConfirmKind(null);
+            setConfirmError(null);
+          }
+        }}
+        title={t("workspaces.leaveTitle", { name: workspaceName ?? "" })}
+        description={t("workspaces.youLeaveThisProject")}
+        confirmLabel={t("workspaces.leaveProject")}
+        pendingLabel={t("workspaces.leaving")}
+        variant="primary"
+        confirmIcon={<LeaveIcon className="size-3.5" />}
+        pending={general.leavePending}
+        error={confirmError}
+        onConfirm={handleConfirmLifecycle}
+      />
     </Dialog>
   );
 }
@@ -275,10 +331,10 @@ interface GeneralSectionProps {
   workspaceId: string | null;
   onToggleArchive: () => void;
   archivePending: boolean;
-  onDelete: () => void;
+  onRequestDelete: () => void;
   deletePending: boolean;
   canLeave: boolean;
-  onLeave: () => void;
+  onRequestLeave: () => void;
   leavePending: boolean;
 }
 
@@ -297,10 +353,10 @@ function GeneralSection({
   workspaceId,
   onToggleArchive,
   archivePending,
-  onDelete,
+  onRequestDelete,
   deletePending,
   canLeave,
-  onLeave,
+  onRequestLeave,
   leavePending,
 }: GeneralSectionProps): JSX.Element {
   // A derived name is immutable (it follows its agent); a settable one is
@@ -370,16 +426,9 @@ function GeneralSection({
             data-project-settings-panel
             className="flex items-center justify-between gap-3 rounded-(--control-radius) border-(length:--control-border-width) border-border bg-bg-elevated/40 p-3"
           >
-            <div className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium text-text-primary">
-                {isArchived ? t("common.archived") : t("workspaces.archiveProject")}
-              </span>
-              <span className="text-xs text-text-muted">
-                {isArchived
-                  ? t("workspaces.collapsedIntoTheSidebar")
-                  : t("workspaces.collapseIntoTheSidebar")}
-              </span>
-            </div>
+            <span className="text-sm font-medium text-text-primary">
+              {isArchived ? t("common.archived") : t("workspaces.archiveProject")}
+            </span>
             <Button
               type="button"
               variant="neutral"
@@ -404,56 +453,42 @@ function GeneralSection({
             data-project-settings-panel
             className="flex items-center justify-between gap-3 rounded-(--control-radius) border-(length:--control-border-width) border-border bg-bg-elevated/40 p-3"
           >
-            <div className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium text-text-primary">
-                {t("workspaces.deleteProject")}
-              </span>
-              <span className="text-xs text-text-muted">
-                {t("workspaces.allChannelsThreadsAnd")}
-              </span>
-            </div>
-            <ConfirmButton
-              onConfirm={onDelete}
-              disabled={!workspaceId}
-              pending={deletePending}
-              pendingLabel={t("workspaces.deleting")}
-              confirmLabel={t("workspaces.deletePermanently")}
+            <span className="text-sm font-medium text-text-primary">
+              {t("workspaces.deleteProject")}
+            </span>
+            <Button
+              type="button"
+              variant="destructive-outline"
+              onClick={onRequestDelete}
+              disabled={!workspaceId || deletePending}
             >
-              {t("workspaces.delete")}
-            </ConfirmButton>
+              {deletePending ? t("workspaces.deleting") : t("workspaces.delete")}
+            </Button>
           </div>
         </>
       ) : null}
 
       {/* Leave is the member/admin counterpart of the owner's Delete — the two
-          are complementary over any role, so exactly one shows. It destroys no
-          content, so its commit stays ink rather than Delete's red. Access is not freely restored (rejoining re-seeds no channel
-          membership), but the caption stays terse per shiki; do NOT reintroduce
-          a "re-invite restores access" line — it is false for channels. Owner
-          never reaches here (canLeave is false for owner). */}
+          are complementary over any role, so exactly one shows. Consequence
+          copy is disclosed on the confirmation dialog rather than permanently
+          under the row. Owner never reaches here (canLeave is false for owner). */}
       {hasLifecycle && canLeave ? (
         <div
           data-project-settings-panel
           className="flex items-center justify-between gap-3 rounded-(--control-radius) border-(length:--control-border-width) border-border bg-bg-elevated/40 p-3"
         >
-          <div className="flex flex-col gap-0.5">
-            <span className="text-sm font-medium text-text-primary">
-              {t("workspaces.leaveProject")}
-            </span>
-            <span className="text-xs text-text-muted">{t("workspaces.youLeaveThisProject")}</span>
-          </div>
-          <ConfirmButton
-            onConfirm={onLeave}
+          <span className="text-sm font-medium text-text-primary">
+            {t("workspaces.leaveProject")}
+          </span>
+          <Button
+            type="button"
             variant="neutral"
-            disabled={!workspaceId}
-            pending={leavePending}
-            pendingLabel={t("workspaces.leaving")}
-            confirmLabel={t("workspaces.leave")}
-            confirmIcon={<LeaveIcon className="size-3.5" />}
+            onClick={onRequestLeave}
+            disabled={!workspaceId || leavePending}
           >
-            <LeaveIcon className="size-3.5" />
-            {t("workspaces.leave")}
-          </ConfirmButton>
+            <LeaveIcon className="mr-1.5 size-3.5" />
+            {leavePending ? t("workspaces.leaving") : t("workspaces.leave")}
+          </Button>
         </div>
       ) : null}
     </div>
