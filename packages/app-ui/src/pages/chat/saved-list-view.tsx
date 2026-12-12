@@ -232,7 +232,7 @@ export function SavedListView({
         ) : null}
       </FloatingPaneChrome>
 
-      <div className="flex-1 overflow-y-auto px-(--pane-inset) py-3">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-(--pane-inset) py-3">
         {isLoading ? (
           <SavedListSkeleton />
         ) : items.length === 0 ? (
@@ -246,6 +246,7 @@ export function SavedListView({
                   }
                 : undefined
             }
+            className="min-h-40 flex-1"
           />
         ) : (
           <ul className="space-y-2">

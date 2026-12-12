@@ -504,7 +504,7 @@ export function ActivityView({
       <div
         {...readingPosition}
         data-scroll-root
-        className="flex-1 overflow-y-auto px-(--pane-inset) py-3"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-(--pane-inset) py-3"
       >
         {isLoading ? (
           <ActivityListSkeleton />
@@ -520,7 +520,7 @@ export function ActivityView({
         ) : filtered.length === 0 ? (
           items.length === 0 ? (
             // The whole queue is empty — genuinely caught up.
-            <EmptyState title={t("activity.allCaughtUp")} className="py-16" />
+            <EmptyState title={t("activity.allCaughtUp")} className="min-h-40 flex-1" />
           ) : (
             // Items exist but the active filter excludes them; don't imply the
             // whole queue is empty.
@@ -531,7 +531,7 @@ export function ActivityView({
                   ? { label: t("chat.showAllChats"), onClick: () => setFilter("all") }
                   : undefined
               }
-              className="py-16"
+              className="min-h-40 flex-1"
             />
           )
         ) : (

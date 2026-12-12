@@ -319,7 +319,9 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
                 ))}
                 {!props.workspacesLoading && !props.hasLoudUnread ? (
                   <UnreadEmptyState
-                    compact={props.selectedChannelId !== null || props.directDraftTarget !== null}
+                    hasSelectedRow={
+                      props.selectedChannelId !== null || props.directDraftTarget !== null
+                    }
                     onShowAll={clearUnreadFilter}
                   />
                 ) : null}

@@ -6,19 +6,19 @@ import { t } from "@/lib/i18n";
  * unread conversations remain (either alone or below the kept selected row).
  */
 export function UnreadEmptyState({
-  compact = false,
+  hasSelectedRow = false,
   onShowAll,
 }: {
-  /** Compact spacing when rendered below a kept selected conversation row. */
-  compact?: boolean;
+  /** True when the currently open conversation remains pinned above the empty state. */
+  hasSelectedRow?: boolean;
   onShowAll: () => void;
 }): JSX.Element {
   return (
     <EmptyState
       size="compact"
-      title={compact ? t("chat.noOtherUnreadChats") : t("chat.noUnreadChats")}
+      title={hasSelectedRow ? t("chat.noOtherUnreadChats") : t("chat.noUnreadChats")}
       action={{ label: t("chat.showAllChats"), onClick: onShowAll }}
-      className={compact ? "pt-3 pb-2" : "flex-1"}
+      className="min-h-36 flex-1"
     />
   );
 }

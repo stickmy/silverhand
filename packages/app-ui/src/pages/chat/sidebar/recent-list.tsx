@@ -163,7 +163,7 @@ export function RecentList(props: {
       </ul>
 
       {unreadOnly && !loading && !hasLoudUnread && props.onShowAll ? (
-        <UnreadEmptyState compact={displayed.length > 0} onShowAll={props.onShowAll} />
+        <UnreadEmptyState hasSelectedRow={displayed.length > 0} onShowAll={props.onShowAll} />
       ) : null}
     </>
   );

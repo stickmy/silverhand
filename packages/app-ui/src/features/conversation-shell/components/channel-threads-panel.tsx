@@ -249,11 +249,11 @@ export function ChannelThreadsContent({
         })}
       </div>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto py-2">
+      <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto py-2">
         {isLoading ? (
           <ThreadsSkeleton />
         ) : isError ? (
-          <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
+          <div className="flex min-h-36 flex-1 flex-col items-center justify-center gap-1 px-6 text-center">
             <p className="text-sm text-text-primary">{t("conversationShell.couldntLoadThreads")}</p>
             <p className="text-xs text-text-muted">{t("conversationShell.theThreadIndexIsnt")}</p>
           </div>
@@ -263,13 +263,13 @@ export function ChannelThreadsContent({
               size="compact"
               title={t("conversationShell.allCaughtUp")}
               action={{ label: t("chat.showAllChats"), onClick: () => setTab("all") }}
-              className="h-full py-0"
+              className="min-h-36 flex-1 py-0"
             />
           ) : (
             <EmptyState
               size="compact"
               title={t("conversationShell.noThreadsYet")}
-              className="h-full py-0"
+              className="min-h-36 flex-1 py-0"
             />
           )
         ) : (

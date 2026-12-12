@@ -157,7 +157,7 @@ export function ArchivedChannelsPanel({
         </FilterPanel>
       </FloatingPaneChrome>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-(--pane-inset) py-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--pane-inset) py-3">
         {/* Workspaces first: restoring a workspace is the precondition for
          * reaching anything archived inside it. */}
         {workspaceRows.length > 0 ? (
@@ -222,6 +222,7 @@ export function ArchivedChannelsPanel({
                   }
                 : undefined
             }
+            className="min-h-40 flex-1"
           />
         ) : null}
       </div>
