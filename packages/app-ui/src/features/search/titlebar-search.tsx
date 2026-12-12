@@ -21,6 +21,7 @@ import type { AgentDto, SearchIdentity, SearchResultDto, UserDto } from "@silver
 
 import { AVATAR_PX } from "@/components/avatar-scale";
 import { ChannelIcon } from "@/components/channel-icon";
+import { EmptyState } from "@/components/ui/empty-state";
 import { SEARCH_FILTER_TRIGGER_CLASS } from "@/components/ui/filter-select";
 import { useSidebarStyle } from "@/features/conversation-shell/use-sidebar-style";
 import { ChannelAvatar } from "@/features/conversations/components/channel-avatar";
@@ -1251,12 +1252,7 @@ interface Section {
 }
 
 function SearchEmptyState({ text }: { text: string }): JSX.Element {
-  return (
-    <div className="flex min-h-55 items-center justify-center gap-2 px-4 text-center text-sm text-text-muted">
-      <SearchIcon className="size-4 shrink-0 opacity-60" />
-      {text}
-    </div>
-  );
+  return <EmptyState size="compact" title={text} className="min-h-55 py-0" />;
 }
 
 function FooterHint({ keys, label }: { keys: ReactNode[]; label: string }): JSX.Element {

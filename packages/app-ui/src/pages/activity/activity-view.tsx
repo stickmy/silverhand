@@ -5,6 +5,7 @@ import { ActivityIcon, CheckAllIcon, CheckIcon, ThreadIcon, WarningIcon } from "
 import type { ActivityItemDto, MessageAuthorDto, AgentDto } from "@silverhand/shared";
 import { WorkspaceIcon } from "@/components/workspace-icon";
 import { CollectionItemCard } from "@/components/layout/collection-item-card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { ChannelIcon } from "@/components/channel-icon";
 import {
   AuthorAvatarView,
@@ -519,19 +520,19 @@ export function ActivityView({
         ) : filtered.length === 0 ? (
           items.length === 0 ? (
             // The whole queue is empty — genuinely caught up.
-            <div className="flex flex-col items-center gap-1.5 py-16 text-center">
-              <span className="font-serif text-base font-semibold text-text-secondary">
-                {t("activity.allCaughtUp")}
-              </span>
-            </div>
+            <EmptyState title={t("activity.allCaughtUp")} className="py-16" />
           ) : (
             // Items exist but the active filter excludes them; don't imply the
             // whole queue is empty.
-            <div className="flex flex-col items-center gap-1.5 py-16 text-center">
-              <span className="font-serif text-base font-semibold text-text-secondary">
-                {t(`activity.emptyFilter.${filter}`)}
-              </span>
-            </div>
+            <EmptyState
+              title={t(`activity.emptyFilter.${filter}`)}
+              action={
+                filter !== "all"
+                  ? { label: t("chat.showAllChats"), onClick: () => setFilter("all") }
+                  : undefined
+              }
+              className="py-16"
+            />
           )
         ) : (
           <div className="flex flex-col gap-5">

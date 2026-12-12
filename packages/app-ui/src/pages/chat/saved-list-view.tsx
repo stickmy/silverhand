@@ -39,6 +39,7 @@ import {
   type DateFilterValue,
 } from "@/components/ui/date-filter-select";
 import { FloatingPaneChrome, PaneHeader, PaneShell } from "../../components/layout/pane-shell";
+import { EmptyState } from "@/components/ui/empty-state";
 import { t } from "@/lib/i18n";
 import { useCompactLayout } from "@/navigation/layout";
 
@@ -235,9 +236,17 @@ export function SavedListView({
         {isLoading ? (
           <SavedListSkeleton />
         ) : items.length === 0 ? (
-          <div className="rounded-md border border-dashed border-border px-4 py-8 text-center text-sm text-text-muted">
-            {hasFilters ? t("chat.noMatches") : t("chat.noSavedMessages")}
-          </div>
+          <EmptyState
+            title={hasFilters ? t("chat.noMatches") : t("chat.noSavedMessages")}
+            action={
+              hasFilters
+                ? {
+                    label: t("conversationShell.clearFilters"),
+                    onClick: () => onFilterChange(SAVED_FILTER_DEFAULT),
+                  }
+                : undefined
+            }
+          />
         ) : (
           <ul className="space-y-2">
             {items.map((item) => (

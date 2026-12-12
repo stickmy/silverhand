@@ -6,6 +6,7 @@ import { ClockIcon, SpinnerIcon, ThreadIcon } from "@/icons";
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { SidePanelHeader, SidePanelHeaderTitle } from "@/components/layout/side-panel-header";
 import { CollectionItemCard } from "@/components/layout/collection-item-card";
+import { EmptyState } from "@/components/ui/empty-state";
 import type { StreamUnreadDto } from "@silverhand/shared";
 import { AuthorAvatarView, AuthorName } from "@/features/messages/components/author-avatar-view";
 import {
@@ -258,15 +259,18 @@ export function ChannelThreadsContent({
           </div>
         ) : threads.length === 0 ? (
           tab === "followed-unread" ? (
-            <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-              <ThreadIcon className="size-6 text-text-muted/50" />
-              <p className="text-sm text-text-primary">{t("conversationShell.allCaughtUp")}</p>
-            </div>
+            <EmptyState
+              size="compact"
+              title={t("conversationShell.allCaughtUp")}
+              action={{ label: t("chat.showAllChats"), onClick: () => setTab("all") }}
+              className="h-full py-0"
+            />
           ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-              <ThreadIcon className="size-6 text-text-muted/50" />
-              <p className="text-sm text-text-primary">{t("conversationShell.noThreadsYet")}</p>
-            </div>
+            <EmptyState
+              size="compact"
+              title={t("conversationShell.noThreadsYet")}
+              className="h-full py-0"
+            />
           )
         ) : (
           <ul className="flex flex-col gap-1.5">

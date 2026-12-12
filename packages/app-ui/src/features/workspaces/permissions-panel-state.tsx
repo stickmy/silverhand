@@ -1,21 +1,17 @@
 import type { JSX, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { t } from "@/lib/i18n";
 
-/** Empty state of a permissions panel: a bare icon and one line, no frame. */
+/** Empty state of a permissions panel, backed by the shared stacked EmptyState. */
 export function PanelEmpty({
-  icon,
+  icon: _icon,
   children,
 }: {
-  icon: ReactNode;
+  icon?: ReactNode;
   children: ReactNode;
 }): JSX.Element {
-  return (
-    <div className="flex flex-col items-center gap-2 py-12 text-center">
-      <span className="text-text-muted/50">{icon}</span>
-      <p className="text-sm text-text-muted">{children}</p>
-    </div>
-  );
+  return <EmptyState title={children} />;
 }
 
 /** Load failure of a permissions panel, with a retry. */

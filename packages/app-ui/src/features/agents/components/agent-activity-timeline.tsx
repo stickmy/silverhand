@@ -22,6 +22,7 @@ import {
 import dayjs from "dayjs";
 import type { ConversationEventKind, ToolOutcome } from "@silverhand/shared";
 import { cn } from "@/lib/cn";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Markdown } from "@/features/messages/components/markdown";
 import {
   coalesceActivity,
@@ -192,7 +193,7 @@ function ActivityTimeline({
             {t("agents.couldntLoadActivity")}
           </p>
         ) : events.length === 0 ? (
-          <p className="py-8 text-center text-xs text-text-muted">{t("agents.noActivityYetIn")}</p>
+          <EmptyState size="compact" title={t("agents.noActivityYetIn")} className="py-8" />
         ) : (
           <>
             {nextBeforeId !== null ? (
