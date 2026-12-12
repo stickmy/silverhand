@@ -69,7 +69,7 @@ import { useRecentRows } from "../model/use-recent-rows";
 import { useSidebarSort } from "../model/use-sidebar-sort";
 import { channelRowMenuSections } from "./channel-row-menu-items";
 import { directPairMenuSections } from "./direct-messages-panel";
-import { projectMenuSections } from "./workspace-context-menu";
+import { projectMenuSections } from "../model/project-menu";
 import type { WorkspaceItem } from "./workspaces-panel";
 import { readColorToken } from "@/lib/color-token";
 
@@ -977,12 +977,14 @@ function ProjectMenu(props: {
   const mute = resolveWorkspaceMuteToggle(mutePreference.data?.muted);
   const sections = projectMenuSections({
     onCreateChannel: () => props.onCreateChannel(workspace.id),
-    sortMode: sortModeOf(payload?.data?.viewerSort),
-    onSortMode: (mode) => setSortMode.mutate({ list_key: `channels:${workspace.id}`, mode }),
+    mute: muteable ? { ...mute, run: (next) => setMute.mutate(next) } : undefined,
+    sort: {
+      mode: sortModeOf(payload?.data?.viewerSort),
+      onChange: (mode) => setSortMode.mutate({ list_key: `channels:${workspace.id}`, mode }),
+    },
     onOpenSettings: isAgentSpace(workspace)
       ? undefined
       : () => props.onOpenWorkspaceSettings(workspace.id),
-    mute: muteable ? { ...mute, run: (next) => setMute.mutate(next) } : undefined,
     onLeave:
       leaveable && canLeaveWorkspace(members.data?.viewerRole ?? null)
         ? () => setConfirmingLeave(true)

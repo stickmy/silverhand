@@ -227,6 +227,12 @@ function WorkspaceHeaderRow({
   return (
     <WorkspaceContextMenu
       trigger={<div className="group/wsbranch">{row}</div>}
+      workspaceId={workspace.id}
+      onCreateChannel={() => ctx.onCreateChannel(workspace.id)}
+      onOpenSettings={
+        isAgentSpace(workspace) ? undefined : () => ctx.onOpenWorkspaceSettings(workspace.id)
+      }
+      showSort
       muteWorkspaceId={canMuteWorkspace(workspace) ? workspace.id : null}
       leaveWorkspace={
         canLeaveWorkspaceRow(workspace) ? { id: workspace.id, name: workspace.name } : null

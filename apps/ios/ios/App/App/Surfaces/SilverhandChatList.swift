@@ -1561,9 +1561,9 @@ final class ChatListHeaderView: UICollectionReusableView, UIContextMenuInteracti
       return 44
     }
     if first {
-      return 38
+      return 42
     }
-    return previousCollapsed ? 38 : 44
+    return previousCollapsed ? 42 : 48
   }
 
   private let avatarView = SilverhandAvatarView(side: 20)
@@ -1579,6 +1579,9 @@ final class ChatListHeaderView: UICollectionReusableView, UIContextMenuInteracti
   private var onMenu: ((@escaping ([UIMenuElement]) -> Void) -> DeferredContextMenuSession?)?
   private var headerMenuSession: DeferredContextMenuSession?
   private var collapsible = false
+  private var isRecent = false
+  private var isFramed = false
+  private var frameInset: CGFloat = 0
   private var surfaceColor: UIColor = .systemBackground
   private var shownSectionId: String?
   private var contentLeading: NSLayoutConstraint!
@@ -1616,13 +1619,13 @@ final class ChatListHeaderView: UICollectionReusableView, UIContextMenuInteracti
     contentStack.translatesAutoresizingMaskIntoConstraints = false
     addSubview(contentStack)
     centered = contentStack.centerYAnchor.constraint(equalTo: centerYAnchor)
-    bottomAligned = contentStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4)
+    bottomAligned = contentStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9)
     contentLeading = contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16)
     contentTrailing = contentStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16)
     NSLayoutConstraint.activate([
       contentLeading,
       contentTrailing,
-      contentStack.heightAnchor.constraint(greaterThanOrEqualToConstant: 22),
+      contentStack.heightAnchor.constraint(greaterThanOrEqualToConstant: 24),
     ])
 
     addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
@@ -1643,6 +1646,9 @@ final class ChatListHeaderView: UICollectionReusableView, UIContextMenuInteracti
     contentTrailing.constant = -inset
     self.onToggle = onToggle
     self.onMenu = onMenu
+    self.isRecent = recent
+    self.isFramed = framed
+    self.frameInset = frameInset
     self.surfaceColor = surfaceColor
     collapsible = header.collapsible
     backgroundColor = recent ? surfaceColor : .clear
@@ -1769,8 +1775,22 @@ final class ChatListHeaderView: UICollectionReusableView, UIContextMenuInteracti
   private func headerMenuPreview() -> UITargetedPreview {
     let parameters = UIPreviewParameters()
     parameters.backgroundColor = surfaceColor
-    let box = contentStack.frame.insetBy(dx: -8, dy: -6).intersection(bounds)
-    parameters.visiblePath = UIBezierPath(roundedRect: box, cornerRadius: 12)
+    let pillInset: CGFloat = isFramed ? frameInset : 8
+    let targetHeight: CGFloat = isRecent ? bounds.height : min(bounds.height, 42)
+    let originY = min(
+      max(0, contentStack.frame.midY - targetHeight / 2),
+      max(0, bounds.height - targetHeight)
+    )
+    let box = CGRect(
+      x: pillInset,
+      y: originY,
+      width: max(0, bounds.width - pillInset * 2),
+      height: targetHeight
+    )
+    parameters.visiblePath = UIBezierPath(
+      roundedRect: box,
+      cornerRadius: isFramed ? 10 : 14
+    )
     return UITargetedPreview(view: self, parameters: parameters)
   }
 }

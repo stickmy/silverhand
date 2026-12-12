@@ -27,7 +27,9 @@ import { DirectPairStarMenuItem } from "./direct-messages-panel";
 import { ChannelRowMenuItems } from "./channel-row-menu-items";
 import { ProjectFilterStrip } from "./project-filter-strip";
 import { UnreadEmptyState } from "./unread-empty-state";
+import { WorkspaceContextMenu } from "./workspace-context-menu";
 import type { WorkspaceItem } from "./workspaces-panel";
+import { canLeaveWorkspaceRow, canMuteWorkspace } from "../model/tree-sections";
 import type { RecentRow } from "../model/recent-list-rows";
 import { useRecentRows } from "../model/use-recent-rows";
 import { filterUnreadRows } from "../model/use-sidebar-unread-filter";
@@ -179,26 +181,39 @@ function ProjectBar(props: {
   onOpenSettings?: () => void;
 }): JSX.Element {
   return (
-    <div className="mt-2 flex h-7 items-center gap-2 pl-2">
-      <WorkspaceIcon
-        ownerAgentId={props.workspace.owner_agent_id}
-        agentsById={props.agentsById}
-        ownerAgentAvatarUrls={props.ownerAgentAvatarUrls}
-      />
-      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-text-primary">
-        {props.workspace.name}
-      </span>
-      <div className="flex shrink-0 items-center">
-        <ProjectBarButton label={t("chat.newChannel")} onClick={props.onCreateChannel}>
-          <PlusIcon className="size-4" />
-        </ProjectBarButton>
-        {props.onOpenSettings ? (
-          <ProjectBarButton label={t("chat.projectSettings")} onClick={props.onOpenSettings}>
-            <SettingsIcon className="size-4" />
-          </ProjectBarButton>
-        ) : null}
-      </div>
-    </div>
+    <WorkspaceContextMenu
+      workspaceId={props.workspace.id}
+      onCreateChannel={props.onCreateChannel}
+      onOpenSettings={props.onOpenSettings}
+      muteWorkspaceId={canMuteWorkspace(props.workspace) ? props.workspace.id : null}
+      leaveWorkspace={
+        canLeaveWorkspaceRow(props.workspace)
+          ? { id: props.workspace.id, name: props.workspace.name }
+          : null
+      }
+      trigger={
+        <div className="mt-2 flex h-7 items-center gap-2 pl-2">
+          <WorkspaceIcon
+            ownerAgentId={props.workspace.owner_agent_id}
+            agentsById={props.agentsById}
+            ownerAgentAvatarUrls={props.ownerAgentAvatarUrls}
+          />
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-text-primary">
+            {props.workspace.name}
+          </span>
+          <div className="flex shrink-0 items-center">
+            <ProjectBarButton label={t("chat.newChannel")} onClick={props.onCreateChannel}>
+              <PlusIcon className="size-4" />
+            </ProjectBarButton>
+            {props.onOpenSettings ? (
+              <ProjectBarButton label={t("chat.projectSettings")} onClick={props.onOpenSettings}>
+                <SettingsIcon className="size-4" />
+              </ProjectBarButton>
+            ) : null}
+          </div>
+        </div>
+      }
+    />
   );
 }
 
