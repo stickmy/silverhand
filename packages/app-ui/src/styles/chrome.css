@@ -582,18 +582,19 @@ html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
 }
 
 /* Shared two-layer stacked empty state. Zero blurry outer drop-shadow:
-   depth comes from opaque tonal stepping, 1px edges, and a crisp top sheen. */
+   depth comes from opaque tonal stepping, restrained hairline edges, and an
+   optional 1px dark overlap crease on dark surfaces. */
 [data-empty-state-back] {
   background: var(
     --empty-state-back-bg,
-    color-mix(in srgb, var(--pane-bg) 94%, var(--text-primary) 6%)
+    color-mix(in srgb, var(--pane-bg) 95%, var(--text-primary) 5%)
   );
   border: 1px solid
-    var(--empty-state-back-border, color-mix(in srgb, var(--text-primary) 10%, transparent));
+    var(--empty-state-back-border, color-mix(in srgb, var(--text-primary) 6%, transparent));
 }
 [data-empty-state-front] {
   background: var(--empty-state-front-bg, var(--bg-floating));
   border: 1px solid
-    var(--empty-state-front-border, color-mix(in srgb, var(--text-primary) 14%, transparent));
-  box-shadow: inset 0 1px 0 var(--empty-state-front-sheen, rgba(255, 255, 255, 0.08));
+    var(--empty-state-front-border, color-mix(in srgb, var(--text-primary) 8%, transparent));
+  box-shadow: 0 -1px 0 var(--empty-state-overlap-cut, transparent);
 }

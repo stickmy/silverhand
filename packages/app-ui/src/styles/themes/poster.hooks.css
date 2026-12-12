@@ -657,11 +657,11 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   --bg-elevated: rgba(255, 255, 255, 0.1);
   --border-avatar: rgba(245, 242, 234, 0.22);
   --border-row-hover: transparent;
-  --empty-state-back-bg: #171614;
-  --empty-state-back-border: rgba(245, 242, 234, 0.09);
-  --empty-state-front-bg: #1f1d1b;
-  --empty-state-front-border: rgba(245, 242, 234, 0.14);
-  --empty-state-front-sheen: rgba(255, 255, 255, 0.07);
+  --empty-state-back-bg: #181715;
+  --empty-state-back-border: rgba(245, 242, 234, 0.04);
+  --empty-state-front-bg: #22201d;
+  --empty-state-front-border: rgba(245, 242, 234, 0.055);
+  --empty-state-overlap-cut: rgba(0, 0, 0, 0.35);
 }
 html[data-layout="regular"]:not([data-vertical-bar]):not(
     :has([data-native-nav-rail])

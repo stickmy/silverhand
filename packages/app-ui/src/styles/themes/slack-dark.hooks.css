@@ -31,6 +31,14 @@
     0 6px 16px rgba(0, 0, 0, 0.45);
 }
 
+[data-theme="slack-dark"] [data-empty-state] {
+  --empty-state-back-bg: #1e2126;
+  --empty-state-back-border: rgba(255, 255, 255, 0.04);
+  --empty-state-front-bg: #262930;
+  --empty-state-front-border: rgba(255, 255, 255, 0.055);
+  --empty-state-overlap-cut: rgba(0, 0, 0, 0.32);
+}
+
 /* Native iPad shell: the outer canvas stays the desktop's near-black.
    `:root` outranks chrome.css's every-theme canvas rule. */
 :root[data-layout="regular"]:not([data-vertical-bar]):has(

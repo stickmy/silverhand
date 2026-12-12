@@ -42,7 +42,7 @@ function isEmptyStateAction(value: EmptyStateProps["action"]): value is EmptySta
  * bars hinting at list content) overlapped along its bottom edge by a slightly
  * wider opaque foreground rectangle carrying centered copy and an optional
  * vertically stacked action — zero blurry drop shadows; depth comes strictly
- * from tonal stepping, 1px crisp borders, and a hairline top sheen.
+ * from opaque tonal stepping and restrained edges.
  */
 export function EmptyState({
   title,
@@ -59,7 +59,7 @@ export function EmptyState({
     <button
       type="button"
       onClick={action.onClick}
-      className="inline-flex h-6 items-center justify-center rounded-(--control-radius) border border-text-primary/[0.11] bg-text-primary/[0.06] px-2.5 text-[11px] font-medium leading-none text-text-primary transition-colors hover:border-text-primary/[0.18] hover:bg-text-primary/[0.11] focus-outline"
+      className="inline-flex h-6 items-center justify-center rounded-(--control-radius) bg-text-primary/[0.08] px-2.5 text-[11px] font-medium leading-none text-text-primary transition-colors hover:bg-text-primary/[0.14] focus-outline"
     >
       {action.label}
     </button>
