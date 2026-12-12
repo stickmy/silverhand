@@ -1,9 +1,8 @@
 import UIKit
 
 /// Seamless cold-launch curtain that continues `LaunchScreen.storyboard` pixel-for-pixel
-/// until the first real native surface or WebView page is ready. While waiting, a soft
-/// top-to-bottom luminance wave sweeps across the Brandmark on the GPU instead of showing
-/// a generic spinner.
+/// until the first real native surface or WebView page is ready. While waiting, a calm,
+/// curved luminance wave glides top-to-bottom across the Brandmark on the GPU.
 @MainActor
 final class LaunchCurtainView: UIView {
   private static let brandmarkSize: CGFloat = 72
@@ -84,25 +83,85 @@ final class LaunchCurtainView: UIView {
   }
 }
 
-/// Renders the vector `Brandmark` through a `CAGradientLayer` whose alpha trough glides
-/// smoothly from top to bottom. Starts at solid 1.0 ink so frame 0 matches
-/// `LaunchScreen.storyboard` with zero jump.
+/// Renders the vector `Brandmark` at solid 1.0 ink (matching `LaunchScreen.storyboard`
+/// on frame 0) and sweeps a softly curved sinusoidal luminance ribbon top-to-bottom
+/// with subtle lateral phase drift so the wave gently undulates across the mark.
 @MainActor
 private final class BrandmarkWaveView: UIView {
-  private static let waveAnimationKey = "silverhand.brandmarkLuminanceWave"
-  private static let startLocations: [NSNumber] = [-1.0, -0.75, -0.50, -0.25, 0.0]
-  private static let endLocations: [NSNumber] = [1.0, 1.25, 1.50, 1.75, 2.0]
+  private static let waveAnimationKey = "silverhand.brandmarkCurvedLuminanceWave"
+  private static let markSize: CGFloat = 72
+  private static let waveWidth: CGFloat = 144
+  private static let waveHeight: CGFloat = 96
+  private static let startPosition = CGPoint(x: 72, y: -48)
+  private static let endPosition = CGPoint(x: 24, y: 120)
   private static let waveStartDelay: CFTimeInterval = 0.12
-  private static let sweepDuration: CFTimeInterval = 1.25
-  private static let cycleDuration: CFTimeInterval = 1.55
+  private static let sweepDuration: CFTimeInterval = 2.15
+  private static let cycleDuration: CFTimeInterval = 2.55
 
-  override class var layerClass: AnyClass {
-    CAGradientLayer.self
-  }
+  /// Cached smooth sinusoidal wave ribbon rendered once as a template alpha image
+  /// so UIKit automatically tints it to `.systemBackground` across Light/Dark mode.
+  private static let waveTemplateImage: UIImage? = {
+    let width = Int(waveWidth)
+    let height = Int(waveHeight)
+    let bytesPerPixel = 4
+    let bytesPerRow = width * bytesPerPixel
+    var pixels = [UInt8](repeating: 0, count: width * height * bytesPerPixel)
 
-  private var gradientLayer: CAGradientLayer {
-    layer as! CAGradientLayer
-  }
+    let centerY = Double(height) * 0.5
+    let wavelength = 96.0
+    let amplitude = 9.5
+    let halfBand = 28.0
+    let peakAttenuation = 0.74
+
+    for x in 0..<width {
+      let waveY = centerY + amplitude * sin((Double(x) / wavelength) * 2.0 * .pi)
+      for y in 0..<height {
+        let dy = abs(Double(y) - waveY)
+        guard dy < halfBand else { continue }
+        let t = dy / halfBand
+        let bell = 0.5 * (1.0 + cos(.pi * t))
+        let alpha = UInt8(min(255.0, max(0.0, (bell * peakAttenuation * 255.0).rounded())))
+        let offset = y * bytesPerRow + x * bytesPerPixel
+        pixels[offset] = alpha
+        pixels[offset + 1] = alpha
+        pixels[offset + 2] = alpha
+        pixels[offset + 3] = alpha
+      }
+    }
+
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
+    let cgImage: CGImage? = pixels.withUnsafeMutableBytes { buffer in
+      guard let baseAddress = buffer.baseAddress,
+        let context = CGContext(
+          data: baseAddress,
+          width: width,
+          height: height,
+          bitsPerComponent: 8,
+          bytesPerRow: bytesPerRow,
+          space: colorSpace,
+          bitmapInfo: bitmapInfo.rawValue
+        )
+      else {
+        return nil
+      }
+      return context.makeImage()
+    }
+    return cgImage.map { UIImage(cgImage: $0).withRenderingMode(.alwaysTemplate) }
+  }()
+
+  private let baseImageView: UIImageView = {
+    let view = UIImageView(image: UIImage(named: "Brandmark"))
+    view.contentMode = .scaleAspectFit
+    view.tintColor = .label
+    return view
+  }()
+
+  private let waveOverlayView: UIView = {
+    let view = UIView()
+    view.clipsToBounds = true
+    return view
+  }()
 
   private let maskImageView: UIImageView = {
     let view = UIImageView(image: UIImage(named: "Brandmark"))
@@ -110,14 +169,24 @@ private final class BrandmarkWaveView: UIView {
     return view
   }()
 
+  private let waveImageView: UIImageView = {
+    let view = UIImageView(image: BrandmarkWaveView.waveTemplateImage)
+    view.contentMode = .scaleToFill
+    view.tintColor = .systemBackground
+    return view
+  }()
+
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = false
-    gradientLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
-    gradientLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
-    gradientLayer.locations = Self.startLocations
-    mask = maskImageView
-    updateColors()
+
+    addSubview(baseImageView)
+    addSubview(waveOverlayView)
+    waveOverlayView.addSubview(waveImageView)
+    waveOverlayView.mask = maskImageView
+
+    waveImageView.bounds = CGRect(x: 0, y: 0, width: Self.waveWidth, height: Self.waveHeight)
+    waveImageView.layer.position = Self.startPosition
   }
 
   required init?(coder: NSCoder) {
@@ -126,36 +195,20 @@ private final class BrandmarkWaveView: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    baseImageView.frame = bounds
+    waveOverlayView.frame = bounds
     maskImageView.frame = bounds
-  }
-
-  override func traitCollectionDidChange(_ previous: UITraitCollection?) {
-    super.traitCollectionDidChange(previous)
-    if previous?.hasDifferentColorAppearance(comparedTo: traitCollection) == true {
-      updateColors()
-    }
-  }
-
-  private func updateColors() {
-    let ink = UIColor.label.resolvedColor(with: traitCollection)
-    gradientLayer.colors = [
-      ink.cgColor,
-      ink.withAlphaComponent(0.68).cgColor,
-      ink.withAlphaComponent(0.24).cgColor,
-      ink.withAlphaComponent(0.68).cgColor,
-      ink.cgColor,
-    ]
   }
 
   func startWave() {
     guard !UIAccessibility.isReduceMotionEnabled else { return }
-    guard gradientLayer.animation(forKey: Self.waveAnimationKey) == nil else { return }
+    guard waveImageView.layer.animation(forKey: Self.waveAnimationKey) == nil else { return }
 
-    let sweep = CABasicAnimation(keyPath: "locations")
-    sweep.fromValue = Self.startLocations
-    sweep.toValue = Self.endLocations
+    let sweep = CABasicAnimation(keyPath: "position")
+    sweep.fromValue = NSValue(cgPoint: Self.startPosition)
+    sweep.toValue = NSValue(cgPoint: Self.endPosition)
     sweep.duration = Self.sweepDuration
-    sweep.timingFunction = CAMediaTimingFunction(controlPoints: 0.42, 0.0, 0.58, 1.0)
+    sweep.timingFunction = CAMediaTimingFunction(controlPoints: 0.37, 0.0, 0.63, 1.0)
 
     let group = CAAnimationGroup()
     group.animations = [sweep]
@@ -163,10 +216,10 @@ private final class BrandmarkWaveView: UIView {
     group.repeatCount = .infinity
     group.beginTime = CACurrentMediaTime() + Self.waveStartDelay
     group.isRemovedOnCompletion = false
-    gradientLayer.add(group, forKey: Self.waveAnimationKey)
+    waveImageView.layer.add(group, forKey: Self.waveAnimationKey)
   }
 
   func stopWave() {
-    gradientLayer.removeAnimation(forKey: Self.waveAnimationKey)
+    waveImageView.layer.removeAnimation(forKey: Self.waveAnimationKey)
   }
 }
