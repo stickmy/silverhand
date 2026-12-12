@@ -162,7 +162,7 @@ function AppManagedBadge(): JSX.Element {
   return (
     <span
       data-computer-app-managed
-      className="rounded-(--control-radius) border border-border-subtle px-1 text-(length:--text-badge) font-semibold uppercase tracking-wide"
+      className="rounded-(--chip-radius) bg-(--chip-bg) px-1 py-px text-(length:--text-badge) font-medium uppercase tracking-wide text-text-muted"
     >
       {computerCopy().appManaged}
     </span>

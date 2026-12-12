@@ -18,17 +18,24 @@
        grey, the same material as the sidebar's selected row. */
     --text-primary: #ffffff;
     --text-nav-rail: #a8a49c;
+    --bg-base: var(--poster-wall);
+    --control-edge: 24%;
   }
   [data-theme="poster"] [data-window-bar] {
     --text-muted: rgba(255, 255, 255, 0.78);
     --text-primary: #ffffff;
     --text-secondary: rgba(255, 255, 255, 0.92);
+    --bg-base: var(--poster-wall);
+    --bg-elevated: rgba(255, 255, 255, 0.1);
+    --control-edge: 24%;
   }
 }
 @media (pointer: coarse) {
   [data-theme="poster"][data-layout="regular"] .nav-rail {
     --text-primary: #ffffff;
     --text-nav-rail: #a8a49c;
+    --bg-base: var(--poster-wall);
+    --control-edge: 24%;
   }
 }
 [data-theme="poster"] [data-section-sheet] {
@@ -645,7 +652,8 @@
   color: var(--text-on-control-primary);
 }
 
-/* The docked desktop sidebar sits on the dark wall, so it takes light ink. */
+/* The docked desktop sidebar sits on the dark wall, so it takes light ink and
+   restrained 1px dark-wall control edges rather than light-paper 2px ink frames. */
 html[data-layout="regular"]:not([data-vertical-bar]):not(
     :has([data-native-nav-rail])
   )[data-theme="poster"]
@@ -654,8 +662,11 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   --text-primary: #f5f2ea;
   --text-secondary: #d8d3c7;
   --text-muted: #9c968a;
+  --bg-base: var(--poster-wall);
   --bg-elevated: rgba(255, 255, 255, 0.1);
-  --border-avatar: rgba(245, 242, 234, 0.22);
+  --line: 1px;
+  --control-edge: 24%;
+  --border-avatar: rgba(245, 242, 234, 0.1);
   --border-row-hover: transparent;
   --empty-state-back-bg: #181715;
   --empty-state-back-border: rgba(245, 242, 234, 0.04);
@@ -669,7 +680,7 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   .sidebar-slot
   aside[data-sidebar]
   [data-avatar-ground] {
-  outline: 1px solid rgba(245, 242, 234, 0.22);
+  outline: 1px solid rgba(245, 242, 234, 0.1);
   outline-offset: -1px;
 }
 html[data-layout="regular"]:not([data-vertical-bar]):not(
