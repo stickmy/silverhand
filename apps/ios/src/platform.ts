@@ -148,8 +148,6 @@ export function createIOSPlatform(
         if (upgrade) return upgrade;
         let serverUrl = "";
         try {
-          const profile = await bridge.getProfile();
-          serverUrl = profile.server_url ?? "";
           const state = await bridge.authState();
           serverUrl = state.serverUrl;
           if (state.info.status !== 200)
@@ -168,6 +166,10 @@ export function createIOSPlatform(
           if (result.kind === "rejected") return unauthenticated;
           return { status: "backend_unreachable", server_url: serverUrl, message: result.message };
         } catch (error) {
+          if (!serverUrl) {
+            const profile = await bridge.getProfile().catch(() => null);
+            serverUrl = profile?.server_url ?? "";
+          }
           return { status: "backend_unreachable", server_url: serverUrl, message: String(error) };
         }
       },

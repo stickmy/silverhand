@@ -420,4 +420,80 @@ final class ClientSessionTests: XCTestCase {
       XCTFail("must reject stale result")
     } catch {}
   }
+
+  func testAuthStateFetchesServerInfoAndMeInParallel() async throws {
+    let store = MemoryStore(initial)
+    var infoCont: CheckedContinuation<HTTPResult, Never>?
+    var meCont: CheckedContinuation<HTTPResult, Never>?
+    let client = try ClientSession(
+      store: store,
+      fetch: { request in
+        if request.url?.path == "/api/server/info" {
+          return await withCheckedContinuation { infoCont = $0 }
+        }
+        if request.url?.path == "/api/me" {
+          return await withCheckedContinuation { meCont = $0 }
+        }
+        XCTFail("unexpected path: \(request.url?.path ?? "")")
+        return self.response(500)
+      })
+    let pending = Task { try await client.authState() }
+    while infoCont == nil || meCont == nil {
+      await Task.yield()
+    }
+    // Both requests are in flight simultaneously before either resolves.
+    infoCont?.resume(returning: info)
+    meCont?.resume(returning: response(200, #"{"id":"u1"}"#))
+    let result = try await pending.value
+    XCTAssertEqual(result["serverUrl"] as? String, initial.serverURL)
+    XCTAssertEqual((result["me"] as? [String: Any])?["status"] as? Int, 200)
+  }
+
+  func testPrewarmedAuthStateIsReusedOnceAndDefersInvalidationUntilConsumed() async throws {
+    let store = MemoryStore(initial)
+    var calls = 0
+    var invalidations = 0
+    let client = try ClientSession(
+      store: store,
+      fetch: { request in
+        calls += 1
+        return request.url?.path == "/api/server/info" ? self.info : self.response(401)
+      })
+    client.onInvalidated = { invalidations += 1 }
+    client.prewarmAuthState()
+    // Let the prewarmed task finish before authState() consumes it.
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertEqual(calls, 2)
+    XCTAssertEqual(invalidations, 0, "401 cleanup must wait until JS calls authState()")
+    XCTAssertEqual(store.value?.token, "A-secret")
+
+    let result = try await client.authState()
+    XCTAssertEqual(calls, 2, "authState() must reuse the prewarmed result without refetching")
+    XCTAssertEqual((result["me"] as? [String: Any])?["status"] as? Int, 401)
+    XCTAssertEqual(invalidations, 1)
+    XCTAssertNil(store.value?.token)
+  }
+
+  func testPrewarmedAuthStateIsDiscardedAfterServerSwitch() async throws {
+    let store = MemoryStore(initial)
+    var infoCont: CheckedContinuation<HTTPResult, Never>?
+    var hosts: [String] = []
+    let client = try ClientSession(
+      store: store,
+      fetch: { request in
+        if let host = request.url?.host { hosts.append(host) }
+        if request.url?.host == "a.example", request.url?.path == "/api/server/info" {
+          return await withCheckedContinuation { infoCont = $0 }
+        }
+        return self.info
+      })
+    client.prewarmAuthState()
+    while infoCont == nil { await Task.yield() }
+    _ = try await client.saveProfile("https://b.example")
+    infoCont?.resume(returning: info)
+
+    let state = try await client.authState()
+    XCTAssertEqual(state["serverUrl"] as? String, "https://b.example")
+    XCTAssertTrue(hosts.contains("b.example"))
+  }
 }

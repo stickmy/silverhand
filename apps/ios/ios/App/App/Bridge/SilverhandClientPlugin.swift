@@ -107,6 +107,9 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
           self.notifyListeners("keyboardChanged", data: ["docked": docked])
         }
       })
+    Task { @MainActor [weak self] in
+      try? self?.client().prewarmAuthState()
+    }
   }
 
   deinit {

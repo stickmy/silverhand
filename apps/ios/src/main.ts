@@ -30,30 +30,29 @@ async function start(): Promise<void> {
   if (localStorage.getItem(APPEARANCE_KEY) === null) {
     localStorage.setItem(APPEARANCE_KEY, JSON.stringify({ theme: "glass" }));
   }
-  await nativeBridge.addListener("sessionInvalidated", resetApplication);
-  // Keep the React tree and pending send identities alive across suspension.
-  // Native closes sockets in the background; resume revalidates and refetches.
-  await nativeBridge.addListener("foreground", () => {
-    void resumeApp();
-  });
-  // A docked keyboard already covers the home-indicator area. Do not add
-  // that screen-edge inset a second time above the keyboard/accessory bar.
-  await nativeBridge.addListener("keyboardChanged", ({ docked }) => {
-    const style = document.documentElement.style;
-    if (docked) style.setProperty("--input-safe-area-bottom", "0px");
-    else style.removeProperty("--input-safe-area-bottom");
-  });
-  await installDeviceChrome(nativeBridge);
-  // A reloaded page (logout, a new server) starts with no bars; native still
-  // draws the ones the last page declared until told otherwise.
-  await Promise.all([
+  // Register listeners, clear stale bars (after reload/logout), and query static
+  // capabilities in one parallel batch so React mounts without a sequential bridge waterfall.
+  const [, , , , , , , { available: contextMenu }] = await Promise.all([
+    nativeBridge.addListener("sessionInvalidated", resetApplication),
+    // Keep the React tree and pending send identities alive across suspension.
+    // Native closes sockets in the background; resume revalidates and refetches.
+    nativeBridge.addListener("foreground", () => {
+      void resumeApp();
+    }),
+    // A docked keyboard already covers the home-indicator area. Do not add
+    // that screen-edge inset a second time above the keyboard/accessory bar.
+    nativeBridge.addListener("keyboardChanged", ({ docked }) => {
+      const style = document.documentElement.style;
+      if (docked) style.setProperty("--input-safe-area-bottom", "0px");
+      else style.removeProperty("--input-safe-area-bottom");
+    }),
+    installDeviceChrome(nativeBridge),
     nativeBridge.titlebar({ state: null }),
     nativeBridge.pageBar({ state: null }),
     nativeBridge.composerRemove({}),
+    nativeBridge.contextMenuAvailable(),
   ]);
-  const { available: contextMenu } = await nativeBridge.contextMenuAvailable();
   configurePlatform(createIOSPlatform(nativeBridge, resetApplication, { contextMenu }));
-  await nativeBridge.getProfile();
   mountApp(root, { loginFirst: true, showServerAddress: true });
 }
 

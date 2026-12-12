@@ -80,6 +80,7 @@ final class SilverhandNavigationController:
 
   let banner = BannerView()
   let toast = ToastView()
+  private var launchCurtain: LaunchCurtainView?
   /// Where the active page's bars end in the root view; a toast hangs just below.
   var barsBottom: CGFloat = 0
   var selectionBars: [String: SelectionBarView] = [:]
@@ -346,6 +347,24 @@ final class SilverhandNavigationController:
       pageArea.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
     hideBar(true, animated: false)
+    if content != nil {
+      installLaunchCurtain()
+    }
+  }
+
+  private func installLaunchCurtain() {
+    guard launchCurtain == nil else { return }
+    let curtain = LaunchCurtainView(frame: view.bounds)
+    curtain.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    curtain.onDismissed = { [weak self] in
+      self?.launchCurtain = nil
+    }
+    view.addSubview(curtain)
+    launchCurtain = curtain
+  }
+
+  func dismissLaunchCurtain(animated: Bool = true) {
+    launchCurtain?.dismiss(animated: animated)
   }
 
   override func viewDidLayoutSubviews() {
@@ -374,6 +393,9 @@ final class SilverhandNavigationController:
     }
     if cutoutCoordinator.hasCutouts {
       applyOverlayCutouts()
+    }
+    if let launchCurtain, launchCurtain.superview === view {
+      view.bringSubviewToFront(launchCurtain)
     }
   }
 
@@ -631,6 +653,7 @@ final class SilverhandNavigationController:
       }
       observeContentScroll()
     }
+    dismissLaunchCurtain()
   }
 
   func applyBlockedState() {

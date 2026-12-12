@@ -89,6 +89,7 @@ extension SilverhandClientPlugin {
         return
       }
       self.authScreen.show(state, from: root)
+      self.navigationHost?.dismissLaunchCurtain(animated: false)
       call.resolve()
     }
   }

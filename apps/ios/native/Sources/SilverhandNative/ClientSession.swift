@@ -17,7 +17,13 @@ public final class ClientSession {
     let task: URLSessionWebSocketTask
     let generation: UInt64
   }
+  private struct RawAuthState {
+    let serverURL: String
+    let info: HTTPResult
+    let me: HTTPResult?
+  }
   private var sockets: [String: Socket] = [:]
+  private var prewarmedAuth: (generation: UInt64, task: Task<RawAuthState, Error>)?
   public var onSocket: (([String: Any]) -> Void)?
   public var onInvalidated: (() -> Void)?
 
@@ -60,12 +66,16 @@ public final class ClientSession {
     return result
   }
 
-  public func profile() throws -> [String: Any] {
-    try checkStorage()
+  private func ensureDefaultRecordIfNeeded() {
     if record == nil, let defaultServerURL {
       // A bundled default carries no credentials and never overwrites a saved origin.
       record = SessionRecord(serverURL: defaultServerURL, updatedAt: 0)
     }
+  }
+
+  public func profile() throws -> [String: Any] {
+    try checkStorage()
+    ensureDefaultRecordIfNeeded()
     guard let record else { return ["server_url": NSNull()] }
     return ["server_url": record.serverURL, "updated_at": record.updatedAt]
   }
@@ -109,6 +119,8 @@ public final class ClientSession {
   private func commit(_ next: SessionRecord?) throws {
     try store.write(next)
     generation &+= 1
+    prewarmedAuth?.task.cancel()
+    prewarmedAuth = nil
     closeAll()
     record = next
     storageBlocked = false
@@ -179,6 +191,8 @@ public final class ClientSession {
     // is available. Never hydrate the stale disk token in this process.
     do { try commit(next) } catch {
       generation &+= 1
+      prewarmedAuth?.task.cancel()
+      prewarmedAuth = nil
       closeAll()
       record?.token = nil
       storageBlocked = true
@@ -187,16 +201,57 @@ public final class ClientSession {
     if notify { onInvalidated?() }
   }
 
+  private func fetchRawAuthState(record: SessionRecord) async throws -> RawAuthState {
+    let infoRequest = try request(origin: record.serverURL, path: contract.serverInfo)
+    let meRequest = try record.token.map {
+      try request(origin: record.serverURL, path: contract.me, token: $0)
+    }
+    async let infoFetch = fetch(infoRequest)
+    async let meFetch: HTTPResult? = {
+      guard let meRequest else { return nil }
+      return try await fetch(meRequest)
+    }()
+    let info = try await infoFetch
+    let me = try await meFetch
+    return RawAuthState(serverURL: record.serverURL, info: info, me: me)
+  }
+
+  /// Starts `/server-info` and `/api/auth/me` in parallel ahead of JS mount so
+  /// network RTT overlaps WKWebView startup. Side effects (such as clearing a
+  /// rejected token) are deferred until `authState()` consumes the result.
+  public func prewarmAuthState() {
+    guard !storageBlocked else { return }
+    ensureDefaultRecordIfNeeded()
+    guard let record else { return }
+    let captured = generation
+    guard prewarmedAuth?.generation != captured else { return }
+    prewarmedAuth?.task.cancel()
+    prewarmedAuth = (
+      generation: captured,
+      task: Task { @MainActor [weak self] in
+        guard let self else { throw ClientError.staleSession }
+        return try await self.fetchRawAuthState(record: record)
+      }
+    )
+  }
+
   public func authState() async throws -> [String: Any] {
     try checkStorage()
+    ensureDefaultRecordIfNeeded()
     guard let record else { throw ClientError.noServer }
     let captured = generation
-    let info = try await fetch(request(origin: record.serverURL, path: contract.serverInfo))
+    let raw: RawAuthState
+    if let prewarmed = prewarmedAuth, prewarmed.generation == captured {
+      prewarmedAuth = nil
+      raw = try await prewarmed.task.value
+    } else {
+      prewarmedAuth?.task.cancel()
+      prewarmedAuth = nil
+      raw = try await fetchRawAuthState(record: record)
+    }
     try check(captured)
-    var result: [String: Any] = ["serverUrl": record.serverURL, "info": info.bridge()]
-    if let token = record.token {
-      let me = try await fetch(request(origin: record.serverURL, path: contract.me, token: token))
-      try check(captured)
+    var result: [String: Any] = ["serverUrl": raw.serverURL, "info": raw.info.bridge()]
+    if let me = raw.me {
       if me.status == 401 || me.status == 403 { try clearToken(notify: true) }
       result["me"] = me.bridge()
     }

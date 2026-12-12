@@ -479,7 +479,11 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
       messageStreams[patch.key] = created
       stream = created
     }
-    return stream.applyContent(patch)
+    let applied = stream.applyContent(patch)
+    if applied {
+      dismissLaunchCurtain()
+    }
+    return applied
   }
 
   private func makeMessageStream(key: String) -> MessageStreamView {
@@ -582,6 +586,9 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     if cutoutCoordinator.hasCutouts {
       applyOverlayCutouts()
     }
+    if state.visible {
+      dismissLaunchCurtain()
+    }
   }
 
   private func makeChatList(key: String) -> ChatListView {
@@ -633,6 +640,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     if cutoutCoordinator.hasCutouts {
       applyOverlayCutouts()
     }
+    dismissLaunchCurtain()
   }
 
   private func makeMePage(key: String) -> MePageView {
