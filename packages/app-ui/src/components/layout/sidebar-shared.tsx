@@ -115,6 +115,9 @@ interface SectionProps {
    *  With `persistId` set this is only the first-run value. */
   defaultExpanded?: boolean;
   persistId?: string;
+  /** Temporarily force the section open (e.g. while an active filter narrows
+   *  its rows) without mutating the persisted collapse preference. */
+  forceExpanded?: boolean;
   collapsedContent?: ReactNode;
   children: ReactNode;
 }
@@ -149,6 +152,7 @@ export function SidebarSection({
   collapsible = false,
   defaultExpanded = true,
   persistId,
+  forceExpanded = false,
   collapsedContent,
   children,
 }: SectionProps): JSX.Element {
@@ -156,7 +160,8 @@ export function SidebarSection({
     collapsible ? persistId : undefined,
     defaultExpanded,
   );
-  const showBody = !collapsible || expanded;
+  const effectiveExpanded = forceExpanded || expanded;
+  const showBody = !collapsible || effectiveExpanded;
   // Collapsed, but the open conversation lives in here: keep that one row (see
   // `collapsedContent`). Same `<ul>` as the body, so the surviving row sits where it
   // always sat instead of being re-homed into a second kind of list.
@@ -174,8 +179,8 @@ export function SidebarSection({
           action={action}
           actionAlwaysVisible={actionAlwaysVisible}
           collapsible={collapsible}
-          expanded={expanded}
-          onToggle={() => toggleExpanded()}
+          expanded={effectiveExpanded}
+          onToggle={forceExpanded ? () => {} : () => toggleExpanded()}
         />
       }
     >

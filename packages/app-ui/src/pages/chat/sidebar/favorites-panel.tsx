@@ -23,6 +23,7 @@ import {
   type StarredRow,
   type TreeLine,
 } from "@/pages/chat/model/tree-sections";
+import { filterUnreadRows } from "@/pages/chat/model/use-sidebar-unread-filter";
 import { sortModeOf } from "@/lib/viewer-sort";
 import { SortModeMenu } from "@/components/layout/sort-mode-menu";
 import {
@@ -57,6 +58,9 @@ export function FavoritesGroup(props: {
    *  `partitionRailWorkspaces().allVisibleIds`, so a projection-derived
    *  `string[]` cannot be passed here. */
   watchWorkspaceIds: FavoritesWatchScope;
+  /** When true, hide read/muted rows (keeping the active selection) and
+   *  temporarily expand the group without altering persisted collapse state. */
+  unreadOnly?: boolean;
   /** Navigate to a starred conversation inside its parent workspace. */
   onSelectConversation: (workspaceId: string, conversationId: string) => void;
   /** Open a starred direct pair. */
@@ -146,6 +150,34 @@ export function FavoritesGroup(props: {
       draggable={sortable}
     />
   );
+
+  if (props.unreadOnly) {
+    const filtered = filterUnreadRows(lines, {
+      unreadOnly: true,
+      badgeOf: ({ line }) => line.badge,
+      isSelected: ({ row }) =>
+        conversationSelectionTier(conversationOf(row), props.selectedChannelId) === "primary",
+    });
+    if (filtered.length === 0) {
+      return null;
+    }
+    return (
+      <SidebarSection
+        label={t("chat.starred")}
+        labelClassName="text-xs"
+        icon={<StarIcon className="size-3.5" />}
+        count={filtered.length}
+        collapsible
+        defaultExpanded
+        persistId="starred"
+        forceExpanded
+      >
+        {filtered.map((line) => (
+          <li key={line.row.key}>{renderLine(line, false)}</li>
+        ))}
+      </SidebarSection>
+    );
+  }
 
   return (
     <SidebarSection

@@ -8,7 +8,7 @@ import {
   type SidebarConversation,
 } from "./sidebar-conversation";
 import { ChannelRowMenuItems } from "./channel-row-menu-items";
-import { SidebarEmptyRow } from "@/components/layout/sidebar-shared";
+import { SidebarBranchLayout, SidebarEmptyRow } from "@/components/layout/sidebar-shared";
 import { SortModeMenu } from "@/components/layout/sort-mode-menu";
 import {
   SortableGroup,
@@ -35,6 +35,7 @@ import {
   type ChannelNode,
   type TreeLine,
 } from "../model/tree-sections";
+import { filterUnreadRows } from "../model/use-sidebar-unread-filter";
 import { t } from "@/lib/i18n";
 
 const NO_AVATARS = { agentAvatarUrls: new Map(), humanAvatarUrls: new Map() };
@@ -82,6 +83,13 @@ interface WorkspaceChannelsProps {
    *  rows use, so no-rows ⟹ no-caption by construction. Only the collapsed GROUP
    *  passes it (to attribute a non-current branch's rows); the branch level does not. */
   revealCaption?: ReactNode;
+  /** Unread-only filter mode: show only unmuted (`loud`) unread rows plus the
+   *  active selection, wrapped with `unreadBranchHeader` only when non-empty. */
+  unreadOnly?: boolean;
+  /** Workspace header bound to the non-empty filtered row set in `unreadOnly`
+   *  mode, so a workspace whose only loud unread channel was starred never
+   *  leaves an empty header shell. */
+  unreadBranchHeader?: ReactNode;
 }
 
 export function WorkspaceChannels({
@@ -91,7 +99,9 @@ export function WorkspaceChannels({
   collapsed = false,
   pokeUnread = false,
   revealCaption,
-}: WorkspaceChannelsProps): JSX.Element {
+  unreadOnly = false,
+  unreadBranchHeader,
+}: WorkspaceChannelsProps): JSX.Element | null {
   const mountedCollapsed = useRef(collapsed);
   const { data: items = [], isLoading } = useChannelsForWorkspace(workspaceId, true);
   const { data: viewerSort } = useChannelSortState(workspaceId, true);
@@ -162,6 +172,24 @@ export function WorkspaceChannels({
       draggable={sortable}
     />
   );
+
+  if (unreadOnly) {
+    const filtered = filterUnreadRows(rows, {
+      unreadOnly: true,
+      badgeOf: ({ line }) => line.badge,
+      isSelected: ({ line }) => line.id === selectedChannelId,
+    });
+    if (filtered.length === 0) {
+      return null;
+    }
+    return (
+      <SidebarBranchLayout header={unreadBranchHeader}>
+        {filtered.map(({ line, conversation }) => (
+          <li key={line.id}>{rowOf(conversation, false)}</li>
+        ))}
+      </SidebarBranchLayout>
+    );
+  }
 
   if (collapsed) {
     const revealed = revealedLines(rows, pokeUnread, ({ line }) => line.id === selectedChannelId);

@@ -75,12 +75,17 @@ export function ChatBrowseSidebar({
       }),
   );
 
+  const hasLoudUnread =
+    (attentionBadges?.direct_pairs ?? 0) > 0 ||
+    rows.some((w) => !w.archived && (w.unread ?? 0) > 0);
+
   return (
     <ChatSidebar
       fill={fill}
       native={native}
       workspacesLoading={workspacesLoading}
       workspaces={rows}
+      hasLoudUnread={hasLoudUnread}
       agentsById={agentsById}
       selectedWorkspaceId={selectedWorkspaceId}
       // The tree's ONE selection object (a

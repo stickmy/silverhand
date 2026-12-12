@@ -120,15 +120,35 @@ function WorkspaceRow({
 export function WorkspaceBranch({
   workspace,
   ctx,
+  unreadOnly = false,
 }: {
   workspace: WorkspaceItem;
   ctx: RailRowContext;
-}): JSX.Element {
+  unreadOnly?: boolean;
+}): JSX.Element | null {
   const [expanded, setExpanded] = useSidebarSectionExpanded(`ws.${workspace.id}`, false);
 
   const holdsSelection = branchHoldsSelectedRow(workspace.id, ctx.selected);
 
   const wakeGate = isWorkspaceAwake(workspace);
+
+  if (unreadOnly) {
+    if (!holdsSelection && !wakeGate) {
+      return null;
+    }
+    return (
+      <WorkspaceChannels
+        key={workspace.id}
+        workspaceId={workspace.id}
+        selectedChannelId={ctx.selected.channelId}
+        onSelectChannel={ctx.onSelectChannel}
+        unreadOnly
+        unreadBranchHeader={
+          <WorkspaceHeaderRow workspace={workspace} ctx={ctx} expanded onToggle={() => {}} />
+        }
+      />
+    );
+  }
 
   return (
     <SidebarBranchLayout

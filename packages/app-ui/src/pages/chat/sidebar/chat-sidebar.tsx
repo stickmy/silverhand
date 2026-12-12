@@ -3,8 +3,8 @@ import { Brandmark } from "@/components/brand/brandmark";
 import { iconMarkup, nativeActionGroups, useNativeBar } from "@/components/layout/native-page-bar";
 import { SidebarRowsSkeleton } from "@/components/layout/sidebar-skeleton";
 import type { DirectMessageTarget } from "@/features/direct-pairs/target";
-import { memo, useMemo } from "react";
-import { BookmarkIcon, PlusIcon, SearchIcon } from "@/icons";
+import { Fragment, memo, useMemo } from "react";
+import { BookmarkIcon, FilterIcon, PlusIcon, SearchIcon } from "@/icons";
 import type { AgentDto } from "@silverhand/shared";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,7 +25,13 @@ import {
 } from "@/features/workspaces/home-grouping";
 import { Sidebar, SidebarHeaderButton } from "../../../components/layout/sidebar";
 import { useSidebarStyle } from "@/features/conversation-shell/use-sidebar-style";
+import {
+  setSidebarUnreadOnly,
+  toggleSidebarUnreadOnly,
+  useSidebarUnreadOnly,
+} from "../model/use-sidebar-unread-filter";
 import { RecentList } from "./recent-list";
+import { UnreadEmptyState } from "./unread-empty-state";
 import { NativeChatList, useNativeChatList } from "./native-chat-list";
 import { t } from "@/lib/i18n";
 
@@ -35,6 +41,8 @@ interface ChatSidebarProps {
   native?: boolean;
   workspaces: WorkspaceItem[];
   workspacesLoading: boolean;
+  /** True when at least one unmuted workspace or direct pair has loud unread. */
+  hasLoudUnread: boolean;
   /** Owner agents supply agent-space avatars. */
   agentsById?: ReadonlyMap<string, AgentDto>;
   /** The workspace the primary pane is in. Since #task:1889 it never highlights
@@ -135,6 +143,11 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
 
   const readingPosition = useListReadingPosition("chat-list");
   const style = useSidebarStyle();
+  const unreadOnlyStore = useSidebarUnreadOnly();
+  // Compact `fill` layouts omit the desktop sidebar title header, so only apply
+  // the filter where its toggle button is visible.
+  const unreadOnly = !props.fill && unreadOnlyStore;
+  const clearUnreadFilter = () => setSidebarUnreadOnly(false);
   // The compact list is the Chats root, titled like the other Tab roots. Its
   // bar takes the list's entries too, each in reach rather than behind a menu:
   // Search and Saved in one capsule, New project in its own.
@@ -231,9 +244,18 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
       name="workspaces"
       title={t("ui.section.chat")}
       actions={
-        <SidebarHeaderButton label={t("chat.newProject")} onClick={props.onCreateWorkspace}>
-          <PlusIcon className="size-4" />
-        </SidebarHeaderButton>
+        <>
+          <SidebarHeaderButton
+            label={t("chat.unreadOnly")}
+            active={unreadOnly}
+            onClick={toggleSidebarUnreadOnly}
+          >
+            <FilterIcon className="size-4" />
+          </SidebarHeaderButton>
+          <SidebarHeaderButton label={t("chat.newProject")} onClick={props.onCreateWorkspace}>
+            <PlusIcon className="size-4" />
+          </SidebarHeaderButton>
+        </>
       }
       fill={props.fill}
       width="var(--sidebar-width)"
@@ -256,6 +278,8 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
               <RecentList
                 workspaces={props.workspaces}
                 selectedConversationId={props.selectedChannelId}
+                unreadOnly={unreadOnly}
+                onShowAll={clearUnreadFilter}
                 onSelectChannel={props.onSelectChannel}
                 onSelectDirectPair={props.onSelectDirectPair}
                 onOpenThread={props.onOpenThread}
@@ -264,6 +288,42 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
                 agentsById={props.agentsById}
                 ownerAgentAvatarUrls={ownerAgentAvatarUrls}
               />
+            ) : unreadOnly ? (
+              <>
+                {branches.map((branch) => (
+                  <Fragment key={branch.id}>
+                    {branch.kind === "starred" ? (
+                      <FavoritesGroup
+                        selectedChannelId={props.selectedChannelId}
+                        watchWorkspaceIds={watchWorkspaceIds}
+                        unreadOnly
+                        onSelectConversation={props.onSelectConversation}
+                        onSelectDirectPair={props.onSelectDirectPair}
+                      />
+                    ) : branch.kind === "direct-messages" ? (
+                      <DirectMessagesGroup
+                        selectedChannelId={props.selectedChannelId}
+                        unreadOnly
+                        onSelectDirectPair={props.onSelectDirectPair}
+                        draftTarget={props.directDraftTarget}
+                        onSelectDirectDraft={props.onSelectDirectDraft}
+                      />
+                    ) : branch.kind === "workspace" ? (
+                      <WorkspaceBranch
+                        workspace={branch.workspace}
+                        ctx={workspaceContext}
+                        unreadOnly
+                      />
+                    ) : null}
+                  </Fragment>
+                ))}
+                {!props.workspacesLoading && !props.hasLoudUnread ? (
+                  <UnreadEmptyState
+                    compact={props.selectedChannelId !== null || props.directDraftTarget !== null}
+                    onShowAll={clearUnreadFilter}
+                  />
+                ) : null}
+              </>
             ) : (
               <>
                 <SortableGroup ids={branches.map((branch) => branch.id)} onReorder={reorder}>

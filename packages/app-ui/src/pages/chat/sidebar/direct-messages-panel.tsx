@@ -25,6 +25,7 @@ import {
   unstarredPairs,
   type TreeLine,
 } from "../model/tree-sections";
+import { filterUnreadRows } from "../model/use-sidebar-unread-filter";
 import { t } from "@/lib/i18n";
 
 export function DirectMessagesGroup(props: {
@@ -33,6 +34,9 @@ export function DirectMessagesGroup(props: {
   /** The participant whose pre-mint draft pane is open, if any. Nothing about it is
    *  stored: it comes from the route and leaves with it. */
   draftTarget?: DirectMessageTarget | null;
+  /** When true, hide read rows (keeping the active selection) and temporarily
+   *  expand the group without altering persisted collapse state. */
+  unreadOnly?: boolean;
   /** Open a pair. Takes no workspace: there is none, and that is the point. */
   onSelectDirectPair: (conversationId: string) => void;
   /** Re-open the draft pane — the transient row's only action. */
@@ -84,6 +88,33 @@ export function DirectMessagesGroup(props: {
     <SidebarConversationRow conversation={conversationOf(row, line)} selected={row.selected} />
   );
   const revealed = revealedLines(lines, true, ({ row }) => row.selected);
+
+  if (props.unreadOnly) {
+    const filtered = filterUnreadRows(lines, {
+      unreadOnly: true,
+      badgeOf: ({ line }) => line.badge,
+      isSelected: ({ row }) => row.selected,
+    });
+    if (filtered.length === 0) {
+      return null;
+    }
+    return (
+      <SidebarSection
+        label={t("chat.directMessages")}
+        labelClassName="text-xs"
+        icon={<DirectMessageIcon className="size-3.5" />}
+        count={filtered.length}
+        collapsible
+        defaultExpanded
+        persistId="direct-messages"
+        forceExpanded
+      >
+        {filtered.map((entry) => (
+          <li key={entry.row.key}>{lineOf(entry)}</li>
+        ))}
+      </SidebarSection>
+    );
+  }
 
   return (
     <SidebarSection

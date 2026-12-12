@@ -74,10 +74,13 @@ export function Sidebar({
 /** An icon action in the sidebar title row. */
 export function SidebarHeaderButton({
   label,
+  active,
   onClick,
   children,
 }: {
   label: string;
+  /** Toggle state for filter-like header actions. Omit for plain command buttons. */
+  active?: boolean;
   onClick: () => void;
   children: ReactNode;
 }): JSX.Element {
@@ -86,8 +89,15 @@ export function SidebarHeaderButton({
       type="button"
       onClick={onClick}
       aria-label={label}
+      aria-pressed={active}
+      data-active={active || undefined}
       title={label}
-      className="no-drag flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-text-primary/[0.06] hover:text-text-primary focus-outline"
+      className={cn(
+        "no-drag flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) transition-colors focus-outline",
+        active
+          ? "bg-bg-selected text-text-selected"
+          : "text-text-muted hover:bg-text-primary/[0.06] hover:text-text-primary",
+      )}
     >
       {children}
     </button>

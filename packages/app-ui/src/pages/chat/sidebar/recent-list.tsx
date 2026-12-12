@@ -26,9 +26,11 @@ import { AppContextMenu } from "@/components/menus/app-context-menu";
 import { DirectPairStarMenuItem } from "./direct-messages-panel";
 import { ChannelRowMenuItems } from "./channel-row-menu-items";
 import { ProjectFilterStrip } from "./project-filter-strip";
+import { UnreadEmptyState } from "./unread-empty-state";
 import type { WorkspaceItem } from "./workspaces-panel";
 import type { RecentRow } from "../model/recent-list-rows";
 import { useRecentRows } from "../model/use-recent-rows";
+import { filterUnreadRows } from "../model/use-sidebar-unread-filter";
 import { useCoarsePointer } from "@/navigation/layout";
 import { t } from "@/lib/i18n";
 
@@ -39,6 +41,8 @@ import { t } from "@/lib/i18n";
 export function RecentList(props: {
   workspaces: readonly WorkspaceItem[];
   selectedConversationId: string | null;
+  unreadOnly?: boolean;
+  onShowAll?: () => void;
   onSelectChannel: (channelId: string, workspaceId: string) => void;
   onSelectDirectPair: (conversationId: string) => void;
   /** Opens a thread reply where it was written. */
@@ -63,13 +67,24 @@ export function RecentList(props: {
     liveWorkspaces.find((w) => w.id === workspaceFilter) ??
     (liveWorkspaces.length === 1 ? liveWorkspaces[0]! : null);
   const { rows: visible, loading } = useRecentRows(liveWorkspaces, workspaceFilter);
+  const unreadOnly = props.unreadOnly === true;
+  const hasLoudUnread = useMemo(() => visible.some((row) => row.badge?.tier === "loud"), [visible]);
+  const displayed = useMemo(
+    () =>
+      filterUnreadRows(visible, {
+        unreadOnly,
+        badgeOf: (row) => row.badge,
+        isSelected: (row) => row.id === props.selectedConversationId,
+      }),
+    [visible, unreadOnly, props.selectedConversationId],
+  );
 
   const { agents, users } = useMemo(
     () =>
       collectCounterpartAvatarSources(
-        visible.flatMap((row) => (row.kind === "direct" ? [{ counterpart: row.endpoint }] : [])),
+        displayed.flatMap((row) => (row.kind === "direct" ? [{ counterpart: row.endpoint }] : [])),
       ),
-    [visible],
+    [displayed],
   );
   const agentAvatarUrls = useAgentAvatarObjectUrls(agents);
   const humanAvatarUrls = useUserAvatarObjectUrls(users);
@@ -111,16 +126,16 @@ export function RecentList(props: {
       {loading ? <SidebarRowsSkeleton label={t("chat.loadingConversations")} /> : null}
 
       <ul className="flex flex-col">
-        {visible.map((row, index) => (
+        {displayed.map((row, index) => (
           <li key={row.id}>
             <RecentRowMenu row={row}>
               <RecentRow
                 row={row}
                 selected={row.id === props.selectedConversationId}
                 divider={
-                  index < visible.length - 1 &&
+                  index < displayed.length - 1 &&
                   row.id !== props.selectedConversationId &&
-                  visible[index + 1]!.id !== props.selectedConversationId
+                  displayed[index + 1]!.id !== props.selectedConversationId
                 }
                 agentAvatarUrls={agentAvatarUrls}
                 humanAvatarUrls={humanAvatarUrls}
@@ -146,6 +161,10 @@ export function RecentList(props: {
           </li>
         ))}
       </ul>
+
+      {unreadOnly && !loading && !hasLoudUnread && props.onShowAll ? (
+        <UnreadEmptyState compact={displayed.length > 0} onShowAll={props.onShowAll} />
+      ) : null}
     </>
   );
 }
