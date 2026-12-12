@@ -46,6 +46,7 @@ export const chat = {
   newProject: "New project",
   unreadOnly: "Unread only",
   noUnreadChats: "No unread chats",
+  noOtherUnreadChats: "No other unread chats",
   showAllChats: "Show all",
   loadingProjects: "Loading projects",
   directMessages: "DIRECT MESSAGES",

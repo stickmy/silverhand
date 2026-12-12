@@ -250,7 +250,7 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
             active={unreadOnly}
             onClick={toggleSidebarUnreadOnly}
           >
-            <FilterIcon className="size-4" />
+            <FilterIcon className="size-3.5" />
           </SidebarHeaderButton>
           <SidebarHeaderButton label={t("chat.newProject")} onClick={props.onCreateWorkspace}>
             <PlusIcon className="size-4" />

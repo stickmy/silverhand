@@ -49,6 +49,7 @@ export const chat: Translation<typeof en> = {
   newProject: "新建项目",
   unreadOnly: "仅看未读",
   noUnreadChats: "没有未读会话",
+  noOtherUnreadChats: "没有其他未读会话",
   showAllChats: "显示全部",
   loadingProjects: "正在加载项目",
   directMessages: "私信",

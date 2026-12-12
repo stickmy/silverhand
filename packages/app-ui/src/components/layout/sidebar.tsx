@@ -95,7 +95,7 @@ export function SidebarHeaderButton({
       className={cn(
         "no-drag flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) transition-colors focus-outline",
         active
-          ? "bg-bg-selected text-text-selected"
+          ? "bg-text-primary/[0.1] text-text-primary"
           : "text-text-muted hover:bg-text-primary/[0.06] hover:text-text-primary",
       )}
     >
