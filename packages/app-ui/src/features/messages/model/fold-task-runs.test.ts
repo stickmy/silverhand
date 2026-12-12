@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MessageDto } from "@silverhand/shared";
-import { foldTaskRuns, progressRounds, summarizeStatusRun } from "./fold-task-runs";
+import { foldTaskRuns, progressRounds } from "./fold-task-runs";
 
 function event(id: string, taskNumber: number | null): MessageDto {
   return {
@@ -38,15 +38,6 @@ describe("foldTaskRuns", () => {
 
   it("keys a fold by its first event", () => {
     expect(foldTaskRuns([event("a", 5), event("b", 5)])[0]!.key).toBe("a");
-  });
-});
-
-describe("summarizeStatusRun", () => {
-  it("counts changes and backward moves", () => {
-    expect(
-      summarizeStatusRun(["in_progress", "in_review", "in_progress", "in_review", "done"]),
-    ).toEqual({ changes: 5, returns: 1 });
-    expect(summarizeStatusRun([])).toEqual({ changes: 0, returns: 0 });
   });
 });
 

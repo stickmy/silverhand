@@ -1,11 +1,6 @@
 import dayjs from "dayjs";
 import { memo, useState } from "react";
-import {
-  type MessageDto,
-  type UserDto,
-  readTaskSystemMetadata,
-  readTaskSystemMetadataPartial,
-} from "@silverhand/shared";
+import { type MessageDto, type UserDto, readTaskSystemMetadata } from "@silverhand/shared";
 import { ChevronDownIcon } from "@/icons";
 import { t } from "@/lib/i18n";
 import {
@@ -16,7 +11,7 @@ import { useTaskHistory } from "@/features/tasks/hooks/use-task-history";
 import { SystemMessage } from "./system-message";
 import type { ChannelReference } from "./channel-ref";
 import type { WorkspaceChannelReference } from "./conversation-ref";
-import { foldTaskRuns, summarizeStatusRun } from "../model/fold-task-runs";
+import { foldTaskRuns } from "../model/fold-task-runs";
 
 /**
  * Activity cluster — renders a contiguous run of low-priority system
@@ -74,31 +69,18 @@ export const SystemActivityCluster = memo(function SystemActivityCluster({
 
 type RowProps = Omit<SystemActivityClusterProps, "messages">;
 
-/** One task as one block: its latest line plus change / return counts,
- *  expanding into the task's full history timeline. */
+/** One task as one block: its latest line, expanding into the task's history
+ *  timeline on demand. */
 function TaskEventFoldRow({ events, ...rowProps }: RowProps & { events: MessageDto[] }) {
   const [open, setOpen] = useState(false);
   const latest = events[events.length - 1]!;
   const taskId = readTaskSystemMetadata(latest.metadata)?.task_id ?? null;
-  const statuses = events.flatMap((event) => {
-    const meta = readTaskSystemMetadataPartial(event.metadata);
-    return meta?.subtype === "task_status" ? [meta.task_status] : [];
-  });
-  const { changes, returns } = summarizeStatusRun(statuses);
 
   return (
     <div data-task-fold={open ? "open" : "closed"}>
       <div data-activity-row className="relative">
         <ActivityTime at={latest.created_at} />
         <SystemMessage message={latest} {...rowProps} />
-        {changes > 1 ? (
-          <span data-task-fold-count>{t("tasks.history.changes", { count: changes })}</span>
-        ) : null}
-        {returns > 0 ? (
-          <span data-task-fold-count data-task-fold-returns>
-            {t("tasks.history.returns", { count: returns })}
-          </span>
-        ) : null}
         {taskId ? (
           <button
             type="button"

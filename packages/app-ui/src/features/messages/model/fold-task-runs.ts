@@ -30,26 +30,6 @@ export function foldTaskRuns(messages: readonly MessageDto[]): TaskEventFold[] {
   return folds;
 }
 
-const STATUS_RANK: Record<string, number> = {
-  todo: 0,
-  in_progress: 1,
-  in_review: 2,
-  done: 3,
-  closed: 3,
-};
-
-/** Status changes and how many of them moved the task back (e.g. review → in progress). */
-export function summarizeStatusRun(statuses: readonly string[]): {
-  changes: number;
-  returns: number;
-} {
-  let returns = 0;
-  for (let i = 1; i < statuses.length; i += 1) {
-    if ((STATUS_RANK[statuses[i]!] ?? 0) < (STATUS_RANK[statuses[i - 1]!] ?? 0)) returns += 1;
-  }
-  return { changes: statuses.length, returns };
-}
-
 /** 1-based round of each entry: every re-entry into `in_progress` starts a new one. */
 export function progressRounds(statuses: readonly (string | null)[]): (number | null)[] {
   let round = 0;

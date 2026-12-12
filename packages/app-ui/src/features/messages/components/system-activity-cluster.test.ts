@@ -114,17 +114,25 @@ describe("SystemActivityCluster (PR-10)", () => {
     expect(html).toMatch(/^<div[^>]*\bdata-system-activity-cluster="2"/);
   });
 
-  it("shows consecutive events on one task as its latest line, and keeps other tasks apart", () => {
-    const a = makeSystemMessage("task_claim", fullTaskMeta(), { id: "a" });
+  it("shows consecutive events on one task as its latest line without verbose change/return counters, and keeps other tasks apart", () => {
+    const a = makeSystemMessage("task_status", fullTaskMeta({ task_status: "in_progress" }), {
+      id: "a",
+    });
     const b = makeSystemMessage("task_status", fullTaskMeta({ task_status: "in_review" }), {
       id: "b",
     });
-    const c = makeSystemMessage("task_unclaim", fullTaskMeta({ task_status: "todo" }), { id: "c" });
-    const folded = renderCluster([a, b, c], [seededTask()]);
+    const c = makeSystemMessage("task_status", fullTaskMeta({ task_status: "in_progress" }), {
+      id: "c",
+    });
+    const d = makeSystemMessage("task_unclaim", fullTaskMeta({ task_status: "todo" }), { id: "d" });
+    const folded = renderCluster([a, b, c, d], [seededTask()]);
     expect(folded.match(/data-system-event-row="1"/g) ?? []).toHaveLength(1);
     expect(folded).toContain('data-task-event-dot="unclaim"');
+    expect(folded).not.toContain("data-task-fold-count");
+    expect(folded).not.toContain("data-task-fold-returns");
+    expect(folded).toContain("data-task-fold-toggle");
 
-    const other = makeSystemMessage("task_create", fullTaskMeta({ task_number: 7 }), { id: "d" });
+    const other = makeSystemMessage("task_create", fullTaskMeta({ task_number: 7 }), { id: "e" });
     const apart = renderCluster([a, other], [seededTask()]);
     expect(apart.match(/data-system-event-row="1"/g) ?? []).toHaveLength(2);
   });

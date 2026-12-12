@@ -336,16 +336,7 @@
   }
 }
 
-/* A task's fold: counts trail the line, and the open timeline hangs under it. */
-[data-task-fold-count] {
-  font-size: var(--text-badge);
-  color: var(--text-muted);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-[data-task-fold-returns] {
-  color: color-mix(in srgb, var(--task-status-in-review-solid) 60%, var(--text-primary));
-}
+/* A task's fold: the open timeline hangs under its latest line. */
 [data-task-fold-toggle] svg {
   transition: rotate 150ms;
 }

@@ -98,8 +98,6 @@ export const tasks: Translation<typeof en> = {
     assignedNobody: "{actor} 分配",
     unassigned: "{actor} 取消分配",
     round: "第 {count} 轮",
-    changes: "{count} 次变更",
-    returns: "退回 {count} 次",
     expand: "展开历史",
   },
 };
