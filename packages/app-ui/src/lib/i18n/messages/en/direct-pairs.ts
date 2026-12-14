@@ -4,7 +4,7 @@ export const directPairs = {
   loadingConversation: "Loading conversation",
   opensActivity: "Opens activity",
   opensProfile: "Opens profile",
-  message: "Message…",
+  message: "What's the plan?",
   thisConversationIsntAvailable: "This conversation isn't available to you.",
   attachAFile: "Attach a file",
   sendEnter: "Send (Enter)",

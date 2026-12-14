@@ -9,7 +9,7 @@ export const messages: Translation<typeof en> = {
   joinFailed: "无法加入频道，请重试。",
   thisConversationIsArchived: "对话已归档",
   thisConversationIsClosed: "对话已关闭",
-  message: "发消息…",
+  message: "打算做点什么？",
   attachAFile: "添加附件",
   mentionAMember: "提及成员",
   referenceAChannel: "引用频道",

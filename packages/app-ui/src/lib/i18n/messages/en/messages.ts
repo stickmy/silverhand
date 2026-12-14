@@ -6,7 +6,7 @@ export const messages = {
   joinFailed: "Couldn't join the channel. Try again.",
   thisConversationIsArchived: "This conversation is archived",
   thisConversationIsClosed: "This conversation is closed",
-  message: "Message…",
+  message: "What's the plan?",
   attachAFile: "Attach a file",
   mentionAMember: "Mention a member",
   referenceAChannel: "Reference a channel",

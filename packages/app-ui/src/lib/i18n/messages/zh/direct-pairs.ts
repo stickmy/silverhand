@@ -7,7 +7,7 @@ export const directPairs: Translation<typeof en> = {
   loadingConversation: "正在加载对话",
   opensActivity: "打开动态",
   opensProfile: "打开资料",
-  message: "发消息…",
+  message: "打算做点什么？",
   thisConversationIsntAvailable: "无法访问对话。",
   attachAFile: "添加附件",
   sendEnter: "发送（Enter）",
