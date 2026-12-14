@@ -197,6 +197,13 @@ interface PendingInitRetry {
   readonly startedAt: number;
   readonly nextAttempt: number;
   readonly lastExitCode: number | null;
+  /** Resolves only after the timed-out child's deferred lifecycle-start
+   *  admission gate has emitted its single `runtime_delivery_{consumed,failed}`
+   *  settlement (or immediately when no gate was deferred). Every transition
+   *  out of the retry window — respawn, `start` takeover, or cancellation
+   *  `runtime_exit` — awaits this barrier first. */
+  readonly priorGateSettled: Promise<void>;
+  priorGateSettledDone: boolean;
   cancelled: boolean;
   exitEmitted: boolean;
 }
@@ -645,6 +652,9 @@ export class Supervisor implements SupervisorContract {
   private readonly initRetryStates = new Map<string, InitRetryState>();
   /** Active intra-generation init-retry handoffs keyed by `runtimeScopeKey`. */
   private readonly pendingInitRetries = new Map<string, PendingInitRetry>();
+  /** Waiters notified the instant a dead handle's deferred startup admission
+   *  gate settles (`clearStartupGate` / `onStdoutDrained`). */
+  private readonly startupGateSettleResolvers = new Map<RuntimeHandle, () => void>();
   /** Monotonic stale-receive CALL token source (#task:1614 review
    *  P1-3): each pull call mints one so waiter cleanup is keyed to the
    *  exact call, never to the (shared) stale event id. */
@@ -1488,18 +1498,39 @@ export class Supervisor implements SupervisorContract {
       }
       if (initAttempt === 0) {
         // An external start for the same generation beat the queued internal
-        // retry to the lifecycle lock. Take over the retry in place so attempt
-        // accounting and cooldown bypass stay intact, and guarantee a terminal
-        // `runtime_exit` if the takeover spawn itself fails.
+        // retry to the lifecycle lock. Mark the queued respawn cancelled
+        // immediately, keep `pendingInitRetries.get(k)` live so `status()`
+        // stays coherent throughout takeover, and await the timed-out child's
+        // deferred admission gate settlement before spawning the next attempt
+        // so `runtime_delivery_{consumed,failed}` always precedes the new
+        // child's `runtime_ready_for_drain`.
         pendingRetry.cancelled = true;
-        this.pendingInitRetries.delete(k);
+        await pendingRetry.priorGateSettled;
+        const clearPending = (): void => {
+          if (this.pendingInitRetries.get(k) === pendingRetry) {
+            this.pendingInitRetries.delete(k);
+          }
+        };
+        if (this.shuttingDown) {
+          clearPending();
+          this.emitPendingInitRetryExit(pendingRetry, true, null);
+          throw new Error('runtime_start: daemon is shutting down');
+        }
+        if (this.agentHomeCoordinator.isFenced(params.agent_id)) {
+          clearPending();
+          this.clearInitRetryState(params.options.runtime_scope);
+          this.emitPendingInitRetryExit(pendingRetry, false);
+          throw new AgentDeletingError(params.agent_id);
+        }
         try {
           const result = await this.startUnlocked(params, pendingRetry.nextAttempt);
+          clearPending();
           if (!result.started) {
             this.emitPendingInitRetryExit(pendingRetry, false);
           }
           return result;
         } catch (err) {
+          clearPending();
           this.emitPendingInitRetryExit(pendingRetry, false);
           throw err;
         }
@@ -2441,6 +2472,14 @@ export class Supervisor implements SupervisorContract {
     // now prove its outcome. Fair race with the flush above — both sides
     // arbitrate under the same lifecycle lock, single winner.
     this.wakePullWaiter(handle);
+    this.resolveStartupGateWaiter(handle);
+  }
+
+  private resolveStartupGateWaiter(handle: RuntimeHandle): void {
+    const resolve = this.startupGateSettleResolvers.get(handle);
+    if (!resolve) return;
+    this.startupGateSettleResolvers.delete(handle);
+    resolve();
   }
 
   /**
@@ -2556,9 +2595,7 @@ export class Supervisor implements SupervisorContract {
         if (params.if_idle_ms !== undefined) {
           return { mode: 'hard', stopped: false, exit_code: null };
         }
-        pendingRetry.cancelled = true;
-        this.pendingInitRetries.delete(k);
-        this.emitPendingInitRetryExit(pendingRetry, true, null);
+        await this.cancelPendingInitRetry(k, pendingRetry, true, null);
         return { mode: 'hard', stopped: true, exit_code: null };
       }
       if (handle.runtimeGeneration !== params.runtime_generation) {
@@ -3471,9 +3508,7 @@ export class Supervisor implements SupervisorContract {
         if (!pendingRetry || pendingRetry.runtimeGeneration !== params.runtime_generation) {
           return { cleared: false };
         }
-        pendingRetry.cancelled = true;
-        this.pendingInitRetries.delete(k);
-        this.emitPendingInitRetryExit(pendingRetry, true, null);
+        await this.cancelPendingInitRetry(k, pendingRetry, true, null);
         return { cleared: true };
       }
       if (handle.runtimeGeneration !== params.runtime_generation) {
@@ -3523,9 +3558,7 @@ export class Supervisor implements SupervisorContract {
           }
           const pendingRetry = this.pendingInitRetries.get(k);
           if (pendingRetry) {
-            pendingRetry.cancelled = true;
-            this.pendingInitRetries.delete(k);
-            this.emitPendingInitRetryExit(pendingRetry, true, null);
+            await this.cancelPendingInitRetry(k, pendingRetry, true, null);
           }
         }),
       ),
@@ -3549,23 +3582,36 @@ export class Supervisor implements SupervisorContract {
     for (const [k, handle] of this.handles) {
       if (handle.agentId === agentId && handle.phase !== 'exited') livingKeySet.add(k);
     }
+    const pendingRetriesToWait: PendingInitRetry[] = [];
     for (const [k, retry] of this.pendingInitRetries) {
-      if (retry.agentId === agentId) livingKeySet.add(k);
+      if (retry.agentId === agentId) {
+        livingKeySet.add(k);
+        // Prohibit respawn immediately without bypassing prior-batch settlement.
+        retry.cancelled = true;
+        if (!retry.priorGateSettledDone) {
+          pendingRetriesToWait.push(retry);
+        }
+      }
     }
     const livingKeys = [...livingKeySet];
 
     // A stale-receive reservation is custody already removed from the normal
     // deferred queue. Its response handoff is the only valid proof of whether
-    // it was consumed or must be restored/failed. Wait outside every
-    // lifecycle lock so settlement can acquire that same lock. Timeout never
-    // fabricates an outcome and never starts rm: the coordinator retains its
-    // terminal fence in `fenced_retryable` for a later purge attempt.
+    // it was consumed or must be restored/failed. Likewise, a dead child whose
+    // deferred lifecycle-start admission gate is still open must settle before
+    // terminal `runtime_exit` or `rm`. Wait outside every lifecycle lock so
+    // settlement can proceed. Timeout never fabricates an outcome and never
+    // starts rm: the coordinator retains its terminal fence in
+    // `fenced_retryable` for a later purge attempt.
     const reservations = [...(this.pullReservationsByAgent.get(agentId) ?? [])];
-    const custodySettled = await Promise.all(
-      reservations.map((reservation) =>
+    const custodySettled = await Promise.all([
+      ...reservations.map((reservation) =>
         this.waitForDeletionCustodySettlement(agentId, reservation),
       ),
-    );
+      ...pendingRetriesToWait.map((retry) =>
+        this.waitForPendingRetryGateSettlement(agentId, retry),
+      ),
+    ]);
     const unsettledCount = custodySettled.filter((settled) => !settled).length;
     if (unsettledCount > 0) {
       throw new AgentCustodySettlementTimeoutError(agentId, unsettledCount);
@@ -3583,7 +3629,15 @@ export class Supervisor implements SupervisorContract {
           const pendingRetry = this.pendingInitRetries.get(k);
           if (pendingRetry && pendingRetry.agentId === agentId) {
             pendingRetry.cancelled = true;
-            this.pendingInitRetries.delete(k);
+            if (
+              !pendingRetry.priorGateSettledDone &&
+              !(await this.waitForPendingRetryGateSettlement(agentId, pendingRetry))
+            ) {
+              return false;
+            }
+            if (this.pendingInitRetries.get(k) === pendingRetry) {
+              this.pendingInitRetries.delete(k);
+            }
             this.emitPendingInitRetryExit(pendingRetry, true, null);
           }
           return true;
@@ -4828,6 +4882,12 @@ export class Supervisor implements SupervisorContract {
       // cancelled, or the respawn itself fails.
       this.handles.delete(k);
       this.resolveRun(handle, 'timeout');
+      let resolvePriorGate!: () => void;
+      const priorGateSettled = deferLifecycleGate
+        ? new Promise<void>((resolve) => {
+            resolvePriorGate = resolve;
+          })
+        : Promise.resolve();
       const pendingRetry: PendingInitRetry = {
         scope: handle.runtimeScope,
         conversationId: handle.conversationId,
@@ -4836,16 +4896,19 @@ export class Supervisor implements SupervisorContract {
         startedAt: handle.startedAt,
         nextAttempt: newAttempt,
         lastExitCode: code,
+        priorGateSettled,
+        priorGateSettledDone: !deferLifecycleGate,
         cancelled: false,
         exitEmitted: false,
       };
+      if (deferLifecycleGate) {
+        this.startupGateSettleResolvers.set(handle, () => {
+          pendingRetry.priorGateSettledDone = true;
+          resolvePriorGate();
+        });
+      }
       this.pendingInitRetries.set(k, pendingRetry);
-      void this.internalRespawnForRetry(
-        handle.spawnParams,
-        newAttempt,
-        pendingRetry,
-        deferLifecycleGate ? handle : null,
-      );
+      void this.internalRespawnForRetry(handle.spawnParams, newAttempt, pendingRetry);
       return;
     }
 
@@ -4968,6 +5031,7 @@ export class Supervisor implements SupervisorContract {
       this.clearStartupGate(handle);
     }
     handle.startupGateExitReason = null;
+    this.resolveStartupGateWaiter(handle);
   }
 
   // ── private: state emitter ─────────────────────────────────────
@@ -5298,6 +5362,51 @@ export class Supervisor implements SupervisorContract {
     return !!state && state.cooldownUntil > this.now();
   }
 
+  private async cancelPendingInitRetry(
+    k: string,
+    pendingRetry: PendingInitRetry,
+    intentional: boolean,
+    code: number | null = null,
+  ): Promise<void> {
+    // Prohibit respawn immediately, keep `pendingInitRetries` visible in
+    // `status()` until the dead child's admission gate settles, then emit
+    // the single terminal `runtime_exit` strictly after settlement.
+    pendingRetry.cancelled = true;
+    await pendingRetry.priorGateSettled;
+    if (this.pendingInitRetries.get(k) === pendingRetry) {
+      this.pendingInitRetries.delete(k);
+    }
+    this.emitPendingInitRetryExit(pendingRetry, intentional, code);
+  }
+
+  private async waitForPendingRetryGateSettlement(
+    agentId: string,
+    retry: PendingInitRetry,
+  ): Promise<boolean> {
+    if (retry.priorGateSettledDone) return true;
+    let timer: NodeJS.Timeout | null = null;
+    const outcome = await Promise.race([
+      retry.priorGateSettled.then(() => 'settled' as const),
+      new Promise<'timeout'>((resolve) => {
+        timer = setTimer(() => resolve('timeout'), this.deletionCustodySettleTimeoutMs);
+        timer.unref();
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+    if (outcome === 'settled') return true;
+    this.logger.warn(
+      {
+        kind: 'process',
+        action: 'deletion_init_retry_gate_settlement_timeout',
+        agent_id: agentId,
+        runtime_generation: retry.runtimeGeneration,
+        timeout_ms: this.deletionCustodySettleTimeoutMs,
+      },
+      'agent deletion could not prove prior startup-gate settlement before timeout',
+    );
+    return false;
+  }
+
   private emitPendingInitRetryExit(
     retry: PendingInitRetry,
     intentional: boolean,
@@ -5319,8 +5428,9 @@ export class Supervisor implements SupervisorContract {
 
   /**
    * Daemon-internal retry respawn. Called from the child-exit handler
-   * when `initRetryPlanned` was true. Serializes under the per-RuntimeScope
-   * lifecycle lock against any concurrent user-initiated start / stop /
+   * when `initRetryPlanned` was true. Waits for any deferred startup
+   * admission gate on the dead child to settle first, then serializes under
+   * the per-RuntimeScope lifecycle lock against any concurrent start / stop /
    * clearSession / deletion fence. If the retry is cancelled, fenced, or
    * fails to spawn, emits the single terminal `runtime_exit` for the held
    * generation so backend never strands custody in `starting`.
@@ -5329,19 +5439,10 @@ export class Supervisor implements SupervisorContract {
     originalParams: RuntimeStartParams,
     newAttempt: number,
     pendingRetry?: PendingInitRetry,
-    waitForStdoutOf?: RuntimeHandle | null,
   ): Promise<void> {
     const k = runtimeScopeKey(originalParams.options.runtime_scope);
-    if (waitForStdoutOf && !waitForStdoutOf.stdoutEnded && waitForStdoutOf.child.stdout) {
-      await new Promise<void>((resolve) => {
-        if (waitForStdoutOf.stdoutEnded) {
-          resolve();
-          return;
-        }
-        const done = (): void => resolve();
-        waitForStdoutOf.child.stdout?.once('end', done);
-        waitForStdoutOf.child.stdout?.once('close', done);
-      });
+    if (pendingRetry) {
+      await pendingRetry.priorGateSettled;
     }
     await this.withLifecycleLock(k, async () => {
       if (pendingRetry?.cancelled) {

@@ -4574,22 +4574,406 @@ describe('Supervisor #task:3267 — intra-generation init-timeout retry', () => 
       ),
     ).rejects.toThrow(/runtime generation mismatch/);
 
-    // Stop cancels the pending retry and emits the single intentional runtime_exit.
-    const stopRes = await supervisor.stop({
+    // Stop cancels the pending retry immediately (prohibiting respawn), keeps
+    // status visible until the deferred admission gate settles, and emits
+    // `runtime_delivery_failed` strictly BEFORE `runtime_exit(intentional=true)`.
+    const stopPromise = supervisor.stop({
       runtime_scope: scope,
       runtime_generation: 1,
       mode: 'hard',
     });
-    expect(stopRes).toEqual({ mode: 'hard', stopped: true, exit_code: null });
+    await wait(20);
+    expect(spy.events.filter((e) => e.event === 'runtime_exit')).toHaveLength(0);
+    expect(
+      supervisor.status({ conversation_id: 'Conversation0001', agent_id: 'a1' }).runtimes,
+    ).toEqual([
+      expect.objectContaining({
+        runtime_generation: 1,
+        phase: 'spawning',
+        pid: null,
+      }),
+    ]);
 
-    // Drain stdout of the dead first child; attempt 2 must NOT spawn and no second exit fires.
+    // Drain stdout of the dead first child (EOF, no started proof) → failed
+    // settlement lands FIRST, then intentional runtime_exit, and attempt 2
+    // NEVER spawns.
     firstChild.stdout.emit('end');
     firstChild.stdout.emit('close');
+    const stopRes = await stopPromise;
+    expect(stopRes).toEqual({ mode: 'hard', stopped: true, exit_code: null });
     await wait(50);
     expect(spawnCount).toBe(1);
+    const failedIdx = spy.events.findIndex(
+      (e) => e.event === 'runtime_delivery_failed' && e.delivery_ids.includes(201),
+    );
+    const exitIdx = spy.events.findIndex((e) => e.event === 'runtime_exit');
+    expect(failedIdx).toBeGreaterThanOrEqual(0);
+    expect(exitIdx).toBeGreaterThan(failedIdx);
     const exits = spy.events.filter((e) => e.event === 'runtime_exit');
     expect(exits).toHaveLength(1);
     expect(exits[0]!.event === 'runtime_exit' && exits[0]!.intentional).toBe(true);
+  });
+
+  it('stop during deferred retry window waits for late started proof: runtime_delivery_consumed strictly precedes runtime_exit', async () => {
+    const spy = makeEmitSpy();
+    let spawnCount = 0;
+    let firstChild!: ControlledRuntime;
+    let mintedUuid = '';
+
+    const supervisor = new Supervisor({
+      emit: spy.emit,
+      logger: silentLogger(),
+      driverFor: () => ({
+        ...makeFakeDriver(),
+        kickoffMode: 'requires_first_message',
+        admissionPolicy: 'lifecycle-start',
+        encodeStdinMessage: (
+          text: string,
+          _sessionId?: string | null,
+          opts?: { payloadUuid?: string },
+        ) => {
+          mintedUuid = opts?.payloadUuid ?? '';
+          return JSON.stringify({ type: 'user', uuid: mintedUuid, content: text });
+        },
+        parseLine: (line: string): ParsedEvent[] => {
+          try {
+            const obj = JSON.parse(line) as { type?: string; uuid?: string };
+            if (obj.type === 'input_started' && typeof obj.uuid === 'string') {
+              return [{ kind: 'input_lifecycle', state: 'started', commandUuid: obj.uuid }];
+            }
+          } catch {
+            // ignore non-JSON
+          }
+          return [];
+        },
+      }),
+      resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version: null }),
+      spawnFn: () => {
+        spawnCount += 1;
+        const child = new ControlledRuntime(true);
+        if (spawnCount === 1) {
+          child.kill = () => {
+            setImmediate(() => child.emit('exit', null, 'SIGTERM'));
+            return true;
+          };
+          firstChild = child;
+        }
+        return child as unknown as ChildProcess;
+      },
+      runtimeStartResolveDeps: testRuntimeStartResolveDeps({
+        agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
+      }),
+      controlPlaneServerUrl: () => 'http://127.0.0.1:8765',
+      initWatchdogMs: 60,
+      sigtermToSigkillMs: 20,
+      sigkillTimeoutMs: 200,
+      initMaxRetries: 1,
+      initFailureCooldownThreshold: 10,
+    });
+
+    await supervisor.deliver(
+      {
+        runtime_generation: 1,
+        conversation_id: 'Conversation0001',
+        target: { conversation_id: 'Conversation0001', workspace: null },
+        agent_id: 'a1',
+        delivery_ids: [301],
+        kind: 'message',
+        text: 'admitted post-exit',
+        deliveries: [
+          {
+            delivery_id: 301,
+            seq: 301,
+            presentation: testDeliveryPresentation('admitted post-exit'),
+          },
+        ],
+        spawn_options: baseStartParams.options,
+      },
+      { owner: 'conn-1' },
+    );
+
+    await waitFor(
+      () => spy.events.some((e) => e.event === 'runtime_init_retrying' && e.retry_attempt === 1),
+      2_000,
+    );
+
+    const stopPromise = supervisor.stop({
+      runtime_scope: { kind: 'conversation', conversation_id: 'Conversation0001', agent_id: 'a1' },
+      runtime_generation: 1,
+      mode: 'hard',
+    });
+    await wait(20);
+    expect(spy.events.filter((e) => e.event === 'runtime_exit')).toHaveLength(0);
+
+    // Dead child's stdout delivers the matching started proof BEFORE EOF.
+    expect(mintedUuid.length).toBeGreaterThan(0);
+    firstChild.stdout.emit(
+      'data',
+      Buffer.from(`${JSON.stringify({ type: 'input_started', uuid: mintedUuid })}\n`),
+    );
+    const stopRes = await stopPromise;
+    expect(stopRes).toEqual({ mode: 'hard', stopped: true, exit_code: null });
+
+    // Closing stdout later must not emit a duplicate failed or second exit.
+    firstChild.stdout.emit('end');
+    firstChild.stdout.emit('close');
+    await wait(40);
+
+    expect(spawnCount).toBe(1);
+    const consumedIdx = spy.events.findIndex(
+      (e) => e.event === 'runtime_delivery_consumed' && e.delivery_ids.includes(301),
+    );
+    const exitIdx = spy.events.findIndex((e) => e.event === 'runtime_exit');
+    expect(consumedIdx).toBeGreaterThanOrEqual(0);
+    expect(exitIdx).toBeGreaterThan(consumedIdx);
+    expect(spy.events.filter((e) => e.event === 'runtime_delivery_failed')).toHaveLength(0);
+    expect(spy.events.filter((e) => e.event === 'runtime_exit')).toHaveLength(1);
+  });
+
+  it('same-generation start takeover waits for prior deferred gate settlement and keeps status visible', async () => {
+    const spy = makeEmitSpy();
+    let spawnCount = 0;
+    let firstChild!: ControlledRuntime;
+
+    const supervisor = new Supervisor({
+      emit: spy.emit,
+      logger: silentLogger(),
+      driverFor: () => ({
+        ...makeFakeDriver(),
+        kickoffMode: 'requires_first_message',
+        admissionPolicy: 'lifecycle-start',
+        encodeStdinMessage: (text: string) =>
+          JSON.stringify({ type: 'user', uuid: 'u-takeover', content: text }),
+      }),
+      resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version: null }),
+      spawnFn: () => {
+        spawnCount += 1;
+        const child = new ControlledRuntime(true);
+        Object.defineProperty(child, 'pid', { value: 45_300 + spawnCount, configurable: true });
+        if (spawnCount === 1) {
+          child.kill = () => {
+            setImmediate(() => child.emit('exit', null, 'SIGTERM'));
+            return true;
+          };
+          firstChild = child;
+        }
+        return child as unknown as ChildProcess;
+      },
+      runtimeStartResolveDeps: testRuntimeStartResolveDeps({
+        agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
+      }),
+      controlPlaneServerUrl: () => 'http://127.0.0.1:8765',
+      initWatchdogMs: 60,
+      sigtermToSigkillMs: 20,
+      sigkillTimeoutMs: 200,
+      initMaxRetries: 1,
+      initFailureCooldownThreshold: 10,
+    });
+
+    await supervisor.deliver(
+      {
+        runtime_generation: 1,
+        conversation_id: 'Conversation0001',
+        target: { conversation_id: 'Conversation0001', workspace: null },
+        agent_id: 'a1',
+        delivery_ids: [401],
+        kind: 'message',
+        text: 'before takeover',
+        deliveries: [
+          {
+            delivery_id: 401,
+            seq: 401,
+            presentation: testDeliveryPresentation('before takeover'),
+          },
+        ],
+        spawn_options: baseStartParams.options,
+      },
+      { owner: 'conn-1' },
+    );
+
+    await waitFor(
+      () => spy.events.some((e) => e.event === 'runtime_init_retrying' && e.retry_attempt === 1),
+      2_000,
+    );
+
+    // Same-generation start takeover arrives while old stdout is still open.
+    const startPromise = supervisor.start(baseStartParams);
+    await wait(25);
+    expect(spawnCount).toBe(1);
+    expect(spy.events.some((e) => e.event === 'runtime_ready_for_drain')).toBe(false);
+    // status() must stay coherent throughout takeover wait.
+    expect(
+      supervisor.status({ conversation_id: 'Conversation0001', agent_id: 'a1' }).runtimes,
+    ).toEqual([
+      expect.objectContaining({
+        runtime_generation: 1,
+        phase: 'spawning',
+        pid: null,
+      }),
+    ]);
+
+    // Close old stdout → delivery_failed MUST land before attempt 2's ready_for_drain.
+    firstChild.stdout.emit('end');
+    firstChild.stdout.emit('close');
+    const startRes = await startPromise;
+    assertStarted(startRes);
+    expect(spawnCount).toBe(2);
+    await waitFor(
+      () =>
+        spy.events.some((e) => e.event === 'runtime_ready_for_drain' && e.runtime_generation === 1),
+      2_000,
+    );
+    await wait(40);
+    // Cancelled internalRespawnForRetry must NOT double-spawn.
+    expect(spawnCount).toBe(2);
+    const failedIdx = spy.events.findIndex(
+      (e) => e.event === 'runtime_delivery_failed' && e.delivery_ids.includes(401),
+    );
+    const drainIdx = spy.events.findIndex((e) => e.event === 'runtime_ready_for_drain');
+    expect(failedIdx).toBeGreaterThanOrEqual(0);
+    expect(drainIdx).toBeGreaterThan(failedIdx);
+    expect(spy.events.filter((e) => e.event === 'runtime_exit')).toHaveLength(0);
+
+    await supervisor.stopAll({});
+  });
+
+  it('clearSession, stopAll, and deletion fence all wait for deferred prior gate settlement before runtime_exit', async () => {
+    const runDeferredRetryFixture = async (deletionCustodySettleTimeoutMs?: number) => {
+      const spy = makeEmitSpy();
+      let spawnCount = 0;
+      let firstChild!: ControlledRuntime;
+
+      const supervisor = new Supervisor({
+        emit: spy.emit,
+        logger: silentLogger(),
+        driverFor: () => ({
+          ...makeFakeDriver(),
+          kickoffMode: 'requires_first_message',
+          admissionPolicy: 'lifecycle-start',
+          encodeStdinMessage: (text: string) =>
+            JSON.stringify({ type: 'user', uuid: 'u-cancel-family', content: text }),
+        }),
+        resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version: null }),
+        spawnFn: () => {
+          spawnCount += 1;
+          const child = new ControlledRuntime(true);
+          if (spawnCount === 1) {
+            child.kill = () => {
+              setImmediate(() => child.emit('exit', null, 'SIGTERM'));
+              return true;
+            };
+            firstChild = child;
+          }
+          return child as unknown as ChildProcess;
+        },
+        runtimeStartResolveDeps: testRuntimeStartResolveDeps({
+          agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
+        }),
+        controlPlaneServerUrl: () => 'http://127.0.0.1:8765',
+        initWatchdogMs: 60,
+        sigtermToSigkillMs: 20,
+        sigkillTimeoutMs: 200,
+        initMaxRetries: 1,
+        initFailureCooldownThreshold: 10,
+        ...(deletionCustodySettleTimeoutMs !== undefined ? { deletionCustodySettleTimeoutMs } : {}),
+      });
+
+      await supervisor.deliver(
+        {
+          runtime_generation: 1,
+          conversation_id: 'Conversation0001',
+          target: { conversation_id: 'Conversation0001', workspace: null },
+          agent_id: 'a1',
+          delivery_ids: [501],
+          kind: 'message',
+          text: 'pending',
+          deliveries: [
+            { delivery_id: 501, seq: 501, presentation: testDeliveryPresentation('pending') },
+          ],
+          spawn_options: baseStartParams.options,
+        },
+        { owner: 'conn-1' },
+      );
+      await waitFor(
+        () => spy.events.some((e) => e.event === 'runtime_init_retrying' && e.retry_attempt === 1),
+        2_000,
+      );
+      return {
+        supervisor,
+        events: spy.events,
+        firstChild,
+        getSpawnCount: () => spawnCount,
+      };
+    };
+
+    // 1. clearSession waits for prior gate settlement before runtime_exit.
+    {
+      const f = await runDeferredRetryFixture();
+      const clearPromise = f.supervisor.clearSession({
+        runtime_scope: {
+          kind: 'conversation',
+          conversation_id: 'Conversation0001',
+          agent_id: 'a1',
+        },
+        runtime_generation: 1,
+      });
+      await wait(20);
+      expect(f.events.filter((e) => e.event === 'runtime_exit')).toHaveLength(0);
+      f.firstChild.stdout.emit('end');
+      f.firstChild.stdout.emit('close');
+      expect(await clearPromise).toEqual({ cleared: true });
+      const failedIdx = f.events.findIndex((e) => e.event === 'runtime_delivery_failed');
+      const exitIdx = f.events.findIndex((e) => e.event === 'runtime_exit');
+      expect(failedIdx).toBeGreaterThanOrEqual(0);
+      expect(exitIdx).toBeGreaterThan(failedIdx);
+      expect(f.getSpawnCount()).toBe(1);
+    }
+
+    // 2. stopAll waits for prior gate settlement before runtime_exit.
+    {
+      const f = await runDeferredRetryFixture();
+      const stopAllPromise = f.supervisor.stopAll({});
+      await wait(20);
+      expect(f.events.filter((e) => e.event === 'runtime_exit')).toHaveLength(0);
+      f.firstChild.stdout.emit('end');
+      f.firstChild.stdout.emit('close');
+      expect(await stopAllPromise).toEqual({ stopped_count: 1 });
+      const failedIdx = f.events.findIndex((e) => e.event === 'runtime_delivery_failed');
+      const exitIdx = f.events.findIndex((e) => e.event === 'runtime_exit');
+      expect(failedIdx).toBeGreaterThanOrEqual(0);
+      expect(exitIdx).toBeGreaterThan(failedIdx);
+      expect(f.getSpawnCount()).toBe(1);
+    }
+
+    // 3. fenceAndQuiesceAgent fails closed if prior gate never settles before
+    //    timeout (prohibiting respawn & rm without premature runtime_exit), then
+    //    succeeds cleanly once old stdout drains.
+    {
+      const f = await runDeferredRetryFixture(50);
+      const coordinator = f.supervisor.agentHomeMutationCoordinator();
+      await expect(
+        coordinator.runPurge('a1', async () => {
+          const quiesced = await f.supervisor.fenceAndQuiesceAgent('a1');
+          return { ok: true as const, purged_count: 1, ...quiesced };
+        }),
+      ).rejects.toMatchObject({ code: 'quiesce_failed' });
+      expect(f.events.filter((e) => e.event === 'runtime_exit')).toHaveLength(0);
+
+      f.firstChild.stdout.emit('end');
+      f.firstChild.stdout.emit('close');
+      await waitFor(() => f.events.some((e) => e.event === 'runtime_delivery_failed'), 2_000);
+      await expect(
+        coordinator.runPurge('a1', async () => {
+          const quiesced = await f.supervisor.fenceAndQuiesceAgent('a1');
+          return { ok: true as const, purged_count: 1, ...quiesced };
+        }),
+      ).resolves.toMatchObject({ ok: true, quiesced_count: 1 });
+      const failedIdx = f.events.findIndex((e) => e.event === 'runtime_delivery_failed');
+      const exitIdx = f.events.findIndex((e) => e.event === 'runtime_exit');
+      expect(failedIdx).toBeGreaterThanOrEqual(0);
+      expect(exitIdx).toBeGreaterThan(failedIdx);
+      expect(f.getSpawnCount()).toBe(1);
+    }
   });
 });
 
