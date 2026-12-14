@@ -97,7 +97,7 @@ import { Button } from "@/components/ui/button";
 import { useCoarsePointer, useCompactLayout } from "@/navigation/layout";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
-import { paneChrome } from "@/components/layout/pane-chrome";
+import { PaneShell } from "@/components/layout/pane-shell";
 import {
   hostStatusKey,
   useAgentOnlineByHost,
@@ -203,11 +203,7 @@ export function HostDetailView({ host }: HostDetailViewProps): JSX.Element {
   });
 
   return (
-    <main
-      data-panel="detail"
-      className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto"
-      style={paneChrome}
-    >
+    <PaneShell>
       <HostHero
         host={host}
         showStableName={showStableName}
@@ -222,72 +218,74 @@ export function HostDetailView({ host }: HostDetailViewProps): JSX.Element {
         appManaged={host.provisioning_source === "app_install"}
       />
 
-      <div className="mx-auto flex w-full max-w-2xl flex-col px-6">
-        {statusQuery.isLoading ? (
-          <div className="py-6">
-            <ComputerStatusSkeleton />
-          </div>
-        ) : statusQuery.isError ? (
-          <div className="py-6">
-            <Banner tone="error">
-              {t("computers.couldNotLoadThis")}
-              {statusQuery.error instanceof Error ? ` (${statusQuery.error.message})` : ""}
-            </Banner>
-          </div>
-        ) : statusQuery.data ? (
-          <>
-            {statusQuery.data.availability === "disconnected" &&
-            statusQuery.data.admission_failure ? (
-              <AdmissionFailureNotice
-                failure={statusQuery.data.admission_failure}
-                appManaged={host.provisioning_source === "app_install"}
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-2xl flex-col px-6">
+          {statusQuery.isLoading ? (
+            <div className="py-6">
+              <ComputerStatusSkeleton />
+            </div>
+          ) : statusQuery.isError ? (
+            <div className="py-6">
+              <Banner tone="error">
+                {t("computers.couldNotLoadThis")}
+                {statusQuery.error instanceof Error ? ` (${statusQuery.error.message})` : ""}
+              </Banner>
+            </div>
+          ) : statusQuery.data ? (
+            <>
+              {statusQuery.data.availability === "disconnected" &&
+              statusQuery.data.admission_failure ? (
+                <AdmissionFailureNotice
+                  failure={statusQuery.data.admission_failure}
+                  appManaged={host.provisioning_source === "app_install"}
+                />
+              ) : null}
+              {statusQuery.data.availability === "available" ? (
+                <ComputerSection
+                  snapshot={statusQuery.data.snapshot}
+                  createdAt={host.created_at}
+                  creatorUserId={host.creator_user_id}
+                />
+              ) : actions.connection ? (
+                <ConnectionSection host={host} status={statusQuery.data} />
+              ) : (
+                <OfflineSection status={statusQuery.data} />
+              )}
+              <RegisteredAgentsSection
+                hostId={host.id}
+                agents={statusQuery.data.agents}
+                action={
+                  canEditHostLocalConfig && host.placeable ? (
+                    <CreateAgentAction hostId={host.id} />
+                  ) : null
+                }
               />
-            ) : null}
-            {statusQuery.data.availability === "available" ? (
-              <ComputerSection
-                snapshot={statusQuery.data.snapshot}
-                createdAt={host.created_at}
-                creatorUserId={host.creator_user_id}
-              />
-            ) : actions.connection ? (
-              <ConnectionSection host={host} status={statusQuery.data} />
-            ) : (
-              <OfflineSection status={statusQuery.data} />
-            )}
-            <RegisteredAgentsSection
-              hostId={host.id}
-              agents={statusQuery.data.agents}
-              action={
-                canEditHostLocalConfig && host.placeable ? (
-                  <CreateAgentAction hostId={host.id} />
-                ) : null
-              }
-            />
-            {canEditHostLocalConfig ? (
-              <ProxySection hostId={host.id} availability={statusQuery.data.availability} />
-            ) : null}
-            {actions.connection && statusQuery.data.availability === "available" ? (
-              <ConnectionSection host={host} status={statusQuery.data} />
-            ) : null}
-            {actions.refresh ? <RefreshCredentialsSection host={host} /> : null}
-          </>
-        ) : null}
-        {/* Footer action group (#task:1619, shiki 2026-07-26). `Copy
-            diagnostics` and the one terminal verb this computer allows are ONE
-            group: full-width buttons, a single divider above the group, none
-            between them. They used to be two sibling `<section>`s, so the
-            divider + double `py-6` read as two unrelated pages of settings.
-            Diagnostics still lives outside the status-conditional branches
-            above — offline / unreachable / status-load-failed is exactly when a
-            user reaches for it — and `revoke` / `delete` are mutually exclusive
-            per `computerActions`, so this group is never more than two rows. */}
-        <section className="flex flex-col gap-2 border-t border-border-subtle py-6 first:border-t-0">
-          <HostDiagnosticsAction host={host} />
-          {actions.revoke ? <RevokeComputerSection host={host} /> : null}
-          {actions.delete ? <DeleteComputerSection host={host} /> : null}
-        </section>
+              {canEditHostLocalConfig ? (
+                <ProxySection hostId={host.id} availability={statusQuery.data.availability} />
+              ) : null}
+              {actions.connection && statusQuery.data.availability === "available" ? (
+                <ConnectionSection host={host} status={statusQuery.data} />
+              ) : null}
+              {actions.refresh ? <RefreshCredentialsSection host={host} /> : null}
+            </>
+          ) : null}
+          {/* Footer action group (#task:1619, shiki 2026-07-26). `Copy
+              diagnostics` and the one terminal verb this computer allows are ONE
+              group: full-width buttons, a single divider above the group, none
+              between them. They used to be two sibling `<section>`s, so the
+              divider + double `py-6` read as two unrelated pages of settings.
+              Diagnostics still lives outside the status-conditional branches
+              above — offline / unreachable / status-load-failed is exactly when a
+              user reaches for it — and `revoke` / `delete` are mutually exclusive
+              per `computerActions`, so this group is never more than two rows. */}
+          <section className="flex flex-col gap-2 border-t border-border-subtle py-6 first:border-t-0">
+            <HostDiagnosticsAction host={host} />
+            {actions.revoke ? <RevokeComputerSection host={host} /> : null}
+            {actions.delete ? <DeleteComputerSection host={host} /> : null}
+          </section>
+        </div>
       </div>
-    </main>
+    </PaneShell>
   );
 }
 

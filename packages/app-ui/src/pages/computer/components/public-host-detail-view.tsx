@@ -2,7 +2,7 @@ import type { HostPublicDto } from "@silverhand/shared";
 import { useMemo } from "react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
-import { paneChrome } from "@/components/layout/pane-chrome";
+import { PaneShell } from "@/components/layout/pane-shell";
 import { useHostStatusReadQuery } from "@/features/computers/hooks/hooks";
 import { describeHostStatus } from "../model/host-status-presentation";
 import { formatOsShort } from "../model/format-os";
@@ -29,11 +29,7 @@ export function PublicHostDetailView({ host }: { host: HostPublicDto }): JSX.Ele
   const snapshot = status?.availability === "available" ? status.snapshot : null;
 
   return (
-    <main
-      data-panel="detail"
-      className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto"
-      style={paneChrome}
-    >
+    <PaneShell>
       <HostHero
         host={host}
         showStableName={trimmedLabel.length > 0 && trimmedLabel !== host.name}
@@ -45,41 +41,43 @@ export function PublicHostDetailView({ host }: { host: HostPublicDto }): JSX.Ele
         appManaged={false}
       />
 
-      <div className="mx-auto flex w-full max-w-2xl flex-col px-6">
-        <HostSection title={t("computers.computer")}>
-          {snapshot ? (
-            <dl data-host-system-list className="flex flex-col gap-2.5">
-              <SystemField label={t("computers.os")}>
-                <span className="text-text-primary">{formatOsShort(snapshot.os)}</span>
-                {snapshot.os_arch ? (
-                  <span className="ml-2 text-text-muted">{snapshot.os_arch}</span>
-                ) : null}
-              </SystemField>
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-2xl flex-col px-6">
+          <HostSection title={t("computers.computer")}>
+            {snapshot ? (
+              <dl data-host-system-list className="flex flex-col gap-2.5">
+                <SystemField label={t("computers.os")}>
+                  <span className="text-text-primary">{formatOsShort(snapshot.os)}</span>
+                  {snapshot.os_arch ? (
+                    <span className="ml-2 text-text-muted">{snapshot.os_arch}</span>
+                  ) : null}
+                </SystemField>
+              </dl>
+            ) : null}
+            <dl
+              data-host-system-list
+              className={cn(
+                "flex flex-col gap-1.5 text-xs text-text-muted",
+                snapshot && "mt-4 border-t border-dashed border-border-subtle pt-4",
+              )}
+            >
+              <CreatedField createdAt={host.created_at} creatorUserId={host.creator_user_id} />
             </dl>
-          ) : null}
-          <dl
-            data-host-system-list
-            className={cn(
-              "flex flex-col gap-1.5 text-xs text-text-muted",
-              snapshot && "mt-4 border-t border-dashed border-border-subtle pt-4",
-            )}
-          >
-            <CreatedField createdAt={host.created_at} creatorUserId={host.creator_user_id} />
-          </dl>
-        </HostSection>
+          </HostSection>
 
-        {statusQuery.isLoading ? (
-          <div className="py-6">
-            <ComputerStatusSkeleton />
-          </div>
-        ) : statusQuery.isError ? (
-          <div className="py-6">
-            <Banner tone="error">{t("computers.couldNotLoadThis")}</Banner>
-          </div>
-        ) : status ? (
-          <RegisteredAgentsSection hostId={host.id} agents={status.agents} live={false} />
-        ) : null}
+          {statusQuery.isLoading ? (
+            <div className="py-6">
+              <ComputerStatusSkeleton />
+            </div>
+          ) : statusQuery.isError ? (
+            <div className="py-6">
+              <Banner tone="error">{t("computers.couldNotLoadThis")}</Banner>
+            </div>
+          ) : status ? (
+            <RegisteredAgentsSection hostId={host.id} agents={status.agents} live={false} />
+          ) : null}
+        </div>
       </div>
-    </main>
+    </PaneShell>
   );
 }
