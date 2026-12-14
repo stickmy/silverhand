@@ -53,8 +53,6 @@ export function CodeBlock({ children }: { children: React.ReactNode }): JSX.Elem
   const [overflowing, setOverflowing] = useState(false);
   const preRef = useRef<HTMLPreElement>(null);
 
-  const lang = extractLang(children);
-
   const onCopy = useCallback(async () => {
     const text = extractText(children);
     if (!text) return;
@@ -79,24 +77,21 @@ export function CodeBlock({ children }: { children: React.ReactNode }): JSX.Elem
 
   return (
     <div className={"code-block" + (expanded ? " code-block--expanded" : "")}>
-      <div className="code-block__header">
-        <span className="code-block__lang">{lang ?? "text"}</span>
-        <button
-          type="button"
-          onClick={onCopy}
-          className="code-block__copy"
-          title={copied ? t("messages.copied") : t("messages.copyCode")}
-          aria-label={t("messages.copyCode")}
-        >
-          {/* Icon only — the header strip is chrome, and a word next to a
-              glyph that already says "copy" spends label width on nothing
-              (shiki #task:1835). The Check/Copy swap carries the copied
-              confirmation on its own; the accessible name stays on
-              `aria-label` (constant, so screen readers announce the action)
-              while `title` carries the transient "Copied" state. */}
-          <CopyFeedbackIcon copied={copied} />
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={onCopy}
+        className="code-block__copy"
+        data-copied={copied || undefined}
+        title={copied ? t("messages.copied") : t("messages.copyCode")}
+        aria-label={t("messages.copyCode")}
+      >
+        {/* Floating hover-revealed copy button — no header strip spends
+            vertical reading space on a language label (shiki #task:3272).
+            The Check/Copy swap carries the copied confirmation on its own;
+            the accessible name stays on `aria-label` while `title` carries
+            the transient "Copied" state. */}
+        <CopyFeedbackIcon copied={copied} />
+      </button>
       <pre ref={preRef}>{children}</pre>
       {overflowing || expanded ? (
         <button

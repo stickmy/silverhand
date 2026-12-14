@@ -484,6 +484,8 @@ final class MessageStreamTests: XCTestCase {
 
     XCTAssertTrue(ownCode.isOwnBubble)
     XCTAssertFalse(otherCode.isOwnBubble)
+    // Headerless code blocks omit the 30pt header row from their total height.
+    XCTAssertEqual(ownCode.height(hairline: 0.5), max(CodeBlockLayout.minHeight, ownCode.codeAreaHeight))
 
     let ownStr = InlineTextBuilder.code("plain", env: env, onDarkSurface: true)
     let lightStr = InlineTextBuilder.code("plain", env: env, onDarkSurface: false)

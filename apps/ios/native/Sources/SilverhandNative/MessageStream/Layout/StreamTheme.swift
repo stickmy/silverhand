@@ -131,9 +131,11 @@ public struct StreamTheme: Hashable, Sendable {
 
   /// Fixed code-surface colors (not part of the Web palette).
   public var codeSurface: StreamColor { dark ? StreamColor(white: 0.11) : StreamColor(white: 0.96) }
-  /// Recessed dark code-block tokens inside the dark monochrome own-message bubble.
-  public var ownCodeSurface: StreamColor { StreamColor(white: 0, alpha: 0.32) }
-  public var ownCodeHeaderSurface: StreamColor { StreamColor(white: 1, alpha: 0.06) }
+  /// Recessed opaque dark code-block tokens inside the dark monochrome own-message bubble
+  /// (matches Web `color-mix(in srgb, var(--bg-message-bubble) 68%, #000)`).
+  public var ownCodeSurface: StreamColor {
+    StreamColor(r: ownBubble.r * 0.68, g: ownBubble.g * 0.68, b: ownBubble.b * 0.68, a: 1)
+  }
   public var ownCodeBorder: StreamColor { StreamColor(white: 1, alpha: 0.16) }
   public var mermaidSurface: StreamColor {
     dark ? StreamColor(white: 0.11) : StreamColor(white: 0.97)

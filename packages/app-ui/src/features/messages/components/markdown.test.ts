@@ -1710,9 +1710,11 @@ describe("Markdown mermaid fences (#task:1322)", () => {
     expect(html).not.toContain("code-block__copy");
   });
 
-  it("a non-mermaid fence still renders the interactive code block", () => {
+  it("a non-mermaid fence still renders the headerless interactive code block with floating copy", () => {
     const html = renderInteractive("```ts\nconst x = 1;\n```");
     expect(html).toContain("code-block__copy");
+    expect(html).not.toContain("code-block__header");
+    expect(html).not.toContain("code-block__lang");
     expect(html).not.toContain("mermaid-diagram");
   });
 

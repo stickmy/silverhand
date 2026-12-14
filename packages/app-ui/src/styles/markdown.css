@@ -278,6 +278,7 @@
 }
 
 .markdown-body .code-block {
+  position: relative;
   max-width: 100%;
   margin: 0.5em 0;
   border: var(--code-block-border-width) solid var(--border-island);
@@ -307,12 +308,58 @@
 .markdown-body .code-block__copy {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   padding: 0.15em;
   color: var(--text-muted);
   transition: color 120ms ease;
 }
 .markdown-body .code-block__copy:hover {
   color: var(--text-primary);
+}
+/* Headerless code blocks float Copy at the top-right corner on hover/focus,
+   keeping an opaque island fill so scrolled code never collides with the icon. */
+.markdown-body .code-block > .code-block__copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: var(--control-border-width) solid color-mix(in srgb, var(--text-island) 16%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-island);
+  color: color-mix(in srgb, var(--text-island) 72%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 140ms ease,
+    color 120ms ease,
+    background-color 120ms ease;
+}
+.markdown-body .code-block:hover > .code-block__copy,
+.markdown-body .code-block:focus-within > .code-block__copy,
+.markdown-body .code-block > .code-block__copy[data-copied="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.markdown-body .code-block > .code-block__copy:hover {
+  color: var(--text-island);
+  background: color-mix(in srgb, var(--text-island) 10%, var(--bg-island));
+}
+.markdown-body .code-block > .code-block__copy:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+@media (hover: none), (pointer: coarse) {
+  .markdown-body .code-block > .code-block__copy {
+    opacity: 0.78;
+    pointer-events: auto;
+  }
+  .markdown-body .code-block > .code-block__copy:active,
+  .markdown-body .code-block > .code-block__copy[data-copied="true"] {
+    opacity: 1;
+  }
 }
 .markdown-body .code-block pre {
   margin: 0;
@@ -561,7 +608,7 @@
   --border: rgb(255 255 255 / 0.5);
   --border-subtle: rgb(255 255 255 / 0.3);
   --bg-elevated: rgb(255 255 255 / 0.12);
-  --bg-island: rgb(0 0 0 / 0.32);
+  --bg-island: color-mix(in srgb, var(--bg-message-bubble) 68%, #000);
   --code-block-header-bg: rgb(255 255 255 / 0.06);
   --border-island: rgb(255 255 255 / 0.16);
   --text-island: rgb(255 255 255 / 0.92);

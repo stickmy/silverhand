@@ -115,14 +115,14 @@ final class BodyView: UIView {
 
 // MARK: - Code
 
-/// Fenced code block: language tag + Copy header, horizontally scrollable code.
+/// Fenced code block: headerless horizontally scrollable code with a floating
+/// top-right Copy icon button so the block maximizes vertical reading space.
 final class CodeBlockView: UIView {
+  private static let copyButtonSize: CGFloat = 26
+  private static let copyButtonInset: CGFloat = 6
+
   private var layout: CodeBlockLayout?
-  private var hairline: CGFloat = 0
-  private let headerBg = UIView()
-  private let label = StreamCanvasView()
   private let copyButton: UIButton
-  private let divider = UIView()
   private let scroll = UIScrollView()
   private let codeCanvas = StreamCanvasView()
   private var onCopy: ((String) -> Void)?
@@ -132,12 +132,12 @@ final class CodeBlockView: UIView {
     super.init(frame: frame)
     layer.cornerRadius = 10
     clipsToBounds = true
-    headerBg.isUserInteractionEnabled = false
+    copyButton.layer.cornerRadius = 6
     copyButton.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
     scroll.showsVerticalScrollIndicator = false
     scroll.alwaysBounceVertical = false
     scroll.addSubview(codeCanvas)
-    [headerBg, label, copyButton, divider, scroll].forEach(addSubview)
+    [scroll, copyButton].forEach(addSubview)
   }
 
   func configure(
@@ -145,25 +145,26 @@ final class CodeBlockView: UIView {
     onCopy: @escaping (String) -> Void
   ) {
     self.layout = layout
-    self.hairline = hairline
     self.onCopy = onCopy
     if layout.isOwnBubble {
-      backgroundColor = theme.ownCodeSurface.uiColor
-      headerBg.backgroundColor = theme.ownCodeHeaderSurface.uiColor
+      let surface = theme.ownCodeSurface.uiColor
+      backgroundColor = surface
       layer.borderColor = theme.ownCodeBorder.cgColor
-      divider.backgroundColor = theme.ownCodeBorder.uiColor
+      copyButton.backgroundColor = surface
+      copyButton.layer.borderColor = theme.ownCodeBorder.cgColor
       copyButton.tintColor = theme.ownText.withAlpha(0.75).uiColor
       scroll.indicatorStyle = .white
     } else {
-      backgroundColor = theme.codeSurface.uiColor
-      headerBg.backgroundColor = .clear
+      let surface = theme.codeSurface.uiColor
+      backgroundColor = surface
       layer.borderColor = theme.border.cgColor
-      divider.backgroundColor = theme.border.uiColor
+      copyButton.backgroundColor = surface
+      copyButton.layer.borderColor = theme.border.cgColor
       copyButton.tintColor = theme.textSecondary.uiColor
       scroll.indicatorStyle = theme.dark ? .white : .default
     }
     layer.borderWidth = hairline
-    label.items = [.text(layout.label, .zero)]
+    copyButton.layer.borderWidth = hairline
     scroll.contentOffset = .zero
     scroll.contentSize = CGSize(width: layout.contentWidth, height: layout.codeAreaHeight)
     codeCanvas.items = [.text(layout.code, .zero)]
@@ -178,14 +179,22 @@ final class CodeBlockView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     guard let layout else { return }
-    let h = CodeBlockLayout.headerHeight
-    headerBg.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
-    label.frame = CGRect(
-      x: 10, y: (h - layout.label.size.height) / 2, width: layout.label.size.width,
-      height: layout.label.size.height)
-    copyButton.frame = CGRect(x: bounds.width - 36, y: 0, width: 32, height: h)
-    divider.frame = CGRect(x: 0, y: h, width: bounds.width, height: hairline)
-    scroll.frame = CGRect(x: 0, y: h + hairline, width: bounds.width, height: layout.codeAreaHeight)
+    scroll.frame = bounds
+    let side = Self.copyButtonSize
+    let inset = Self.copyButtonInset
+    copyButton.frame = CGRect(
+      x: bounds.width - side - inset,
+      y: inset,
+      width: side,
+      height: side
+    )
+    codeCanvas.frame = CGRect(
+      origin: CGPoint(
+        x: CodeBlockLayout.codePadding,
+        y: max(CodeBlockLayout.codePadding, (bounds.height - layout.code.size.height) / 2)
+      ),
+      size: layout.code.size
+    )
   }
 
   @objc private func copyTapped() {

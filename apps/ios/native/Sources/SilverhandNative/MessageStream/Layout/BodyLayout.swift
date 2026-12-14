@@ -2,10 +2,12 @@ import CoreGraphics
 import CoreText
 import Foundation
 
-/// Fenced code block: header (language + copy), hairline, horizontally scrollable code.
+/// Fenced code block: headerless horizontally scrollable code with a floating
+/// top-right Copy button (`headerHeight` and `label` remain for Mermaid's header).
 public struct CodeBlockLayout: @unchecked Sendable {
   public static let headerHeight: CGFloat = 30
   public static let codePadding: CGFloat = 10
+  public static let minHeight: CGFloat = 38
 
   public let label: TextLayout
   public let code: TextLayout
@@ -16,8 +18,8 @@ public struct CodeBlockLayout: @unchecked Sendable {
   public var contentWidth: CGFloat { code.size.width + Self.codePadding * 2 }
   public var codeAreaHeight: CGFloat { code.size.height + Self.codePadding * 2 }
 
-  public func height(hairline: CGFloat) -> CGFloat {
-    Self.headerHeight + hairline + codeAreaHeight
+  public func height(hairline _: CGFloat) -> CGFloat {
+    max(Self.minHeight, codeAreaHeight)
   }
 
   static func make(
