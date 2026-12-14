@@ -344,6 +344,11 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertNotNil(BarGlyphs.image("bookmark"))
     XCTAssertNotNil(BarGlyphs.image("archive"))
     XCTAssertNotNil(BarGlyphs.image("hash"))
+    XCTAssertNotNil(BarGlyphs.image("diagram"))
+    XCTAssertNotNil(BarGlyphs.image("code"))
+    XCTAssertNotNil(BarGlyphs.image("expand"))
+    XCTAssertNotNil(BarGlyphs.image("copy"))
+    XCTAssertNotNil(BarGlyphs.image("check"))
     XCTAssertNil(BarGlyphs.image("nonexistent-glyph-identifier"))
     // SF Symbol names and raw base64 fallbacks are intentionally removed.
     XCTAssertNil(BarGlyphs.image("magnifyingglass"))

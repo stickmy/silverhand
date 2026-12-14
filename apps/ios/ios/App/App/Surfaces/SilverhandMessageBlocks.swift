@@ -27,11 +27,11 @@ struct MessageCellCallbacks {
   var onToggleImageStackExpanded: (Bool) -> Void = { _ in }
 }
 
-private func headerButton(symbol: String, tint: UIColor) -> UIButton {
+@MainActor
+private func headerButton(glyph: String, size: CGFloat = 13.5, tint: UIColor) -> UIButton {
   let button = UIButton(type: .system)
-  button.setImage(UIImage(systemName: symbol), for: .normal)
+  button.setImage(BarGlyphs.image(glyph, size: size), for: .normal)
   button.tintColor = tint
-  button.setPreferredSymbolConfiguration(.init(pointSize: 12, weight: .medium), forImageIn: .normal)
   return button
 }
 
@@ -123,12 +123,13 @@ final class CodeBlockView: UIView {
 
   private var layout: CodeBlockLayout?
   private let copyButton: UIButton
+  private var copyResetWork: DispatchWorkItem?
   private let scroll = UIScrollView()
   private let codeCanvas = StreamCanvasView()
   private var onCopy: ((String) -> Void)?
 
   override init(frame: CGRect) {
-    copyButton = headerButton(symbol: "doc.on.doc", tint: .secondaryLabel)
+    copyButton = headerButton(glyph: "copy", size: 13.5, tint: .secondaryLabel)
     super.init(frame: frame)
     layer.cornerRadius = 10
     clipsToBounds = true
@@ -146,13 +147,16 @@ final class CodeBlockView: UIView {
   ) {
     self.layout = layout
     self.onCopy = onCopy
+    copyResetWork?.cancel()
+    copyResetWork = nil
+    copyButton.setImage(BarGlyphs.image("copy", size: 13.5), for: .normal)
     if layout.isOwnBubble {
       let surface = theme.ownCodeSurface.uiColor
       backgroundColor = surface
       layer.borderColor = theme.ownCodeBorder.cgColor
       copyButton.backgroundColor = surface
       copyButton.layer.borderColor = theme.ownCodeBorder.cgColor
-      copyButton.tintColor = theme.ownText.withAlpha(0.75).uiColor
+      copyButton.tintColor = theme.ownText.withAlpha(0.72).uiColor
       scroll.indicatorStyle = .white
     } else {
       let surface = theme.codeSurface.uiColor
@@ -160,7 +164,7 @@ final class CodeBlockView: UIView {
       layer.borderColor = theme.border.cgColor
       copyButton.backgroundColor = surface
       copyButton.layer.borderColor = theme.border.cgColor
-      copyButton.tintColor = theme.textSecondary.uiColor
+      copyButton.tintColor = theme.textMuted.uiColor
       scroll.indicatorStyle = theme.dark ? .white : .default
     }
     layer.borderWidth = hairline
@@ -200,6 +204,13 @@ final class CodeBlockView: UIView {
   @objc private func copyTapped() {
     if let layout {
       onCopy?(layout.source)
+      copyResetWork?.cancel()
+      copyButton.setImage(BarGlyphs.image("check", size: 13.5), for: .normal)
+      let work = DispatchWorkItem { [weak self] in
+        self?.copyButton.setImage(BarGlyphs.image("copy", size: 13.5), for: .normal)
+      }
+      copyResetWork = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
   }
 }
@@ -216,6 +227,7 @@ final class MermaidBlockView: UIView {
   private let toggleButton: UIButton
   private let expandButton: UIButton
   private let copyButton: UIButton
+  private var copyResetWork: DispatchWorkItem?
   private let divider = UIView()
   private let imageView = UIImageView()
   private var source: CodeSourceView?
@@ -227,12 +239,13 @@ final class MermaidBlockView: UIView {
     self.layout = layout
     self.hairline = hairline
     self.callbacks = callbacks
-    let tint = theme.textSecondary.uiColor
+    let tint = theme.textMuted.uiColor
     toggleButton = headerButton(
-      symbol: layout.showingSource ? "flowchart" : "chevron.left.forwardslash.chevron.right",
+      glyph: layout.showingSource ? "diagram" : "code",
+      size: 13.5,
       tint: tint)
-    expandButton = headerButton(symbol: "arrow.up.left.and.arrow.down.right", tint: tint)
-    copyButton = headerButton(symbol: "doc.on.doc", tint: tint)
+    expandButton = headerButton(glyph: "expand", size: 13.5, tint: tint)
+    copyButton = headerButton(glyph: "copy", size: 13.5, tint: tint)
     super.init(frame: .zero)
     backgroundColor = theme.mermaidSurface.uiColor
     layer.cornerRadius = 10
@@ -296,6 +309,13 @@ final class MermaidBlockView: UIView {
 
   @objc private func copyTapped() {
     callbacks.onCopyCode(layout.source)
+    copyResetWork?.cancel()
+    copyButton.setImage(BarGlyphs.image("check", size: 13.5), for: .normal)
+    let work = DispatchWorkItem { [weak self] in
+      self?.copyButton.setImage(BarGlyphs.image("copy", size: 13.5), for: .normal)
+    }
+    copyResetWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
   }
 }
 
