@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ArrowLeftIcon, ArrowRightIcon, SidebarCloseIcon, SidebarOpenIcon } from "@/icons";
+import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 
 const STRIP_BUTTON_CLASS =
@@ -36,48 +37,67 @@ export function WindowStrip({
   update?: ReactNode;
   search?: ReactNode;
 }): JSX.Element {
+  const sidebarDocked = sidebarToggle && sidebarVisible;
+
   return (
     <div
       data-window-bar
-      className="drag-region relative flex h-(--window-strip-height) shrink-0 items-center gap-1 bg-(--bg-app) pl-[calc(var(--window-controls-width)+4px)]"
+      className="drag-region relative flex h-(--window-strip-height) shrink-0 items-center gap-1 bg-(--bg-app)"
     >
-      {sidebarToggle ? (
-        <button
-          type="button"
-          onClick={onToggleSidebar}
-          aria-label={sidebarVisible ? t("ui.hideSidebar") : t("ui.showSidebar")}
-          aria-pressed={sidebarVisible}
-          title={t("ui.sidebarShortcut")}
-          className={STRIP_BUTTON_CLASS}
-        >
-          {sidebarVisible ? (
-            <SidebarCloseIcon className="size-4" />
-          ) : (
-            <SidebarOpenIcon className="size-4" />
-          )}
-        </button>
-      ) : null}
-      <div className="flex items-center gap-0.5">
-        <button
-          type="button"
-          onClick={onGoBack}
-          disabled={!canGoBack}
-          aria-label={t("ui.navBack")}
-          title={t("ui.navBackShortcut")}
-          className={STRIP_BUTTON_CLASS}
-        >
-          <ArrowLeftIcon className="size-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={onGoForward}
-          disabled={!canGoForward}
-          aria-label={t("ui.navForward")}
-          title={t("ui.navForwardShortcut")}
-          className={STRIP_BUTTON_CLASS}
-        >
-          <ArrowRightIcon className="size-3.5" />
-        </button>
+      <div
+        data-window-bar-lead
+        className={cn(
+          "flex shrink-0 items-center pl-[calc(var(--window-controls-width)+4px)]",
+          sidebarDocked ? "justify-between gap-2 pr-[calc(var(--sidebar-inset)+2px)]" : "gap-1.5",
+        )}
+        style={
+          sidebarDocked
+            ? {
+                width:
+                  "calc(var(--frame-padding) * 2 + var(--nav-rail-width) + var(--sidebar-width))",
+                maxWidth: "calc(50% - clamp(120px, 18vw, 220px) - 8px)",
+              }
+            : undefined
+        }
+      >
+        {sidebarToggle ? (
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            aria-label={sidebarVisible ? t("ui.hideSidebar") : t("ui.showSidebar")}
+            aria-pressed={sidebarVisible}
+            title={t("ui.sidebarShortcut")}
+            className={STRIP_BUTTON_CLASS}
+          >
+            {sidebarVisible ? (
+              <SidebarCloseIcon className="size-4" />
+            ) : (
+              <SidebarOpenIcon className="size-4" />
+            )}
+          </button>
+        ) : null}
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={onGoBack}
+            disabled={!canGoBack}
+            aria-label={t("ui.navBack")}
+            title={t("ui.navBackShortcut")}
+            className={STRIP_BUTTON_CLASS}
+          >
+            <ArrowLeftIcon className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onGoForward}
+            disabled={!canGoForward}
+            aria-label={t("ui.navForward")}
+            title={t("ui.navForwardShortcut")}
+            className={STRIP_BUTTON_CLASS}
+          >
+            <ArrowRightIcon className="size-3.5" />
+          </button>
+        </div>
       </div>
       {update}
       {workspaceArchived ? (
