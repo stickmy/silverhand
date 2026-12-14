@@ -224,8 +224,10 @@ public enum InlineTextBuilder {
   // MARK: Code
 
   /// Lightweight keyword/string/comment highlighter for fenced code blocks.
-  public static func code(_ code: String, env: StreamLayoutEnvironment) -> NSAttributedString {
-    let dark = env.theme.dark
+  public static func code(
+    _ code: String, env: StreamLayoutEnvironment, onDarkSurface: Bool? = nil
+  ) -> NSAttributedString {
+    let dark = onDarkSurface ?? env.theme.dark
     let font = env.fonts.font(12.5, design: .monospaced)
     let baseColor = dark ? StreamColor(white: 0.92) : StreamColor(white: 0.12)
     let kwColor =

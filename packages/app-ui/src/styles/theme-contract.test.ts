@@ -223,4 +223,34 @@ describe("CSS three-layer theme architecture contract", () => {
 
     expect(dead).toEqual([]);
   });
+
+  it("adapts code-block ground, header, border, ink, and syntax tokens inside [data-own-bubble]", () => {
+    const markdownCss = stripComments(readFileSync(path.join(STYLES_DIR, "markdown.css"), "utf8"));
+    const ownBubbleMatch = markdownCss.match(/\[data-own-bubble\]\s*\{([^}]*)\}/);
+    expect(ownBubbleMatch, "[data-own-bubble] block must exist in markdown.css").not.toBeNull();
+    const ownBubbleTokens = declaredTokens(ownBubbleMatch![1]!);
+
+    const requiredCodeBlockTokens = [
+      "--bg-island",
+      "--code-block-header-bg",
+      "--border-island",
+      "--text-island",
+      "--hljs-base",
+      "--hljs-keyword",
+      "--hljs-string",
+      "--hljs-number",
+      "--hljs-comment",
+      "--hljs-meta",
+      "--hljs-addition",
+      "--hljs-deletion",
+      "--hljs-selection-bg",
+      "--hljs-selection-text",
+    ];
+    for (const token of requiredCodeBlockTokens) {
+      expect(ownBubbleTokens.has(token), `[data-own-bubble] must override ${token}`).toBe(true);
+    }
+    // Mermaid viewports must stay on the page theme's diagram ground so SVGs
+    // rendered for `isDarkTheme()` remain legible inline and in the lightbox.
+    expect(ownBubbleTokens.has("--mermaid-diagram-bg")).toBe(false);
+  });
 });

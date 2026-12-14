@@ -10,6 +10,7 @@ public struct CodeBlockLayout: @unchecked Sendable {
   public let label: TextLayout
   public let code: TextLayout
   public let source: String
+  public let isOwnBubble: Bool
 
   /// Scrollable content width of the code area (code + padding).
   public var contentWidth: CGFloat { code.size.width + Self.codePadding * 2 }
@@ -19,22 +20,25 @@ public struct CodeBlockLayout: @unchecked Sendable {
     Self.headerHeight + hairline + codeAreaHeight
   }
 
-  static func make(language: String?, code: String, env: StreamLayoutEnvironment) -> CodeBlockLayout
-  {
+  static func make(
+    language: String?, code: String, env: StreamLayoutEnvironment, isOwnBubble: Bool = false
+  ) -> CodeBlockLayout {
     let labelText = (language?.isEmpty == false) ? language! : "code"
+    let labelColor = isOwnBubble ? env.theme.ownText.withAlpha(0.75) : env.theme.textMuted
     let label = TextLayout.singleLine(
       InlineTextBuilder.plain(
         labelText, font: env.fonts.font(11, .medium, design: .monospaced),
-        color: env.theme.textMuted),
+        color: labelColor),
       width: 240
     )
     // Code never wraps: lay out at an effectively unbounded width and scroll horizontally.
     let codeLayout = TextLayout(
-      InlineTextBuilder.code(code, env: env),
+      InlineTextBuilder.code(code, env: env, onDarkSurface: isOwnBubble || env.theme.dark),
       width: 100_000,
       lineSpacing: InlineTextBuilder.codeLineSpacing
     )
-    return CodeBlockLayout(label: label, code: codeLayout, source: code)
+    return CodeBlockLayout(
+      label: label, code: codeLayout, source: code, isOwnBubble: isOwnBubble)
   }
 }
 
@@ -173,7 +177,8 @@ public struct BodyLayout: @unchecked Sendable {
           x: x, y: y, width: width)
 
       case .codeBlock(let language, let code):
-        let layout = CodeBlockLayout.make(language: language, code: code, env: env)
+        let layout = CodeBlockLayout.make(
+          language: language, code: code, env: env, isOwnBubble: isOwn)
         let h = layout.height(hairline: hairline)
         elements.append(.code(layout, CGRect(x: x, y: y, width: width, height: h)))
         return (h, width)

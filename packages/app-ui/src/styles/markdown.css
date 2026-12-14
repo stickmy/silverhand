@@ -540,11 +540,14 @@
   animation: msg-jump-flash 3s ease-in-out;
 }
 
-/* The own bubble is a dark monochrome fill in every theme, so foreground
-   tokens inside it are re-inked white (including neutral task-ref cubes so
-   dark-ink themes like Poster stay legible). Code blocks keep their own
-   island ground. */
+/* The own bubble is a dark monochrome fill in every theme, so foreground,
+   surface and code-block tokens inside it are re-inked for a dark ground
+   (including neutral task-ref cubes so dark-ink themes like Poster stay
+   legible). Mermaid viewports keep the root `--mermaid-diagram-bg` because
+   their SVG palette tracks the page theme (and replays verbatim in the
+   fullscreen lightbox). */
 [data-own-bubble] {
+  color-scheme: dark;
   corner-shape: var(--corner-shape);
   --text-primary: #fff;
   --text-secondary: rgb(255 255 255 / 0.85);
@@ -558,6 +561,20 @@
   --border: rgb(255 255 255 / 0.5);
   --border-subtle: rgb(255 255 255 / 0.3);
   --bg-elevated: rgb(255 255 255 / 0.12);
+  --bg-island: rgb(0 0 0 / 0.32);
+  --code-block-header-bg: rgb(255 255 255 / 0.06);
+  --border-island: rgb(255 255 255 / 0.16);
+  --text-island: rgb(255 255 255 / 0.92);
+  --hljs-base: var(--text-island);
+  --hljs-keyword: #ff7b72;
+  --hljs-string: #a5d6ff;
+  --hljs-number: #79c0ff;
+  --hljs-comment: rgb(255 255 255 / 0.55);
+  --hljs-meta: #d2a8ff;
+  --hljs-addition: #7ee787;
+  --hljs-deletion: #ffa198;
+  --hljs-selection-bg: rgb(255 255 255 / 0.24);
+  --hljs-selection-text: #fff;
   --task-status-todo-solid: rgb(255 255 255 / 0.7);
   --task-status-closed-solid: rgb(255 255 255 / 0.7);
   color: #fff;

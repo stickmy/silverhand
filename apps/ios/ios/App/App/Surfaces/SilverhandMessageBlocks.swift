@@ -119,6 +119,7 @@ final class BodyView: UIView {
 final class CodeBlockView: UIView {
   private var layout: CodeBlockLayout?
   private var hairline: CGFloat = 0
+  private let headerBg = UIView()
   private let label = StreamCanvasView()
   private let copyButton: UIButton
   private let divider = UIView()
@@ -131,11 +132,12 @@ final class CodeBlockView: UIView {
     super.init(frame: frame)
     layer.cornerRadius = 10
     clipsToBounds = true
+    headerBg.isUserInteractionEnabled = false
     copyButton.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
     scroll.showsVerticalScrollIndicator = false
     scroll.alwaysBounceVertical = false
     scroll.addSubview(codeCanvas)
-    [label, copyButton, divider, scroll].forEach(addSubview)
+    [headerBg, label, copyButton, divider, scroll].forEach(addSubview)
   }
 
   func configure(
@@ -145,12 +147,23 @@ final class CodeBlockView: UIView {
     self.layout = layout
     self.hairline = hairline
     self.onCopy = onCopy
-    backgroundColor = theme.codeSurface.uiColor
+    if layout.isOwnBubble {
+      backgroundColor = theme.ownCodeSurface.uiColor
+      headerBg.backgroundColor = theme.ownCodeHeaderSurface.uiColor
+      layer.borderColor = theme.ownCodeBorder.cgColor
+      divider.backgroundColor = theme.ownCodeBorder.uiColor
+      copyButton.tintColor = theme.ownText.withAlpha(0.75).uiColor
+      scroll.indicatorStyle = .white
+    } else {
+      backgroundColor = theme.codeSurface.uiColor
+      headerBg.backgroundColor = .clear
+      layer.borderColor = theme.border.cgColor
+      divider.backgroundColor = theme.border.uiColor
+      copyButton.tintColor = theme.textSecondary.uiColor
+      scroll.indicatorStyle = theme.dark ? .white : .default
+    }
     layer.borderWidth = hairline
-    layer.borderColor = theme.border.cgColor
     label.items = [.text(layout.label, .zero)]
-    divider.backgroundColor = theme.border.uiColor
-    copyButton.tintColor = theme.textSecondary.uiColor
     scroll.contentOffset = .zero
     scroll.contentSize = CGSize(width: layout.contentWidth, height: layout.codeAreaHeight)
     codeCanvas.items = [.text(layout.code, .zero)]
@@ -166,6 +179,7 @@ final class CodeBlockView: UIView {
     super.layoutSubviews()
     guard let layout else { return }
     let h = CodeBlockLayout.headerHeight
+    headerBg.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
     label.frame = CGRect(
       x: 10, y: (h - layout.label.size.height) / 2, width: layout.label.size.width,
       height: layout.label.size.height)

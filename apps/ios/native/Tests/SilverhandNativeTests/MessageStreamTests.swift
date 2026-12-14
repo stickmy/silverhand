@@ -462,4 +462,36 @@ final class MessageStreamTests: XCTestCase {
       XCTAssertEqual(dimmedPill.fill.a, normalPill.fill.a * 0.6, accuracy: 0.001)
     }
   }
+
+  func testOwnBubbleCodeBlockUsesDarkSurfacePaletteOnLightTheme() throws {
+    let env = StreamLayoutEnvironment(
+      theme: StreamTheme(palette: Self.palette),
+      fonts: .coreText,
+      scale: 2
+    )
+    let blocks: [ParsedMessageBlock] = [.codeBlock(language: "ts", code: "const x = 'ok'")]
+    let ownBody = BodyLayout.make(
+      blocks: blocks, width: 280, env: env, options: BodyLayout.Options(isOwnBubble: true))
+    let otherBody = BodyLayout.make(
+      blocks: blocks, width: 280, env: env, options: BodyLayout.Options(isOwnBubble: false))
+
+    guard case let .code(ownCode, _) = ownBody.elements.first else {
+      return XCTFail("Expected own code block element")
+    }
+    guard case let .code(otherCode, _) = otherBody.elements.first else {
+      return XCTFail("Expected other code block element")
+    }
+
+    XCTAssertTrue(ownCode.isOwnBubble)
+    XCTAssertFalse(otherCode.isOwnBubble)
+
+    let ownStr = InlineTextBuilder.code("plain", env: env, onDarkSurface: true)
+    let lightStr = InlineTextBuilder.code("plain", env: env, onDarkSurface: false)
+    let ownColor = ownStr.attribute(StreamTextKey.color, at: 0, effectiveRange: nil) as! CGColor
+    let lightColor = lightStr.attribute(StreamTextKey.color, at: 0, effectiveRange: nil) as! CGColor
+    let ownLum = try XCTUnwrap(ownColor.components?.first)
+    let lightLum = try XCTUnwrap(lightColor.components?.first)
+    XCTAssertGreaterThan(ownLum, 0.8)
+    XCTAssertLessThan(lightLum, 0.25)
+  }
 }
