@@ -183,6 +183,25 @@ interface InitRetryState {
 }
 
 /**
+ * Intra-generation custody reservation held between a timed-out child's exit
+ * and the daemon-internal retry respawn (#task:3267). Keeps generation `G`
+ * owned continuously without emitting a premature `runtime_exit(G)`, while
+ * ensuring `stop` / `clearSession` / `stopAll` / `fenceAndQuiesceAgent` /
+ * respawn failure still emit the single terminal `runtime_exit(G)`.
+ */
+interface PendingInitRetry {
+  readonly scope: RuntimeScope;
+  readonly conversationId: string;
+  readonly agentId: string;
+  readonly runtimeGeneration: number;
+  readonly startedAt: number;
+  readonly nextAttempt: number;
+  readonly lastExitCode: number | null;
+  cancelled: boolean;
+  exitEmitted: boolean;
+}
+
+/**
  * What the spawn path needs from runtime detection: the binary to exec
  * plus the version detection already probed for it (#task:1909).
  *
@@ -624,6 +643,8 @@ export class Supervisor implements SupervisorContract {
    *  Survives across watchdog-triggered respawns within the same
    *  incident window. Cleared by a successful `session_init`. */
   private readonly initRetryStates = new Map<string, InitRetryState>();
+  /** Active intra-generation init-retry handoffs keyed by `runtimeScopeKey`. */
+  private readonly pendingInitRetries = new Map<string, PendingInitRetry>();
   /** Monotonic stale-receive CALL token source (#task:1614 review
    *  P1-3): each pull call mints one so waiter cleanup is keyed to the
    *  exact call, never to the (shared) stale event id. */
@@ -1456,6 +1477,33 @@ export class Supervisor implements SupervisorContract {
     }
     if (existing && existing.phase === 'exited') {
       this.handles.delete(k);
+    }
+
+    const pendingRetry = this.pendingInitRetries.get(k);
+    if (pendingRetry) {
+      if (pendingRetry.runtimeGeneration !== params.runtime_generation) {
+        throw new Error(
+          `runtime generation mismatch for ${params.conversation_id}/${params.agent_id}`,
+        );
+      }
+      if (initAttempt === 0) {
+        // An external start for the same generation beat the queued internal
+        // retry to the lifecycle lock. Take over the retry in place so attempt
+        // accounting and cooldown bypass stay intact, and guarantee a terminal
+        // `runtime_exit` if the takeover spawn itself fails.
+        pendingRetry.cancelled = true;
+        this.pendingInitRetries.delete(k);
+        try {
+          const result = await this.startUnlocked(params, pendingRetry.nextAttempt);
+          if (!result.started) {
+            this.emitPendingInitRetryExit(pendingRetry, false);
+          }
+          return result;
+        } catch (err) {
+          this.emitPendingInitRetryExit(pendingRetry, false);
+          throw err;
+        }
+      }
     }
 
     // 3c-b cooldown gate (Cindy plan v2 issue #3). Fires only when:
@@ -2500,7 +2548,18 @@ export class Supervisor implements SupervisorContract {
     return this.withLifecycleLock(k, async () => {
       const handle = this.handles.get(k);
       if (!handle || handle.phase === 'exited') {
-        return { mode: 'hard', stopped: false, exit_code: null };
+        const pendingRetry = this.pendingInitRetries.get(k);
+        if (!pendingRetry || pendingRetry.runtimeGeneration !== params.runtime_generation) {
+          return { mode: 'hard', stopped: false, exit_code: null };
+        }
+        // A runtime in the middle of an init-timeout retry is not idle.
+        if (params.if_idle_ms !== undefined) {
+          return { mode: 'hard', stopped: false, exit_code: null };
+        }
+        pendingRetry.cancelled = true;
+        this.pendingInitRetries.delete(k);
+        this.emitPendingInitRetryExit(pendingRetry, true, null);
+        return { mode: 'hard', stopped: true, exit_code: null };
       }
       if (handle.runtimeGeneration !== params.runtime_generation) {
         return { mode: 'hard', stopped: false, exit_code: null };
@@ -2753,6 +2812,19 @@ export class Supervisor implements SupervisorContract {
 
       // ── SPAWN arm: no live handle ──────────────────────────────
       if (!handle || handle.phase === 'exited') {
+        const pendingRetry = this.pendingInitRetries.get(k);
+        if (pendingRetry) {
+          if (pendingRetry.runtimeGeneration !== params.runtime_generation) {
+            throw new Error(
+              `runtime generation mismatch for ${params.conversation_id}/${params.agent_id}`,
+            );
+          }
+          // Intra-generation retry respawn is in flight. Refuse synchronously
+          // so backend keeps custody of this generation and rolls the rows back
+          // to pending; `runtime_ready_for_drain` / `session_init` from the
+          // retried child will drain them in strict seq order.
+          return { disposition: 'refused', reason: 'startup_pending' };
+        }
         const result = await this.startUnlocked(
           {
             conversation_id: params.conversation_id,
@@ -3334,7 +3406,9 @@ export class Supervisor implements SupervisorContract {
 
   status(params: RuntimeStatusParams): RuntimeStatusResult {
     const out: RuntimeStateDto[] = [];
-    for (const handle of this.handles.values()) {
+    const seenKeys = new Set<string>();
+    for (const [k, handle] of this.handles) {
+      if (handle.phase !== 'exited') seenKeys.add(k);
       if (params.conversation_id && params.conversation_id !== handle.conversationId) {
         continue;
       }
@@ -3348,6 +3422,23 @@ export class Supervisor implements SupervisorContract {
         phase: handle.phase,
         run_state: handle.runState,
         started_at: handle.startedAt,
+      });
+    }
+    for (const [k, retry] of this.pendingInitRetries) {
+      if (seenKeys.has(k)) continue;
+      if (params.conversation_id && params.conversation_id !== retry.conversationId) {
+        continue;
+      }
+      if (params.agent_id && params.agent_id !== retry.agentId) continue;
+      out.push({
+        runtime_scope: retry.scope,
+        conversation_id: retry.conversationId,
+        agent_id: retry.agentId,
+        runtime_generation: retry.runtimeGeneration,
+        pid: null,
+        phase: 'spawning',
+        run_state: null,
+        started_at: retry.startedAt,
       });
     }
     return { runtimes: out };
@@ -3375,7 +3466,16 @@ export class Supervisor implements SupervisorContract {
     const k = runtimeScopeKey(params.runtime_scope);
     return this.withLifecycleLock(k, async () => {
       const handle = this.handles.get(k);
-      if (!handle || handle.phase === 'exited') return { cleared: false };
+      if (!handle || handle.phase === 'exited') {
+        const pendingRetry = this.pendingInitRetries.get(k);
+        if (!pendingRetry || pendingRetry.runtimeGeneration !== params.runtime_generation) {
+          return { cleared: false };
+        }
+        pendingRetry.cancelled = true;
+        this.pendingInitRetries.delete(k);
+        this.emitPendingInitRetryExit(pendingRetry, true, null);
+        return { cleared: true };
+      }
       if (handle.runtimeGeneration !== params.runtime_generation) {
         return { cleared: false };
       }
@@ -3404,17 +3504,29 @@ export class Supervisor implements SupervisorContract {
     // a Map that's being mutated by concurrent `onChildExit` cleanups
     // or by another in-flight stop completing under one of our lock
     // sections.
-    const livingKeys: string[] = [];
+    const livingKeySet = new Set<string>();
     for (const [k, handle] of this.handles) {
-      if (handle.phase !== 'exited') livingKeys.push(k);
+      if (handle.phase !== 'exited') livingKeySet.add(k);
     }
+    for (const k of this.pendingInitRetries.keys()) {
+      livingKeySet.add(k);
+    }
+    const livingKeys = [...livingKeySet];
     const count = livingKeys.length;
     await Promise.all(
       livingKeys.map((k) =>
         this.withLifecycleLock(k, async () => {
           const handle = this.handles.get(k);
-          if (!handle || handle.phase === 'exited') return;
-          await this.hardStopHandle(handle);
+          if (handle && handle.phase !== 'exited') {
+            await this.hardStopHandle(handle);
+            return;
+          }
+          const pendingRetry = this.pendingInitRetries.get(k);
+          if (pendingRetry) {
+            pendingRetry.cancelled = true;
+            this.pendingInitRetries.delete(k);
+            this.emitPendingInitRetryExit(pendingRetry, true, null);
+          }
         }),
       ),
     );
@@ -3433,9 +3545,14 @@ export class Supervisor implements SupervisorContract {
       );
     }
 
-    const livingKeys = [...this.handles.entries()]
-      .filter(([, handle]) => handle.agentId === agentId && handle.phase !== 'exited')
-      .map(([k]) => k);
+    const livingKeySet = new Set<string>();
+    for (const [k, handle] of this.handles) {
+      if (handle.agentId === agentId && handle.phase !== 'exited') livingKeySet.add(k);
+    }
+    for (const [k, retry] of this.pendingInitRetries) {
+      if (retry.agentId === agentId) livingKeySet.add(k);
+    }
+    const livingKeys = [...livingKeySet];
 
     // A stale-receive reservation is custody already removed from the normal
     // deferred queue. Its response handoff is the only valid proof of whether
@@ -3459,11 +3576,17 @@ export class Supervisor implements SupervisorContract {
         this.withLifecycleLock(k, async (): Promise<boolean> => {
           const handle = this.handles.get(k);
           this.initRetryStates.delete(k);
-          if (!handle || handle.agentId !== agentId || handle.phase === 'exited') {
-            return true;
+          if (handle && handle.agentId === agentId && handle.phase !== 'exited') {
+            const result = await this.hardStopHandle(handle);
+            return result.stopped;
           }
-          const result = await this.hardStopHandle(handle);
-          return result.stopped;
+          const pendingRetry = this.pendingInitRetries.get(k);
+          if (pendingRetry && pendingRetry.agentId === agentId) {
+            pendingRetry.cancelled = true;
+            this.pendingInitRetries.delete(k);
+            this.emitPendingInitRetryExit(pendingRetry, true, null);
+          }
+          return true;
         }),
       ),
     );
@@ -4695,21 +4818,34 @@ export class Supervisor implements SupervisorContract {
         delay_ms: 0,
         ts: this.now(),
       });
-      // Emit terminal runtime_state for the failed attempt and the
-      // accompanying runtime_exit, then drop the handle and respawn.
+      // Emit terminal runtime_state for the failed attempt's runId, then hand
+      // intra-generation custody directly to `pendingInitRetries` WITHOUT
+      // emitting `runtime_exit`. `runtime_exit` is generation-terminal (backend
+      // finalizes the slot, revokes credentials, and claims generation + 1 for
+      // pending inbox messages); emitting it here caused daemon (gen G) and
+      // backend (gen G+1) to split-brain (#task:3267). Per protocol.ts, the
+      // terminal `runtime_exit` follows only when retries are exhausted,
+      // cancelled, or the respawn itself fails.
       this.handles.delete(k);
       this.resolveRun(handle, 'timeout');
-      this.emit({
-        event: 'runtime_exit',
-        runtime_scope: handle.runtimeScope,
-        conversation_id: handle.conversationId,
-        agent_id: handle.agentId,
-        runtime_generation: handle.runtimeGeneration,
-        code,
-        intentional: false,
-        ts,
-      });
-      void this.internalRespawnForRetry(handle.spawnParams, newAttempt);
+      const pendingRetry: PendingInitRetry = {
+        scope: handle.runtimeScope,
+        conversationId: handle.conversationId,
+        agentId: handle.agentId,
+        runtimeGeneration: handle.runtimeGeneration,
+        startedAt: handle.startedAt,
+        nextAttempt: newAttempt,
+        lastExitCode: code,
+        cancelled: false,
+        exitEmitted: false,
+      };
+      this.pendingInitRetries.set(k, pendingRetry);
+      void this.internalRespawnForRetry(
+        handle.spawnParams,
+        newAttempt,
+        pendingRetry,
+        deferLifecycleGate ? handle : null,
+      );
       return;
     }
 
@@ -5067,7 +5203,8 @@ export class Supervisor implements SupervisorContract {
     const retry =
       cooldownUntilOnEvent === null &&
       handle.initAttempt < this.initMaxRetries &&
-      !handle.intentionalExit;
+      !handle.intentionalExit &&
+      !handle.driver.oneShot;
     handle.initRetryPlanned = retry;
 
     const elapsedMs = this.now() - handle.initStartedAt;
@@ -5161,47 +5298,108 @@ export class Supervisor implements SupervisorContract {
     return !!state && state.cooldownUntil > this.now();
   }
 
+  private emitPendingInitRetryExit(
+    retry: PendingInitRetry,
+    intentional: boolean,
+    code: number | null = retry.lastExitCode,
+  ): void {
+    if (retry.exitEmitted) return;
+    retry.exitEmitted = true;
+    this.emit({
+      event: 'runtime_exit',
+      runtime_scope: retry.scope,
+      conversation_id: retry.conversationId,
+      agent_id: retry.agentId,
+      runtime_generation: retry.runtimeGeneration,
+      code,
+      intentional,
+      ts: this.now(),
+    });
+  }
+
   /**
    * Daemon-internal retry respawn. Called from the child-exit handler
-   * when `initRetryPlanned` was true. Goes through `startWithLock` so
-   * the per-RuntimeScope lifecycle lock serializes the respawn
-   * against any concurrent user-initiated start / stop / clearSession.
-   * Errors are logged but not propagated — the retry already emitted
-   * `runtime_init_retrying`; a failed respawn surfaces as the next
-   * watchdog firing or a different `runtime_exit`.
+   * when `initRetryPlanned` was true. Serializes under the per-RuntimeScope
+   * lifecycle lock against any concurrent user-initiated start / stop /
+   * clearSession / deletion fence. If the retry is cancelled, fenced, or
+   * fails to spawn, emits the single terminal `runtime_exit` for the held
+   * generation so backend never strands custody in `starting`.
    */
   private async internalRespawnForRetry(
     originalParams: RuntimeStartParams,
     newAttempt: number,
+    pendingRetry?: PendingInitRetry,
+    waitForStdoutOf?: RuntimeHandle | null,
   ): Promise<void> {
-    if (this.agentHomeCoordinator.isFenced(originalParams.agent_id)) {
-      this.clearInitRetryState(originalParams.options.runtime_scope);
-      this.logger.info(
-        {
-          kind: 'process',
-          action: 'init_retry_respawn_fenced',
-          conversationId: originalParams.conversation_id,
-          agent_id: originalParams.agent_id,
-        },
-        'skipping internal retry respawn: agent deletion fence is installed',
-      );
-      return;
+    const k = runtimeScopeKey(originalParams.options.runtime_scope);
+    if (waitForStdoutOf && !waitForStdoutOf.stdoutEnded && waitForStdoutOf.child.stdout) {
+      await new Promise<void>((resolve) => {
+        if (waitForStdoutOf.stdoutEnded) {
+          resolve();
+          return;
+        }
+        const done = (): void => resolve();
+        waitForStdoutOf.child.stdout?.once('end', done);
+        waitForStdoutOf.child.stdout?.once('close', done);
+      });
     }
-    try {
-      await this.startWithLock(originalParams, newAttempt);
-    } catch (err) {
-      this.logger.error(
-        {
-          kind: 'process',
-          action: 'init_retry_respawn_failed',
-          conversationId: originalParams.conversation_id,
-          agent_id: originalParams.agent_id,
-          retry_attempt: newAttempt,
-          error_message: (err as Error).message,
-        },
-        'init watchdog retry respawn failed',
-      );
-    }
+    await this.withLifecycleLock(k, async () => {
+      if (pendingRetry?.cancelled) {
+        return;
+      }
+      const clearPending = (): void => {
+        if (pendingRetry && this.pendingInitRetries.get(k) === pendingRetry) {
+          this.pendingInitRetries.delete(k);
+        }
+      };
+      if (this.shuttingDown) {
+        clearPending();
+        if (pendingRetry) {
+          this.emitPendingInitRetryExit(pendingRetry, true, null);
+        }
+        return;
+      }
+      if (this.agentHomeCoordinator.isFenced(originalParams.agent_id)) {
+        clearPending();
+        this.clearInitRetryState(originalParams.options.runtime_scope);
+        this.logger.info(
+          {
+            kind: 'process',
+            action: 'init_retry_respawn_fenced',
+            conversationId: originalParams.conversation_id,
+            agent_id: originalParams.agent_id,
+          },
+          'skipping internal retry respawn: agent deletion fence is installed',
+        );
+        if (pendingRetry) {
+          this.emitPendingInitRetryExit(pendingRetry, false);
+        }
+        return;
+      }
+      try {
+        const result = await this.startUnlocked(originalParams, newAttempt);
+        clearPending();
+        if (!result.started && pendingRetry) {
+          this.emitPendingInitRetryExit(pendingRetry, false);
+        }
+      } catch (err) {
+        clearPending();
+        this.logger.error(
+          {
+            kind: 'process',
+            action: 'init_retry_respawn_failed',
+            conversationId: originalParams.conversation_id,
+            agent_id: originalParams.agent_id,
+            retry_attempt: newAttempt,
+            error_message: (err as Error).message,
+          },
+          'init watchdog retry respawn failed',
+        );
+        if (pendingRetry) {
+          this.emitPendingInitRetryExit(pendingRetry, false);
+        }
+      }
+    });
   }
 
   private assertAgentHomeOpen(agentId: string): void {

@@ -4177,6 +4177,422 @@ describe('Supervisor 3c-b — round-2 regressions (Cindy `HyC05fC-FEs94uoZ` B2/B
   });
 });
 
+describe('Supervisor #task:3267 — intra-generation init-timeout retry', () => {
+  it('first init timeout with pending startup delivery retries intra-generation without runtime_exit, drains original + new message, and stop kills current process', async () => {
+    const spy = makeEmitSpy();
+    const children: ControlledRuntime[] = [];
+    let nextPid = 45_200;
+
+    const supervisor = new Supervisor({
+      emit: spy.emit,
+      logger: silentLogger(),
+      driverFor: () => {
+        let ready = false;
+        const base = makeFakeDriver();
+        return {
+          ...base,
+          kickoffMode: 'self_inits',
+          readyToEncode: () => ready,
+          parseLine: (line: string): ParsedEvent[] => {
+            try {
+              const obj = JSON.parse(line) as { type?: string; sessionId?: string };
+              if (obj.type === 'session_init' && typeof obj.sessionId === 'string') {
+                ready = true;
+                return [{ kind: 'session_init', sessionId: obj.sessionId }];
+              }
+            } catch {
+              // ignore non-JSON
+            }
+            return [];
+          },
+        };
+      },
+      resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version: null }),
+      spawnFn: () => {
+        const child = new ControlledRuntime(true);
+        Object.defineProperty(child, 'pid', { value: nextPid++, configurable: true });
+        children.push(child);
+        return child as unknown as ChildProcess;
+      },
+      runtimeStartResolveDeps: testRuntimeStartResolveDeps({
+        agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
+      }),
+      controlPlaneServerUrl: () => 'http://127.0.0.1:8765',
+      initWatchdogMs: 80,
+      sigtermToSigkillMs: 30,
+      sigkillTimeoutMs: 200,
+      initMaxRetries: 1,
+      initFailureCooldownThreshold: 10,
+    });
+
+    const scope = {
+      kind: 'conversation' as const,
+      conversation_id: 'Conversation0001',
+      agent_id: 'a1',
+    };
+
+    // Original pending message spawns attempt 0 under generation 1; pre-ready
+    // driver parks the batch without writing stdin.
+    const firstDeliver = await supervisor.deliver(
+      {
+        runtime_generation: 1,
+        conversation_id: 'Conversation0001',
+        target: { conversation_id: 'Conversation0001', workspace: null },
+        agent_id: 'a1',
+        delivery_ids: [101],
+        kind: 'message',
+        text: 'original message',
+        deliveries: [
+          {
+            delivery_id: 101,
+            seq: 101,
+            presentation: testDeliveryPresentation('original message'),
+          },
+        ],
+        spawn_options: baseStartParams.options,
+      },
+      { owner: 'conn-1' },
+    );
+    expect(firstDeliver.disposition).toBe('spawning');
+    expect(children).toHaveLength(1);
+    expect(children[0]!.writes).toHaveLength(0);
+
+    // Attempt 0 never emits session_init → watchdog fires → attempt 1 respawns
+    // under the SAME generation 1 WITHOUT emitting runtime_exit.
+    await waitFor(() => children.length === 2, 2_000);
+    expect(
+      spy.events.some(
+        (e) =>
+          e.event === 'runtime_delivery_failed' &&
+          e.runtime_generation === 1 &&
+          e.delivery_ids.includes(101) &&
+          e.reason === 'init_watchdog',
+      ),
+    ).toBe(true);
+    expect(
+      spy.events.some(
+        (e) =>
+          e.event === 'runtime_init_retrying' &&
+          e.runtime_generation === 1 &&
+          e.retry_attempt === 1,
+      ),
+    ).toBe(true);
+    expect(spy.events.filter((e) => e.event === 'runtime_exit')).toHaveLength(0);
+
+    const retryStatus = supervisor.status({ conversation_id: 'Conversation0001', agent_id: 'a1' });
+    expect(retryStatus.runtimes).toHaveLength(1);
+    expect(retryStatus.runtimes[0]!.runtime_generation).toBe(1);
+    expect(retryStatus.runtimes[0]!.pid).toBe(children[1]!.pid);
+
+    // Generation check remains enforced against a mismatched generation.
+    await expect(
+      supervisor.deliver(
+        {
+          runtime_generation: 2,
+          conversation_id: 'Conversation0001',
+          target: { conversation_id: 'Conversation0001', workspace: null },
+          agent_id: 'a1',
+          delivery_ids: [999],
+          kind: 'message',
+          text: 'wrong generation',
+          deliveries: [
+            {
+              delivery_id: 999,
+              seq: 999,
+              presentation: testDeliveryPresentation('wrong generation'),
+            },
+          ],
+          spawn_options: baseStartParams.options,
+        },
+        { owner: 'conn-1' },
+      ),
+    ).rejects.toThrow(/runtime generation mismatch/);
+
+    // Attempt 1 completes init → emits runtime_ready_for_drain on generation 1.
+    children[1]!.stdout.emit(
+      'data',
+      Buffer.from(`${JSON.stringify({ type: 'session_init', sessionId: 'sess-retry-ok' })}\n`),
+    );
+    await waitFor(
+      () =>
+        spy.events.some((e) => e.event === 'runtime_ready_for_drain' && e.runtime_generation === 1),
+      2_000,
+    );
+
+    // Backend drains original message [101] and a new message [102] on gen 1.
+    const redeliver = await supervisor.deliver(
+      {
+        runtime_generation: 1,
+        conversation_id: 'Conversation0001',
+        target: { conversation_id: 'Conversation0001', workspace: null },
+        agent_id: 'a1',
+        delivery_ids: [101],
+        kind: 'message',
+        text: 'original message',
+        deliveries: [
+          {
+            delivery_id: 101,
+            seq: 101,
+            presentation: testDeliveryPresentation('original message'),
+          },
+        ],
+        spawn_options: baseStartParams.options,
+      },
+      { owner: 'conn-1' },
+    );
+    expect(redeliver.disposition).toBe('admitted');
+    await waitFor(
+      () =>
+        spy.events.some(
+          (e) => e.event === 'runtime_delivery_consumed' && e.delivery_ids.includes(101),
+        ),
+      2_000,
+    );
+
+    const nextDeliver = await supervisor.deliver(
+      {
+        runtime_generation: 1,
+        conversation_id: 'Conversation0001',
+        target: { conversation_id: 'Conversation0001', workspace: null },
+        agent_id: 'a1',
+        delivery_ids: [102],
+        kind: 'message',
+        text: 'new message',
+        deliveries: [
+          {
+            delivery_id: 102,
+            seq: 102,
+            presentation: testDeliveryPresentation('new message'),
+          },
+        ],
+        spawn_options: baseStartParams.options,
+      },
+      { owner: 'conn-1' },
+    );
+    expect(nextDeliver.disposition).toBe('admitted');
+    await waitFor(
+      () =>
+        spy.events.some(
+          (e) => e.event === 'runtime_delivery_consumed' && e.delivery_ids.includes(102),
+        ),
+      2_000,
+    );
+
+    expect(children[0]!.writes).toHaveLength(0);
+    expect(children[1]!.writes).toHaveLength(2);
+    expect(children[1]!.writes[0]!.line).toContain('original message');
+    expect(children[1]!.writes[1]!.line).toContain('new message');
+
+    // Stop targets the live attempt-1 process and emits the single terminal exit.
+    const stopRes = await supervisor.stop({
+      runtime_scope: scope,
+      runtime_generation: 1,
+      mode: 'hard',
+    });
+    expect(stopRes.stopped).toBe(true);
+    const exits = spy.events.filter((e) => e.event === 'runtime_exit');
+    expect(exits).toHaveLength(1);
+    expect(exits[0]!.event === 'runtime_exit' && exits[0]!.runtime_generation).toBe(1);
+    expect(exits[0]!.event === 'runtime_exit' && exits[0]!.intentional).toBe(true);
+  });
+
+  it('respawn failure after init timeout emits terminal runtime_exit so backend custody is never stranded', async () => {
+    const spy = makeEmitSpy();
+    let resolveCalls = 0;
+    let releaseRetryResolve!: () => void;
+    const retryResolveGate = new Promise<void>((resolve) => {
+      releaseRetryResolve = resolve;
+    });
+
+    const supervisor = new Supervisor({
+      emit: spy.emit,
+      logger: silentLogger(),
+      driverFor: () => makeFakeDriver(),
+      resolveRuntime: async (_kind, fallback) => {
+        resolveCalls += 1;
+        if (resolveCalls === 1) {
+          return { binary: fallback, version: null };
+        }
+        await retryResolveGate;
+        return null; // binary vanished on retry
+      },
+      spawnFn: () => new ControlledRuntime(true) as unknown as ChildProcess,
+      runtimeStartResolveDeps: testRuntimeStartResolveDeps({
+        agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
+      }),
+      controlPlaneServerUrl: () => 'http://127.0.0.1:8765',
+      initWatchdogMs: 60,
+      sigtermToSigkillMs: 20,
+      sigkillTimeoutMs: 200,
+      initMaxRetries: 1,
+      initFailureCooldownThreshold: 10,
+    });
+
+    await supervisor.start(baseStartParams);
+    await waitFor(() => resolveCalls === 2, 2_000);
+
+    // While retry spawn is in flight, status() still reports gen 1 as spawning
+    // and no premature runtime_exit has been emitted.
+    expect(spy.events.filter((e) => e.event === 'runtime_exit')).toHaveLength(0);
+    const midStatus = supervisor.status({ conversation_id: 'Conversation0001', agent_id: 'a1' });
+    expect(midStatus.runtimes).toHaveLength(1);
+    expect(midStatus.runtimes[0]).toMatchObject({
+      runtime_generation: 1,
+      phase: 'spawning',
+      pid: null,
+    });
+
+    // Release the failing retry resolve → terminal runtime_exit(gen=1) must fire.
+    releaseRetryResolve();
+    await waitFor(() => spy.events.some((e) => e.event === 'runtime_exit'), 2_000);
+    const exits = spy.events.filter((e) => e.event === 'runtime_exit');
+    expect(exits).toHaveLength(1);
+    expect(exits[0]!.event === 'runtime_exit' && exits[0]!.runtime_generation).toBe(1);
+    expect(exits[0]!.event === 'runtime_exit' && exits[0]!.intentional).toBe(false);
+    expect(
+      supervisor.status({ conversation_id: 'Conversation0001', agent_id: 'a1' }).runtimes,
+    ).toHaveLength(0);
+  });
+
+  it('stop during pending retry handoff cancels respawn, refuses gen-1 deliver as startup_pending, and emits intentional runtime_exit once', async () => {
+    const spy = makeEmitSpy();
+    let spawnCount = 0;
+    let firstChild!: ControlledRuntime;
+
+    const supervisor = new Supervisor({
+      emit: spy.emit,
+      logger: silentLogger(),
+      driverFor: () => ({
+        ...makeFakeDriver(),
+        kickoffMode: 'requires_first_message',
+        admissionPolicy: 'lifecycle-start',
+        encodeStdinMessage: (text: string) =>
+          JSON.stringify({ type: 'user', uuid: 'u-1', content: text }),
+      }),
+      resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version: null }),
+      spawnFn: () => {
+        spawnCount += 1;
+        const child = new ControlledRuntime(true);
+        if (spawnCount === 1) {
+          // Hold stdout open across exit so `internalRespawnForRetry` waits on
+          // stdout drain while `pendingInitRetries` owns generation 1.
+          child.kill = () => {
+            setImmediate(() => child.emit('exit', null, 'SIGTERM'));
+            return true;
+          };
+          firstChild = child;
+        }
+        return child as unknown as ChildProcess;
+      },
+      runtimeStartResolveDeps: testRuntimeStartResolveDeps({
+        agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
+      }),
+      controlPlaneServerUrl: () => 'http://127.0.0.1:8765',
+      initWatchdogMs: 60,
+      sigtermToSigkillMs: 20,
+      sigkillTimeoutMs: 200,
+      initMaxRetries: 1,
+      initFailureCooldownThreshold: 10,
+    });
+
+    const scope = {
+      kind: 'conversation' as const,
+      conversation_id: 'Conversation0001',
+      agent_id: 'a1',
+    };
+
+    await supervisor.deliver(
+      {
+        runtime_generation: 1,
+        conversation_id: 'Conversation0001',
+        target: { conversation_id: 'Conversation0001', workspace: null },
+        agent_id: 'a1',
+        delivery_ids: [201],
+        kind: 'message',
+        text: 'pending',
+        deliveries: [
+          { delivery_id: 201, seq: 201, presentation: testDeliveryPresentation('pending') },
+        ],
+        spawn_options: baseStartParams.options,
+      },
+      { owner: 'conn-1' },
+    );
+
+    await waitFor(
+      () => spy.events.some((e) => e.event === 'runtime_init_retrying' && e.retry_attempt === 1),
+      2_000,
+    );
+    expect(spy.events.filter((e) => e.event === 'runtime_exit')).toHaveLength(0);
+    expect(spawnCount).toBe(1);
+
+    // While pending retry handoff is held:
+    //   - status reports gen 1 spawning (hydration-safe)
+    //   - gen-1 deliver refuses startup_pending without spawning
+    //   - gen-2 deliver rejects with generation mismatch
+    expect(
+      supervisor.status({ conversation_id: 'Conversation0001', agent_id: 'a1' }).runtimes,
+    ).toEqual([
+      expect.objectContaining({
+        runtime_generation: 1,
+        phase: 'spawning',
+        pid: null,
+      }),
+    ]);
+    const midDeliver = await supervisor.deliver(
+      {
+        runtime_generation: 1,
+        conversation_id: 'Conversation0001',
+        target: { conversation_id: 'Conversation0001', workspace: null },
+        agent_id: 'a1',
+        delivery_ids: [202],
+        kind: 'message',
+        text: 'mid-retry',
+        deliveries: [
+          { delivery_id: 202, seq: 202, presentation: testDeliveryPresentation('mid-retry') },
+        ],
+        spawn_options: baseStartParams.options,
+      },
+      { owner: 'conn-1' },
+    );
+    expect(midDeliver).toEqual({ disposition: 'refused', reason: 'startup_pending' });
+    await expect(
+      supervisor.deliver(
+        {
+          runtime_generation: 2,
+          conversation_id: 'Conversation0001',
+          target: { conversation_id: 'Conversation0001', workspace: null },
+          agent_id: 'a1',
+          delivery_ids: [203],
+          kind: 'message',
+          text: 'wrong-gen',
+          deliveries: [
+            { delivery_id: 203, seq: 203, presentation: testDeliveryPresentation('wrong-gen') },
+          ],
+          spawn_options: baseStartParams.options,
+        },
+        { owner: 'conn-1' },
+      ),
+    ).rejects.toThrow(/runtime generation mismatch/);
+
+    // Stop cancels the pending retry and emits the single intentional runtime_exit.
+    const stopRes = await supervisor.stop({
+      runtime_scope: scope,
+      runtime_generation: 1,
+      mode: 'hard',
+    });
+    expect(stopRes).toEqual({ mode: 'hard', stopped: true, exit_code: null });
+
+    // Drain stdout of the dead first child; attempt 2 must NOT spawn and no second exit fires.
+    firstChild.stdout.emit('end');
+    firstChild.stdout.emit('close');
+    await wait(50);
+    expect(spawnCount).toBe(1);
+    const exits = spy.events.filter((e) => e.event === 'runtime_exit');
+    expect(exits).toHaveLength(1);
+    expect(exits[0]!.event === 'runtime_exit' && exits[0]!.intentional).toBe(true);
+  });
+});
+
 describe('Supervisor 3c-b — lifecycle lock', () => {
   it('concurrent start+start on the same key returns the idempotent success arm (lock serializes)', async () => {
     const { supervisor } = make3cSupervisor();

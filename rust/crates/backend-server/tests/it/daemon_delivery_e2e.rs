@@ -26,7 +26,7 @@ use silverhand_backend_core::{
             BoundRuntimeControlSeat, ClearSessionCommitReceipt, ClearSessionProviderRefusal,
             ClearSessionRefusal, RuntimeControlAdmission, RuntimeControlAdmissionScope,
             RuntimeControlPort, RuntimeControlSeatPort, RuntimeControlSeatSnapshot,
-            RuntimeSeatTarget, RuntimeStartTarget, clear_conversation_session,
+            RuntimeSeatTarget, RuntimeStartTarget, clear_conversation_session, hard_stop_runtime,
             notification::{NotificationListQuery, NotificationReadPort},
         },
         post_commit::{IdleStart, MainDelivery},
@@ -7984,6 +7984,330 @@ async fn idle_reaper_counts_skipped_when_daemon_refuses_conditional_idle_stop() 
     assert_eq!(outcome.failed, 0);
 
     daemon.close(None).await.unwrap();
+    fixture.controller.close().await;
+    fixture.server.abort();
+}
+
+#[tokio::test]
+async fn init_timeout_intra_generation_retry_drains_original_and_new_messages_ends_connecting_and_stops_cleanly()
+ {
+    let fixture = fixture("init-timeout-intra-generation-retry.sqlite").await;
+    activate_host_for_runtime_control(&fixture.path).await;
+    let mut live = connect_conversation_side(fixture.address).await;
+    let mut daemon = connect(fixture.address).await;
+    complete_attachment(&mut daemon, &fixture.controller).await;
+
+    // 1. Original pending message M1 spawns attempt 0 under generation 1.
+    let effects = fixture.effects.clone();
+    let first = tokio::spawn(async move {
+        MainDelivery::deliver_to(
+            &effects,
+            &AgentId::parse(AGENT).unwrap(),
+            &created_message(),
+        )
+        .await
+    });
+    let first_deliver = next_json(&mut daemon).await;
+    assert_eq!(first_deliver["kind"], "runtime_deliver");
+    assert_eq!(first_deliver["params"]["delivery_ids"], json!([1]));
+    let generation = first_deliver["params"]["runtime_generation"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(generation, 1);
+    respond(
+        &mut daemon,
+        &first_deliver,
+        json!({ "disposition": "spawning", "pid": 101, "started_at": 100 }),
+    )
+    .await;
+    first.await.unwrap().unwrap();
+
+    // 2. Attempt 0 hits init watchdog timeout and retries intra-generation:
+    //    rolls M1 back via runtime_delivery_failed(init_watchdog) and emits
+    //    runtime_init_retrying WITHOUT emitting runtime_exit.
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_init_timeout",
+            Some(generation),
+            json!({
+                "timeout_reason": "post_protocol",
+                "elapsed_ms": 60_000,
+                "timeout_ms": 60_000,
+                "retrying": true,
+                "retry_attempt": 0,
+                "max_retries": 1,
+                "ts": 110,
+            }),
+        ),
+    )
+    .await;
+    send_delivery_failed(&mut daemon, generation, "init_watchdog", 111).await;
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_init_retrying",
+            Some(generation),
+            json!({
+                "retry_attempt": 1,
+                "max_retries": 1,
+                "delay_ms": 0,
+                "ts": 112,
+            }),
+        ),
+    )
+    .await;
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_state",
+            Some(generation),
+            json!({
+                "state": {
+                    "runId": "real-101-100",
+                    "agentId": AGENT,
+                    "conversationId": CONVERSATION,
+                    "status": "failed",
+                    "startedAt": 100,
+                    "updatedAt": 112,
+                    "lastActivityAt": 112,
+                    "terminalReason": "timeout",
+                },
+                "ts": 112,
+            }),
+        ),
+    )
+    .await;
+
+    assert_eq!(next_json(&mut live).await["kind"], "agent_init_timeout");
+    let retry_status = next_json(&mut live).await;
+    assert_eq!(retry_status["kind"], "agent_status");
+    assert_eq!(retry_status["payload"]["status"], "starting");
+    assert_eq!(retry_status["payload"]["retry_attempt"], 1);
+    let failed_activity = next_json(&mut live).await;
+    assert_eq!(failed_activity["kind"], "agent_activity");
+    assert_eq!(failed_activity["payload"]["terminalReason"], "timeout");
+
+    // No competing generation-2 runtime_start / runtime_deliver was issued, and
+    // M1 is cleanly back to pending under generation 1 custody.
+    assert_no_daemon_frame(&mut daemon).await;
+    let mut db = open(&fixture.path).await;
+    wait_for_inbox_state(&mut db, None, None).await;
+    let slot_before = sqlx::query(
+        "SELECT generation, claimed_by_daemon_instance_id, observed_status
+           FROM agent_runtime_slots
+          WHERE agent_id = ? AND conversation_id = ?",
+    )
+    .bind(AGENT)
+    .bind(CONVERSATION)
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(slot_before.get::<i64, _>("generation"), 1);
+    assert_eq!(
+        slot_before.get::<Option<String>, _>("claimed_by_daemon_instance_id"),
+        Some("instance-test".to_owned())
+    );
+    assert_eq!(slot_before.get::<String, _>("observed_status"), "starting");
+
+    // 3. Attempt 1 spawns and completes init on the SAME generation 1.
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_state",
+            Some(generation),
+            json!({
+                "state": {
+                    "runId": "real-102-120",
+                    "agentId": AGENT,
+                    "conversationId": CONVERSATION,
+                    "status": "starting",
+                    "startedAt": 120,
+                    "updatedAt": 120,
+                    "lastActivityAt": 120,
+                },
+                "ts": 120,
+            }),
+        ),
+    )
+    .await;
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_parsed_event",
+            Some(generation),
+            json!({
+                "parsed": { "kind": "session_init", "sessionId": "sess-retry-ok" },
+                "ts": 125,
+            }),
+        ),
+    )
+    .await;
+    send_product(
+        &mut daemon,
+        product_frame(
+            "runtime_ready_for_drain",
+            Some(generation),
+            json!({ "ts": 126 }),
+        ),
+    )
+    .await;
+
+    // Connecting ends cleanly: agent_status transitions to active and SQLite
+    // observed_status flips from 'starting' to 'active'.
+    let mut saw_active = false;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !saw_active {
+            let frame = next_json(&mut live).await;
+            if frame["kind"] == "agent_status" && frame["payload"]["status"] == "active" {
+                saw_active = true;
+            }
+        }
+    })
+    .await
+    .expect("Connecting must transition to active after retry succeeds");
+    let observed_status: String = sqlx::query_scalar(
+        "SELECT observed_status
+           FROM agent_runtime_slots
+          WHERE agent_id = ? AND conversation_id = ?",
+    )
+    .bind(AGENT)
+    .bind(CONVERSATION)
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(observed_status, "active");
+
+    // Backend drains original message M1 exactly once under generation 1.
+    let drain_deliver = next_json(&mut daemon).await;
+    assert_eq!(drain_deliver["kind"], "runtime_deliver");
+    assert_eq!(drain_deliver["params"]["runtime_generation"], generation);
+    assert_eq!(drain_deliver["params"]["delivery_ids"], json!([1]));
+    respond(
+        &mut daemon,
+        &drain_deliver,
+        json!({ "disposition": "admitted", "pid": 102, "started_at": 120 }),
+    )
+    .await;
+    send_delivery_consumed(&mut daemon, generation, 130).await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let delivered: Option<i64> =
+                sqlx::query_scalar("SELECT delivered_at FROM conversation_inboxes WHERE id = 1")
+                    .fetch_one(&mut db)
+                    .await
+                    .unwrap();
+            if delivered.is_some() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("original message M1 must be consumed once");
+    assert_no_daemon_frame(&mut daemon).await;
+
+    // 4. New message M2 continues delivering cleanly on generation 1.
+    add_inbox(&mut db, "message-2", 2).await;
+    let effects = fixture.effects.clone();
+    let second = tokio::spawn(async move {
+        MainDelivery::deliver_to(
+            &effects,
+            &AgentId::parse(AGENT).unwrap(),
+            &created_message(),
+        )
+        .await
+    });
+    let second_deliver = next_json(&mut daemon).await;
+    assert_eq!(second_deliver["kind"], "runtime_deliver");
+    assert_eq!(second_deliver["params"]["runtime_generation"], generation);
+    assert_eq!(second_deliver["params"]["delivery_ids"], json!([2]));
+    respond(
+        &mut daemon,
+        &second_deliver,
+        json!({ "disposition": "admitted", "pid": 102, "started_at": 120 }),
+    )
+    .await;
+    second.await.unwrap().unwrap();
+    daemon
+        .send(Message::Text(
+            json!({
+                "direction": "daemon_to_server",
+                "type": "event",
+                "kind": "runtime_delivery_consumed",
+                "runtime_scope": {
+                    "kind": "conversation",
+                    "conversation_id": CONVERSATION,
+                    "agent_id": AGENT,
+                },
+                "conversation_id": CONVERSATION,
+                "agent_id": AGENT,
+                "runtime_generation": generation,
+                "delivery_ids": [2],
+                "ts": 140,
+            })
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let delivered: Option<i64> =
+                sqlx::query_scalar("SELECT delivered_at FROM conversation_inboxes WHERE id = 2")
+                    .fetch_one(&mut db)
+                    .await
+                    .unwrap();
+            if delivered.is_some() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("new message M2 must be consumed");
+
+    // 5. User hard-stop targets generation 1 (the current retry process) and
+    //    finalizes cleanly to idle with no respawn.
+    let control = fixture.runtime_control.clone();
+    let stop = tokio::spawn(async move {
+        hard_stop_runtime(
+            &ClearAdmission,
+            &control,
+            UserId::parse("user-1").unwrap(),
+            AgentId::parse(AGENT).unwrap(),
+            ConversationId::parse(CONVERSATION).unwrap(),
+        )
+        .await
+    });
+    let stop_command = next_json(&mut daemon).await;
+    assert_eq!(stop_command["kind"], "runtime_stop");
+    assert_eq!(stop_command["params"]["runtime_generation"], generation);
+    respond(
+        &mut daemon,
+        &stop_command,
+        json!({ "mode": "hard", "stopped": true, "exit_code": 0 }),
+    )
+    .await;
+    stop.await.unwrap().unwrap().unwrap();
+    send_runtime_exit(&mut daemon, generation, true, 150).await;
+    wait_for_slot_daemon(&mut db, None).await;
+    let final_status: String = sqlx::query_scalar(
+        "SELECT observed_status
+           FROM agent_runtime_slots
+          WHERE agent_id = ? AND conversation_id = ?",
+    )
+    .bind(AGENT)
+    .bind(CONVERSATION)
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(final_status, "idle");
+    assert_no_daemon_frame(&mut daemon).await;
+
+    live.close(None).await.unwrap();
+    daemon.close(None).await.unwrap();
+    fixture.event_controller.close().await;
     fixture.controller.close().await;
     fixture.server.abort();
 }
