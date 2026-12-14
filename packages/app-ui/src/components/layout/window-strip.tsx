@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 
 const STRIP_BUTTON_CLASS =
-  "flex size-6 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline disabled:pointer-events-none disabled:opacity-35";
+  "flex size-6 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline disabled:pointer-events-none disabled:opacity-40";
 
 /**
  * The window's drag strip above every pane, carrying the macOS traffic lights,
@@ -48,7 +48,7 @@ export function WindowStrip({
         data-window-bar-lead
         className={cn(
           "flex shrink-0 items-center pl-[calc(var(--window-controls-width)+4px)]",
-          sidebarDocked ? "justify-between gap-2 pr-[calc(var(--sidebar-inset)+2px)]" : "gap-1.5",
+          sidebarDocked ? "justify-between gap-2" : "gap-1.5",
         )}
         style={
           sidebarDocked
@@ -76,7 +76,7 @@ export function WindowStrip({
             )}
           </button>
         ) : null}
-        <div className="flex items-center gap-0.5">
+        <div className={cn("flex items-center", sidebarDocked && "-mr-1")}>
           <button
             type="button"
             onClick={onGoBack}
