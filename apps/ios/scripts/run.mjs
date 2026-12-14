@@ -385,10 +385,9 @@ export function formatDevicectlFailure(output, targetName, statusOrSignal) {
   return `xcrun devicectl failed (${statusOrSignal})`;
 }
 
-function runCommand(command, args, { captureStdout = false, env } = {}) {
+function runCommand(command, args, { captureStdout = false } = {}) {
   const result = spawnSync(command, args, {
     cwd: iosDir,
-    env: env ?? process.env,
     encoding: captureStdout ? "utf8" : undefined,
     stdio: captureStdout ? ["ignore", "pipe", "inherit"] : "inherit",
   });
@@ -502,11 +501,7 @@ function main() {
     if (options.swiftOnly) {
       console.log("Bundled web assets missing; running pnpm sync before Xcode build.");
     }
-    const syncEnv =
-      options.configuration === "Release"
-        ? { ...process.env, NODE_ENV: "production" }
-        : process.env;
-    runCommand("pnpm", ["sync"], { env: syncEnv });
+    runCommand("pnpm", ["sync"]);
   }
 
   mkdirSync(derivedDataDir, { recursive: true });

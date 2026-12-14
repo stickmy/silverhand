@@ -10,7 +10,7 @@ import {
 import type { NativeBridge } from "./bridge";
 import { decodeBase64Bytes } from "./bridge-helpers";
 import { NativeEventSocket } from "./event-socket";
-import { createIOSNavigation } from "./navigation";
+import { createIOSNavigation, createSerialBridgeQueue } from "./navigation";
 import { createIOSPageBar } from "./page-bar";
 import { createIOSBanner } from "./banner";
 import { createIOSComposer } from "./composer";
@@ -77,11 +77,13 @@ export function createIOSPlatform(
       };
   };
 
+  const navigationQueue = createSerialBridgeQueue();
+
   return {
     setLocale: (locale) => void bridge.setLocale({ locale }),
-    navigation: createIOSNavigation(bridge),
+    navigation: createIOSNavigation(bridge, navigationQueue),
     titlebar: createIOSTitlebar(bridge),
-    pageBar: createIOSPageBar(bridge),
+    pageBar: createIOSPageBar(bridge, navigationQueue),
     composer: createIOSComposer(bridge),
     messageStream: createIOSMessageStream(bridge),
     chatList: createIOSChatList(bridge),

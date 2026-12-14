@@ -19,13 +19,13 @@ function harness() {
       tabBarHeight: 0,
     })),
     navigationDidCommitPage: vi.fn(async () => {}),
-    navigationReset: vi.fn(async () => {}),
+    navigationReset: vi.fn<NativeBridge["navigationReset"]>(async () => {}),
     navigationAvatar: vi.fn(async () => {}),
     overlayCutouts: vi.fn(async () => {}),
     setLocale: vi.fn(async () => {}),
     titlebar: vi.fn(async () => {}),
     titlebarEndSearch: vi.fn(async () => {}),
-    pageBar: vi.fn(async () => {}),
+    pageBar: vi.fn<NativeBridge["pageBar"]>(async () => {}),
     composerSync: vi.fn(async () => {}),
     composerRemove: vi.fn(async () => {}),
     composerSetText: vi.fn(async () => {}),
@@ -166,6 +166,102 @@ describe("iOS platform", () => {
     await failed;
     await reset;
     expect(native.navigationReset).toHaveBeenCalledExactlyOnceWith({ session: "s" });
+  });
+
+  it("serializes pageBar updates with navigationReset and bootstrap so remount bars never overtake reset", async () => {
+    const { native, platform } = harness();
+    const order: string[] = [];
+    let finishFirstBootstrap!: () => void;
+
+    native.navigationCommand.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          order.push("command:bootstrap#1");
+          finishFirstBootstrap = () =>
+            resolve({
+              session: "s",
+              revision: 1,
+              tab: "chat" as const,
+              activePageId: "p1",
+              stack: [{ id: "p1", url: "/chat" }],
+              keptPageIds: ["p1"],
+              canBack: false,
+              tabBarHeight: 0,
+            });
+        }),
+    );
+    native.navigationCommand.mockImplementation(async () => {
+      order.push("command:bootstrap#2");
+      return {
+        session: "s",
+        revision: 1,
+        tab: "chat" as const,
+        activePageId: "p1",
+        stack: [{ id: "p1", url: "/chat" }],
+        keptPageIds: ["p1"],
+        canBack: false,
+        tabBarHeight: 0,
+      };
+    });
+    native.navigationReset.mockImplementation(async ({ session }: { session: string }) => {
+      order.push(`reset:${session}`);
+    });
+    native.pageBar.mockImplementation(
+      async ({ pageKey, state }: { pageKey?: string; state: { title: string } | null }) => {
+        order.push(state ? `pageBar:${pageKey ?? "root"}:${state.title}` : `pageBar:clear`);
+      },
+    );
+
+    const bootstrapCmd = {
+      kind: "bootstrap" as const,
+      session: "s",
+      initialUrl: "/chat",
+      initialPageId: "p1",
+      tab: "chat" as const,
+      showsTabBar: true,
+      compact: true,
+      leaveGuarded: false,
+      blocked: false,
+      modalVersion: 0,
+      dark: false,
+    };
+    const chatsBar = {
+      title: "Chats",
+      titleAction: null,
+      titleIcon: { glyph: "chats" as const },
+      back: null,
+      actions: [[{ id: "search", label: "Search", icon: "search" as const }]],
+      tabs: null,
+      addTabs: null,
+    };
+
+    // Mount 1: bootstrap starts and stays in-flight across StrictMode cleanup + remount.
+    const mount1Bar = platform.pageBar!.sync(chatsBar, "p1");
+    await mount1Bar;
+    const mount1Boot = platform.navigation!.command(bootstrapCmd);
+
+    // Cleanup 1: reset + hub.clear() queue behind in-flight bootstrap #1.
+    const cleanupReset = platform.navigation!.reset("s");
+    const cleanupClear = platform.pageBar!.sync(null);
+
+    // Remount 2: child pageBar sync + parent bootstrap #2 queue strictly behind reset.
+    const remountBar = platform.pageBar!.sync(chatsBar, "p1");
+    const remountBoot = platform.navigation!.command(bootstrapCmd);
+
+    await Promise.resolve();
+    expect(order).toEqual(["pageBar:p1:Chats", "command:bootstrap#1"]);
+
+    finishFirstBootstrap();
+    await Promise.all([mount1Boot, cleanupReset, cleanupClear, remountBar, remountBoot]);
+
+    expect(order).toEqual([
+      "pageBar:p1:Chats",
+      "command:bootstrap#1",
+      "reset:s",
+      "pageBar:clear",
+      "pageBar:p1:Chats",
+      "command:bootstrap#2",
+    ]);
   });
 
   it("offers image export through the share sheet only", () => {
