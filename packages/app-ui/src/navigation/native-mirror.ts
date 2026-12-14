@@ -81,6 +81,8 @@ export class NativeNavigationMirror implements NavigationBacking {
       keptPages: [this.initialPageId],
       back: undefined,
       canBack: parentUrl(url) !== null,
+      canGoBack: false,
+      canGoForward: false,
       transitioning: false,
     };
   }
@@ -187,6 +189,8 @@ export class NativeNavigationMirror implements NavigationBacking {
         ? { key: parentEntry.id, url: parentEntry.url, page: parentEntry.id }
         : undefined,
       canBack: next.canBack || parentUrl(activeUrl) !== null,
+      canGoBack: false,
+      canGoForward: false,
       transitioning: nextTransitioning,
     };
     this.listeners.forEach((listener) => listener());
@@ -229,6 +233,9 @@ export class NativeNavigationMirror implements NavigationBacking {
     });
     return true;
   };
+
+  goBack = (): boolean => false;
+  goForward = (): boolean => false;
 
   traverse = (delta: number): void => {
     if (this.disposed || delta >= 0) {

@@ -37,6 +37,10 @@ export const ui = {
   last2Weeks: "Last 2 weeks",
   last30Days: "Last 30 days",
   sidebarShortcut: "Sidebar (⌘\\)",
+  navBack: "Back",
+  navForward: "Forward",
+  navBackShortcut: "Back (⌘[)",
+  navForwardShortcut: "Forward (⌘])",
   section: {
     chat: "Chats",
     activity: "Activity",

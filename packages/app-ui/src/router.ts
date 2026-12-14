@@ -567,7 +567,7 @@ export function useNavActions() {
 export function useNav() {
   const driver = useNavigationDriver();
   const { pathname, search } = useLocation();
-  const { back, go: drive } = driver;
+  const { back, goBack, goForward, canGoBack, canGoForward, go: drive } = driver;
   const navigate = useCallback(
     (target: NavigationTarget, opts?: { replace?: boolean }) =>
       navigateWith(driver, pathname, search, target, opts),
@@ -610,6 +610,10 @@ export function useNav() {
     () => ({
       navigate,
       navigateBack: () => back(),
+      goBack,
+      goForward,
+      canGoBack,
+      canGoForward,
       go,
       toChat: () => navigate({ kind: "section", tab: "chat" }),
       toChatSearch: (seed?: Parameters<typeof routes.chatSearch>[0]) => go(routes.chatSearch(seed)),
@@ -669,6 +673,19 @@ export function useNav() {
       closeHumanPanel: () => close(ofKind("human")),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [navigate, go, edit, close, back, drive, pathname, search],
+    [
+      navigate,
+      go,
+      edit,
+      close,
+      back,
+      goBack,
+      goForward,
+      canGoBack,
+      canGoForward,
+      drive,
+      pathname,
+      search,
+    ],
   );
 }

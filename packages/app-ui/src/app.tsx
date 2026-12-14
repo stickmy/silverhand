@@ -308,6 +308,10 @@ function RegisteredAppShell({
                 sidebarToggle={sidebarToggle}
                 sidebarVisible={workspaceSidebarVisible}
                 onToggleSidebar={toggleWorkspaceSidebar}
+                canGoBack={nav.canGoBack}
+                canGoForward={nav.canGoForward}
+                onGoBack={nav.goBack}
+                onGoForward={nav.goForward}
                 workspaceArchived={selectedWorkspace?.archived_at != null}
                 update={<AppUpdateEntry />}
                 search={<WindowSearchField />}

@@ -21,6 +21,8 @@ import { paneKey, type Pane, type Panes } from "@/navigation/panes";
  *     request and the renderer answers with the authoritative outcome below;
  *     main hides the app ONLY on `background-app`, fail-closed otherwise.
  *     See the responder hook + the main-side menu wiring.
+ *   • ⌘[ / ⌘] (Alt+← / Alt+→) — step backward / forward through the desktop
+ *     navigation history (plus mouse back/forward side buttons).
  *   • Tab / ⇧Tab, ⌃Tab / ⌃⇧Tab, ⌘⇧] / ⌘⇧[ — next / previous conversation tab,
  *     while the strip is on screen. Bare Tab yields to text fields and open
  *     dialogs / menus, where it still moves focus.
@@ -99,6 +101,71 @@ export function useNavSectionShortcuts(nav: NavSectionApi): void {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+}
+
+// ── ⌘[ / ⌘] navigation history ───────────────────────────────────────────────
+
+/**
+ * Step backward (-1) or forward (1) through desktop navigation history:
+ * ⌘[ / ⌘] on macOS and Alt+← / Alt+→ on non-macOS keyboards. Keyed on `code`
+ * so bindings stay layout-stable and disjoint from ⌘⇧[ / ⌘⇧] tab cycling.
+ */
+export function historyNavigationStep(event: {
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): -1 | 0 | 1 {
+  if (event.ctrlKey || event.shiftKey) return 0;
+  if (event.metaKey && !event.altKey) {
+    if (event.code === "BracketLeft") return -1;
+    if (event.code === "BracketRight") return 1;
+  }
+  if (event.altKey && !event.metaKey) {
+    if (event.code === "ArrowLeft") return -1;
+    if (event.code === "ArrowRight") return 1;
+  }
+  return 0;
+}
+
+export interface HistoryNavApi {
+  goBack: () => boolean;
+  goForward: () => boolean;
+}
+
+/**
+ * Global ⌘[ / ⌘] (Alt+← / Alt+→) and mouse back/forward side-button navigation
+ * across the cross-tab visit history.
+ */
+export function useHistoryNavigationShortcuts(nav: HistoryNavApi): void {
+  const navRef = useRef(nav);
+  navRef.current = nav;
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.isComposing || event.defaultPrevented) return;
+      const step = historyNavigationStep(event);
+      if (step === 0) return;
+      event.preventDefault();
+      if (step === -1) navRef.current.goBack();
+      else navRef.current.goForward();
+    };
+    const handleMouseUp = (event: MouseEvent): void => {
+      if (event.button === 3) {
+        event.preventDefault();
+        navRef.current.goBack();
+      } else if (event.button === 4) {
+        event.preventDefault();
+        navRef.current.goForward();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
   }, []);
 }
 

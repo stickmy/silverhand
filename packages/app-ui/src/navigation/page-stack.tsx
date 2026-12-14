@@ -544,6 +544,8 @@ function inert(driver: Driver): Driver {
     ...driver,
     go: () => {},
     back: none,
+    goBack: none,
+    goForward: none,
     selectTab: () => {},
     openSection: () => {},
     registerLeaveGuard: () => () => {},

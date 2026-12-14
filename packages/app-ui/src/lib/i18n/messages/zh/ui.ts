@@ -40,6 +40,10 @@ export const ui: Translation<typeof en> = {
   last2Weeks: "最近 2 周",
   last30Days: "最近 30 天",
   sidebarShortcut: "侧栏（⌘\\）",
+  navBack: "后退",
+  navForward: "前进",
+  navBackShortcut: "后退（⌘[）",
+  navForwardShortcut: "前进（⌘]）",
   section: {
     chat: "聊天",
     activity: "动态",

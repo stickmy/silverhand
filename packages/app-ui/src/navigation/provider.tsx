@@ -50,10 +50,15 @@ export type Driver = {
   go: (url: string, options?: { replace?: boolean; pane?: boolean }) => void;
   /** Whether Back left the page; a leave guard can hold it. */
   back: () => boolean;
+  /** Cross-tab linear visit history (desktop Back / Forward buttons & shortcuts). */
+  goBack: () => boolean;
+  goForward: () => boolean;
   selectTab: (tab: MainTab) => void;
   openSection: (tab: MainTab, root?: string) => void;
   tab: MainTab;
   canBack: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
   /** The page on screen, the one Back returns to, the active Tab's stack, and
    * every page kept mounted across Tabs. See `PageStack`. */
   page: string;
@@ -171,6 +176,8 @@ export function NavigationProvider({
         );
       },
       back: () => run(store.back),
+      goBack: () => run(store.goBack),
+      goForward: () => run(store.goForward),
       selectTab: (tab) => {
         run(() => store.selectTab(tab));
       },
@@ -179,6 +186,8 @@ export function NavigationProvider({
       },
       tab: snapshot.tab,
       canBack: snapshot.canBack,
+      canGoBack: snapshot.canGoBack,
+      canGoForward: snapshot.canGoForward,
       page: snapshot.page,
       backPage: snapshot.back?.page ?? null,
       stack: snapshot.stack,

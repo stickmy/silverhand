@@ -149,3 +149,68 @@ it("replaces panes only on regular native-stack hosts and preserves desktop push
     false,
   );
 });
+
+it("traverses cross-tab desktop visit history with goBack / goForward and truncates forward branch on new push", () => {
+  const s = new NavigationStore("/chat");
+  expect(s.getSnapshot().canGoBack).toBe(false);
+  expect(s.getSnapshot().canGoForward).toBe(false);
+
+  // Initial route recovery replaces in place — still no back history.
+  s.go("/chat/w/ws1", { replace: true });
+  s.go("/chat/w/ws1/c/ch1", { replace: true });
+  expect(url(s)).toBe("/chat/w/ws1/c/ch1");
+  expect(s.getSnapshot().canGoBack).toBe(false);
+
+  // Navigate across channels and sections.
+  s.go("/chat/w/ws1/c/ch2");
+  s.openSection("activity", "/activity");
+  s.openSection("tasks", "/tasks");
+  s.openSection("me", "/members/agent-1");
+  expect(s.getSnapshot().canGoBack).toBe(true);
+  expect(s.getSnapshot().canGoForward).toBe(false);
+
+  // Step all the way back across sections and channels.
+  expect(s.goBack()).toBe(true);
+  expect(s.getSnapshot().tab).toBe("tasks");
+  expect(url(s)).toBe("/tasks");
+  expect(s.getSnapshot().canGoForward).toBe(true);
+
+  expect(s.goBack()).toBe(true);
+  expect(s.getSnapshot().tab).toBe("activity");
+  expect(url(s)).toBe("/activity");
+
+  expect(s.goBack()).toBe(true);
+  expect(s.getSnapshot().tab).toBe("chat");
+  expect(url(s)).toBe("/chat/w/ws1/c/ch2");
+
+  expect(s.goBack()).toBe(true);
+  expect(url(s)).toBe("/chat/w/ws1/c/ch1");
+  expect(s.getSnapshot().canGoBack).toBe(false);
+  expect(s.goBack()).toBe(false);
+
+  // Step forward again.
+  expect(s.goForward()).toBe(true);
+  expect(url(s)).toBe("/chat/w/ws1/c/ch2");
+  expect(s.goForward()).toBe(true);
+  expect(s.getSnapshot().tab).toBe("activity");
+  expect(url(s)).toBe("/activity");
+
+  // Navigating to a new destination truncates the forward tail.
+  s.go("/activity/w/ws1/c/ch9");
+  expect(s.getSnapshot().canGoForward).toBe(false);
+  expect(s.goForward()).toBe(false);
+  expect(s.goBack()).toBe(true);
+  expect(url(s)).toBe("/activity");
+});
+
+it("collapses adjacent duplicate trail entries when closing an overlay with replace", () => {
+  const s = new NavigationStore("/chat/w/ws1/c/ch1");
+  s.go("/chat/w/ws1/c/ch1?pane=threads.r1");
+  expect(s.getSnapshot().canGoBack).toBe(true);
+
+  // Closing the thread pane via replace returns to ch1 without leaving [ch1, ch1].
+  s.go("/chat/w/ws1/c/ch1", { replace: true });
+  expect(url(s)).toBe("/chat/w/ws1/c/ch1");
+  expect(s.getSnapshot().canGoBack).toBe(false);
+  expect(s.getSnapshot().canGoForward).toBe(false);
+});

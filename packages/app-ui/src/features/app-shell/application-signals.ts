@@ -7,7 +7,10 @@ import {
   useDockBadge,
   useSettingsMenuNav,
 } from "@/features/app-shell/effects";
-import { useNavSectionShortcuts } from "@/features/app-shell/keyboard-shortcuts";
+import {
+  useHistoryNavigationShortcuts,
+  useNavSectionShortcuts,
+} from "@/features/app-shell/keyboard-shortcuts";
 import { useUnreadCounts } from "@/features/attention/notifications";
 import { useMessageUnreadSummary } from "@/features/channels/hooks";
 import { useActivity, useAttentionBadges, useAttentionRealtime } from "@/features/attention/hooks";
@@ -22,6 +25,7 @@ export function useApplicationSignals() {
   useSettingsMenuNav(nav.toSettings);
 
   useNavSectionShortcuts(nav);
+  useHistoryNavigationShortcuts(nav);
 
   const { data: unreadCounts } = useUnreadCounts();
 

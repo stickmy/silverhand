@@ -1,16 +1,24 @@
 import type { ReactNode } from "react";
-import { SidebarCloseIcon, SidebarOpenIcon } from "@/icons";
+import { ArrowLeftIcon, ArrowRightIcon, SidebarCloseIcon, SidebarOpenIcon } from "@/icons";
 import { t } from "@/lib/i18n";
+
+const STRIP_BUTTON_CLASS =
+  "flex size-6 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline disabled:pointer-events-none disabled:opacity-35";
 
 /**
  * The window's drag strip above every pane, carrying the macOS traffic lights,
- * the sidebar toggle and, centred on the window, the global search entry. Its height never changes, so hiding the sidebar
+ * the sidebar toggle, history back/forward controls and, centred on the window,
+ * the global search entry. Its height never changes, so hiding the sidebar
  * never moves the panes.
  */
 export function WindowStrip({
   sidebarToggle,
   sidebarVisible,
   onToggleSidebar,
+  canGoBack,
+  canGoForward,
+  onGoBack,
+  onGoForward,
   workspaceArchived,
   update,
   search,
@@ -19,8 +27,12 @@ export function WindowStrip({
   sidebarToggle: boolean;
   sidebarVisible: boolean;
   onToggleSidebar: () => void;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onGoBack: () => void;
+  onGoForward: () => void;
   workspaceArchived: boolean;
-  /** App update entry, right of the sidebar toggle. */
+  /** App update entry, right of the history controls. */
   update?: ReactNode;
   search?: ReactNode;
 }): JSX.Element {
@@ -36,7 +48,7 @@ export function WindowStrip({
           aria-label={sidebarVisible ? t("ui.hideSidebar") : t("ui.showSidebar")}
           aria-pressed={sidebarVisible}
           title={t("ui.sidebarShortcut")}
-          className="flex size-6 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+          className={STRIP_BUTTON_CLASS}
         >
           {sidebarVisible ? (
             <SidebarCloseIcon className="size-4" />
@@ -45,6 +57,28 @@ export function WindowStrip({
           )}
         </button>
       ) : null}
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          onClick={onGoBack}
+          disabled={!canGoBack}
+          aria-label={t("ui.navBack")}
+          title={t("ui.navBackShortcut")}
+          className={STRIP_BUTTON_CLASS}
+        >
+          <ArrowLeftIcon className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onGoForward}
+          disabled={!canGoForward}
+          aria-label={t("ui.navForward")}
+          title={t("ui.navForwardShortcut")}
+          className={STRIP_BUTTON_CLASS}
+        >
+          <ArrowRightIcon className="size-3.5" />
+        </button>
+      </div>
       {update}
       {workspaceArchived ? (
         <span className="rounded-full bg-bg-elevated px-1.5 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-text-muted">
