@@ -106,24 +106,40 @@ export function useNavSectionShortcuts(nav: NavSectionApi): void {
 
 // ── ⌘[ / ⌘] navigation history ───────────────────────────────────────────────
 
+function isApplePlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const platform =
+    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ??
+    navigator.platform ??
+    "";
+  return (
+    /mac|iphone|ipad|ipod/i.test(platform) || /macintosh|mac os x/i.test(navigator.userAgent ?? "")
+  );
+}
+
 /**
  * Step backward (-1) or forward (1) through desktop navigation history:
- * ⌘[ / ⌘] on macOS and Alt+← / Alt+→ on non-macOS keyboards. Keyed on `code`
+ * ⌘[ / ⌘] on macOS and Alt+← / Alt+→ on non-Apple keyboards. Keyed on `code`
  * so bindings stay layout-stable and disjoint from ⌘⇧[ / ⌘⇧] tab cycling.
+ * Never binds Option+← / Option+→ on Apple platforms where it belongs to
+ * word-by-word text cursor / IME navigation.
  */
-export function historyNavigationStep(event: {
-  code: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}): -1 | 0 | 1 {
+export function historyNavigationStep(
+  event: {
+    code: string;
+    metaKey: boolean;
+    ctrlKey: boolean;
+    altKey: boolean;
+    shiftKey: boolean;
+  },
+  isApple: boolean = isApplePlatform(),
+): -1 | 0 | 1 {
   if (event.ctrlKey || event.shiftKey) return 0;
   if (event.metaKey && !event.altKey) {
     if (event.code === "BracketLeft") return -1;
     if (event.code === "BracketRight") return 1;
   }
-  if (event.altKey && !event.metaKey) {
+  if (!isApple && event.altKey && !event.metaKey) {
     if (event.code === "ArrowLeft") return -1;
     if (event.code === "ArrowRight") return 1;
   }

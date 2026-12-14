@@ -163,22 +163,27 @@ describe("historyNavigationStep", () => {
     ...over,
   });
 
-  it("maps ⌘[ / Alt+← backward and ⌘] / Alt+→ forward", () => {
-    expect(historyNavigationStep(key({ code: "BracketLeft", metaKey: true }))).toBe(-1);
-    expect(historyNavigationStep(key({ code: "BracketRight", metaKey: true }))).toBe(1);
-    expect(historyNavigationStep(key({ code: "ArrowLeft", altKey: true }))).toBe(-1);
-    expect(historyNavigationStep(key({ code: "ArrowRight", altKey: true }))).toBe(1);
+  it("maps ⌘[ / ⌘] on macOS and leaves Option+← / Option+→ free for text/IME navigation", () => {
+    expect(historyNavigationStep(key({ code: "BracketLeft", metaKey: true }), true)).toBe(-1);
+    expect(historyNavigationStep(key({ code: "BracketRight", metaKey: true }), true)).toBe(1);
+    expect(historyNavigationStep(key({ code: "ArrowLeft", altKey: true }), true)).toBe(0);
+    expect(historyNavigationStep(key({ code: "ArrowRight", altKey: true }), true)).toBe(0);
+  });
+
+  it("maps Alt+← / Alt+→ on non-Apple platforms", () => {
+    expect(historyNavigationStep(key({ code: "ArrowLeft", altKey: true }), false)).toBe(-1);
+    expect(historyNavigationStep(key({ code: "ArrowRight", altKey: true }), false)).toBe(1);
   });
 
   it("stays disjoint from ⌘⇧[ / ⌘⇧] tab cycling and editor ⌘← / ⌘→ chords", () => {
-    expect(historyNavigationStep(key({ code: "BracketLeft", metaKey: true, shiftKey: true }))).toBe(
-      0,
-    );
     expect(
-      historyNavigationStep(key({ code: "BracketRight", metaKey: true, shiftKey: true })),
+      historyNavigationStep(key({ code: "BracketLeft", metaKey: true, shiftKey: true }), true),
     ).toBe(0);
-    expect(historyNavigationStep(key({ code: "ArrowLeft", metaKey: true }))).toBe(0);
-    expect(historyNavigationStep(key({ code: "ArrowRight", metaKey: true }))).toBe(0);
-    expect(historyNavigationStep(key({ code: "BracketLeft", ctrlKey: true }))).toBe(0);
+    expect(
+      historyNavigationStep(key({ code: "BracketRight", metaKey: true, shiftKey: true }), true),
+    ).toBe(0);
+    expect(historyNavigationStep(key({ code: "ArrowLeft", metaKey: true }), true)).toBe(0);
+    expect(historyNavigationStep(key({ code: "ArrowRight", metaKey: true }), true)).toBe(0);
+    expect(historyNavigationStep(key({ code: "BracketLeft", ctrlKey: true }), false)).toBe(0);
   });
 });
