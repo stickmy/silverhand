@@ -647,7 +647,7 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
       // The spawn cwd is the resolved agent-centric bundle dir (== memoryDir),
       // no longer the registry establishment-gate path.
       expect(ctx.workspacePath).toBe(memoryDir);
-      expect(ctx.systemPromptPath).toMatch(/spawn-.+system-prompt\.md$/);
+      expect(ctx.systemPromptPath).toMatch(/s-.+system-prompt\.md$/);
       expect(promptText).toContain('ROLE_D2G');
       expect(promptText).toContain('MEMORY_D2G');
       expect(promptText).toContain('## Memory Notes Catalog');

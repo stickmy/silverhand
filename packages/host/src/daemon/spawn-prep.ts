@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { accessSync, constants, existsSync, readdirSync, rmSync } from 'node:fs';
-import { access, chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs';
+import { chmod, lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   SILVERHAND_CONVERSATION_ID_ENV,
@@ -41,8 +41,9 @@ export interface SpawnPrepInput {
   rootDir?: string;
   /**
    * Current daemon instance id (`<startedAt>-<pid>`). When supplied, per-spawn
-   * directories nest under `<rootDir>/<daemonInstanceId>/...` so startup orphan
-   * reconciliation can safely sweep dead prior daemon instances.
+   * directories live directly under `<rootDir>/<daemonInstanceId>/s-XXXXXX` so
+   * paths stay short and startup orphan reconciliation can safely sweep dead
+   * prior daemon instances.
    */
   daemonInstanceId?: string;
 }
@@ -88,8 +89,17 @@ export function defaultRuntimeSpawnRootDir(): string {
 
 async function isExecutableFile(path: string): Promise<boolean> {
   try {
-    await access(path, constants.X_OK);
-    return true;
+    const info = await lstat(path);
+    return info.isFile() && (info.mode & 0o100) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+function isExecutableFileSync(path: string): boolean {
+  try {
+    const info = lstatSync(path);
+    return info.isFile() && (info.mode & 0o100) !== 0;
   } catch {
     return false;
   }
@@ -103,9 +113,9 @@ async function writeShimAtomically(
 ): Promise<void> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await mkdir(binDir, { recursive: true, mode: 0o700 });
-  const tmpPath = join(binDir, `.silverhand.${process.pid}.${randomUUID()}.tmp`);
+  const tmpPath = join(binDir, `.silverhand.${randomBytes(6).toString('hex')}.tmp`);
   try {
-    await writeFile(tmpPath, shim, { encoding: 'utf-8', mode: 0o700 });
+    await writeFile(tmpPath, shim, { encoding: 'utf-8', mode: 0o700, flag: 'wx' });
     await chmod(tmpPath, 0o700);
     await rename(tmpPath, silverhandShimPath);
   } catch (err) {
@@ -115,16 +125,10 @@ async function writeShimAtomically(
 }
 
 export async function prepareSpawnFiles(input: SpawnPrepInput): Promise<SpawnPrepHandle> {
-  const scopeDir =
-    input.runtimeScope.kind === 'agent'
-      ? join('agent', input.agentId)
-      : join(input.runtimeScope.conversation_id, input.agentId);
   const rootDir = input.rootDir ?? defaultRuntimeSpawnRootDir();
-  const parentDir = input.daemonInstanceId
-    ? join(rootDir, input.daemonInstanceId, scopeDir)
-    : join(rootDir, scopeDir);
+  const parentDir = input.daemonInstanceId ? join(rootDir, input.daemonInstanceId) : rootDir;
   await mkdir(parentDir, { recursive: true, mode: 0o700 });
-  const dir = await mkdtemp(join(parentDir, 'spawn-'));
+  const dir = await mkdtemp(join(parentDir, 's-'));
 
   const systemPromptPath = join(dir, 'system-prompt.md');
   // #task:2095: both scopes now write a bare `<seq>\n` scalar (the per-stream
@@ -161,12 +165,7 @@ export async function prepareSpawnFiles(input: SpawnPrepInput): Promise<SpawnPre
 
   const isCliShimReadySync = (): boolean => {
     if (cleanedUp) return true;
-    try {
-      accessSync(silverhandShimPath, constants.X_OK);
-      return true;
-    } catch {
-      return false;
-    }
+    return isExecutableFileSync(silverhandShimPath);
   };
 
   const ensureCliShim = async (): Promise<boolean> => {

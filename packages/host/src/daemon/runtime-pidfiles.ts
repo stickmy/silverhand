@@ -48,6 +48,10 @@ export interface RuntimePidfileReconcileResult {
    *  must not have their `runtime-spawns/<instance>` subtree swept. Always
    *  includes `selfDaemonInstanceId`. */
   preservedDaemonInstanceIds: string[];
+  /** True when the pidfile root itself could not be listed; callers must skip
+   *  sweeping foreign spawn directories fail-closed because live foreign
+   *  instances could not be enumerated. */
+  rootReadFailed: boolean;
 }
 
 type ProbeResult = 'alive' | 'dead' | 'eperm' | 'error';
@@ -131,6 +135,7 @@ export function reconcileRuntimePidfiles(params: {
     preservedEperm: 0,
     errors: 0,
     preservedDaemonInstanceIds: [params.selfDaemonInstanceId],
+    rootReadFailed: false,
   };
 
   if (!existsSync(params.rootDir)) {
@@ -147,6 +152,7 @@ export function reconcileRuntimePidfiles(params: {
     instances = readdirSync(params.rootDir, { withFileTypes: true });
   } catch (err) {
     result.errors++;
+    result.rootReadFailed = true;
     params.logger.warn(
       {
         runtime_pid_root: params.rootDir,

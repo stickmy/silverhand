@@ -24,7 +24,8 @@ import {
   resolveComputerSlotFromComputersRoot,
 } from '@silverhand/shared/app-data-layout';
 import { claimPidFile, installShutdownHandlers, releasePidFile } from './lifecycle.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { DaemonHostConfig } from '@silverhand/shared';
 import { IntentDispatcher } from './dispatcher.js';
 import { AgentHomeMutationCoordinator } from './agent-home-mutation-coordinator.js';
@@ -390,6 +391,7 @@ export async function runDaemon(opts: RunDaemonOptions): Promise<RunningDaemon> 
   });
 
   let preservedDaemonInstanceIds: string[] = [daemonInstanceId];
+  let canReconcileSpawns = true;
   if (runtimePidRootDir !== null) {
     try {
       const reconcile = reconcileRuntimePidfiles({
@@ -398,6 +400,9 @@ export async function runDaemon(opts: RunDaemonOptions): Promise<RunningDaemon> 
         logger,
       });
       preservedDaemonInstanceIds = reconcile.preservedDaemonInstanceIds;
+      if (reconcile.rootReadFailed) {
+        canReconcileSpawns = false;
+      }
       logger.info(
         {
           runtimePidRootDir,
@@ -407,6 +412,7 @@ export async function runDaemon(opts: RunDaemonOptions): Promise<RunningDaemon> 
         'runtime pidfile orphan reconcile completed',
       );
     } catch (err) {
+      canReconcileSpawns = false;
       logger.warn(
         {
           runtimePidRootDir,
@@ -419,30 +425,40 @@ export async function runDaemon(opts: RunDaemonOptions): Promise<RunningDaemon> 
   }
 
   if (runtimeSpawnRootDir !== null) {
-    try {
-      const spawnReconcile = reconcileRuntimeSpawns({
-        rootDir: runtimeSpawnRootDir,
-        selfDaemonInstanceId: daemonInstanceId,
-        preservedDaemonInstanceIds,
-        logger,
-      });
-      logger.info(
-        {
-          runtimeSpawnRootDir,
-          daemonInstanceId,
-          ...spawnReconcile,
-        },
-        'runtime spawn orphan reconcile completed',
-      );
-    } catch (err) {
+    if (!canReconcileSpawns) {
       logger.warn(
         {
           runtimeSpawnRootDir,
           daemonInstanceId,
-          err: (err as Error).message,
         },
-        'runtime spawn orphan reconcile failed; continuing daemon boot',
+        'skipping runtime spawn orphan reconcile because pidfile reconcile did not complete',
       );
+    } else {
+      try {
+        const spawnReconcile = reconcileRuntimeSpawns({
+          rootDir: runtimeSpawnRootDir,
+          selfDaemonInstanceId: daemonInstanceId,
+          preservedDaemonInstanceIds,
+          logger,
+        });
+        logger.info(
+          {
+            runtimeSpawnRootDir,
+            daemonInstanceId,
+            ...spawnReconcile,
+          },
+          'runtime spawn orphan reconcile completed',
+        );
+      } catch (err) {
+        logger.warn(
+          {
+            runtimeSpawnRootDir,
+            daemonInstanceId,
+            err: (err as Error).message,
+          },
+          'runtime spawn orphan reconcile failed; continuing daemon boot',
+        );
+      }
     }
   }
 
@@ -953,6 +969,13 @@ export async function runDaemon(opts: RunDaemonOptions): Promise<RunningDaemon> 
       await supervisor?.shutdown();
     } catch (err) {
       logger.error({ err: (err as Error).message }, 'runtime shutdown failed; continuing teardown');
+    }
+    if (runtimeSpawnRootDir !== null) {
+      try {
+        rmSync(join(runtimeSpawnRootDir, daemonInstanceId), { recursive: true, force: true });
+      } catch {
+        /* best-effort cleanup of this daemon instance's empty spawn dir */
+      }
     }
     outboundSupervisor.stop(reason);
     directOutboundClient?.stop(reason);

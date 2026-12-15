@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   SILVERHAND_AGENT_ID_ENV,
@@ -85,9 +85,8 @@ describe('prepareSpawnFiles', () => {
     });
     handles.push(handle);
 
-    expect(
-      handle.dir.startsWith(join(rootDir, '1700000000000-42', 'conv-shim', 'agent-shim')),
-    ).toBe(true);
+    expect(dirname(handle.dir)).toBe(join(rootDir, '1700000000000-42'));
+    expect(basename(handle.dir).startsWith('s-')).toBe(true);
     const shimPath = join(handle.binDir, 'silverhand');
     expect(handle.silverhandShimPath).toBe(shimPath);
     const out = execFileSync(
@@ -214,9 +213,11 @@ describe('prepareSpawnFiles', () => {
     // Second call is a fast-path no-op again.
     expect(await handle.ensureCliShim()).toBe(false);
 
-    // After cleanup, ensureCliShim must never resurrect the directory.
+    // After cleanup, ensureCliShim must never resurrect the directory, and no
+    // intermediate scope directories remain behind.
     await handle.cleanup();
     expect(existsSync(handle.dir)).toBe(false);
+    expect(readdirSync(rootDir)).toEqual([]);
     expect(await handle.ensureCliShim()).toBe(false);
     expect(existsSync(handle.dir)).toBe(false);
   });
@@ -250,9 +251,9 @@ describe('prepareSpawnFiles', () => {
 describe('reconcileRuntimeSpawns', () => {
   it('removes dead prior daemon instances while preserving self and EPERM-preserved instances', () => {
     const rootDir = join(makeSandboxRoot(), 'runtime-spawns');
-    const selfDir = join(rootDir, '1700000002000-200', 'agent', 'a1', 'spawn-self');
-    const epermDir = join(rootDir, '1700000001000-150', 'agent', 'a2', 'spawn-eperm');
-    const deadDir = join(rootDir, '1700000000000-100', 'conv-1', 'a3', 'spawn-dead');
+    const selfDir = join(rootDir, '1700000002000-200', 's-self');
+    const epermDir = join(rootDir, '1700000001000-150', 's-eperm');
+    const deadDir = join(rootDir, '1700000000000-100', 's-dead');
     mkdirSync(selfDir, { recursive: true });
     mkdirSync(epermDir, { recursive: true });
     mkdirSync(deadDir, { recursive: true });
