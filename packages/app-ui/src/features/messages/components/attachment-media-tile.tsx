@@ -17,8 +17,9 @@ type MediaKind = "audio" | "video";
 type PlaybackErrorKind = "retryable" | "unsupported" | null;
 
 const MAX_VIDEO_WIDTH = 360;
-const MAX_VIDEO_HEIGHT = 320;
-const MIN_VIDEO_ASPECT = 9 / 16;
+const MIN_VIDEO_WIDTH = 260;
+const MAX_VIDEO_HEIGHT = 380;
+const MIN_VIDEO_ASPECT = MIN_VIDEO_WIDTH / MAX_VIDEO_HEIGHT;
 const MAX_VIDEO_ASPECT = 2.2;
 const DEFAULT_VIDEO_ASPECT = 16 / 9;
 
@@ -29,8 +30,8 @@ export interface VideoFrameSize {
 
 /**
  * Computes bounded card dimensions from a video's natural pixel dimensions so
- * portrait clips frame tightly instead of sitting inside wide 16:9 black bars,
- * while clamping extreme aspect ratios so overlay controls remain usable.
+ * portrait clips stay legible (at least 260×380) without wide 16:9 black bars,
+ * while giving the single-row control bar enough width for easy scrubbing.
  */
 export function computeVideoFrameSize(naturalWidth: number, naturalHeight: number): VideoFrameSize {
   if (
@@ -538,14 +539,14 @@ function VideoMediaTile({
   const frame = videoSize
     ? computeVideoFrameSize(videoSize.width, videoSize.height)
     : { width: MAX_VIDEO_WIDTH, aspectRatio: DEFAULT_VIDEO_ASPECT };
-  const isNarrow = frame.width < 230;
+  const compactTime = frame.width < 290;
   const showFullControls = hasPlayed && !playing;
   const showIdleDuration = Boolean(
     url && !canRetry && !isUnsupported && !hasPlayed && !playing && duration > 0,
   );
   const timeText =
     hasPlayed || playing
-      ? duration > 0 && !isNarrow
+      ? duration > 0 && !compactTime
         ? `${formatMediaTime(currentTime)} / ${formatMediaTime(duration)}`
         : formatMediaTime(currentTime)
       : duration > 0
@@ -626,11 +627,9 @@ function VideoMediaTile({
               className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-1.5 bg-gradient-to-b from-black/75 via-black/35 to-transparent px-2.5 pt-2 pb-5 text-xs text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
             >
               <span className="min-w-0 flex-1 truncate font-medium">{attachment.filename}</span>
-              {!isNarrow ? (
-                <span className="shrink-0 font-mono text-(length:--text-badge) text-white/75">
-                  {formatBytes(attachment.size)}
-                </span>
-              ) : null}
+              <span className="shrink-0 font-mono text-(length:--text-badge) text-white/75">
+                {formatBytes(attachment.size)}
+              </span>
               {canExport ? (
                 <button
                   type="button"
@@ -638,7 +637,7 @@ function VideoMediaTile({
                     e.stopPropagation();
                     void saveAttachmentToDisk(attachment);
                   }}
-                  className="pointer-events-auto flex size-6 shrink-0 items-center justify-center rounded text-white/85 hover:text-white focus-outline"
+                  className="pointer-events-auto flex size-7 shrink-0 items-center justify-center rounded text-white/85 hover:bg-white/15 hover:text-white focus-outline"
                   title={t("messages.download")}
                   aria-label={t("messages.downloadFile", { file: attachment.filename })}
                 >
@@ -721,7 +720,7 @@ function VideoMediaTile({
                     type="button"
                     onClick={togglePlay}
                     aria-label={playing ? t("messages.pauseVideo") : t("messages.playVideo")}
-                    className="flex size-6 shrink-0 items-center justify-center rounded-full text-white/90 hover:text-white focus-outline"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-full text-white/90 hover:bg-white/15 hover:text-white focus-outline"
                   >
                     {playing ? (
                       <PauseIcon className="size-3.5 fill-current" />
@@ -749,7 +748,7 @@ function VideoMediaTile({
                     type="button"
                     onClick={toggleMute}
                     aria-label={muted ? t("messages.unmuteMedia") : t("messages.muteMedia")}
-                    className="flex size-6 shrink-0 items-center justify-center rounded text-white/85 hover:text-white focus-outline"
+                    className="flex size-7 shrink-0 items-center justify-center rounded text-white/85 hover:bg-white/15 hover:text-white focus-outline"
                   >
                     {muted ? (
                       <VolumeMutedIcon className="size-3.5" />
@@ -761,7 +760,7 @@ function VideoMediaTile({
                     type="button"
                     onClick={toggleFullscreen}
                     aria-label={t("messages.fullscreenVideo")}
-                    className="flex size-6 shrink-0 items-center justify-center rounded text-white/85 hover:text-white focus-outline"
+                    className="flex size-7 shrink-0 items-center justify-center rounded text-white/85 hover:bg-white/15 hover:text-white focus-outline"
                   >
                     <ExpandIcon className="size-3.5" />
                   </button>

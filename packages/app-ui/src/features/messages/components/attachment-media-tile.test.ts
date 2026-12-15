@@ -29,29 +29,31 @@ describe("computeVideoFrameSize", () => {
     expect(computeVideoFrameSize(Number.NaN, 720)).toEqual({ width: 360, aspectRatio: 16 / 9 });
   });
 
-  it("preserves standard landscape and square ratios within 360x320 bounds", () => {
+  it("preserves standard landscape, square, and 3:4 ratios within 360x380 bounds", () => {
     const hd = computeVideoFrameSize(1920, 1080);
     expect(hd.width).toBe(360);
     expect(hd.aspectRatio).toBeCloseTo(16 / 9, 4);
 
     const square = computeVideoFrameSize(800, 800);
-    expect(square).toEqual({ width: 320, aspectRatio: 1 });
+    expect(square).toEqual({ width: 360, aspectRatio: 1 });
+
+    const threeFour = computeVideoFrameSize(900, 1200);
+    expect(threeFour).toEqual({ width: 285, aspectRatio: 0.75 });
   });
 
-  it("frames portrait phone recordings tightly while clamping extreme tall ratios to 9:16", () => {
+  it("floors portrait phone recordings at 260x380 so single-row controls stay roomy", () => {
     const portrait = computeVideoFrameSize(592, 1280);
-    expect(portrait.aspectRatio).toBeCloseTo(9 / 16, 4);
-    expect(portrait.width).toBe(180);
+    expect(portrait.width).toBe(260);
+    expect(portrait.aspectRatio).toBeCloseTo(260 / 380, 4);
 
     const exact916 = computeVideoFrameSize(720, 1280);
-    expect(exact916.aspectRatio).toBeCloseTo(9 / 16, 4);
-    expect(exact916.width).toBe(180);
+    expect(exact916.width).toBe(260);
+    expect(exact916.aspectRatio).toBeCloseTo(260 / 380, 4);
   });
 
   it("clamps ultra-wide ratios to 2.2 so height stays legible", () => {
     const ultraWide = computeVideoFrameSize(3840, 1080);
-    expect(ultraWide.aspectRatio).toBe(2.2);
-    expect(ultraWide.width).toBe(360);
+    expect(ultraWide).toEqual({ width: 360, aspectRatio: 2.2 });
   });
 });
 
