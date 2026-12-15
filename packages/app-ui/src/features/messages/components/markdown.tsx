@@ -43,6 +43,7 @@ import { CodeBlock, extractLang, extractText, OversizedContent } from "./markdow
 import { t, useLocale } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { looksLikeFilePath, splitFilePathLine } from "../model/file-path";
+import { decodeLocalFilePath, isLocalFileLink, openLocalFileLink } from "../model/file-link";
 
 interface MarkdownProps {
   content: string;
@@ -225,7 +226,7 @@ function MarkdownInner({
             url.startsWith(CONVERSATION_PREFIX) ||
             url.startsWith(TASK_PREFIX) ||
             url.startsWith(BARE_TASK_PREFIX) ||
-            (key === "href" && isReferenceScheme(url))
+            (key === "href" && (isReferenceScheme(url) || isLocalFileLink(url)))
               ? url
               : defaultUrlTransform(url)
           }
@@ -458,13 +459,31 @@ function MarkdownInner({
                 }
                 return <span>{children}</span>;
               }
+              // A local path is an explicit action, never a navigable `file:`
+              // link (so middle-click / drag cannot bypass main-process gates).
+              if (href && isLocalFileLink(href)) {
+                return (
+                  <button
+                    type="button"
+                    data-local-file-link
+                    title={decodeLocalFilePath(href)}
+                    className="cursor-pointer text-accent underline decoration-dashed underline-offset-2 hover:text-accent-hover"
+                    onClick={() => void openLocalFileLink(href)}
+                  >
+                    {children}
+                  </button>
+                );
+              }
+              if (!href) {
+                return <span>{children}</span>;
+              }
               return (
                 <a
                   {...rest}
                   href={href}
                   onClick={(e) => {
                     e.preventDefault();
-                    if (href) void getPlatform().files.openExternal(href);
+                    void getPlatform().files.openExternal(href);
                   }}
                 >
                   {children}

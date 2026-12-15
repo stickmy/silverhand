@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, Notification, shell } from "electron";
 import type { GuardedIpcRegistrar } from "./guarded-ipc.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { materializeAndOpenAttachment } from "./attachment-open.js";
+import { openLocalFile } from "./local-file-link.js";
 import { handleAttachmentSave } from "./attachment-save.js";
 import { setMenuBarUnread } from "../shell/menu-bar.js";
 
@@ -31,6 +32,13 @@ export function registerSurfaceIpcHandlers(ipc: GuardedIpcRegistrar): void {
     if (!/^https?:\/\//i.test(url)) return;
     await shell.openExternal(url);
   });
+
+  ipc.handle("shell:openLocalFile", (_event, href: unknown) =>
+    openLocalFile(href, {
+      openPath: (path) => shell.openPath(path),
+      openExternalUrl: (url) => shell.openExternal(url),
+    }),
+  );
 
   /**
    * Hand an attachment off to the OS default app for that MIME (e.g. open

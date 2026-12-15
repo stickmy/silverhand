@@ -1929,3 +1929,36 @@ describe("Markdown locators (#task:2120)", () => {
     });
   }
 });
+
+describe("Markdown local file links (#2)", () => {
+  it.each([
+    ["/Users/demo/screen.png", "/Users/demo/screen.png"],
+    ["file:///Users/demo/my%20report.html#section", "/Users/demo/my report.html"],
+  ])(
+    "renders local file destination %s as a non-navigable file action button with decoded path tooltip",
+    (href, expectedTitle) => {
+      const html = render(`[Report](${href})`);
+      expect(html).toContain("<button");
+      expect(html).toContain("data-local-file-link");
+      expect(html).toContain(`title="${expectedTitle}"`);
+      expect(html).not.toContain("href=");
+    },
+  );
+
+  it("keeps file links inert in non-interactive exports, blocks file: image src, and demotes sanitized remote file:// links to text", () => {
+    const exported = renderToStaticMarkup(
+      React.createElement(Markdown, {
+        content: "[Report](/tmp/report.html)",
+        interactive: false,
+      }),
+    );
+    expect(exported).toContain("Report");
+    expect(exported).not.toMatch(/<button|href=/);
+
+    expect(render("![private](file:///tmp/private.png)")).not.toContain("file://");
+
+    const remoteFile = render("[Share](file://server/share/doc.pdf)");
+    expect(remoteFile).toContain("Share");
+    expect(remoteFile).not.toMatch(/<a |<button|href=/);
+  });
+});

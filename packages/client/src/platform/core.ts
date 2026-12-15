@@ -85,8 +85,23 @@ export interface ClientAdapter {
   openEventSocket(url: string): EventSocket;
 }
 
+export type LocalFileOpenReason =
+  | "invalid_path"
+  | "unsafe_extension"
+  | "not_found"
+  | "not_a_file"
+  | "open_failed"
+  | "unsupported_platform";
+
+export type LocalFileOpenResult = { ok: true } | { ok: false; reason: LocalFileOpenReason };
+
 export interface FileCapability {
   openExternal(url: string): Promise<void>;
+  /** Open a local filesystem link (`file:///` or absolute path) via the OS
+   *  default viewer, subject to main-process safety gates (canonical realpath,
+   *  regular file, safe-open extension allowlist, no remote host). Omitted on
+   *  platforms without local filesystem access (Web / iOS). */
+  openLocalFile?(href: string): Promise<LocalFileOpenResult>;
   /** Omitted when the host cannot hand attachment files to external apps. */
   openAttachmentExternal?(input: {
     attachmentId: string;

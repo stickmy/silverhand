@@ -42,6 +42,7 @@ export function createDesktopPlatform(
     },
     files: {
       openExternal: (url) => bridge.openExternal(url),
+      openLocalFile: (href) => bridge.openLocalFile(href),
       openAttachmentExternal: (input) => bridge.openAttachmentExternal(input),
       saveAttachment: (input) => bridge.saveAttachment(input),
       savePngExport: (input) => bridge.savePngExport(input),

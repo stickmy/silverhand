@@ -26,6 +26,7 @@ import type {
   AppUpdateState,
   MenuBarConversation,
   BootState,
+  LocalFileOpenResult,
 } from "@silverhand/client";
 import type { DesktopBuildConfig } from "../build-flags.js";
 
@@ -72,6 +73,7 @@ export interface DesktopBridge {
   copyDiagnostics(): Promise<void>;
   reportIssue(): Promise<void>;
   openExternal(url: string): Promise<void>;
+  openLocalFile(href: string): Promise<LocalFileOpenResult>;
   openAttachmentExternal(input: {
     attachmentId: string;
     filename: string;
