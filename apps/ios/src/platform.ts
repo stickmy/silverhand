@@ -212,12 +212,21 @@ export function createIOSPlatform(
         bridge.upload({
           path: input.path,
           fields: input.fields,
-          files: input.files.map((file) => ({
-            fieldName: file.fieldName,
-            filename: file.filename,
-            contentType: file.contentType,
-            base64: encodeBytes(file.bytes),
-          })),
+          files: input.files.map((file) =>
+            "nativeRef" in file
+              ? {
+                  fieldName: file.fieldName,
+                  filename: file.filename,
+                  contentType: file.contentType,
+                  nativeRef: file.nativeRef,
+                }
+              : {
+                  fieldName: file.fieldName,
+                  filename: file.filename,
+                  contentType: file.contentType,
+                  base64: encodeBytes(file.bytes),
+                },
+          ),
         }),
       recordEventWsDiagnostic: async () => {},
       onEpochUpdateRequired: (handler) => {

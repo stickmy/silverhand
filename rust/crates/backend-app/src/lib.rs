@@ -61,7 +61,8 @@ use silverhand_backend_server::{
             attachment::{
                 self, FirstSendAttachmentStore, HostAttachmentEnvironment,
                 agent_attachment_download_router, agent_attachment_locate_router,
-                agent_attachment_update_router, agent_attachment_upload_router,
+                agent_attachment_update_router_with_limit,
+                agent_attachment_upload_router_with_limit,
             },
             attention_preference, attention_projection, channel_directory, channel_lifecycle,
             conversation_agent_activity, conversation_agent_directory, conversation_agent_runtime,
@@ -256,6 +257,10 @@ const BOOTSTRAP_TOKEN_PATH_ENV: &str = "SILVERHAND_BOOTSTRAP_TOKEN_PATH";
 /// anything but its echo. Unset (or blank) means no startup frame is emitted (a bare
 /// `cargo run` / standalone launch has no launcher awaiting a frame).
 const STARTUP_GENERATION_ENV: &str = "SILVERHAND_STARTUP_GENERATION";
+/// Optional. Maximum allowed byte size per uploaded attachment. Defaults to 20 MiB.
+/// Advertised by `/api/server/info` so Desktop and iOS clients pre-check against the
+/// server's active policy.
+const MAX_ATTACHMENT_BYTES_ENV: &str = "SILVERHAND_MAX_ATTACHMENT_BYTES";
 #[cfg(test)]
 const MIGRATION_STEPS: &str = env!("SILVERHAND_MIGRATION_STEPS");
 
@@ -291,6 +296,8 @@ pub struct AppConfig {
     startup_generation: Option<String>,
     /// SMTP delivery for password recovery; `None` disables recovery.
     mail: Option<foundation::mail::MailConfig>,
+    /// Maximum allowed byte size per uploaded attachment, advertised by `/api/server/info`.
+    max_attachment_bytes: usize,
 }
 
 impl AppConfig {
@@ -359,6 +366,7 @@ impl AppConfig {
             bootstrap_token_path,
             startup_generation,
             mail: None,
+            max_attachment_bytes: attachment::DEFAULT_MAX_ATTACHMENT_BYTES,
         })
     }
 
@@ -415,6 +423,8 @@ impl AppConfig {
             env::var("SILVERHAND_CONSOLE_TOKEN").ok().as_deref(),
             deployment_profile == DeploymentProfile::RemoteOnly,
         )?;
+        let max_attachment_bytes =
+            parse_max_attachment_bytes(env::var(MAX_ATTACHMENT_BYTES_ENV).ok().as_deref())?;
         Self::new(
             database_path,
             blobs_root,
@@ -431,6 +441,7 @@ impl AppConfig {
             config.metrics_listen = metrics_listen;
             config.console_token_hash = console_token_hash;
             config.mail = mail;
+            config.max_attachment_bytes = max_attachment_bytes;
             config.with_schema_upgrade(allow_schema_upgrade)
         })
     }
@@ -446,6 +457,16 @@ impl AppConfig {
     pub fn with_schema_upgrade(mut self, allow: bool) -> Self {
         self.allow_schema_upgrade = allow;
         self
+    }
+
+    pub fn with_max_attachment_bytes(mut self, bytes: usize) -> Result<Self, ConfigError> {
+        validate_max_attachment_bytes(bytes)?;
+        self.max_attachment_bytes = bytes;
+        Ok(self)
+    }
+
+    pub fn max_attachment_bytes(&self) -> usize {
+        self.max_attachment_bytes
     }
 
     pub fn listen_addr(&self) -> SocketAddr {
@@ -522,6 +543,25 @@ fn parse_signup_enabled(
     }
 }
 
+fn validate_max_attachment_bytes(bytes: usize) -> Result<usize, ConfigError> {
+    if !(attachment::MIN_MAX_ATTACHMENT_BYTES..=attachment::MAX_CONFIGURABLE_ATTACHMENT_BYTES)
+        .contains(&bytes)
+    {
+        return Err(ConfigError::InvalidMaxAttachmentBytes(bytes.to_string()));
+    }
+    Ok(bytes)
+}
+
+fn parse_max_attachment_bytes(raw: Option<&str>) -> Result<usize, ConfigError> {
+    let Some(value) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(attachment::DEFAULT_MAX_ATTACHMENT_BYTES);
+    };
+    let parsed = value
+        .parse::<usize>()
+        .map_err(|_| ConfigError::InvalidMaxAttachmentBytes(value.to_owned()))?;
+    validate_max_attachment_bytes(parsed)
+}
+
 #[derive(Debug, Error)]
 pub enum ConfigError {
     #[error("SILVERHAND_METRICS_LISTEN must be a loopback IP socket address")]
@@ -555,6 +595,8 @@ pub enum ConfigError {
     InvalidDisableSignup(String),
     #[error("SILVERHAND_MIGRATE {0:?} must be 0 or 1")]
     InvalidMigrationPermission(String),
+    #[error("SILVERHAND_MAX_ATTACHMENT_BYTES {0:?} must be an integer between 1024 and 536870912")]
+    InvalidMaxAttachmentBytes(String),
     #[error(transparent)]
     Mail(foundation::mail::MailConfigError),
 }

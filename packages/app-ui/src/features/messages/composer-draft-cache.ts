@@ -6,7 +6,8 @@ import {
   formatAttachmentLabel,
   parseAttachmentLabel,
 } from "@silverhand/shared";
-import { apiUpload, deleteAttachmentBestEffort } from "../../lib/api";
+import { apiUpload, apiUploadParts, deleteAttachmentBestEffort } from "../../lib/api";
+import { getOptionalPlatform } from "@/platform";
 import {
   releaseAttachmentPreview,
   setAttachmentBlobUrl,
@@ -27,6 +28,8 @@ export type CachedPendingAttachment = {
   contentType: string;
   state: "uploading" | "done" | "error";
   file?: File;
+  /** Opaque handle for an iOS staged on-disk file; released once uploaded or discarded. */
+  nativeRef?: string;
   previewUrl?: string;
   attachment?: AttachmentDto;
   error?: string;
@@ -233,10 +236,26 @@ export function hasComposerDraftInFlightUpload(
   return inFlightUploads.has(uploadKey(conversationId, attachmentKey));
 }
 
+export type NativeDraftFile = {
+  nativeRef: string;
+  filename: string;
+  contentType: string;
+  size: number;
+  previewDataUrl?: string;
+};
+
+export function releaseNativeDraftFiles(refs: string[]): void {
+  if (refs.length === 0) return;
+  void getOptionalPlatform()
+    ?.composer?.releaseFiles?.(refs)
+    .catch(() => {});
+}
+
 export function startComposerDraftAttachmentUpload(input: {
   conversationId: string;
   attachmentKey: string;
-  file: File;
+  file?: File;
+  nativeFile?: NativeDraftFile;
   previewUrl?: string;
   /** Stable compose-time label assigned by {@link assignAttachmentLabel},
    *  persisted on the cached attachment so it survives draft save/restore. */
@@ -259,15 +278,21 @@ export function startComposerDraftAttachmentUpload(input: {
   }
   abandonedUploads.delete(key);
 
+  const filename = input.nativeFile?.filename ?? input.file?.name ?? current?.filename ?? "file";
+  const size = input.nativeFile?.size ?? input.file?.size ?? 0;
+  const contentType =
+    input.nativeFile?.contentType || input.file?.type || "application/octet-stream";
+
   upsertAttachment(
     input.conversationId,
     {
       key: input.attachmentKey,
-      filename: input.file.name,
-      size: input.file.size,
-      contentType: input.file.type || "application/octet-stream",
+      filename,
+      size,
+      contentType,
       state: "uploading",
       file: input.file,
+      nativeRef: input.nativeFile?.nativeRef,
       previewUrl: input.previewUrl,
       label: input.label ?? current?.label,
       error: undefined,
@@ -317,7 +342,8 @@ async function uploadAttachment(
   input: {
     conversationId: string;
     attachmentKey: string;
-    file: File;
+    file?: File;
+    nativeFile?: NativeDraftFile;
     previewUrl?: string;
     uploadChannelId?: string;
   },
@@ -326,14 +352,30 @@ async function uploadAttachment(
   try {
     const channelId = input.uploadChannelId ?? input.conversationId;
     const path = apiPaths.channelAttachments(channelId);
-    const form = new FormData();
-    form.append("file", input.file, input.file.name);
-    const dto = await apiUpload<AttachmentDto>(path, form);
+    let dto: AttachmentDto;
+    if (input.nativeFile) {
+      dto = await apiUploadParts<AttachmentDto>(path, {
+        files: [
+          {
+            fieldName: "file",
+            filename: input.nativeFile.filename,
+            contentType: input.nativeFile.contentType || "application/octet-stream",
+            nativeRef: input.nativeFile.nativeRef,
+          },
+        ],
+      });
+    } else if (input.file) {
+      const form = new FormData();
+      form.append("file", input.file, input.file.name);
+      dto = await apiUpload<AttachmentDto>(path, form);
+    } else {
+      throw new Error("Missing upload file");
+    }
     if (abandonedUploads.has(key) || !hasAttachment(input.conversationId, input.attachmentKey)) {
       void deleteAttachmentBestEffort(dto.id);
       return;
     }
-    if (input.previewUrl) {
+    if (input.previewUrl && input.previewUrl.startsWith("blob:")) {
       // Seed the local preview under the server's revision so a redelivered
       // `attachment_changed` for this same revision is a no-op (#task:1769).
       setAttachmentBlobUrl(dto.id, input.previewUrl, dto.content_revision);
@@ -344,6 +386,7 @@ async function uploadAttachment(
       {
         state: "done",
         attachment: dto,
+        nativeRef: undefined,
         error: undefined,
       },
       true,
@@ -355,12 +398,16 @@ async function uploadAttachment(
         input.attachmentKey,
         {
           state: "error",
+          nativeRef: undefined,
           error: err instanceof Error ? err.message : String(err),
         },
         true,
       );
     }
   } finally {
+    if (input.nativeFile) {
+      releaseNativeDraftFiles([input.nativeFile.nativeRef]);
+    }
     inFlightUploads.delete(key);
     abandonedUploads.delete(key);
   }
@@ -460,6 +507,7 @@ function mergeAttachment(
     ...previous,
     ...incoming,
     file: incoming.file ?? previous.file,
+    nativeRef: "nativeRef" in incoming ? incoming.nativeRef : previous.nativeRef,
     previewUrl: incoming.previewUrl ?? previous.previewUrl,
     attachment: incoming.attachment ?? previous.attachment,
     // Label is compose-time identity: once assigned it must survive every
@@ -486,6 +534,9 @@ function cleanupAttachment(
   if (item.state === "uploading" && inFlightUploads.has(key)) {
     abandonedUploads.add(key);
   }
+  if (item.nativeRef) {
+    releaseNativeDraftFiles([item.nativeRef]);
+  }
   const attachmentId = item.attachment?.id;
   if (attachmentId) {
     if (!sentAttachmentIds.has(attachmentId)) {
@@ -494,7 +545,7 @@ function cleanupAttachment(
     }
     return;
   }
-  if (item.previewUrl) {
+  if (item.previewUrl && item.previewUrl.startsWith("blob:")) {
     URL.revokeObjectURL(item.previewUrl);
   }
 }

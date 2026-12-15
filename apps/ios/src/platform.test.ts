@@ -29,6 +29,7 @@ function harness() {
     composerSync: vi.fn(async () => {}),
     composerRemove: vi.fn(async () => {}),
     composerSetText: vi.fn(async () => {}),
+    composerReleaseFiles: vi.fn(async () => {}),
     selectionBarSync: vi.fn(async () => {}),
     selectionBarRemove: vi.fn(async () => {}),
     mePageSync: vi.fn(async () => {}),
@@ -421,6 +422,36 @@ describe("iOS platform", () => {
       path: "/api/upload",
       fields: [{ name: "payload", value: "{}" }],
       files: [{ fieldName: "file", filename: "a.png", contentType: "image/png", base64: "AP+A" }],
+    });
+
+    await platform.client.backendUpload({
+      path: "/api/upload",
+      fields: [],
+      files: [
+        {
+          fieldName: "file",
+          filename: "clip.mp4",
+          contentType: "video/mp4",
+          nativeRef: "550e8400-e29b-41d4-a716-446655440000",
+        },
+      ],
+    });
+    expect(native.upload).toHaveBeenLastCalledWith({
+      path: "/api/upload",
+      fields: [],
+      files: [
+        {
+          fieldName: "file",
+          filename: "clip.mp4",
+          contentType: "video/mp4",
+          nativeRef: "550e8400-e29b-41d4-a716-446655440000",
+        },
+      ],
+    });
+
+    await platform.composer?.releaseFiles?.(["550e8400-e29b-41d4-a716-446655440000"]);
+    expect(native.composerReleaseFiles).toHaveBeenCalledWith({
+      refs: ["550e8400-e29b-41d4-a716-446655440000"],
     });
   });
 

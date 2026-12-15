@@ -76,6 +76,8 @@ export interface NativeBridge {
   pageBar(input: { pageKey?: string; state: PageBarState | null }): Promise<void>;
   /** The compact composer; menu icons are semantic glyph identifiers resolved natively. */
   composerSync(input: { state: ComposerState }): Promise<void>;
+  /** Releases staged native file handles once uploaded or discarded. */
+  composerReleaseFiles(input: { refs: string[] }): Promise<void>;
   /** Removes the composer if it shows draft `key`; without a key, whatever it shows. */
   composerRemove(input: { key?: string }): Promise<void>;
   /** Incremental sync for one native message stream pane. */
@@ -147,7 +149,10 @@ export interface NativeBridge {
   upload(input: {
     path: string;
     fields: Array<{ name: string; value: string }>;
-    files: Array<{ fieldName: string; filename: string; contentType: string; base64: string }>;
+    files: Array<
+      | { fieldName: string; filename: string; contentType: string; base64: string }
+      | { fieldName: string; filename: string; contentType: string; nativeRef: string }
+    >;
   }): Promise<BackendProxyResponse>;
   openSocket(input: { id: string; url: string }): Promise<void>;
   sendSocket(input: { id: string; data: string }): Promise<void>;

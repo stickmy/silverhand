@@ -470,7 +470,8 @@ extension SilverhandClientPlugin {
         ComposerFrame(
           left: CGFloat($0["left"] as? Double ?? 0), width: CGFloat($0["width"] as? Double ?? 0),
           bottom: CGFloat($0["bottom"] as? Double ?? 0))
-      })
+      },
+      maxAttachmentBytes: (state["maxAttachmentBytes"] as? NSNumber)?.intValue)
     onMain {
       self.navigationHost?.showComposer(next)
       call.resolve()
@@ -494,6 +495,12 @@ extension SilverhandClientPlugin {
       navigationHost?.setComposerText(key: key, text: text, caret: caret, focus: focus)
       call.resolve()
     }
+  }
+
+  @objc public func composerReleaseFiles(_ call: CAPPluginCall) {
+    let refs = (call.getArray("refs") as? [String]) ?? []
+    StagedUploadStore.shared.release(refs)
+    call.resolve()
   }
 
   @objc public func selectionBarSync(_ call: CAPPluginCall) {

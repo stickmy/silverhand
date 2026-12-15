@@ -556,9 +556,11 @@ final class AudioCardView: UIView {
     layer.borderColor = theme.border.cgColor
 
     playButton.frame = layout.buttonFrame
-    playButton.backgroundColor = theme.accent.uiColor
-    playButton.tintColor = .white
+    playButton.backgroundColor = theme.otherSurface.uiColor
+    playButton.tintColor = theme.textPrimary.uiColor
     playButton.layer.cornerRadius = layout.buttonFrame.width / 2
+    playButton.layer.borderWidth = 1 / UIScreen.main.scale
+    playButton.layer.borderColor = theme.border.cgColor
     playButton.setImage(
       UIImage(
         systemName: "play.fill",
@@ -578,9 +580,9 @@ final class AudioCardView: UIView {
     slider.frame = layout.sliderFrame
     slider.minimumValue = 0
     slider.maximumValue = 1
-    slider.minimumTrackTintColor = theme.accent.uiColor
+    slider.minimumTrackTintColor = theme.textPrimary.uiColor
     slider.maximumTrackTintColor = theme.border.uiColor
-    slider.setThumbImage(Self.thumbImage(color: theme.accent.uiColor), for: .normal)
+    slider.setThumbImage(Self.thumbImage(color: theme.textPrimary.uiColor), for: .normal)
     slider.addTarget(self, action: #selector(scrubBegan), for: .touchDown)
     slider.addTarget(
       self, action: #selector(scrubEnded), for: [.touchUpInside, .touchUpOutside, .touchCancel])
@@ -590,7 +592,7 @@ final class AudioCardView: UIView {
     timeLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
     timeLabel.textColor = theme.textMuted.uiColor
     timeLabel.textAlignment = .right
-    timeLabel.text = "0:00"
+    timeLabel.text = ""
     addSubview(timeLabel)
 
     listenerId = SilverhandInlineAudioPlayer.shared.addListener { [weak self] snap in
@@ -610,13 +612,18 @@ final class AudioCardView: UIView {
 
   private func apply(_ snap: SilverhandInlineAudioPlayer.Snapshot) {
     let active = snap.activePath == downloadPath
-    let iconName = active && snap.isPlaying ? "pause.fill" : "play.fill"
+    let failed = active && snap.failed
+    let iconName = failed ? "arrow.clockwise" : (active && snap.isPlaying ? "pause.fill" : "play.fill")
     playButton.setImage(
       UIImage(
         systemName: iconName,
         withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)),
       for: .normal)
-    if active {
+    slider.isEnabled = !failed
+    if failed {
+      if !scrubbing { slider.value = 0 }
+      timeLabel.text = ""
+    } else if active {
       if !scrubbing {
         slider.value =
           snap.durationSeconds > 0 ? Float(min(max(snap.currentSeconds / snap.durationSeconds, 0), 1)) : 0
@@ -628,7 +635,7 @@ final class AudioCardView: UIView {
       }
     } else {
       if !scrubbing { slider.value = 0 }
-      timeLabel.text = "0:00"
+      timeLabel.text = ""
     }
   }
 
@@ -663,11 +670,16 @@ final class AudioCardView: UIView {
 /// via `AVPlayerViewController`.
 final class VideoCardView: UIControl {
   private let attachmentId: String
+  private let downloadPath: String
   private let onTapCard: (String) -> Void
+  private let thumbView = UIImageView()
+  private let badgeIcon = UIImageView()
+  private var thumbFailed = false
   private var thumbTask: Task<Void, Never>?
 
   init(layout: VideoCardLayout, theme: StreamTheme, onTap: @escaping (String) -> Void) {
     attachmentId = layout.item.id
+    downloadPath = layout.item.downloadPath
     onTapCard = onTap
     super.init(frame: CGRect(origin: .zero, size: layout.size))
     backgroundColor = theme.elevated.uiColor
@@ -681,8 +693,8 @@ final class VideoCardView: UIControl {
     preview.isUserInteractionEnabled = false
     addSubview(preview)
 
-    let thumbView = UIImageView(frame: preview.bounds)
-    thumbView.contentMode = .scaleAspectFill
+    thumbView.frame = preview.bounds
+    thumbView.contentMode = .scaleAspectFit
     thumbView.clipsToBounds = true
     preview.addSubview(thumbView)
 
@@ -696,14 +708,11 @@ final class VideoCardView: UIControl {
       ))
     badge.backgroundColor = UIColor.black.withAlphaComponent(0.55)
     badge.layer.cornerRadius = badgeSize / 2
-    let playIcon = UIImageView(
-      image: UIImage(
-        systemName: "play.fill",
-        withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)))
-    playIcon.tintColor = .white
-    playIcon.contentMode = .scaleAspectFit
-    playIcon.frame = CGRect(x: 14, y: 12, width: 18, height: 20)
-    badge.addSubview(playIcon)
+    badgeIcon.tintColor = .white
+    badgeIcon.contentMode = .scaleAspectFit
+    badgeIcon.frame = CGRect(x: 13, y: 12, width: 18, height: 20)
+    setBadge(retry: false)
+    badge.addSubview(badgeIcon)
     preview.addSubview(badge)
 
     let canvas = StreamCanvasView(frame: bounds)
@@ -715,25 +724,49 @@ final class VideoCardView: UIControl {
     addSubview(canvas)
     addTarget(self, action: #selector(tapped), for: .touchUpInside)
 
-    let path = layout.item.downloadPath
-    if let cached = SilverhandMediaCache.shared.cachedVideoThumbnail(for: path) {
-      thumbView.image = cached
-    } else {
-      thumbTask = Task { @MainActor [weak thumbView] in
-        if let image = await SilverhandMediaCache.shared.loadVideoThumbnail(path: path),
-          !Task.isCancelled
-        {
-          thumbView?.image = image
-        }
-      }
-    }
+    loadThumbnail()
   }
 
   required init?(coder: NSCoder) { nil }
 
   deinit { thumbTask?.cancel() }
 
+  private func setBadge(retry: Bool) {
+    thumbFailed = retry
+    badgeIcon.image = UIImage(
+      systemName: retry ? "arrow.clockwise" : "play.fill",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
+    badgeIcon.frame = retry
+      ? CGRect(x: 12, y: 12, width: 20, height: 20)
+      : CGRect(x: 14, y: 12, width: 18, height: 20)
+  }
+
+  private func loadThumbnail() {
+    if let cached = SilverhandMediaCache.shared.cachedVideoThumbnail(for: downloadPath) {
+      thumbView.image = cached
+      setBadge(retry: false)
+      return
+    }
+    setBadge(retry: false)
+    let path = downloadPath
+    thumbTask?.cancel()
+    thumbTask = Task { @MainActor [weak self] in
+      let image = await SilverhandMediaCache.shared.loadVideoThumbnail(path: path)
+      guard let self, !Task.isCancelled else { return }
+      if let image {
+        self.thumbView.image = image
+        self.setBadge(retry: false)
+      } else {
+        self.setBadge(retry: true)
+      }
+    }
+  }
+
   @objc private func tapped() {
+    if thumbFailed {
+      loadThumbnail()
+      return
+    }
     onTapCard(attachmentId)
   }
 }

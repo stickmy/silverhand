@@ -383,11 +383,12 @@ pub(super) async fn compose_after_audit(
             agent_detail_cold_read.clone(),
             SystemProcessClock,
         );
-    let first_send_uploads = FirstSendAttachmentStore::new(
+    let first_send_uploads = FirstSendAttachmentStore::new_with_limit(
         messaging_store.attachment_reads(),
         messaging_store.attachment_writes(),
         blob_store.clone(),
         HostAttachmentEnvironment,
+        config.max_attachment_bytes,
     );
     let (human_writes, agent_writes) =
         aftermath.write_doors(messaging_store, target_address, first_send_uploads);
@@ -732,23 +733,26 @@ pub(super) async fn compose_after_audit(
         reaction_store,
         hub.reaction_publisher(),
     );
-    let human_attachments = attachment::router(
+    let human_attachments = attachment::router_with_limit(
         attachment_reads,
         attachment_writes,
         blob_store.clone(),
         HostAttachmentEnvironment,
         hub.attachment_publisher(),
+        config.max_attachment_bytes,
     );
-    let agent_attachment_products = agent_attachment_upload_router(
+    let agent_attachment_products = agent_attachment_upload_router_with_limit(
         agent_attachment_target,
         agent_attachments.clone(),
         blob_store.clone(),
         HostAttachmentEnvironment,
+        config.max_attachment_bytes,
     )
-    .merge(agent_attachment_update_router(
+    .merge(agent_attachment_update_router_with_limit(
         agent_attachments.clone(),
         blob_store.clone(),
         hub.attachment_publisher(),
+        config.max_attachment_bytes,
     ))
     .merge(agent_attachment_locate_router(
         agent_attachments.clone(),
@@ -1448,6 +1452,7 @@ pub(super) async fn compose_after_audit(
                 config.deployment_profile,
             ),
         bind_address_scope: classify_bind_address_scope(&bound_listener_addr.ip().to_string()),
+        max_attachment_bytes: config.max_attachment_bytes as u64,
     });
     let health_router = process_health::router(server_mode, SystemProcessClock);
     let readyz_router = process_readiness::router(
@@ -1568,12 +1573,10 @@ pub(super) async fn compose_after_audit(
                 "/metrics",
                 axum::routing::any(|| async { axum::http::StatusCode::FORBIDDEN }),
             )
-            // The one app/proxy request-body ceiling (128 MiB resource cap), applied
-            // as the OUTERMOST layer over the fully-composed router — ahead of every
-            // auth perimeter and domain check, and covering both deployment arms since
-            // they are already merged into this single router. Product routes keep their
-            // tighter in-stream caps; this only bounds the outer envelope.
-            .layer(axum::middleware::from_fn(
+            // The single request-body ceiling derived from `config.max_attachment_bytes`,
+            // applied as the OUTERMOST layer over the fully-composed router.
+            .layer(axum::middleware::from_fn_with_state(
+                attachment::first_send_body_bytes(config.max_attachment_bytes),
                 crate::foundation::request_perimeter::enforce_request_body_ceiling,
             ))
             .layer(axum::middleware::from_fn(

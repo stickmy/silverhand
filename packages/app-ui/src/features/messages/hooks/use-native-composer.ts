@@ -23,7 +23,12 @@ import { useCompactLayout } from "@/navigation/layout";
 import { usePageLive, usePageOverlayKey } from "@/navigation/page-stack";
 import { getOptionalPlatform } from "@/platform";
 import { agentAvatarImage } from "@/components/agent-avatar";
-import type { CachedPendingAttachment as PendingAttachment } from "../composer-draft-cache";
+import { useMaxAttachmentBytes } from "@/features/session/server-environment";
+import {
+  releaseNativeDraftFiles,
+  type CachedPendingAttachment as PendingAttachment,
+  type NativeDraftFile,
+} from "../composer-draft-cache";
 import { formatBytes } from "../model/format-bytes";
 import type { PickerItem } from "../model/composer-picker";
 import { avatarUrlOf, type PickerView } from "../model/composer-picker-rows";
@@ -155,12 +160,12 @@ interface NativeComposerOptions {
   onSend: (text: string, caret: number) => void;
   onPick: (item: PickerItem) => void;
   onTrigger: (kind: "@" | "#") => void;
-  onFiles: (files: File[]) => void;
-  /** Cards for files native has chosen but not read yet (`filesPending`).
-   *  Without them each file arrives through `onFiles` once read. */
+  onNativeFiles?: (files: NativeDraftFile[]) => void;
+  /** Cards for files native has chosen before staging finishes (`filesPending`).
+   *  Without them each file arrives through `onNativeFiles` once staged. */
   onReserveFiles?: (entries: { filename: string; contentType: string }[]) => string[];
-  onFillFile?: (key: string, file: File) => void;
-  onFailFile?: (key: string) => void;
+  onFillNativeFile?: (key: string, file: NativeDraftFile) => void;
+  onFailFile?: (key: string, reason?: "too_large") => void;
   onRemoveAttachment?: (key: string) => void;
   onPreviewAttachment?: (key: string) => void;
   onInsertAttachmentLabel?: (key: string) => void;
@@ -257,6 +262,7 @@ export function useNativeComposer(options: NativeComposerOptions): {
   const openAgentActivity = useOpenAgentActivity();
   const key = usePageOverlayKey(options.draftKey);
   const frame = usePaneFrame(options.host, wanted);
+  const maxAttachmentBytes = useMaxAttachmentBytes();
   const shown = wanted && frame !== undefined;
   const state: ComposerState = {
     key,
@@ -276,6 +282,7 @@ export function useNativeComposer(options: NativeComposerOptions): {
         ? nativeAttachmentsOf(options.attachments, Boolean(options.removeAttachmentsDisabled))
         : undefined,
     frame: frame ?? undefined,
+    maxAttachmentBytes: maxAttachmentBytes ?? undefined,
   };
   const latest = useRef({ ...options, openAgentActivity });
   latest.current = { ...options, openAgentActivity };
@@ -337,24 +344,35 @@ export function useNativeComposer(options: NativeComposerOptions): {
           const reserved = reservedKeys.get(id);
           reservedKeys.delete(id);
           if (reserved) {
-            latest.current.onFailFile?.(reserved);
+            latest.current.onFailFile?.(reserved, event.reason);
           }
         }
       } else if (event.kind === "files") {
-        const loose: File[] = [];
+        const loose: NativeDraftFile[] = [];
         for (const file of event.files) {
+          const nativeFile: NativeDraftFile = {
+            nativeRef: file.nativeRef,
+            filename: file.name,
+            contentType: file.type || "application/octet-stream",
+            size: file.size,
+            previewDataUrl: file.previewDataUrl,
+          };
           const reserved = file.id === undefined ? undefined : reservedKeys.get(file.id);
           if (file.id !== undefined) {
             reservedKeys.delete(file.id);
           }
-          if (reserved) {
-            latest.current.onFillFile?.(reserved, decodeFile(file));
+          if (reserved && latest.current.onFillNativeFile) {
+            latest.current.onFillNativeFile(reserved, nativeFile);
           } else {
-            loose.push(decodeFile(file));
+            loose.push(nativeFile);
           }
         }
         if (loose.length > 0) {
-          latest.current.onFiles(loose);
+          if (latest.current.onNativeFiles) {
+            latest.current.onNativeFiles(loose);
+          } else {
+            releaseNativeDraftFiles(loose.map((item) => item.nativeRef));
+          }
         }
       }
     });
@@ -480,13 +498,4 @@ export function useNativeJoinBar(options: NativeJoinBarOptions): void {
     }
     void capability.sync(JSON.parse(serialized) as ComposerState).catch(() => {});
   }, [capability, shown, serialized]);
-}
-
-function decodeFile(file: { name: string; type: string; base64: string }): File {
-  const binary = atob(file.base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new File([bytes], file.name, { type: file.type });
 }

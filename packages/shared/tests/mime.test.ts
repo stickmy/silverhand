@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ATTACHMENT_MAX_BYTES,
-  ATTACHMENT_MEDIA_MAX_BYTES,
   attachmentMediaKind,
   effectiveAttachmentMime,
   isSafeOpenExtension,
@@ -36,10 +34,5 @@ describe('attachment MIME and media classification', () => {
     expect(attachmentMediaKind('text/plain', 'demo.mp4')).toBeNull();
     expect(attachmentMediaKind('video/mp4', 'blob.bin')).toBe('video');
     expect(attachmentMediaKind('audio/mpeg', 'blob.bin')).toBe('audio');
-  });
-
-  it('exports coherent attachment size ceilings', () => {
-    expect(ATTACHMENT_MAX_BYTES).toBe(10 * 1024 * 1024);
-    expect(ATTACHMENT_MEDIA_MAX_BYTES).toBe(100 * 1024 * 1024);
   });
 });

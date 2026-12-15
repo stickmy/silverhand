@@ -13,7 +13,8 @@ pub use agent::{
     INTERNAL_AGENT_ATTACHMENT_DOWNLOAD_PATH, INTERNAL_AGENT_ATTACHMENT_LOCATE_PATH,
     INTERNAL_AGENT_ATTACHMENT_PATH, INTERNAL_AGENT_ATTACHMENTS_PATH,
     agent_attachment_download_router, agent_attachment_locate_router,
-    agent_attachment_update_router, agent_attachment_upload_router,
+    agent_attachment_update_router, agent_attachment_update_router_with_limit,
+    agent_attachment_upload_router, agent_attachment_upload_router_with_limit,
 };
 pub use first_send::{FirstSendAttachmentStore, FirstSendUploads, StagedFirstSendFile};
 pub(crate) use first_send::{
@@ -78,24 +79,26 @@ pub const ATTACHMENT_CHANGED_EVENT: &str = "attachment_changed";
 
 const DEFAULT_LIST_LIMIT: u16 = 50;
 const MAX_LIST_LIMIT: u16 = 100;
-const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
-const MAX_MEDIA_FILE_BYTES: usize = 100 * 1024 * 1024;
-const MULTIPART_ENVELOPE_BYTES: usize = MAX_MEDIA_FILE_BYTES + 1024 * 1024;
+pub const DEFAULT_MAX_ATTACHMENT_BYTES: usize = 20 * 1024 * 1024;
+pub const MIN_MAX_ATTACHMENT_BYTES: usize = 1024;
+pub const MAX_CONFIGURABLE_ATTACHMENT_BYTES: usize = 512 * 1024 * 1024;
+const MULTIPART_ENVELOPE_OVERHEAD: usize = 1024 * 1024;
+const FIRST_SEND_BODY_OVERHEAD: usize = 6 * 1024 * 1024;
 const ATTACHMENT_ID_BYTES: usize = 12;
 
-pub(super) fn max_bytes_for_content_type(content_type: &str) -> usize {
-    if content_type.starts_with("audio/") || content_type.starts_with("video/") {
-        MAX_MEDIA_FILE_BYTES
-    } else {
-        MAX_FILE_BYTES
-    }
+pub fn multipart_envelope_bytes(max_attachment_bytes: usize) -> usize {
+    max_attachment_bytes.saturating_add(MULTIPART_ENVELOPE_OVERHEAD)
 }
 
-fn too_large_for_limit(limit: usize) -> Response {
-    let message = if limit == MAX_MEDIA_FILE_BYTES {
-        "media attachment exceeds 100 MiB"
+pub fn first_send_body_bytes(max_attachment_bytes: usize) -> usize {
+    max_attachment_bytes.saturating_add(FIRST_SEND_BODY_OVERHEAD)
+}
+
+pub(super) fn too_large_response(limit: usize) -> Response {
+    let message = if limit.is_multiple_of(1024 * 1024) {
+        format!("attachment exceeds {} MiB", limit / (1024 * 1024))
     } else {
-        "attachment exceeds 10 MiB"
+        format!("attachment exceeds {limit} bytes")
     };
     coded(StatusCode::PAYLOAD_TOO_LARGE, message, "too_large")
 }
@@ -106,6 +109,7 @@ struct Inner<R, W, B, E, P> {
     blobs: B,
     environment: E,
     publisher: P,
+    max_attachment_bytes: usize,
 }
 
 struct AttachmentState<R, W, B, E, P>(Arc<Inner<R, W, B, E, P>>);
@@ -135,12 +139,49 @@ where
     E: SendClock + SendEntropy + Send + Sync + 'static,
     P: AttachmentChangedPublisher + Send + Sync + 'static,
 {
+    router_with_limit(
+        reads,
+        writes,
+        blobs,
+        environment,
+        publisher,
+        DEFAULT_MAX_ATTACHMENT_BYTES,
+    )
+}
+
+pub fn router_with_limit<R, W, B, E, P>(
+    reads: R,
+    writes: W,
+    blobs: B,
+    environment: E,
+    publisher: P,
+    max_attachment_bytes: usize,
+) -> Router
+where
+    R: AttachmentListReadPort
+        + AttachmentSenderFacetReadPort
+        + AttachmentDownloadReadPort
+        + Send
+        + Sync
+        + 'static,
+    W: AttachmentWriteAdmissionPort
+        + AttachmentCreateUnitOfWork
+        + AttachmentContentUpdateUnitOfWork
+        + AttachmentDeleteUnitOfWork
+        + Send
+        + Sync
+        + 'static,
+    B: BlobStore + LocalBlobAliasStore + Send + Sync + 'static,
+    E: SendClock + SendEntropy + Send + Sync + 'static,
+    P: AttachmentChangedPublisher + Send + Sync + 'static,
+{
     let state = AttachmentState(Arc::new(Inner {
         reads,
         writes,
         blobs,
         environment,
         publisher,
+        max_attachment_bytes,
     }));
     Router::new()
         .route(
@@ -157,7 +198,9 @@ where
                 .patch(update::<R, W, B, E, P>)
                 .delete(delete::<R, W, B, E, P>),
         )
-        .layer(DefaultBodyLimit::max(MULTIPART_ENVELOPE_BYTES))
+        .layer(DefaultBodyLimit::max(multipart_envelope_bytes(
+            max_attachment_bytes,
+        )))
         .with_state(state)
 }
 
@@ -318,7 +361,14 @@ where
         }
     };
     let record = bound.record();
-    match serve_attachment_stream(record, &state.0.blobs, headers.get(header::RANGE)).await {
+    match serve_attachment_stream(
+        record,
+        &state.0.blobs,
+        headers.get(header::RANGE),
+        headers.get(header::IF_RANGE),
+    )
+    .await
+    {
         Ok(response) => response,
         Err(AttachmentStreamError::Missing) => {
             tracing::error!(
@@ -394,7 +444,7 @@ where
             return internal();
         }
     };
-    let file = match multipart_file(request).await {
+    let file = match multipart_file(request, state.0.max_attachment_bytes).await {
         Ok(value) => value,
         Err(response) => return *response,
     };
@@ -630,11 +680,11 @@ where
             return internal();
         }
     };
-    let file = match multipart_file(request).await {
+    let locked_type = admission.record().content_type().clone();
+    let file = match multipart_file(request, state.0.max_attachment_bytes).await {
         Ok(value) => value,
         Err(response) => return *response,
     };
-    let locked_type = admission.record().content_type().clone();
     if !payload_matches_locked_type(&file.bytes, locked_type.as_str()) {
         return coded(
             StatusCode::BAD_REQUEST,
@@ -819,8 +869,13 @@ struct MultipartFile {
     bytes: Vec<u8>,
 }
 
-async fn multipart_file(request: Request) -> Result<MultipartFile, Box<Response>> {
-    Ok(multipart_envelope(request, false).await?.file)
+async fn multipart_file(
+    request: Request,
+    max_attachment_bytes: usize,
+) -> Result<MultipartFile, Box<Response>> {
+    Ok(multipart_envelope(request, false, max_attachment_bytes)
+        .await?
+        .file)
 }
 
 struct AgentMultipartUpload {
@@ -828,8 +883,11 @@ struct AgentMultipartUpload {
     file: MultipartFile,
 }
 
-async fn agent_multipart_upload(request: Request) -> Result<AgentMultipartUpload, Box<Response>> {
-    let envelope = multipart_envelope(request, true).await?;
+async fn agent_multipart_upload(
+    request: Request,
+    max_attachment_bytes: usize,
+) -> Result<AgentMultipartUpload, Box<Response>> {
+    let envelope = multipart_envelope(request, true, max_attachment_bytes).await?;
     Ok(AgentMultipartUpload {
         target: envelope.target.unwrap_or_default(),
         file: envelope.file,
@@ -844,30 +902,26 @@ struct MultipartEnvelope {
 async fn multipart_envelope(
     request: Request,
     capture_target: bool,
+    max_attachment_bytes: usize,
 ) -> Result<MultipartEnvelope, Box<Response>> {
+    let max_envelope_bytes = multipart_envelope_bytes(max_attachment_bytes);
+    let mut declared_content_length: Option<u64> = None;
     if let Some(declared) = request.headers().get(header::CONTENT_LENGTH) {
         let declared = declared
             .to_str()
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .ok_or_else(|| Box::new(error(StatusCode::BAD_REQUEST, "invalid content-length")))?;
-        if declared > MULTIPART_ENVELOPE_BYTES as u64 {
-            return Err(Box::new(coded(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "attachment exceeds 10 MiB",
-                "too_large",
-            )));
+        if declared > max_envelope_bytes as u64 {
+            return Err(Box::new(too_large_response(max_attachment_bytes)));
         }
+        declared_content_length = Some(declared);
     }
     let mut multipart = Multipart::from_request(request, &())
         .await
         .map_err(|rejection| {
             Box::new(if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
-                coded(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    "attachment exceeds 10 MiB",
-                    "too_large",
-                )
+                too_large_response(max_attachment_bytes)
             } else {
                 error(StatusCode::BAD_REQUEST, "multipart/form-data required")
             })
@@ -879,11 +933,7 @@ async fn multipart_envelope(
     loop {
         let field = multipart.next_field().await.map_err(|failure| {
             Box::new(if failure.status() == StatusCode::PAYLOAD_TOO_LARGE {
-                coded(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    "attachment exceeds 10 MiB",
-                    "too_large",
-                )
+                too_large_response(max_attachment_bytes)
             } else {
                 error(StatusCode::BAD_REQUEST, "multipart/form-data required")
             })
@@ -894,7 +944,11 @@ async fn multipart_envelope(
             if field.file_name().is_none() {
                 let bytes = field.bytes().await.map_err(|failure| {
                     Box::new(if failure.status() == StatusCode::PAYLOAD_TOO_LARGE {
-                        too_large_for_limit(MAX_MEDIA_FILE_BYTES)
+                        coded(
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            "target field exceeds limit",
+                            "too_large",
+                        )
                     } else {
                         error(StatusCode::BAD_REQUEST, "multipart/form-data required")
                     })
@@ -911,36 +965,22 @@ async fn multipart_envelope(
             continue;
         };
         let content_type = field.content_type().map(str::to_owned);
-        let mut bytes = Vec::new();
-        let mut determined_limit: Option<usize> = None;
+        let initial_cap = declared_content_length
+            .map(|len| usize::try_from(len).unwrap_or(max_attachment_bytes))
+            .unwrap_or(0)
+            .min(max_attachment_bytes);
+        let mut bytes = Vec::with_capacity(initial_cap);
         while let Some(chunk) = field.chunk().await.map_err(|failure| {
             Box::new(if failure.status() == StatusCode::PAYLOAD_TOO_LARGE {
-                too_large_for_limit(determined_limit.unwrap_or(MAX_MEDIA_FILE_BYTES))
+                too_large_response(max_attachment_bytes)
             } else {
                 error(StatusCode::BAD_REQUEST, "multipart/form-data required")
             })
         })? {
-            if bytes.len().saturating_add(chunk.len()) > MAX_MEDIA_FILE_BYTES {
-                let limit = determined_limit.unwrap_or_else(|| {
-                    detect_content_type(content_type.as_deref(), &bytes, &filename)
-                        .map(|ct| max_bytes_for_content_type(ct.as_str()))
-                        .unwrap_or(MAX_FILE_BYTES)
-                });
-                return Err(Box::new(too_large_for_limit(limit)));
+            if bytes.len().saturating_add(chunk.len()) > max_attachment_bytes {
+                return Err(Box::new(too_large_response(max_attachment_bytes)));
             }
             bytes.extend_from_slice(&chunk);
-            if determined_limit.is_none() && bytes.len() >= 16 {
-                determined_limit = Some(
-                    detect_content_type(content_type.as_deref(), &bytes, &filename)
-                        .map(|ct| max_bytes_for_content_type(ct.as_str()))
-                        .unwrap_or(MAX_FILE_BYTES),
-                );
-            }
-            if let Some(limit) = determined_limit
-                && bytes.len() > limit
-            {
-                return Err(Box::new(too_large_for_limit(limit)));
-            }
         }
         found = Some(MultipartFile {
             filename,
@@ -960,12 +1000,6 @@ async fn multipart_envelope(
             "attachment buffer is empty",
             "invalid_buffer",
         )));
-    }
-    let limit = detect_content_type(file.content_type.as_deref(), &file.bytes, &file.filename)
-        .map(|ct| max_bytes_for_content_type(ct.as_str()))
-        .unwrap_or(MAX_FILE_BYTES);
-    if file.bytes.len() > limit {
-        return Err(Box::new(too_large_for_limit(limit)));
     }
     Ok(MultipartEnvelope { file, target })
 }
@@ -1439,20 +1473,34 @@ fn parse_http_byte_range(raw: &str, total_size: u64) -> ParsedHttpRange {
     }
 }
 
-/// Stream an attachment blob over HTTP with RFC 9110 single-range (`206`) and
-/// `Accept-Ranges: bytes` support, shared across human download, agent-audit,
-/// and internal agent download faces so wire behavior never drifts.
+fn attachment_etag(record: &AttachmentRecord) -> String {
+    format!("\"{}\"", record.blob().key().as_str())
+}
+
+/// Stream an attachment blob over HTTP with RFC 9110 single-range (`206`),
+/// strong `ETag` + `If-Range` validation, and `Accept-Ranges: bytes` support,
+/// shared across human download, agent-audit, and internal agent download faces.
 pub(crate) async fn serve_attachment_stream<B: BlobStore>(
     record: &AttachmentRecord,
     blobs: &B,
     range_header: Option<&HeaderValue>,
+    if_range_header: Option<&HeaderValue>,
 ) -> Result<Response, AttachmentStreamError<B::Error>> {
     let expected_i64 = record.size().get();
     let expected_size = u64::try_from(expected_i64).unwrap_or(0);
-    let parsed_range = range_header
-        .and_then(|value| value.to_str().ok())
-        .map(|raw| parse_http_byte_range(raw, expected_size))
-        .unwrap_or(ParsedHttpRange::Full);
+    let etag = attachment_etag(record);
+    let if_range_matches = match if_range_header {
+        None => true,
+        Some(value) => value.to_str().ok().is_some_and(|raw| raw.trim() == etag),
+    };
+    let parsed_range = if !if_range_matches {
+        ParsedHttpRange::Full
+    } else {
+        range_header
+            .and_then(|value| value.to_str().ok())
+            .map(|raw| parse_http_byte_range(raw, expected_size))
+            .unwrap_or(ParsedHttpRange::Full)
+    };
 
     match parsed_range {
         ParsedHttpRange::Unsatisfiable => {
@@ -1573,6 +1621,11 @@ fn insert_attachment_headers(
         HeaderValue::from_str(&content_length.to_string()).expect("nonnegative size is a header"),
     );
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    headers.insert(
+        header::ETAG,
+        HeaderValue::from_str(&attachment_etag(record))
+            .expect("validated blob key produces an ASCII ETag"),
+    );
     if let Some((start, end, total)) = content_range {
         headers.insert(
             header::CONTENT_RANGE,
@@ -1697,6 +1750,22 @@ fn sniff_magic(bytes: &[u8], filename: &str) -> Option<&'static str> {
     if bytes.starts_with(b"ID3") {
         return Some("audio/mpeg");
     }
+    // ADTS AAC frame sync (12-bit syncword 0xFFF, layer bits 00).
+    if bytes.len() >= 7 && bytes[0] == 0xff && (bytes[1] & 0xf6) == 0xf0 {
+        return Some("audio/aac");
+    }
+    // Raw MPEG audio (MP3 without ID3): 11-bit syncword, non-reserved version,
+    // non-zero layer, valid bitrate and sample-rate indices.
+    if bytes.len() >= 4
+        && bytes[0] == 0xff
+        && (bytes[1] & 0xe0) == 0xe0
+        && ((bytes[1] >> 3) & 0x03) != 0x01
+        && ((bytes[1] >> 1) & 0x03) != 0x00
+        && ((bytes[2] >> 4) & 0x0f) != 0x0f
+        && ((bytes[2] >> 2) & 0x03) != 0x03
+    {
+        return Some("audio/mpeg");
+    }
     if bytes.starts_with(b"fLaC") {
         return Some("audio/flac");
     }
@@ -1785,7 +1854,7 @@ fn payload_matches_locked_type(bytes: &[u8], locked: &str) -> bool {
     });
     let expected = match locked {
         "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf"
-        | "audio/wav" | "audio/mpeg" | "audio/flac" => Some(locked),
+        | "audio/wav" | "audio/mpeg" | "audio/aac" | "audio/flac" => Some(locked),
         "video/mp4" | "video/quicktime" | "audio/mp4" => Some("isobmff"),
         "audio/ogg" | "audio/opus" | "video/ogg" => Some("ogg"),
         "video/webm" | "audio/webm" => Some("webm"),

@@ -8,6 +8,7 @@ import { isGenericMimeHint, mimeFromFilename } from "@silverhand/shared";
 import { createLogicalSend, type LogicalSend } from "@/features/channels/logical-send";
 import { useSendMessage } from "@/features/channels/hooks";
 import { getCurrentUserId } from "@/features/session/current-user";
+import { useMaxAttachmentBytes } from "@/features/session/server-environment";
 import {
   assignAttachmentLabel,
   clearComposerDraft,
@@ -17,6 +18,7 @@ import {
   patchComposerDraftText,
   pendingAttachmentsBlockSend,
   readComposerDraft,
+  releaseNativeDraftFiles,
   removeComposerDraftAttachment,
   startComposerDraftAttachmentUpload,
   subscribeComposerDraft,
@@ -25,7 +27,9 @@ import {
   writeComposerDraft,
   type CachedPendingAttachment,
   type ComposerDraftSnapshot,
+  type NativeDraftFile,
 } from "@/features/messages/composer-draft-cache";
+import { formatBytes } from "../model/format-bytes";
 import { canResolveShorthandNow, type ComposerMentionSource } from "../model/composer-picker";
 import { MAX_ATTACHMENTS } from "../model/oversize-paste";
 import { usePageLive } from "@/navigation/page-stack";
@@ -34,6 +38,17 @@ import { ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 
 export type PendingAttachment = CachedPendingAttachment;
+
+export function formatAttachmentLimit(maxBytes: number): string {
+  return maxBytes % (1024 * 1024) === 0 ? `${maxBytes / (1024 * 1024)} MB` : formatBytes(maxBytes);
+}
+
+function effectiveNativeContentType(contentType: string, filename: string): string {
+  if (!isGenericMimeHint(contentType)) {
+    return contentType;
+  }
+  return mimeFromFilename(filename) ?? "application/octet-stream";
+}
 
 /**
  * The content type the backend will store: a usable browser hint, else the
@@ -75,9 +90,11 @@ export interface ComposerDraft {
   updateCaret: (caret: number) => void;
   submit: () => void;
   addFiles: (files: FileList | File[]) => void;
+  addNativeFiles: (files: NativeDraftFile[]) => void;
   reservePending: (entries: { filename: string; contentType: string }[]) => string[];
   fillPending: (key: string, file: File) => void;
-  failPending: (key: string) => void;
+  fillPendingNative: (key: string, file: NativeDraftFile) => void;
+  failPending: (key: string, reason?: "too_large") => void;
   removePending: (key: string) => void;
 }
 
@@ -408,12 +425,23 @@ export function useComposerDraft({
     return items.map((item) => item.key);
   }
 
+  const maxAttachmentBytes = useMaxAttachmentBytes();
+
   function fillPending(key: string, file: File): void {
     const item = pendingRef.current.find((candidate) => candidate.key === key);
     if (!item) {
       return;
     }
     const contentType = effectiveContentType(file);
+    if (maxAttachmentBytes !== null && file.size > maxAttachmentBytes) {
+      upsertComposerDraftAttachment(draftKey, {
+        ...item,
+        size: file.size,
+        state: "error",
+        error: t("messages.fileTooLarge", { limit: formatAttachmentLimit(maxAttachmentBytes) }),
+      });
+      return;
+    }
     const start = (previewUrl: string | undefined) =>
       void startComposerDraftAttachmentUpload({
         conversationId: draftKey,
@@ -432,15 +460,48 @@ export function useComposerDraft({
     }
   }
 
-  function failPending(key: string): void {
+  function fillPendingNative(key: string, nativeFile: NativeDraftFile): void {
+    const item = pendingRef.current.find((candidate) => candidate.key === key);
+    if (!item) {
+      releaseNativeDraftFiles([nativeFile.nativeRef]);
+      return;
+    }
+    const contentType = effectiveNativeContentType(nativeFile.contentType, nativeFile.filename);
+    if (maxAttachmentBytes !== null && nativeFile.size > maxAttachmentBytes) {
+      releaseNativeDraftFiles([nativeFile.nativeRef]);
+      upsertComposerDraftAttachment(draftKey, {
+        ...item,
+        filename: nativeFile.filename,
+        size: nativeFile.size,
+        contentType,
+        state: "error",
+        error: t("messages.fileTooLarge", { limit: formatAttachmentLimit(maxAttachmentBytes) }),
+      });
+      return;
+    }
+    void startComposerDraftAttachmentUpload({
+      conversationId: draftKey,
+      uploadChannelId: conversationId,
+      attachmentKey: key,
+      nativeFile: { ...nativeFile, contentType },
+      previewUrl: nativeFile.previewDataUrl,
+      label: item.label,
+    });
+  }
+
+  function failPending(key: string, reason?: "too_large"): void {
     const item = pendingRef.current.find((candidate) => candidate.key === key);
     if (!item) {
       return;
     }
+    const error =
+      reason === "too_large" && maxAttachmentBytes !== null
+        ? t("messages.fileTooLarge", { limit: formatAttachmentLimit(maxAttachmentBytes) })
+        : t("messages.couldntReadFile");
     upsertComposerDraftAttachment(draftKey, {
       ...item,
       state: "error",
-      error: t("messages.couldntReadFile"),
+      error,
     });
   }
 
@@ -450,6 +511,23 @@ export function useComposerDraft({
       list.map((file) => ({ filename: file.name, contentType: effectiveContentType(file) })),
     );
     keys.forEach((key, index) => fillPending(key, list[index]!));
+  }
+
+  function addNativeFiles(files: NativeDraftFile[]): void {
+    const keys = reservePending(
+      files.map((file) => ({
+        filename: file.filename,
+        contentType: effectiveNativeContentType(file.contentType, file.filename),
+      })),
+    );
+    files.forEach((file, index) => {
+      const key = keys[index];
+      if (key) {
+        fillPendingNative(key, file);
+      } else {
+        releaseNativeDraftFiles([file.nativeRef]);
+      }
+    });
   }
 
   function removePending(key: string): void {
@@ -474,8 +552,10 @@ export function useComposerDraft({
     updateCaret,
     submit,
     addFiles,
+    addNativeFiles,
     reservePending,
     fillPending,
+    fillPendingNative,
     failPending,
     removePending,
   };

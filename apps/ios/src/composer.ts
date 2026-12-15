@@ -137,6 +137,8 @@ export function createIOSComposer(bridge: NativeBridge): NonNullable<ClientPlatf
       return bridge.composerRemove({ key });
     },
     setText: (input) => bridge.composerSetText(input),
+    releaseFiles: (refs) =>
+      refs.length === 0 ? Promise.resolve() : bridge.composerReleaseFiles({ refs }),
     subscribe: async (handler) => {
       const listener = await bridge.addListener("composer", handler);
       return () => {

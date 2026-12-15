@@ -19,12 +19,21 @@ export interface BackendUploadField {
   value: string;
 }
 
-export interface BackendUploadFile {
-  fieldName: string;
-  filename: string;
-  contentType: string;
-  bytes: Uint8Array;
-}
+export type BackendUploadFile =
+  | {
+      fieldName: string;
+      filename: string;
+      contentType: string;
+      bytes: Uint8Array;
+    }
+  | {
+      fieldName: string;
+      filename: string;
+      contentType: string;
+      /** Opaque native handle for a staged on-disk file (iOS); streams directly
+       *  without crossing the JS bridge as base64. */
+      nativeRef: string;
+    };
 
 export interface BackendUploadRequest {
   path: string;

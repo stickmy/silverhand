@@ -1495,6 +1495,9 @@ async function proxyBackendUpload(input: BackendUploadRequest): Promise<BackendP
     form.append(field.name, field.value);
   }
   for (const file of input.files) {
+    if (!("bytes" in file)) {
+      throw new Error("Desktop upload does not support native file references");
+    }
     const bytes = Buffer.from(file.bytes);
     const blob = new Blob([bytes], {
       type: file.contentType || "application/octet-stream",

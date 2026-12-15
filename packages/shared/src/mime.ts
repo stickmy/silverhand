@@ -130,10 +130,6 @@ export function attachmentMediaKind(
   return null;
 }
 
-/** Server-enforced upload limits for attachments. */
-export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
-export const ATTACHMENT_MEDIA_MAX_BYTES = 100 * 1024 * 1024;
-
 /**
  * Extensions safe to hand off to the OS default handler via
  * `shell.openPath` (or equivalent). The desktop main process uses this

@@ -7,6 +7,7 @@ const ALLOWED_RESPONSE_HEADERS = [
   "content-length",
   "content-range",
   "accept-ranges",
+  "etag",
   "content-disposition",
   "cache-control",
 ] as const;

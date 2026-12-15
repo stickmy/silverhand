@@ -182,25 +182,29 @@ where
 
     // Unlike the ordinary send doors, this route's authority is intentionally
     // ahead of body polling. The helpers still apply their body bounds.
-    let (raw_body, files) = if is_multipart(&request) {
-        let FirstSendMultipart { payload, files } = match read_first_send_multipart(request).await {
-            Ok(value) => value,
-            Err(response) => return *response,
+    let (raw_body, files) =
+        if is_multipart(&request) {
+            let FirstSendMultipart { payload, files } =
+                match read_first_send_multipart(request, state.0.uploads.max_attachment_bytes())
+                    .await
+                {
+                    Ok(value) => value,
+                    Err(response) => return *response,
+                };
+            match first_send_body(payload, files, &viewer, &target) {
+                Ok(value) => value,
+                Err(response) => return *response,
+            }
+        } else {
+            let raw_body = match read_message_send_body(request).await {
+                BodyRead::Within(bytes) => serde_json::from_slice(&bytes).ok(),
+                BodyRead::OverCap => return envelope_too_large().into_response(),
+                // Production TS catches a non-limit JSON/body failure as `{}` before
+                // schema admission. `None` is that same empty-document input here.
+                BodyRead::Unreadable(_) => None,
+            };
+            (raw_body, Vec::new())
         };
-        match first_send_body(payload, files, &viewer, &target) {
-            Ok(value) => value,
-            Err(response) => return *response,
-        }
-    } else {
-        let raw_body = match read_message_send_body(request).await {
-            BodyRead::Within(bytes) => serde_json::from_slice(&bytes).ok(),
-            BodyRead::OverCap => return envelope_too_large().into_response(),
-            // Production TS catches a non-limit JSON/body failure as `{}` before
-            // schema admission. `None` is that same empty-document input here.
-            BodyRead::Unreadable(_) => None,
-        };
-        (raw_body, Vec::new())
-    };
     let admitted = match validate_human_payload(raw_body) {
         Ok(admitted) => admitted,
         Err(refusal) => return refuse_payload(refusal),

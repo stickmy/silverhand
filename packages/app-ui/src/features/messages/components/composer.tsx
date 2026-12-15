@@ -182,10 +182,10 @@ export function Composer({
     },
     onPick: insertPick,
     onTrigger: insertTrigger,
-    onFiles: (files) => composer.addFiles(files),
+    onNativeFiles: (files) => composer.addNativeFiles(files),
     onReserveFiles: (entries) => composer.reservePending(entries),
-    onFillFile: (key, file) => composer.fillPending(key, file),
-    onFailFile: (key) => composer.failPending(key),
+    onFillNativeFile: (key, file) => composer.fillPendingNative(key, file),
+    onFailFile: (key, reason) => composer.failPending(key, reason),
     onRemoveAttachment: (key) => composer.removePending(key),
     onPreviewAttachment: (key) => {
       const item = pending.find((candidate) => candidate.key === key);

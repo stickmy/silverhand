@@ -31,7 +31,7 @@
 
 use axum::{
     body::Body,
-    extract::{DefaultBodyLimit, Request},
+    extract::{DefaultBodyLimit, Request, State},
     http::{
         StatusCode,
         header::{CONTENT_LENGTH, CONTENT_TYPE},
@@ -40,10 +40,6 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use http_body_util::Limited;
-
-/// The one ratified request-body ceiling: 128 MiB per request. A JSON-representable
-/// magnitude, and the sole envelope authority for every mounted route.
-const MAX_REQUEST_BODY_BYTES: usize = 128 * 1024 * 1024;
 
 /// The perimeter's own refusal body, `{"error":"payload too large"}` — mirroring the
 /// collaboration fence's wording and distinct from any domain-specific `413`. It is the
@@ -58,31 +54,24 @@ fn payload_too_large() -> Response {
         .into_response()
 }
 
-/// Enforce the one 128 MiB request-body ceiling, ahead of auth and every domain check.
-pub async fn enforce_request_body_ceiling(request: Request, next: Next) -> Response {
-    // Declared oversize: reject WITHOUT reading the body, so a client announcing a
-    // too-large payload never gets a single byte aggregated, and gets the perimeter's
-    // own `413`.
+/// Enforce the configured request-body ceiling, ahead of auth and every domain check.
+pub async fn enforce_request_body_ceiling(
+    State(max_request_body_bytes): State<usize>,
+    request: Request,
+    next: Next,
+) -> Response {
     let declared_over = request
         .headers()
         .get(CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok())
-        .is_some_and(|declared| declared > MAX_REQUEST_BODY_BYTES as u64);
+        .is_some_and(|declared| declared > max_request_body_bytes as u64);
     if declared_over {
         return payload_too_large();
     }
 
-    // Bound the byte STREAM so every downstream read — a `Bytes`/`Json` extractor, a
-    // multipart field reader, or a raw `to_bytes(into_body(), usize::MAX)` drain — is
-    // hard-capped at the ceiling even when no `Content-Length` was declared (a chunked
-    // body). This is a RESOURCE bound, not a uniform response: a body past the ceiling
-    // errors the downstream read rather than aggregating without limit, and the actual
-    // extractor/handler decides the resulting wire error. Disable axum's 2 MiB extractor
-    // default so this single wrap is the sole envelope authority and never truncates an
-    // extractor route below the ceiling; product routes still cap tighter in-stream.
     let (parts, body) = request.into_parts();
-    let bounded = Body::new(Limited::new(body, MAX_REQUEST_BODY_BYTES));
+    let bounded = Body::new(Limited::new(body, max_request_body_bytes));
     let mut request = Request::from_parts(parts, bounded);
     DefaultBodyLimit::disable().apply(&mut request);
     next.run(request).await
@@ -95,10 +84,12 @@ mod tests {
         Router,
         body::{Body, to_bytes},
         http::{Request as HttpRequest, StatusCode},
-        middleware::from_fn,
+        middleware::from_fn_with_state,
         routing::post,
     };
     use tower::ServiceExt;
+
+    const TEST_CEILING: usize = 26 * 1024 * 1024;
 
     /// A raw-drain handler mirroring `workspace_metadata_write::read_body`: it drains the
     /// body with `to_bytes(into_body(), usize::MAX)` and folds a read failure to empty.
@@ -113,7 +104,10 @@ mod tests {
     fn router() -> Router {
         Router::new()
             .route("/drain", post(echo_raw_drain))
-            .layer(from_fn(enforce_request_body_ceiling))
+            .layer(from_fn_with_state(
+                TEST_CEILING,
+                enforce_request_body_ceiling,
+            ))
     }
 
     #[tokio::test]
@@ -126,7 +120,7 @@ mod tests {
         let response = router()
             .oneshot(
                 HttpRequest::post("/drain")
-                    .header(CONTENT_LENGTH, "134217729")
+                    .header(CONTENT_LENGTH, (TEST_CEILING + 1).to_string())
                     .body(Body::from_stream(unread))
                     .unwrap(),
             )
@@ -142,7 +136,8 @@ mod tests {
     async fn an_in_limit_body_reaches_a_raw_drain_handler_with_its_bytes_intact() {
         // The policy admits the exact declared boundary. This unit request has a
         // small actual body; TCP Content-Length framing is not under test here.
-        for declared in [None, Some("134217728")] {
+        let boundary = TEST_CEILING.to_string();
+        for declared in [None, Some(boundary.as_str())] {
             let mut request = HttpRequest::post("/drain");
             if let Some(declared) = declared {
                 request = request.header(CONTENT_LENGTH, declared);
@@ -164,12 +159,13 @@ mod tests {
             Arc,
             atomic::{AtomicUsize, Ordering},
         };
-        // Reuse one chunk allocation; exercise the real 128MiB stream policy,
-        // not a configurable tiny copy. More chunks exist beyond the boundary.
+        // Reuse one chunk allocation; exercise the real stream ceiling,
+        // not a tiny mock. More chunks exist beyond the boundary.
         let polls = Arc::new(AtomicUsize::new(0));
         let observed = polls.clone();
         let chunk = axum::body::Bytes::from(vec![b'x'; 1024 * 1024]);
-        let oversize = futures_util::stream::iter((0..130).map(move |_| {
+        let ceiling_mib = TEST_CEILING / (1024 * 1024);
+        let oversize = futures_util::stream::iter((0..(ceiling_mib + 4)).map(move |_| {
             observed.fetch_add(1, Ordering::Relaxed);
             Ok::<_, std::io::Error>(chunk.clone())
         }));
@@ -187,6 +183,6 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert!(body.is_empty(), "the oversized raw drain must fail");
-        assert_eq!(polls.load(Ordering::Relaxed), 129);
+        assert_eq!(polls.load(Ordering::Relaxed), ceiling_mib + 1);
     }
 }

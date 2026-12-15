@@ -35,8 +35,8 @@ use sqlx::{Connection, Executor, SqliteConnection};
 use tower::ServiceExt;
 
 use super::{
-    BlobMaintenance, MAX_FILE_BYTES, MULTIPART_ENVELOPE_BYTES, changed_event, multipart_envelope,
-    router, sanitize_filename,
+    BlobMaintenance, DEFAULT_MAX_ATTACHMENT_BYTES, changed_event, multipart_envelope,
+    multipart_envelope_bytes, router, router_with_limit, sanitize_filename,
 };
 
 #[derive(Clone, Default)]
@@ -324,9 +324,13 @@ async fn multipart_duplicate_names_follow_form_data_get_first_entry_semantics() 
         ("file", Some(("second.txt", "text/plain")), b"second"),
     ]);
     assert!(
-        multipart_envelope(multipart_request(&content_type, body), false)
-            .await
-            .is_err(),
+        multipart_envelope(
+            multipart_request(&content_type, body),
+            false,
+            DEFAULT_MAX_ATTACHMENT_BYTES,
+        )
+        .await
+        .is_err(),
         "a later file must not rescue a first same-named string entry"
     );
 
@@ -334,9 +338,13 @@ async fn multipart_duplicate_names_follow_form_data_get_first_entry_semantics() 
         ("file", Some(("first.txt", "text/plain")), b"first"),
         ("file", Some(("second.txt", "text/plain")), b"second"),
     ]);
-    let selected = multipart_envelope(multipart_request(&content_type, body), false)
-        .await
-        .unwrap();
+    let selected = multipart_envelope(
+        multipart_request(&content_type, body),
+        false,
+        DEFAULT_MAX_ATTACHMENT_BYTES,
+    )
+    .await
+    .unwrap();
     assert_eq!(selected.file.filename, "first.txt");
     assert_eq!(selected.file.bytes, b"first");
 
@@ -345,9 +353,13 @@ async fn multipart_duplicate_names_follow_form_data_get_first_entry_semantics() 
         ("target", None, b"conversation-2"),
         ("file", Some(("first.txt", "text/plain")), b"first"),
     ]);
-    let selected = multipart_envelope(multipart_request(&content_type, body), true)
-        .await
-        .unwrap();
+    let selected = multipart_envelope(
+        multipart_request(&content_type, body),
+        true,
+        DEFAULT_MAX_ATTACHMENT_BYTES,
+    )
+    .await
+    .unwrap();
     assert_eq!(selected.target, None);
 }
 
@@ -551,7 +563,10 @@ async fn upload_and_update_refusals_precede_every_body_shape() {
         (Method::POST, "/api/channels/c/attachments".to_owned()),
         (Method::PATCH, format!("/api/attachments/{attachment}")),
     ] {
-        for declared in [None, Some(MULTIPART_ENVELOPE_BYTES + 1)] {
+        for declared in [
+            None,
+            Some(multipart_envelope_bytes(DEFAULT_MAX_ATTACHMENT_BYTES) + 1),
+        ] {
             let polled = Arc::new(AtomicBool::new(false));
             let observed = Arc::clone(&polled);
             let body = Body::from_stream(stream::once(async move {
@@ -609,7 +624,10 @@ async fn multipart_envelope_preserves_the_full_file_cap_and_rejects_bad_shapes()
                 .method(Method::POST)
                 .uri("/api/channels/c/attachments")
                 .header(header::CONTENT_TYPE, content_type)
-                .header(header::CONTENT_LENGTH, MULTIPART_ENVELOPE_BYTES + 1)
+                .header(
+                    header::CONTENT_LENGTH,
+                    multipart_envelope_bytes(DEFAULT_MAX_ATTACHMENT_BYTES) + 1,
+                )
                 .body(Body::from(body))
                 .unwrap(),
         )
@@ -627,17 +645,18 @@ async fn multipart_envelope_preserves_the_full_file_cap_and_rejects_bad_shapes()
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
+    let envelope_limit = multipart_envelope_bytes(DEFAULT_MAX_ATTACHMENT_BYTES);
     for (field, bytes, expected) in [
         ("wrong", vec![1], StatusCode::BAD_REQUEST),
         ("file", Vec::new(), StatusCode::BAD_REQUEST),
         (
             "file",
-            vec![1; MAX_FILE_BYTES + 1],
+            vec![1; DEFAULT_MAX_ATTACHMENT_BYTES + 1],
             StatusCode::PAYLOAD_TOO_LARGE,
         ),
         (
             "file",
-            vec![1; MULTIPART_ENVELOPE_BYTES + 1],
+            vec![1; envelope_limit + 1],
             StatusCode::PAYLOAD_TOO_LARGE,
         ),
     ] {
@@ -653,10 +672,10 @@ async fn multipart_envelope_preserves_the_full_file_cap_and_rejects_bad_shapes()
         assert_eq!(status, expected, "field={field}, bytes={}", bytes.len());
     }
 
-    let exact = vec![1; MAX_FILE_BYTES];
+    let exact = vec![1; DEFAULT_MAX_ATTACHMENT_BYTES];
     let (content_type, body) = multipart("file", "exact.bin", "application/octet-stream", &exact);
-    assert!(body.len() > MAX_FILE_BYTES);
-    assert!(body.len() < MULTIPART_ENVELOPE_BYTES);
+    assert!(body.len() > DEFAULT_MAX_ATTACHMENT_BYTES);
+    assert!(body.len() < envelope_limit);
     let (status, _, response) = call(
         route(),
         Method::POST,
@@ -671,7 +690,10 @@ async fn multipart_envelope_preserves_the_full_file_cap_and_rejects_bad_shapes()
         "{}",
         String::from_utf8_lossy(&response)
     );
-    assert_eq!(json_body(&response)["size"], MAX_FILE_BYTES as i64);
+    assert_eq!(
+        json_body(&response)["size"],
+        DEFAULT_MAX_ATTACHMENT_BYTES as i64
+    );
 }
 
 #[tokio::test]
@@ -681,7 +703,7 @@ async fn chunked_multipart_cannot_bypass_the_file_cap_without_content_length() {
         "file",
         "chunked.bin",
         "application/octet-stream",
-        &vec![1; MAX_FILE_BYTES + 1],
+        &vec![1; DEFAULT_MAX_ATTACHMENT_BYTES + 1],
     );
     let chunks = body
         .chunks(64 * 1024)
@@ -962,15 +984,23 @@ async fn attachment_download_streams_http_byte_ranges_and_rejects_unsatisfiable_
 }
 
 #[tokio::test]
-async fn media_uploads_sniff_mime_and_allow_payloads_above_ten_mib() {
+async fn media_uploads_sniff_mime_and_respect_configured_unified_limit() {
     let (_directory, _database, store, blobs, events) = seeded().await;
-    let route = app(&store, &blobs, &events, "owner");
+    let custom_limit = 4096;
+    let route = router_with_limit(
+        store.attachment_reads(),
+        store.attachment_writes(),
+        blobs.clone(),
+        Environment::default(),
+        events.clone(),
+        custom_limit,
+    )
+    .layer(axum::Extension(UserId::parse("owner").unwrap()));
 
     // Generic MIME falls back to magic/suffix for audio and video.
-    let mut mp4_header = vec![
+    let mp4_header = [
         0, 0, 0, 0x18, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm',
     ];
-    mp4_header.resize(MAX_FILE_BYTES + 1024, 0x42);
     let (content_type, body) =
         multipart("file", "demo.mp4", "application/octet-stream", &mp4_header);
     let (status, _, response) = call(
@@ -982,15 +1012,13 @@ async fn media_uploads_sniff_mime_and_allow_payloads_above_ten_mib() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
-    let json = json_body(&response);
-    assert_eq!(json["content_type"], "video/mp4");
-    assert_eq!(json["size"], (MAX_FILE_BYTES + 1024) as i64);
+    assert_eq!(json_body(&response)["content_type"], "video/mp4");
 
-    // Audio magic sniff (RIFF....WAVE) resolves to audio/wav even with octet-stream.
+    // Audio magic sniff (RIFF....WAVE, raw MP3 frame sync, ADTS AAC).
     let wav = b"RIFF\x24\x00\x00\x00WAVEfmt ";
     let (content_type, body) = multipart("file", "note.bin", "application/octet-stream", wav);
     let (status, _, response) = call(
-        route,
+        route.clone(),
         Method::POST,
         "/api/channels/c/attachments",
         Some(&content_type),
@@ -999,4 +1027,145 @@ async fn media_uploads_sniff_mime_and_allow_payloads_above_ten_mib() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(json_body(&response)["content_type"], "audio/wav");
+
+    let raw_mp3 = [0xff, 0xfb, 0x90, 0x00, 0x11, 0x22];
+    let (content_type, body) = multipart("file", "raw.mp3", "application/octet-stream", &raw_mp3);
+    let (status, _, response) = call(
+        route.clone(),
+        Method::POST,
+        "/api/channels/c/attachments",
+        Some(&content_type),
+        Body::from(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(json_body(&response)["content_type"], "audio/mpeg");
+
+    let adts_aac = [0xff, 0xf1, 0x50, 0x80, 0x02, 0x1f, 0xfc];
+    let (content_type, body) = multipart("file", "clip.aac", "application/octet-stream", &adts_aac);
+    let (status, _, response) = call(
+        route.clone(),
+        Method::POST,
+        "/api/channels/c/attachments",
+        Some(&content_type),
+        Body::from(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(json_body(&response)["content_type"], "audio/aac");
+
+    // Unified configured limit rejects any attachment above custom_limit, including media.
+    let mut over_mp4 = mp4_header.to_vec();
+    over_mp4.resize(custom_limit + 1, 0x42);
+    let (content_type, body) = multipart("file", "big.mp4", "video/mp4", &over_mp4);
+    let (status, _, _) = call(
+        route.clone(),
+        Method::POST,
+        "/api/channels/c/attachments",
+        Some(&content_type),
+        Body::from(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    // Exact boundary is accepted for any attachment type.
+    let at_limit = vec![b'x'; custom_limit];
+    let (content_type, body) = multipart("file", "notes.txt", "text/plain", &at_limit);
+    let (status, _, created) = call(
+        route.clone(),
+        Method::POST,
+        "/api/channels/c/attachments",
+        Some(&content_type),
+        Body::from(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let text_id = json_body(&created)["id"].as_str().unwrap().to_owned();
+
+    // In-place PATCH enforces the same configured limit.
+    let over_text = vec![b'y'; custom_limit + 1];
+    let (content_type, body) = multipart("file", "notes.txt", "text/plain", &over_text);
+    let (status, _, _) = call(
+        route,
+        Method::PATCH,
+        &format!("/api/attachments/{text_id}"),
+        Some(&content_type),
+        Body::from(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn attachment_download_emits_etag_and_validates_if_range() {
+    let (_directory, _database, store, blobs, events) = seeded().await;
+    let route = app(&store, &blobs, &events, "owner");
+    let payload = b"0123456789abcdef";
+    let (content_type, body) = multipart("file", "track.wav", "audio/wav", payload);
+    let (status, _, response) = call(
+        route.clone(),
+        Method::POST,
+        "/api/channels/c/attachments",
+        Some(&content_type),
+        Body::from(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = json_body(&response)["id"].as_str().unwrap().to_owned();
+    let uri = format!("/api/attachments/{id}");
+
+    let (status, headers, _) = call(route.clone(), Method::GET, &uri, None, Body::empty()).await;
+    assert_eq!(status, StatusCode::OK);
+    let etag = headers
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(etag.starts_with('"') && etag.ends_with('"'));
+
+    // Matching If-Range yields 206.
+    let res = route
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(&uri)
+                .header(header::RANGE, "bytes=0-3")
+                .header(header::IF_RANGE, &etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .as_ref(),
+        b"0123"
+    );
+
+    // Stale If-Range degrades to full 200 OK instead of splicing bytes.
+    let res = route
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(&uri)
+                .header(header::RANGE, "bytes=0-3")
+                .header(header::IF_RANGE, "\"stale-etag\"")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .as_ref(),
+        payload
+    );
 }

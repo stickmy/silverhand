@@ -7,7 +7,8 @@ import type {
   MessageSendAck,
 } from "@silverhand/shared";
 import { apiPaths } from "@silverhand/shared";
-import { api, apiUpload } from "@/lib/api";
+import type { BackendUploadFile } from "@silverhand/client";
+import { api, apiUploadParts } from "@/lib/api";
 import { isCurrentViewerScope, onWsFrame, subscribeViewerScope } from "@/lib/ws-client";
 
 /** Query key for the viewer's direct-pair list. ONE cache entry: the list is
@@ -362,6 +363,10 @@ export function useDirectPairsSync(): void {
  * caller retains one client_message_id while retrying the unedited draft;
  * the server binds it to the authenticated human and admitted request.
  */
+export type InitiateDirectMessageAttachment =
+  | { file: File; label: string }
+  | { nativeRef: string; filename: string; contentType: string; label: string };
+
 export function useInitiateDirectMessage(target: DirectMessageTarget) {
   const qc = useQueryClient();
   return useMutation<
@@ -370,7 +375,7 @@ export function useInitiateDirectMessage(target: DirectMessageTarget) {
     {
       content: string;
       client_message_id: string;
-      attachments?: ReadonlyArray<{ file: File; label: string }>;
+      attachments?: ReadonlyArray<InitiateDirectMessageAttachment>;
     }
   >({
     mutationFn: async ({ content, client_message_id, attachments = [] }) => {
@@ -386,17 +391,37 @@ export function useInitiateDirectMessage(target: DirectMessageTarget) {
       }
       // The pair the files belong to does not exist yet, so they travel with
       // the first message and the server stores them once it opens the pair.
-      const form = new FormData();
-      form.append(
-        "payload",
-        JSON.stringify({
-          content,
-          client_message_id,
-          attachment_labels: attachments.map((item) => item.label),
-        }),
-      );
-      for (const item of attachments) form.append("file", item.file);
-      return apiUpload<MessageSendAck>(path, form);
+      const files: BackendUploadFile[] = [];
+      for (const item of attachments) {
+        if ("nativeRef" in item) {
+          files.push({
+            fieldName: "file",
+            filename: item.filename,
+            contentType: item.contentType || "application/octet-stream",
+            nativeRef: item.nativeRef,
+          });
+        } else {
+          files.push({
+            fieldName: "file",
+            filename: item.file.name,
+            contentType: item.file.type || "application/octet-stream",
+            bytes: new Uint8Array(await item.file.arrayBuffer()),
+          });
+        }
+      }
+      return apiUploadParts<MessageSendAck>(path, {
+        fields: [
+          {
+            name: "payload",
+            value: JSON.stringify({
+              content,
+              client_message_id,
+              attachment_labels: attachments.map((item) => item.label),
+            }),
+          },
+        ],
+        files,
+      });
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: directPairsKey });

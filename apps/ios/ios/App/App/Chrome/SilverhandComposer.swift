@@ -1,4 +1,6 @@
+import ImageIO
 import PhotosUI
+import SilverhandNative
 import UIKit
 import UniformTypeIdentifiers
 
@@ -27,6 +29,8 @@ struct ComposerState: Equatable {
   let join: ComposerJoinState?
   /// The pane it belongs to, in the host's points; nil spans the screen.
   let frame: ComposerFrame?
+  /// Server-advertised attachment byte limit for pre-read guards; nil while unknown.
+  let maxAttachmentBytes: Int?
 
   init(
     key: String,
@@ -41,7 +45,8 @@ struct ComposerState: Equatable {
     activity: ComposerActivity?,
     attachments: [ComposerAttachment] = [],
     join: ComposerJoinState?,
-    frame: ComposerFrame?
+    frame: ComposerFrame?,
+    maxAttachmentBytes: Int? = nil
   ) {
     self.key = key
     self.placeholder = placeholder
@@ -56,6 +61,7 @@ struct ComposerState: Equatable {
     self.attachments = attachments
     self.join = join
     self.frame = frame
+    self.maxAttachmentBytes = maxAttachmentBytes
   }
 }
 
@@ -163,7 +169,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     textView.textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
     textView.textContainer.lineFragmentPadding = 0
     textView.delegate = self
-    textView.onPasteFiles = { [weak self] files in self?.sendFiles(files) }
+    textView.onPasteImages = { [weak self] images in self?.handlePastedImages(images) }
     textView.onReturn = { [weak self] in self?.hardwareReturn() }
     backdrop.contentView.addSubview(textView)
 
@@ -1457,11 +1463,15 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     Task { @MainActor in
       picker.dismiss(animated: true)
       guard let key = state?.key, let image else { return }
+      let maxBytes = state?.maxAttachmentBytes
       let id = UUID().uuidString
       announce([(id, "photo.jpg", "image/jpeg")], key: key)
-      let data = await Task.detached { image.jpegData(compressionQuality: 0.85) }.value
-      guard let data else { return fail([id], key: key) }
-      sendFiles([ComposerFile(id: id, name: "photo.jpg", type: "image/jpeg", data: data)], key: key)
+      let outcome = await Task.detached(priority: .userInitiated) {
+        Self.stageImageData(
+          id: id, name: "photo.jpg", type: "image/jpeg",
+          data: image.jpegData(compressionQuality: 0.85), maxBytes: maxBytes)
+      }.value
+      deliverStaged(outcome, id: id, key: key)
     }
   }
 
@@ -1480,18 +1490,16 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     Task { @MainActor in
       picker.dismiss(animated: true)
       guard let key = state?.key, !results.isEmpty else { return }
-      // Cards first: reading a photo (from iCloud, at full size) can take a
+      let maxBytes = state?.maxAttachmentBytes
+      // Cards first: reading a photo or video (from iCloud, at full size) can take a
       // while, and a card that waits for it reads as a stalled tap.
       let chosen = results.map { (id: UUID().uuidString, provider: $0.itemProvider) }
       announce(
         chosen.map { ($0.id, $0.provider.suggestedName ?? "image", Self.imageType($0.provider)) },
         key: key)
       for item in chosen {
-        if let file = await Self.load(item.provider, id: item.id) {
-          sendFiles([file], key: key)
-        } else {
-          fail([item.id], key: key)
-        }
+        let outcome = await Self.load(item.provider, id: item.id, maxBytes: maxBytes)
+        deliverStaged(outcome, id: item.id, key: key)
       }
     }
   }
@@ -1513,30 +1521,104 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     ])
   }
 
-  private func fail(_ ids: [String], key: String) {
+  private func fail(_ ids: [String], reason: String? = nil, key: String) {
     guard state?.key == key else { return }
-    onEvent?(["kind": "filesFailed", "key": key, "ids": ids])
+    var event: [String: Any] = ["kind": "filesFailed", "key": key, "ids": ids]
+    if let reason { event["reason"] = reason }
+    onEvent?(event)
   }
 
-  private nonisolated static func load(_ provider: NSItemProvider, id: String) async -> ComposerFile? {
+  private enum StageOutcome: Sendable {
+    case staged(ComposerFile)
+    case tooLarge
+    case failed
+  }
+
+  private func deliverStaged(_ outcome: StageOutcome, id: String, key: String) {
+    switch outcome {
+    case .staged(let file):
+      if state?.key == key {
+        sendFiles([file], key: key)
+      } else {
+        StagedUploadStore.shared.release([file.nativeRef])
+      }
+    case .tooLarge:
+      fail([id], reason: "too_large", key: key)
+    case .failed:
+      fail([id], key: key)
+    }
+  }
+
+  private func handlePastedImages(_ images: [UIImage]) {
+    guard let key = state?.key, !images.isEmpty else { return }
+    let maxBytes = state?.maxAttachmentBytes
+    let entries = images.enumerated().map { index, image in
+      (id: UUID().uuidString, name: "pasted-image-\(index + 1).png", image: image)
+    }
+    announce(entries.map { ($0.id, $0.name, "image/png") }, key: key)
+    Task { @MainActor in
+      for entry in entries {
+        let outcome = await Task.detached(priority: .userInitiated) {
+          Self.stageImageData(
+            id: entry.id, name: entry.name, type: "image/png",
+            data: entry.image.pngData(), maxBytes: maxBytes)
+        }.value
+        deliverStaged(outcome, id: entry.id, key: key)
+      }
+    }
+  }
+
+  private nonisolated static func stageImageData(
+    id: String, name: String, type: String, data: Data?, maxBytes: Int?
+  ) -> StageOutcome {
+    guard let data else { return .failed }
+    do {
+      let staged = try StagedUploadStore.shared.stage(data: data, maxBytes: maxBytes)
+      let preview = Self.imageThumbnailDataUrl(at: staged.url)
+      return .staged(
+        ComposerFile(
+          id: id, name: name, type: type, size: staged.size, nativeRef: staged.ref,
+          previewDataUrl: preview))
+    } catch StagedUploadError.fileTooLarge {
+      return .tooLarge
+    } catch {
+      return .failed
+    }
+  }
+
+  private nonisolated static func load(
+    _ provider: NSItemProvider, id: String, maxBytes: Int?
+  ) async -> StageOutcome {
     let isMovie = provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
     let typeIdentifier = isMovie ? UTType.movie.identifier : UTType.image.identifier
     let fallbackBase = isMovie ? "video" : "image"
     return await withCheckedContinuation { continuation in
       provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, _ in
-        guard let url, let data = try? Data(contentsOf: url) else {
-          continuation.resume(returning: nil)
+        guard let url else {
+          continuation.resume(returning: .failed)
           return
         }
-        let type = UTType(filenameExtension: url.pathExtension)
-        let base = provider.suggestedName ?? fallbackBase
-        let ext = url.pathExtension
-        let name =
-          ext.isEmpty || base.lowercased().hasSuffix("." + ext.lowercased())
-          ? base
-          : base + "." + ext
-        continuation.resume(
-          returning: ComposerFile(id: id, name: name, type: type?.preferredMIMEType ?? "", data: data))
+        do {
+          let staged = try StagedUploadStore.shared.stage(copyingFrom: url, maxBytes: maxBytes)
+          let utType = UTType(filenameExtension: url.pathExtension)
+          let mime = utType?.preferredMIMEType ?? (isMovie ? "video/mp4" : "image/jpeg")
+          let base = provider.suggestedName ?? fallbackBase
+          let ext = url.pathExtension
+          let name =
+            ext.isEmpty || base.lowercased().hasSuffix("." + ext.lowercased())
+            ? base
+            : base + "." + ext
+          let preview = mime.hasPrefix("image/") ? Self.imageThumbnailDataUrl(at: staged.url) : nil
+          continuation.resume(
+            returning: .staged(
+              ComposerFile(
+                id: id, name: name, type: mime, size: staged.size, nativeRef: staged.ref,
+                previewDataUrl: preview)))
+        } catch StagedUploadError.fileTooLarge {
+          continuation.resume(returning: .tooLarge)
+        } catch {
+          continuation.resume(returning: .failed)
+        }
       }
     }
   }
@@ -1544,23 +1626,75 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   nonisolated func documentPicker(
     _ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]
   ) {
-    let files = urls.compactMap { url -> ComposerFile? in
-      guard let data = try? Data(contentsOf: url) else { return nil }
-      let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
-      return ComposerFile(name: url.lastPathComponent, type: type, data: data)
+    Task { @MainActor in
+      guard let key = state?.key, !urls.isEmpty else { return }
+      let maxBytes = state?.maxAttachmentBytes
+      let entries = urls.map { url in
+        (
+          id: UUID().uuidString,
+          url: url,
+          name: url.lastPathComponent,
+          type: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
+        )
+      }
+      announce(entries.map { ($0.id, $0.name, $0.type) }, key: key)
+      for entry in entries {
+        let outcome = await Task.detached(priority: .userInitiated) { () -> StageOutcome in
+          do {
+            let staged = try StagedUploadStore.shared.stage(
+              copyingFrom: entry.url, maxBytes: maxBytes)
+            let preview =
+              entry.type.hasPrefix("image/")
+              ? Self.imageThumbnailDataUrl(at: staged.url)
+              : nil
+            return .staged(
+              ComposerFile(
+                id: entry.id, name: entry.name, type: entry.type, size: staged.size,
+                nativeRef: staged.ref, previewDataUrl: preview))
+          } catch StagedUploadError.fileTooLarge {
+            return .tooLarge
+          } catch {
+            return .failed
+          }
+        }.value
+        deliverStaged(outcome, id: entry.id, key: key)
+      }
     }
-    Task { @MainActor in self.sendFiles(files) }
+  }
+
+  /// Downsamples an on-disk image straight to a tiny JPEG data URL via ImageIO
+  /// without decoding the full-resolution bitmap into memory.
+  private nonisolated static func imageThumbnailDataUrl(at url: URL) -> String? {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceThumbnailMaxPixelSize: 192,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceShouldCacheImmediately: true,
+    ]
+    guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    else { return nil }
+    let image = UIImage(cgImage: cgImage)
+    guard let jpeg = image.jpegData(compressionQuality: 0.72) else { return nil }
+    return "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
   }
 
   private func sendFiles(_ files: [ComposerFile], key: String? = nil) {
-    guard let state, key == nil || key == state.key, !files.isEmpty else { return }
+    guard let state, key == nil || key == state.key, !files.isEmpty else {
+      StagedUploadStore.shared.release(files.map(\.nativeRef))
+      return
+    }
     onEvent?([
       "kind": "files", "key": state.key,
       "files": files.map { file in
         var entry: [String: Any] = [
-          "name": file.name, "type": file.type, "base64": file.data.base64EncodedString(),
+          "name": file.name,
+          "type": file.type,
+          "size": file.size,
+          "nativeRef": file.nativeRef,
         ]
         if let id = file.id { entry["id"] = id }
+        if let preview = file.previewDataUrl { entry["previewDataUrl"] = preview }
         return entry
       },
     ])
@@ -1571,12 +1705,14 @@ struct ComposerFile: Sendable {
   /// Set when the file was announced in `filesPending` first.
   var id: String? = nil
   let name, type: String
-  let data: Data
+  let size: Int
+  let nativeRef: String
+  let previewDataUrl: String?
 }
 
 /// Pasted images become attachments; text pastes as usual.
 final class ComposerTextView: UITextView {
-  var onPasteFiles: (([ComposerFile]) -> Void)?
+  var onPasteImages: (([UIImage]) -> Void)?
   var onReturn: (() -> Void)?
 
   override var keyCommands: [UIKeyCommand]? {
@@ -1605,10 +1741,9 @@ final class ComposerTextView: UITextView {
       super.paste(sender)
       return
     }
-    let files = (board.images ?? []).enumerated().compactMap { index, image -> ComposerFile? in
-      guard let data = image.pngData() else { return nil }
-      return ComposerFile(name: "pasted-image-\(index + 1).png", type: "image/png", data: data)
+    let images = board.images ?? []
+    if !images.isEmpty {
+      onPasteImages?(images)
     }
-    onPasteFiles?(files)
   }
 }

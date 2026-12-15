@@ -8,6 +8,8 @@ export type ServerFeatureKey = keyof ServerFeatures;
 export interface ServerEnvironment extends ConnectionInfo {
   /** Null while the selected server has not answered discovery. */
   features: Required<ServerFeatures> | null;
+  /** Maximum byte size per attachment advertised by `/api/server/info`, or null when unknown. */
+  maxAttachmentBytes: number | null;
 }
 
 export const serverEnvironmentKey = ["server-environment"] as const;
@@ -23,8 +25,12 @@ async function readServerEnvironment(): Promise<ServerEnvironment> {
 
   // The address stays readable when the server is down: the auth gate offers
   // switching servers exactly then.
-  const features = await client.getServerInfo().then(serverFeatures, () => null);
-  return { ...connection, features };
+  const info = await client.getServerInfo().catch(() => null);
+  return {
+    ...connection,
+    features: info ? serverFeatures(info) : null,
+    maxAttachmentBytes: info?.max_attachment_bytes ?? null,
+  };
 }
 
 export const serverEnvironmentQuery = queryOptions({
@@ -44,6 +50,11 @@ export function useServerEnvironment() {
 /** Off until the server advertises it. */
 export function useServerFeature(key: ServerFeatureKey): boolean {
   return useServerEnvironment().data?.features?.[key] ?? false;
+}
+
+/** Server-advertised attachment byte limit, or null while unknown / older server. */
+export function useMaxAttachmentBytes(): number | null {
+  return useServerEnvironment().data?.maxAttachmentBytes ?? null;
 }
 
 export function refreshServerEnvironment(qc: QueryClient): Promise<void> {

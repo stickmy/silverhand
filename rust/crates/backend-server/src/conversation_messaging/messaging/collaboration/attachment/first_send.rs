@@ -33,15 +33,10 @@ use silverhand_backend_core::{
 };
 
 use super::{
-    ATTACHMENT_ID_BYTES, UploadFailure, coded, detect_content_type, error,
-    max_bytes_for_content_type, persist_upload, sanitize_filename,
+    ATTACHMENT_ID_BYTES, DEFAULT_MAX_ATTACHMENT_BYTES, UploadFailure, coded, detect_content_type,
+    error, first_send_body_bytes, persist_upload, sanitize_filename, too_large_response,
 };
 use crate::conversation_messaging::messaging::admission::MAX_MESSAGE_ATTACHMENTS;
-
-/// The whole first-send envelope. It matches the outer request perimeter, which
-/// already bounds every body; a full set of maximum-size files does not fit and
-/// is refused as too large.
-const FIRST_SEND_MAX_BODY_BYTES: usize = 128 * 1024 * 1024;
 
 /// One file that passed name and type validation, waiting for its pair.
 #[derive(Clone, Debug)]
@@ -64,6 +59,10 @@ impl StagedFirstSendFile {
 
 /// Stores first-send files under the pair the initiation door opened.
 pub trait FirstSendUploads: Send + Sync + 'static {
+    fn max_attachment_bytes(&self) -> usize {
+        DEFAULT_MAX_ATTACHMENT_BYTES
+    }
+
     fn stage(
         &self,
         viewer: &UserId,
@@ -80,15 +79,33 @@ pub struct FirstSendAttachmentStore<R, W, B, E> {
     writes: W,
     blobs: B,
     environment: E,
+    max_attachment_bytes: usize,
 }
 
 impl<R, W, B, E> FirstSendAttachmentStore<R, W, B, E> {
     pub fn new(reads: R, writes: W, blobs: B, environment: E) -> Self {
+        Self::new_with_limit(
+            reads,
+            writes,
+            blobs,
+            environment,
+            DEFAULT_MAX_ATTACHMENT_BYTES,
+        )
+    }
+
+    pub fn new_with_limit(
+        reads: R,
+        writes: W,
+        blobs: B,
+        environment: E,
+        max_attachment_bytes: usize,
+    ) -> Self {
         Self {
             reads,
             writes,
             blobs,
             environment,
+            max_attachment_bytes,
         }
     }
 }
@@ -100,6 +117,9 @@ where
     B: BlobStore,
     E: SendClock + Send + Sync + 'static,
 {
+    fn max_attachment_bytes(&self) -> usize {
+        self.max_attachment_bytes
+    }
     async fn stage(
         &self,
         viewer: &UserId,
@@ -220,21 +240,23 @@ pub(crate) fn is_multipart(request: &Request) -> bool {
 /// is stored: count, size, name and type answer exactly as the upload door does.
 pub(crate) async fn read_first_send_multipart(
     mut request: Request,
+    max_attachment_bytes: usize,
 ) -> Result<FirstSendMultipart, Box<Response>> {
+    let max_body_bytes = first_send_body_bytes(max_attachment_bytes);
     if let Some(declared) = request.headers().get(header::CONTENT_LENGTH) {
         let declared = declared
             .to_str()
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .ok_or_else(|| Box::new(error(StatusCode::BAD_REQUEST, "invalid content-length")))?;
-        if declared > FIRST_SEND_MAX_BODY_BYTES as u64 {
-            return Err(Box::new(too_large()));
+        if declared > max_body_bytes as u64 {
+            return Err(Box::new(too_large_response(max_attachment_bytes)));
         }
     }
-    DefaultBodyLimit::max(FIRST_SEND_MAX_BODY_BYTES).apply(&mut request);
+    DefaultBodyLimit::max(max_body_bytes).apply(&mut request);
     let mut multipart = Multipart::from_request(request, &())
         .await
-        .map_err(|rejection| Box::new(read_failure(rejection.status())))?;
+        .map_err(|rejection| Box::new(read_failure(rejection.status(), max_attachment_bytes)))?;
     let mut payload = None;
     let mut payload_seen = false;
     let mut files = Vec::new();
@@ -242,15 +264,14 @@ pub(crate) async fn read_first_send_multipart(
         let field = multipart
             .next_field()
             .await
-            .map_err(|failure| Box::new(read_failure(failure.status())))?;
+            .map_err(|failure| Box::new(read_failure(failure.status(), max_attachment_bytes)))?;
         let Some(field) = field else { break };
         match field.name() {
             Some("payload") if !payload_seen => {
                 payload_seen = true;
-                let bytes = field
-                    .bytes()
-                    .await
-                    .map_err(|failure| Box::new(read_failure(failure.status())))?;
+                let bytes = field.bytes().await.map_err(|failure| {
+                    Box::new(read_failure(failure.status(), max_attachment_bytes))
+                })?;
                 payload = serde_json::from_slice(&bytes).ok();
             }
             Some("file") => {
@@ -268,9 +289,16 @@ pub(crate) async fn read_first_send_multipart(
                 let bytes = field
                     .bytes()
                     .await
-                    .map_err(|failure| Box::new(read_failure(failure.status())))?
+                    .map_err(|failure| {
+                        Box::new(read_failure(failure.status(), max_attachment_bytes))
+                    })?
                     .to_vec();
-                files.push(validate_file(&raw_filename, explicit.as_deref(), bytes)?);
+                files.push(validate_file(
+                    &raw_filename,
+                    explicit.as_deref(),
+                    bytes,
+                    max_attachment_bytes,
+                )?);
             }
             _ => {}
         }
@@ -282,6 +310,7 @@ fn validate_file(
     raw_filename: &str,
     explicit: Option<&str>,
     bytes: Vec<u8>,
+    max_attachment_bytes: usize,
 ) -> Result<UnplacedFirstSendFile, Box<Response>> {
     if bytes.is_empty() {
         return Err(Box::new(coded(
@@ -306,8 +335,8 @@ fn validate_file(
             "invalid_content_type",
         )));
     };
-    if bytes.len() > max_bytes_for_content_type(content_type.as_str()) {
-        return Err(Box::new(too_large()));
+    if bytes.len() > max_attachment_bytes {
+        return Err(Box::new(too_large_response(max_attachment_bytes)));
     }
     Ok(UnplacedFirstSendFile {
         filename,
@@ -344,20 +373,12 @@ pub(crate) fn first_send_attachment_id(
         .expect("a non-empty encoding is a valid attachment id")
 }
 
-fn read_failure(status: StatusCode) -> Response {
+fn read_failure(status: StatusCode, max_attachment_bytes: usize) -> Response {
     if status == StatusCode::PAYLOAD_TOO_LARGE {
-        too_large()
+        too_large_response(max_attachment_bytes)
     } else {
         error(StatusCode::BAD_REQUEST, "multipart/form-data required")
     }
-}
-
-fn too_large() -> Response {
-    coded(
-        StatusCode::PAYLOAD_TOO_LARGE,
-        "attachment exceeds 10 MiB",
-        "too_large",
-    )
 }
 
 #[cfg(test)]

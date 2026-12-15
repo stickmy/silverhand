@@ -46,6 +46,8 @@ export interface ComposerState {
    * side; each pane's composer shows at once. Absent spans the screen and
    * replaces any other. `bottom` is the pane's end, up from the viewport's. */
   frame?: { left: number; width: number; bottom: number };
+  /** Server-advertised attachment byte limit for native pre-read checks; omitted while unknown. */
+  maxAttachmentBytes?: number;
 }
 /** One line for the agents running: up to three faces, the first agent's
  * name and state, and how long it has run, which native counts from `since`
@@ -120,16 +122,23 @@ export type ComposerEvent =
   | { kind: "attachmentPreview"; key: string; id: string }
   | { kind: "attachmentInsertLabel"; key: string; id: string }
   | { kind: "join"; key: string }
-  /** Files the user chose, announced before their bytes are read so their
-   * cards show at once; each later arrives in `files` under its `id`, or in
-   * `filesFailed`. */
+  /** Files the user chose, announced before staging finishes so their cards show
+   * at once; each later arrives in `files` under its `id`, or in `filesFailed`. */
   | { kind: "filesPending"; key: string; files: { id: string; name: string; type: string }[] }
   | {
       kind: "files";
       key: string;
-      files: { id?: string; name: string; type: string; base64: string }[];
+      files: {
+        id?: string;
+        name: string;
+        type: string;
+        size: number;
+        nativeRef: string;
+        /** Tiny inline thumbnail data URL for image chips so full bytes never cross the bridge. */
+        previewDataUrl?: string;
+      }[];
     }
-  | { kind: "filesFailed"; key: string; ids: string[] }
+  | { kind: "filesFailed"; key: string; ids: string[]; reason?: "too_large" }
   /** Distances up from the bottom of the window to the composer's top: at
    * rest, at the height its text gives it (the keyboard included), and as
    * drawn; `picker` is the room the candidate list takes over it. */
@@ -148,6 +157,8 @@ export interface ComposerCapability {
   remove(key: string): Promise<void>;
   /** Replaces the text of draft `key`; `caret` counts UTF-16 units. */
   setText(input: { key: string; text: string; caret: number; focus: boolean }): Promise<void>;
+  /** Releases staged native file handles once uploaded or discarded. */
+  releaseFiles?(refs: string[]): Promise<void>;
   subscribe(handler: (event: ComposerEvent) => void): Promise<() => void>;
 }
 /** Message-selection actions drawn natively on iOS in the composer's place

@@ -57,6 +57,7 @@ import {
   Maximize,
   Minimize,
   Palette,
+  Pause,
   PenLine,
   Pencil,
   Play,
@@ -91,6 +92,8 @@ import {
   UserMinus,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
   Workflow,
   WifiOff,
   Wrench,
@@ -374,6 +377,7 @@ export const MentionIcon = icon("mention", AtSign);
 export const MoreIcon = icon("more", Ellipsis);
 export const MoreVerticalIcon = icon("more-vertical", EllipsisVertical);
 export const OpenExternalIcon = icon("open-external", ExternalLink);
+export const PauseIcon = icon("pause", Pause);
 export const PlayIcon = icon("play", Play);
 export const PlusIcon = icon("plus", Plus);
 export const PowerIcon = icon("power", Power);
@@ -407,6 +411,8 @@ export const UnlinkIcon = icon("unlink", Unlink);
 export const UserIcon = icon("user", User);
 export const ViewIcon = icon("view", Eye);
 export const ViewOffIcon = icon("view-off", EyeOff);
+export const VolumeIcon = icon("volume", Volume2);
+export const VolumeMutedIcon = icon("volume-muted", VolumeX);
 export const WaitingIcon = icon("waiting", Hourglass);
 export const WarningIcon = icon("warning", TriangleAlert);
 export const OfflineIcon = icon("offline", WifiOff);

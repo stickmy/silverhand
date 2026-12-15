@@ -72,6 +72,15 @@ public final class NativeTransport: NSObject, URLSessionTaskDelegate, URLSession
 
   public func fetch(_ request: URLRequest) async throws -> HTTPResult {
     let (data, response) = try await session.data(for: request)
+    return try Self.httpResult(data: data, response: response)
+  }
+
+  public func upload(_ request: URLRequest, fromFile bodyURL: URL) async throws -> HTTPResult {
+    let (data, response) = try await session.upload(for: request, fromFile: bodyURL)
+    return try Self.httpResult(data: data, response: response)
+  }
+
+  private static func httpResult(data: Data, response: URLResponse) throws -> HTTPResult {
     guard let response = response as? HTTPURLResponse else { throw ClientError.invalidResponse }
     var headers: [String: String] = [:]
     for (key, value) in response.allHeaderFields {

@@ -15,6 +15,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "navigationCommand", "navigationDidCommitPage", "navigationReset",
     "navigationBadges", "navigationAvatar", "overlayCutouts", "setLocale", "titlebar",
     "titlebarEndSearch", "pageBar", "composerSync", "composerRemove", "composerSetText",
+    "composerReleaseFiles",
     "messageStreamLayout", "messageStreamSync", "messageStreamRemove", "messageStreamSelectText",
     "chatListSync", "chatListRemove", "mePageSync", "mePageRemove", "navRailSync", "navRailRemove",
     "channelHeaderSync", "channelHeaderRemove", "selectionBarSync",
@@ -77,6 +78,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
   }
 
   public override func load() {
+    StagedUploadStore.shared.cleanupAll()
     observers.append(
       NotificationCenter.default.addObserver(
         forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
@@ -245,15 +247,25 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
       }
       return (name, value)
     }
-    let files = (call.getArray("files") as? [[String: Any]] ?? []).compactMap {
-      file -> ClientSession.UploadFile? in
+    var files: [ClientSession.UploadFile] = []
+    for file in call.getArray("files") as? [[String: Any]] ?? [] {
       guard let fieldName = file["fieldName"] as? String,
-        let filename = file["filename"] as? String,
-        let base64 = file["base64"] as? String, let data = Data(base64Encoded: base64)
-      else { return nil }
-      return ClientSession.UploadFile(
-        fieldName: fieldName, filename: filename,
-        contentType: file["contentType"] as? String ?? "application/octet-stream", data: data)
+        let filename = file["filename"] as? String
+      else { continue }
+      let contentType = file["contentType"] as? String ?? "application/octet-stream"
+      if let nativeRef = file["nativeRef"] as? String {
+        guard let url = StagedUploadStore.shared.resolve(nativeRef) else {
+          call.reject("Staged upload file is no longer available")
+          return
+        }
+        files.append(
+          ClientSession.UploadFile(
+            fieldName: fieldName, filename: filename, contentType: contentType, fileURL: url))
+      } else if let base64 = file["base64"] as? String, let data = Data(base64Encoded: base64) {
+        files.append(
+          ClientSession.UploadFile(
+            fieldName: fieldName, filename: filename, contentType: contentType, data: data))
+      }
     }
     run(call) {
       try await $0.upload(path: call.getString("path") ?? "", fields: fields, files: files)

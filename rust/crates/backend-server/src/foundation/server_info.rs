@@ -44,6 +44,7 @@ pub struct ServerAdvertisement {
     pub password_recovery_enabled: bool,
     pub account_deletion_enabled: bool,
     pub bind_address_scope: BindAddressScope,
+    pub max_attachment_bytes: u64,
 }
 
 pub fn router(advertisement: ServerAdvertisement) -> Router {
@@ -66,6 +67,7 @@ async fn server_info(State(advertisement): State<ServerAdvertisement>) -> Respon
             current_epoch: DESKTOP_SERVER_API_EPOCH,
             minimum_client_epoch: MINIMUM_CLIENT_API_EPOCH,
         },
+        max_attachment_bytes: advertisement.max_attachment_bytes,
     })
     .into_response()
 }
@@ -83,6 +85,7 @@ struct ServerInfoResponse {
     bind_address_scope: &'static str,
     outbound_protocol_version: u32,
     desktop_api: DesktopApiAdvertisement,
+    max_attachment_bytes: u64,
 }
 
 /// Capabilities a client may offer. Discovery only: every route still enforces its own.
@@ -130,6 +133,7 @@ mod tests {
             password_recovery_enabled: false,
             account_deletion_enabled: false,
             bind_address_scope: BindAddressScope::Loopback,
+            max_attachment_bytes: 20 * 1024 * 1024,
         })
         .await;
         assert_eq!(status, StatusCode::OK);
@@ -147,7 +151,8 @@ mod tests {
                 "desktop_api": {
                     "current_epoch": DESKTOP_SERVER_API_EPOCH,
                     "minimum_client_epoch": MINIMUM_CLIENT_API_EPOCH
-                }
+                },
+                "max_attachment_bytes": 20 * 1024 * 1024
             })
         );
     }
@@ -162,6 +167,7 @@ mod tests {
             password_recovery_enabled: true,
             account_deletion_enabled: true,
             bind_address_scope: BindAddressScope::Public,
+            max_attachment_bytes: 20 * 1024 * 1024,
         })
         .await;
         assert_eq!(body["signup_enabled"], true);
@@ -174,10 +180,12 @@ mod tests {
             password_recovery_enabled: false,
             account_deletion_enabled: false,
             bind_address_scope: BindAddressScope::Lan,
+            max_attachment_bytes: 10 * 1024 * 1024,
         })
         .await;
         assert_eq!(closed["signup_enabled"], false);
         assert_eq!(closed["features"]["signup_enabled"], false);
         assert_eq!(closed["bind_address_scope"], "lan");
+        assert_eq!(closed["max_attachment_bytes"], 10 * 1024 * 1024);
     }
 }

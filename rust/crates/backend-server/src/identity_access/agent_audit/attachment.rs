@@ -123,34 +123,40 @@ where
 
     // The row is legal; a blob-storage fault is a lane 500, distinct from the row-level
     // 404 above.
-    let response =
-        match serve_attachment_stream(record, &state.blobs, headers.get(header::RANGE)).await {
-            Ok(response) => response,
-            Err(AttachmentStreamError::Missing) => {
-                tracing::error!(
-                    attachment = attachment.as_str(),
-                    "audited attachment blob is missing"
-                );
-                return internal_error();
-            }
-            Err(AttachmentStreamError::SizeMismatch { expected, actual }) => {
-                tracing::error!(
-                    attachment = attachment.as_str(),
-                    expected,
-                    actual,
-                    "audited attachment blob size differs from committed row"
-                );
-                return internal_error();
-            }
-            Err(AttachmentStreamError::Storage(cause)) => {
-                tracing::error!(
-                    error_chain =
-                        crate::foundation::safe_log_field::safe_display(&(error::describe(&cause))),
-                    "agent-audit attachment blob read failed"
-                );
-                return internal_error();
-            }
-        };
+    let response = match serve_attachment_stream(
+        record,
+        &state.blobs,
+        headers.get(header::RANGE),
+        headers.get(header::IF_RANGE),
+    )
+    .await
+    {
+        Ok(response) => response,
+        Err(AttachmentStreamError::Missing) => {
+            tracing::error!(
+                attachment = attachment.as_str(),
+                "audited attachment blob is missing"
+            );
+            return internal_error();
+        }
+        Err(AttachmentStreamError::SizeMismatch { expected, actual }) => {
+            tracing::error!(
+                attachment = attachment.as_str(),
+                expected,
+                actual,
+                "audited attachment blob size differs from committed row"
+            );
+            return internal_error();
+        }
+        Err(AttachmentStreamError::Storage(cause)) => {
+            tracing::error!(
+                error_chain =
+                    crate::foundation::safe_log_field::safe_display(&(error::describe(&cause))),
+                "agent-audit attachment blob read failed"
+            );
+            return internal_error();
+        }
+    };
     // Success emits exactly one audit event; every refusal and failure above emitted
     // none.
     state.audit.record(AgentAuditEvent::AttachmentRead {

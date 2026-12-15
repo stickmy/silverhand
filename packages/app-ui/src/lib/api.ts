@@ -166,6 +166,21 @@ export async function getBackendInfo(): Promise<ConnectionInfo> {
   return getInfo();
 }
 
+/** Multipart upload helper accepting pre-built fields and files (either
+ *  in-memory bytes or iOS `nativeRef` staged file handles). */
+export async function apiUploadParts<T = unknown>(
+  path: string,
+  input: { fields?: BackendUploadField[]; files: BackendUploadFile[] },
+): Promise<T> {
+  const res = await getPlatform().client.backendUpload({
+    path,
+    fields: input.fields ?? [],
+    files: input.files,
+  });
+  assertOk(res);
+  return JSON.parse(textResponseBody(res)) as T;
+}
+
 /** Multipart upload helper. The renderer serializes FormData over IPC;
  *  main reconstructs it and injects the user session bearer. */
 export async function apiUpload<T = unknown>(path: string, formData: FormData): Promise<T> {
@@ -184,9 +199,7 @@ export async function apiUpload<T = unknown>(path: string, formData: FormData): 
       bytes,
     });
   }
-  const res = await getPlatform().client.backendUpload({ path, fields, files });
-  assertOk(res);
-  return JSON.parse(textResponseBody(res)) as T;
+  return apiUploadParts<T>(path, { fields, files });
 }
 
 /** Fetch an attachment as a Blob through the main-process auth proxy, then return an

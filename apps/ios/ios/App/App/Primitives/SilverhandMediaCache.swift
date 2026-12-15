@@ -187,6 +187,7 @@ final class SilverhandInlineAudioPlayer {
   struct Snapshot {
     let activePath: String?
     let isPlaying: Bool
+    let failed: Bool
     let currentSeconds: Double
     let durationSeconds: Double
   }
@@ -196,10 +197,13 @@ final class SilverhandInlineAudioPlayer {
   private var player: AVPlayer?
   private var activePath: String?
   private var isPlaying = false
+  private var failed = false
   private var currentSeconds: Double = 0
   private var durationSeconds: Double = 0
   private var timeObserver: Any?
   private var endObserver: NSObjectProtocol?
+  private var failObserver: NSObjectProtocol?
+  private var statusObservation: NSKeyValueObservation?
   private var listeners: [UUID: (Snapshot) -> Void] = [:]
 
   private init() {}
@@ -208,6 +212,7 @@ final class SilverhandInlineAudioPlayer {
     Snapshot(
       activePath: activePath,
       isPlaying: isPlaying,
+      failed: failed,
       currentSeconds: currentSeconds,
       durationSeconds: durationSeconds
     )
@@ -225,7 +230,7 @@ final class SilverhandInlineAudioPlayer {
   }
 
   func toggle(path: String) {
-    if activePath == path, let player {
+    if activePath == path, !failed, let player {
       if isPlaying {
         player.pause()
         isPlaying = false
@@ -246,7 +251,7 @@ final class SilverhandInlineAudioPlayer {
   }
 
   func seek(path: String, fraction: Double) {
-    guard activePath == path, let player, durationSeconds.isFinite, durationSeconds > 0 else {
+    guard activePath == path, !failed, let player, durationSeconds.isFinite, durationSeconds > 0 else {
       return
     }
     let clamped = min(max(fraction, 0), 1)
@@ -260,6 +265,7 @@ final class SilverhandInlineAudioPlayer {
     tearDownPlayer()
     activePath = nil
     isPlaying = false
+    failed = false
     currentSeconds = 0
     durationSeconds = 0
     emit()
@@ -268,8 +274,11 @@ final class SilverhandInlineAudioPlayer {
   private func start(path: String) {
     tearDownPlayer()
     guard let req = try? SilverhandMediaCache.shared.authorizedMediaRequest?(path) else {
-      activePath = nil
+      activePath = path
       isPlaying = false
+      failed = true
+      currentSeconds = 0
+      durationSeconds = 0
       emit()
       return
     }
@@ -280,8 +289,32 @@ final class SilverhandInlineAudioPlayer {
     player = newPlayer
     activePath = path
     isPlaying = true
+    failed = false
     currentSeconds = 0
     durationSeconds = 0
+
+    statusObservation = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
+      guard observedItem.status == .failed else { return }
+      Task { @MainActor [weak self] in
+        guard let self, self.activePath == path else { return }
+        self.isPlaying = false
+        self.failed = true
+        self.emit()
+      }
+    }
+
+    failObserver = NotificationCenter.default.addObserver(
+      forName: .AVPlayerItemFailedToPlayToEndTime,
+      object: item,
+      queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor [weak self] in
+        guard let self, self.activePath == path else { return }
+        self.isPlaying = false
+        self.failed = true
+        self.emit()
+      }
+    }
 
     timeObserver = newPlayer.addPeriodicTimeObserver(
       forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
@@ -316,6 +349,8 @@ final class SilverhandInlineAudioPlayer {
   }
 
   private func tearDownPlayer() {
+    statusObservation?.invalidate()
+    statusObservation = nil
     if let player, let timeObserver {
       player.removeTimeObserver(timeObserver)
     }
@@ -324,6 +359,10 @@ final class SilverhandInlineAudioPlayer {
       NotificationCenter.default.removeObserver(endObserver)
     }
     endObserver = nil
+    if let failObserver {
+      NotificationCenter.default.removeObserver(failObserver)
+    }
+    failObserver = nil
     player?.pause()
     player = nil
   }
