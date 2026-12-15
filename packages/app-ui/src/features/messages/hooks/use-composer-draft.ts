@@ -15,6 +15,7 @@ import {
   clearComposerSendAttempt,
   dropSentAttachmentsFromDraft,
   hasComposerDraftInFlightUpload,
+  patchComposerDraftAttachmentPreview,
   patchComposerDraftText,
   pendingAttachmentsBlockSend,
   readComposerDraft,
@@ -374,15 +375,9 @@ export function useComposerDraft({
         if (!posterUrl) {
           return;
         }
-        const latest = pendingRef.current.find((candidate) => candidate.key === key);
-        if (!latest || latest.state === "error") {
+        if (!patchComposerDraftAttachmentPreview(draftKey, key, posterUrl)) {
           URL.revokeObjectURL(posterUrl);
-          return;
         }
-        upsertComposerDraftAttachment(draftKey, {
-          ...latest,
-          previewUrl: posterUrl,
-        });
       });
     }
   }

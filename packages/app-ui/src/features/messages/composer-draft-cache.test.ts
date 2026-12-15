@@ -25,6 +25,7 @@ import {
   dropSentAttachmentsFromDraft,
   hasComposerDraftInFlightUpload,
   MAX_DRAFTS,
+  patchComposerDraftAttachmentPreview,
   pendingAttachmentsBlockSend,
   pendingAttachmentToUploadFile,
   readComposerDraft,
@@ -343,6 +344,45 @@ describe("composer draft cache", () => {
     expect(releaseAttachmentPreview).not.toHaveBeenCalledWith("vid-1");
     expect(deleteAttachmentBestEffort).not.toHaveBeenCalledWith("vid-1");
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:video-poster");
+  });
+
+  it("patchComposerDraftAttachmentPreview attaches a late poster even after upload finishes, and rejects missing/error items", async () => {
+    vi.mocked(apiUploadParts).mockResolvedValueOnce({
+      ...attachment("vid-2"),
+      filename: "clip.mp4",
+      content_type: "video/mp4",
+    });
+    const file = testFile("video", "clip.mp4", "video/mp4");
+
+    await startComposerDraftAttachmentUpload({
+      conversationId: "c1",
+      attachmentKey: "v2",
+      file,
+    });
+
+    expect(patchComposerDraftAttachmentPreview("c1", "v2", "blob:late-poster")).toBe(true);
+    expect(readComposerDraft("c1")?.pending[0]?.previewUrl).toBe("blob:late-poster");
+    expect(readComposerDraft("c1")?.pending[0]?.state).toBe("done");
+
+    expect(patchComposerDraftAttachmentPreview("c1", "missing", "blob:unused")).toBe(false);
+
+    writeComposerDraft({
+      conversationId: "c2",
+      text: "",
+      caret: 0,
+      pending: [
+        {
+          key: "err-1",
+          filename: "bad.mp4",
+          size: 10,
+          contentType: "video/mp4",
+          state: "error",
+          error: "failed",
+        },
+      ],
+      updatedAt: 1,
+    });
+    expect(patchComposerDraftAttachmentPreview("c2", "err-1", "blob:unused-2")).toBe(false);
   });
 });
 

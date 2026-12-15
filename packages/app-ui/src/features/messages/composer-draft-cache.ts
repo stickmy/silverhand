@@ -243,6 +243,25 @@ export function upsertComposerDraftAttachment(
   upsertAttachment(conversationId, attachment, true);
 }
 
+/**
+ * Attaches an asynchronously generated local preview URL (e.g. a video poster)
+ * to a live pending attachment. Returns `false` if the attachment was already
+ * removed or failed, so the caller can revoke the unused blob URL.
+ */
+export function patchComposerDraftAttachmentPreview(
+  conversationId: string,
+  attachmentKey: string,
+  previewUrl: string,
+): boolean {
+  const entry = drafts.get(conversationId);
+  const target = entry?.pending.find((item) => item.key === attachmentKey);
+  if (!target || target.state === "error") {
+    return false;
+  }
+  patchAttachment(conversationId, attachmentKey, { previewUrl }, true);
+  return true;
+}
+
 export function removeComposerDraftAttachment(conversationId: string, attachmentKey: string): void {
   const entry = drafts.get(conversationId);
   if (!entry) return;
