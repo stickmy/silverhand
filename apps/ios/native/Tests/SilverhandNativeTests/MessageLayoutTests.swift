@@ -331,4 +331,36 @@ final class MessageLayoutTests: XCTestCase {
     XCTAssertTrue(full.contains { $0 != 0 })
     XCTAssertEqual(clipped, full)
   }
+
+  func testVideoCardLayoutIsFullBleedWithOverlayScrim() {
+    let fallbackItem = StreamAttachmentItem(
+      id: "att-v1",
+      kind: "video",
+      filename: "logo-loading.mp4",
+      sizeLabel: "464.2 KB",
+      mimeType: "video/mp4",
+      width: nil,
+      height: nil,
+      downloadPath: "/api/attachments/att-v1"
+    )
+    let fallbackLayout = VideoCardLayout.make(item: fallbackItem, maxWidth: 320, env: env)
+    XCTAssertEqual(fallbackLayout.previewFrame, CGRect(origin: .zero, size: fallbackLayout.size))
+    XCTAssertEqual(fallbackLayout.scrimFrame.maxY, fallbackLayout.size.height)
+    XCTAssertLessThanOrEqual(fallbackLayout.nameFrame.maxY, fallbackLayout.size.height)
+    XCTAssertLessThanOrEqual(fallbackLayout.sizeFrame.maxY, fallbackLayout.size.height)
+
+    let portraitItem = StreamAttachmentItem(
+      id: "att-v2",
+      kind: "video",
+      filename: "portrait.mp4",
+      sizeLabel: "464.2 KB",
+      mimeType: "video/mp4",
+      width: 592,
+      height: 1280,
+      downloadPath: "/api/attachments/att-v2"
+    )
+    let portraitLayout = VideoCardLayout.make(item: portraitItem, maxWidth: 320, env: env)
+    XCTAssertGreaterThan(portraitLayout.size.height, portraitLayout.size.width)
+    XCTAssertEqual(portraitLayout.previewFrame, CGRect(origin: .zero, size: portraitLayout.size))
+  }
 }

@@ -187,6 +187,7 @@ public struct AudioCardLayout: @unchecked Sendable {
 public struct VideoCardLayout: @unchecked Sendable {
   public let item: StreamAttachmentItem
   public let previewFrame: CGRect
+  public let scrimFrame: CGRect
   public let name: TextLayout
   public let nameFrame: CGRect
   public let sizeLabel: TextLayout
@@ -196,31 +197,52 @@ public struct VideoCardLayout: @unchecked Sendable {
   static func make(item: StreamAttachmentItem, maxWidth: CGFloat, env: StreamLayoutEnvironment)
     -> VideoCardLayout
   {
-    let width = min(maxWidth, 272)
-    let previewH = round(width * 9 / 16)
-    let previewFrame = CGRect(x: 0, y: 0, width: width, height: previewH)
+    let maxCardWidth = min(maxWidth, 240)
+    let maxCardHeight: CGFloat = 260
+    let width: CGFloat
+    let height: CGFloat
+    if let rawW = item.width, let rawH = item.height, rawW > 0, rawH > 0 {
+      let aspect = min(2.2, max(9.0 / 16.0, CGFloat(rawW) / CGFloat(rawH)))
+      let clampedH = min(maxCardHeight, maxCardWidth / aspect)
+      width = round(clampedH * aspect)
+      height = round(clampedH)
+    } else {
+      width = maxCardWidth
+      height = round(maxCardWidth * 3 / 4)
+    }
+    let previewFrame = CGRect(x: 0, y: 0, width: width, height: height)
+    let scrimHeight: CGFloat = 34
+    let scrimFrame = CGRect(x: 0, y: height - scrimHeight, width: width, height: scrimHeight)
+    let primaryInk = StreamColor.white.withAlpha(0.94)
+    let secondaryInk = StreamColor.white.withAlpha(0.74)
     let sizeAttr = InlineTextBuilder.plain(
-      item.sizeLabel, font: env.fonts.font(11), color: env.theme.textMuted)
+      item.sizeLabel, font: env.fonts.font(10.5), color: secondaryInk)
     let size = TextLayout.singleLine(sizeAttr, width: max(1, width - 20))
     let nameW = max(1, width - 20 - size.size.width - 8)
     let nameAttr = InlineTextBuilder.plain(
-      item.filename, font: env.fonts.font(12.5, .medium), color: env.theme.textPrimary)
+      item.filename, font: env.fonts.font(11.5, .medium), color: primaryInk)
     let name = TextLayout.singleLine(nameAttr, width: nameW, truncation: .middle)
-    let footerH = max(32, ceil(max(name.size.height, size.size.height) + 14))
+    let bottomPad: CGFloat = 7
     let nameFrame = CGRect(
-      origin: CGPoint(x: 10, y: previewH + (footerH - name.size.height) / 2), size: name.size)
+      origin: CGPoint(x: 10, y: height - bottomPad - name.size.height),
+      size: name.size
+    )
     let sizeFrame = CGRect(
       origin: CGPoint(
-        x: width - 10 - size.size.width, y: previewH + (footerH - size.size.height) / 2),
-      size: size.size)
+        x: width - 10 - size.size.width,
+        y: height - bottomPad - size.size.height
+      ),
+      size: size.size
+    )
     return VideoCardLayout(
       item: item,
       previewFrame: previewFrame,
+      scrimFrame: scrimFrame,
       name: name,
       nameFrame: nameFrame,
       sizeLabel: size,
       sizeFrame: sizeFrame,
-      size: CGSize(width: width, height: previewH + footerH)
+      size: CGSize(width: width, height: height)
     )
   }
 }

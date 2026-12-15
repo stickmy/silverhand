@@ -131,7 +131,7 @@ final class SilverhandMediaCache {
         )
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 640, height: 360)
+        generator.maximumSize = CGSize(width: 640, height: 640)
         let cgImage: CGImage?
         if #available(iOS 16.0, *) {
           cgImage = try? await generator.image(at: .zero).image

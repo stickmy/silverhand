@@ -682,38 +682,47 @@ final class VideoCardView: UIControl {
     downloadPath = layout.item.downloadPath
     onTapCard = onTap
     super.init(frame: CGRect(origin: .zero, size: layout.size))
-    backgroundColor = theme.elevated.uiColor
+    backgroundColor = UIColor.black.withAlphaComponent(0.9)
     layer.cornerRadius = 10
+    layer.cornerCurve = .continuous
     layer.borderWidth = 1 / UIScreen.main.scale
     layer.borderColor = theme.border.cgColor
     clipsToBounds = true
 
-    let preview = UIView(frame: layout.previewFrame)
-    preview.backgroundColor = UIColor.black.withAlphaComponent(0.9)
-    preview.isUserInteractionEnabled = false
-    addSubview(preview)
-
-    thumbView.frame = preview.bounds
-    thumbView.contentMode = .scaleAspectFit
+    thumbView.frame = layout.previewFrame
+    thumbView.contentMode = .scaleAspectFill
     thumbView.clipsToBounds = true
-    preview.addSubview(thumbView)
+    thumbView.isUserInteractionEnabled = false
+    addSubview(thumbView)
+
+    let scrim = UIView(frame: layout.scrimFrame)
+    scrim.isUserInteractionEnabled = false
+    let gradient = CAGradientLayer()
+    gradient.frame = scrim.bounds
+    gradient.colors = [
+      UIColor.clear.cgColor,
+      UIColor.black.withAlphaComponent(0.68).cgColor,
+    ]
+    scrim.layer.addSublayer(gradient)
+    addSubview(scrim)
 
     let badgeSize: CGFloat = 44
     let badge = UIView(
       frame: CGRect(
-        x: (preview.bounds.width - badgeSize) / 2,
-        y: (preview.bounds.height - badgeSize) / 2,
+        x: (layout.previewFrame.width - badgeSize) / 2,
+        y: (layout.previewFrame.height - badgeSize) / 2,
         width: badgeSize,
         height: badgeSize
       ))
     badge.backgroundColor = UIColor.black.withAlphaComponent(0.55)
     badge.layer.cornerRadius = badgeSize / 2
+    badge.isUserInteractionEnabled = false
     badgeIcon.tintColor = .white
     badgeIcon.contentMode = .scaleAspectFit
     badgeIcon.frame = CGRect(x: 13, y: 12, width: 18, height: 20)
     setBadge(retry: false)
     badge.addSubview(badgeIcon)
-    preview.addSubview(badge)
+    addSubview(badge)
 
     let canvas = StreamCanvasView(frame: bounds)
     canvas.isUserInteractionEnabled = false

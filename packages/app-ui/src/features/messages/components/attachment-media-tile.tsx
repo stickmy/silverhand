@@ -16,6 +16,38 @@ import { AttachmentDownloadGlyph } from "./attachment-task-glyph";
 type MediaKind = "audio" | "video";
 type PlaybackErrorKind = "retryable" | "unsupported" | null;
 
+const MAX_VIDEO_WIDTH = 360;
+const MAX_VIDEO_HEIGHT = 320;
+const MIN_VIDEO_ASPECT = 9 / 16;
+const MAX_VIDEO_ASPECT = 2.2;
+const DEFAULT_VIDEO_ASPECT = 16 / 9;
+
+export interface VideoFrameSize {
+  width: number;
+  aspectRatio: number;
+}
+
+/**
+ * Computes bounded card dimensions from a video's natural pixel dimensions so
+ * portrait clips frame tightly instead of sitting inside wide 16:9 black bars,
+ * while clamping extreme aspect ratios so overlay controls remain usable.
+ */
+export function computeVideoFrameSize(naturalWidth: number, naturalHeight: number): VideoFrameSize {
+  if (
+    !Number.isFinite(naturalWidth) ||
+    !Number.isFinite(naturalHeight) ||
+    naturalWidth <= 0 ||
+    naturalHeight <= 0
+  ) {
+    return { width: MAX_VIDEO_WIDTH, aspectRatio: DEFAULT_VIDEO_ASPECT };
+  }
+  const rawAspect = naturalWidth / naturalHeight;
+  const aspectRatio = Math.min(MAX_VIDEO_ASPECT, Math.max(MIN_VIDEO_ASPECT, rawAspect));
+  const height = Math.min(MAX_VIDEO_HEIGHT, MAX_VIDEO_WIDTH / aspectRatio);
+  const width = Math.round(height * aspectRatio);
+  return { width, aspectRatio };
+}
+
 // Video controls sit on a permanent black scrim regardless of app theme, so
 // inline tokens keep the track and thumb legible even under poster theme hooks.
 const VIDEO_SCRUBBER_STYLE = {
@@ -171,6 +203,7 @@ function AudioMediaTile({
   const [hasPlayed, setHasPlayed] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null);
   const [playbackError, setPlaybackError] = useState<PlaybackErrorKind>(null);
 
   useEffect(() => {
@@ -178,6 +211,7 @@ function AudioMediaTile({
     setHasPlayed(false);
     setCurrentTime(0);
     setDuration(0);
+    setVideoSize(null);
     setPlaybackError(null);
   }, [url]);
 
@@ -406,6 +440,7 @@ function VideoMediaTile({
   const [muted, setMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null);
   const [playbackError, setPlaybackError] = useState<PlaybackErrorKind>(null);
 
   useEffect(() => {
@@ -413,6 +448,7 @@ function VideoMediaTile({
     setHasPlayed(false);
     setCurrentTime(0);
     setDuration(0);
+    setVideoSize(null);
     setPlaybackError(null);
   }, [url]);
 
@@ -499,175 +535,254 @@ function VideoMediaTile({
     }
   }
 
+  const frame = videoSize
+    ? computeVideoFrameSize(videoSize.width, videoSize.height)
+    : { width: MAX_VIDEO_WIDTH, aspectRatio: DEFAULT_VIDEO_ASPECT };
+  const isNarrow = frame.width < 230;
+  const showFullControls = hasPlayed && !playing;
+  const showIdleDuration = Boolean(
+    url && !canRetry && !isUnsupported && !hasPlayed && !playing && duration > 0,
+  );
   const timeText =
     hasPlayed || playing
-      ? duration > 0
+      ? duration > 0 && !isNarrow
         ? `${formatMediaTime(currentTime)} / ${formatMediaTime(duration)}`
         : formatMediaTime(currentTime)
       : duration > 0
         ? formatMediaTime(duration)
         : "";
+  const fileMetaTitle = `${attachment.filename} (${formatBytes(attachment.size)})`;
 
   return (
-    <div data-attachment-media="video" className="flex w-[min(360px,100%)] min-w-0 flex-col gap-1">
-      <div className="overflow-hidden rounded-(--chip-radius) border border-border-subtle bg-bg-floating">
-        <div ref={stageRef} className="group relative aspect-video w-full overflow-hidden bg-black">
-          {canRetry ? (
+    <div
+      data-attachment-media="video"
+      style={{ width: `min(${frame.width}px, 100%)` }}
+      className="flex min-w-0 flex-col gap-1"
+    >
+      <div
+        ref={stageRef}
+        style={{ aspectRatio: String(frame.aspectRatio) }}
+        className="group relative w-full overflow-hidden rounded-(--chip-radius) border border-border-subtle bg-black [&:fullscreen]:aspect-auto [&:fullscreen]:rounded-none [&:fullscreen]:border-0"
+      >
+        {canRetry ? (
+          <div className="flex size-full flex-col bg-bg-floating">
             <button
               type="button"
               onClick={handleRetry}
               aria-label={t("messages.retryMedia")}
-              className="flex size-full flex-col items-center justify-center gap-2 bg-bg-floating px-4 text-xs text-text-secondary hover:text-text-primary focus-outline"
+              className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-4 text-xs text-text-secondary hover:text-text-primary focus-outline"
             >
               <span className="flex size-10 items-center justify-center rounded-full border border-border-subtle bg-bg-hover text-text-primary">
                 <ReloadIcon className="size-4" />
               </span>
               <span>{t("messages.mediaLoadFailed")}</span>
             </button>
-          ) : isUnsupported ? (
-            <div className="flex size-full items-center justify-center bg-bg-floating px-4 text-center text-xs text-text-muted">
-              {t("messages.mediaFormatUnsupported")}
-            </div>
-          ) : url ? (
-            <>
-              <video
-                ref={videoRef}
-                playsInline
-                preload="metadata"
-                src={url}
-                onClick={togglePlay}
-                onLoadedMetadata={(e) => {
-                  const d = e.currentTarget.duration;
-                  if (Number.isFinite(d) && d > 0) setDuration(d);
-                }}
-                onTimeUpdate={(e) => {
-                  setCurrentTime(e.currentTarget.currentTime);
-                }}
-                onPlay={(e) => {
-                  claimActiveMedia(e.currentTarget);
-                  setPlaying(true);
-                  setHasPlayed(true);
-                }}
-                onPause={(e) => {
-                  releaseActiveMedia(e.currentTarget);
-                  setPlaying(false);
-                }}
-                onEnded={(e) => {
-                  releaseActiveMedia(e.currentTarget);
-                  setPlaying(false);
-                  if (duration > 0) setCurrentTime(duration);
-                }}
-                onError={(e) => {
-                  setPlaying(false);
-                  setPlaybackError(
-                    classifyMediaError(
-                      e.currentTarget,
-                      attachment.content_type,
-                      attachment.filename,
-                    ),
-                  );
-                }}
-                className="size-full cursor-pointer object-contain"
-              />
-              {!playing ? (
+            <div className="flex items-center gap-2 border-t border-border-subtle px-2.5 py-1.5 text-xs text-text-secondary">
+              <span className="min-w-0 flex-1 truncate">{attachment.filename}</span>
+              <span className="shrink-0 text-(length:--text-badge) text-text-muted">
+                {formatBytes(attachment.size)}
+              </span>
+              {canExport ? (
                 <button
                   type="button"
-                  onClick={togglePlay}
-                  aria-label={t("messages.playVideo")}
-                  className="absolute inset-0 m-auto flex size-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs transition hover:bg-black/70 focus-outline"
+                  onClick={() => void saveAttachmentToDisk(attachment)}
+                  className="flex shrink-0 items-center justify-center text-text-muted hover:text-text-primary focus-outline"
+                  title={t("messages.download")}
+                  aria-label={t("messages.downloadFile", { file: attachment.filename })}
                 >
-                  <PlayIcon className="size-4 translate-x-[0.5px] fill-current" />
+                  <AttachmentDownloadGlyph attachmentId={attachment.id} />
                 </button>
               ) : null}
-              <div
-                className={`absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-2.5 pt-5 pb-2 text-white transition-opacity ${
-                  playing
-                    ? "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
-                    : "opacity-100"
-                }`}
-              >
+            </div>
+          </div>
+        ) : isUnsupported ? (
+          <div className="flex size-full flex-col bg-bg-floating">
+            <div className="flex min-h-0 flex-1 items-center justify-center px-4 text-center text-xs text-text-muted">
+              {t("messages.mediaFormatUnsupported")}
+            </div>
+            <div className="flex items-center gap-2 border-t border-border-subtle px-2.5 py-1.5 text-xs text-text-secondary">
+              <span className="min-w-0 flex-1 truncate">{attachment.filename}</span>
+              <span className="shrink-0 text-(length:--text-badge) text-text-muted">
+                {formatBytes(attachment.size)}
+              </span>
+              {canExport ? (
                 <button
                   type="button"
-                  onClick={togglePlay}
-                  aria-label={playing ? t("messages.pauseVideo") : t("messages.playVideo")}
-                  className="flex size-6 shrink-0 items-center justify-center rounded-full text-white/90 hover:text-white focus-outline"
+                  onClick={() => void saveAttachmentToDisk(attachment)}
+                  className="flex shrink-0 items-center justify-center text-text-muted hover:text-text-primary focus-outline"
+                  title={t("messages.download")}
+                  aria-label={t("messages.downloadFile", { file: attachment.filename })}
                 >
-                  {playing ? (
-                    <PauseIcon className="size-3.5 fill-current" />
-                  ) : (
-                    <PlayIcon className="size-3.5 translate-x-[0.5px] fill-current" />
-                  )}
+                  <AttachmentDownloadGlyph attachmentId={attachment.id} />
                 </button>
-                <RangeInput
-                  min={0}
-                  max={duration > 0 ? duration : 1}
-                  step={0.1}
-                  value={duration > 0 ? Math.min(currentTime, duration) : 0}
-                  disabled={duration <= 0}
-                  aria-label={t("messages.videoSeek")}
-                  onChange={(e) => handleSeek(Number(e.currentTarget.value))}
-                  style={VIDEO_SCRUBBER_STYLE}
-                  className="min-w-0 flex-1"
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <>
+            <div
+              data-video-top-overlay
+              title={fileMetaTitle}
+              className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-1.5 bg-gradient-to-b from-black/75 via-black/35 to-transparent px-2.5 pt-2 pb-5 text-xs text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+            >
+              <span className="min-w-0 flex-1 truncate font-medium">{attachment.filename}</span>
+              {!isNarrow ? (
+                <span className="shrink-0 font-mono text-(length:--text-badge) text-white/75">
+                  {formatBytes(attachment.size)}
+                </span>
+              ) : null}
+              {canExport ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void saveAttachmentToDisk(attachment);
+                  }}
+                  className="pointer-events-auto flex size-6 shrink-0 items-center justify-center rounded text-white/85 hover:text-white focus-outline"
+                  title={t("messages.download")}
+                  aria-label={t("messages.downloadFile", { file: attachment.filename })}
+                >
+                  <AttachmentDownloadGlyph attachmentId={attachment.id} />
+                </button>
+              ) : null}
+            </div>
+            {url ? (
+              <>
+                <video
+                  ref={videoRef}
+                  playsInline
+                  preload="metadata"
+                  src={url}
+                  onClick={togglePlay}
+                  onLoadedMetadata={(e) => {
+                    const el = e.currentTarget;
+                    if (Number.isFinite(el.duration) && el.duration > 0) {
+                      setDuration(el.duration);
+                    }
+                    if (el.videoWidth > 0 && el.videoHeight > 0) {
+                      setVideoSize({ width: el.videoWidth, height: el.videoHeight });
+                    }
+                  }}
+                  onTimeUpdate={(e) => {
+                    setCurrentTime(e.currentTarget.currentTime);
+                  }}
+                  onPlay={(e) => {
+                    claimActiveMedia(e.currentTarget);
+                    setPlaying(true);
+                    setHasPlayed(true);
+                  }}
+                  onPause={(e) => {
+                    releaseActiveMedia(e.currentTarget);
+                    setPlaying(false);
+                  }}
+                  onEnded={(e) => {
+                    releaseActiveMedia(e.currentTarget);
+                    setPlaying(false);
+                    if (duration > 0) setCurrentTime(duration);
+                  }}
+                  onError={(e) => {
+                    setPlaying(false);
+                    setPlaybackError(
+                      classifyMediaError(
+                        e.currentTarget,
+                        attachment.content_type,
+                        attachment.filename,
+                      ),
+                    );
+                  }}
+                  className="size-full cursor-pointer object-contain"
                 />
-                {timeText ? (
-                  <span className="shrink-0 font-mono text-(length:--text-badge) tabular-nums text-white/85">
-                    {timeText}
+                {!playing ? (
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label={t("messages.playVideo")}
+                    className="absolute inset-0 m-auto flex size-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs transition hover:bg-black/70 focus-outline"
+                  >
+                    <PlayIcon className="size-4 translate-x-[0.5px] fill-current" />
+                  </button>
+                ) : null}
+                {showIdleDuration ? (
+                  <span
+                    data-video-duration-pill
+                    className="pointer-events-none absolute right-2 bottom-2 rounded-xs bg-black/65 px-1.5 py-0.5 font-mono text-(length:--text-badge) tabular-nums text-white/95 backdrop-blur-xs transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
+                  >
+                    {formatMediaTime(duration)}
                   </span>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={toggleMute}
-                  aria-label={muted ? t("messages.unmuteMedia") : t("messages.muteMedia")}
-                  className="flex size-6 shrink-0 items-center justify-center rounded text-white/85 hover:text-white focus-outline"
+                <div
+                  className={`absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-2 pt-5 pb-2 text-white transition-opacity ${
+                    showFullControls
+                      ? "opacity-100"
+                      : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                  }`}
                 >
-                  {muted ? (
-                    <VolumeMutedIcon className="size-3.5" />
-                  ) : (
-                    <VolumeIcon className="size-3.5" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleFullscreen}
-                  aria-label={t("messages.fullscreenVideo")}
-                  className="flex size-6 shrink-0 items-center justify-center rounded text-white/85 hover:text-white focus-outline"
-                >
-                  <ExpandIcon className="size-3.5" />
-                </button>
-              </div>
-            </>
-          ) : (
-            <button
-              type="button"
-              disabled={loading}
-              onClick={togglePlay}
-              aria-label={t("messages.playVideo")}
-              className="flex size-full flex-col items-center justify-center gap-2 bg-black/85 px-4 text-xs text-white/85 hover:bg-black/75 focus-outline disabled:opacity-60"
-            >
-              <span className="flex size-10 items-center justify-center rounded-full bg-white/15 text-white">
-                <PlayIcon className="size-4 translate-x-[0.5px] fill-current" />
-              </span>
-              <span>{loading ? t("messages.loading") : t("messages.playVideo")}</span>
-            </button>
-          )}
-        </div>
-        <div className="flex items-center gap-2 border-t border-border-subtle px-2.5 py-1.5 text-xs text-text-secondary">
-          <span className="min-w-0 flex-1 truncate">{attachment.filename}</span>
-          <span className="shrink-0 text-(length:--text-badge) text-text-muted">
-            {formatBytes(attachment.size)}
-          </span>
-          {canExport ? (
-            <button
-              type="button"
-              onClick={() => void saveAttachmentToDisk(attachment)}
-              className="flex shrink-0 items-center justify-center text-text-muted hover:text-text-primary focus-outline"
-              title={t("messages.download")}
-              aria-label={t("messages.downloadFile", { file: attachment.filename })}
-            >
-              <AttachmentDownloadGlyph attachmentId={attachment.id} />
-            </button>
-          ) : null}
-        </div>
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label={playing ? t("messages.pauseVideo") : t("messages.playVideo")}
+                    className="flex size-6 shrink-0 items-center justify-center rounded-full text-white/90 hover:text-white focus-outline"
+                  >
+                    {playing ? (
+                      <PauseIcon className="size-3.5 fill-current" />
+                    ) : (
+                      <PlayIcon className="size-3.5 translate-x-[0.5px] fill-current" />
+                    )}
+                  </button>
+                  <RangeInput
+                    min={0}
+                    max={duration > 0 ? duration : 1}
+                    step={0.1}
+                    value={duration > 0 ? Math.min(currentTime, duration) : 0}
+                    disabled={duration <= 0}
+                    aria-label={t("messages.videoSeek")}
+                    onChange={(e) => handleSeek(Number(e.currentTarget.value))}
+                    style={VIDEO_SCRUBBER_STYLE}
+                    className="min-w-0 flex-1"
+                  />
+                  {timeText ? (
+                    <span className="shrink-0 font-mono text-(length:--text-badge) tabular-nums text-white/85">
+                      {timeText}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={toggleMute}
+                    aria-label={muted ? t("messages.unmuteMedia") : t("messages.muteMedia")}
+                    className="flex size-6 shrink-0 items-center justify-center rounded text-white/85 hover:text-white focus-outline"
+                  >
+                    {muted ? (
+                      <VolumeMutedIcon className="size-3.5" />
+                    ) : (
+                      <VolumeIcon className="size-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleFullscreen}
+                    aria-label={t("messages.fullscreenVideo")}
+                    className="flex size-6 shrink-0 items-center justify-center rounded text-white/85 hover:text-white focus-outline"
+                  >
+                    <ExpandIcon className="size-3.5" />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={togglePlay}
+                aria-label={t("messages.playVideo")}
+                className="flex size-full flex-col items-center justify-center gap-2 bg-black/85 px-4 text-xs text-white/85 hover:bg-black/75 focus-outline disabled:opacity-60"
+              >
+                <span className="flex size-10 items-center justify-center rounded-full bg-white/15 text-white">
+                  <PlayIcon className="size-4 translate-x-[0.5px] fill-current" />
+                </span>
+                <span>{loading ? t("messages.loading") : t("messages.playVideo")}</span>
+              </button>
+            )}
+          </>
+        )}
       </div>
       {label ? <AttachmentLabelBadge label={label} /> : null}
     </div>
