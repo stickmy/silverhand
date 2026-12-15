@@ -6,10 +6,11 @@ import { getPlatform } from "@/platform";
 /**
  * Matches local filesystem link targets authored in Markdown:
  * - POSIX absolute paths (`/Users/...`), excluding protocol-relative (`//...`).
+ * - Home-relative paths (`~/...`).
  * - Local `file:///` URLs (empty host only; rejects `file://server/...`).
  */
 export function isLocalFileLink(href: string): boolean {
-  return /^(?:file:\/\/\/|\/(?!\/))/i.test(href);
+  return /^(?:file:\/\/\/|\/(?!\/)|~\/)/i.test(href);
 }
 
 /**
@@ -18,6 +19,14 @@ export function isLocalFileLink(href: string): boolean {
  * if percent-decoding fails.
  */
 export function decodeLocalFilePath(href: string): string {
+  if (href.startsWith("~/")) {
+    const withoutSuffix = href.replace(/[?#].*$/, "");
+    try {
+      return decodeURIComponent(withoutSuffix);
+    } catch {
+      return withoutSuffix;
+    }
+  }
   try {
     const url = new URL(href, "file:///");
     const decoded = decodeURIComponent(url.pathname);

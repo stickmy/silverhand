@@ -22,6 +22,14 @@ describe("parseLocalFileHref", () => {
       path: "/tmp/my report.html",
       hash: "#section",
     });
+    expect(parseLocalFileHref("~/Downloads/test.png", "/Users/demo")).toEqual({
+      path: "/Users/demo/Downloads/test.png",
+      hash: "",
+    });
+    expect(parseLocalFileHref("~/Downloads/my%20report.html#top", "/Users/demo")).toEqual({
+      path: "/Users/demo/Downloads/my report.html",
+      hash: "#top",
+    });
   });
 
   it("rejects remote hosts, UNC/protocol-relative, relative paths, queries, and bad encoding", () => {
@@ -30,6 +38,8 @@ describe("parseLocalFileHref", () => {
       "https://example.com",
       "file://server/share/doc.pdf",
       "//server/share/doc.pdf",
+      "~other/Downloads/test.png",
+      "~/",
       "./relative.png",
       "../escape.png",
       "relative.png",
@@ -122,6 +132,33 @@ describe("openLocalFile and shell:openLocalFile IPC", () => {
 
     openPath.mockResolvedValueOnce("No associated application");
     expect(await invoke(validPng)).toEqual({ ok: false, reason: "open_failed" });
+
+    expect(
+      await openLocalFile("~/Downloads/test.png", {
+        homedir: () => root,
+        openPath: async (p) => {
+          openPath(p);
+          return "";
+        },
+        openExternalUrl: async () => {},
+      }),
+    ).toEqual({ ok: false, reason: "not_found" });
+
+    const downloads = join(root, "Downloads");
+    mkdirSync(downloads, { recursive: true });
+    const homePng = join(downloads, "test.png");
+    writeFileSync(homePng, "png");
+    expect(
+      await openLocalFile("~/Downloads/test.png", {
+        homedir: () => root,
+        openPath: async (p) => {
+          openPath(p);
+          return "";
+        },
+        openExternalUrl: async () => {},
+      }),
+    ).toEqual({ ok: true });
+    expect(openPath).toHaveBeenCalledWith(homePng);
 
     expect(
       await openLocalFile(pathToFileURL(validPng).href, {

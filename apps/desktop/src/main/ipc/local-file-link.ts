@@ -1,4 +1,6 @@
 import { realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isSafeOpenExtension } from "@silverhand/shared";
 import type { LocalFileOpenResult } from "@silverhand/client";
@@ -11,17 +13,39 @@ export interface ParsedLocalFileLink {
 }
 
 /**
- * Parses a chat local-file link (`file:///...` or a single-slash POSIX absolute
- * path `/...`) into a decoded filesystem path and optional `#fragment`.
+ * Parses a chat local-file link (`file:///...`, a single-slash POSIX absolute
+ * path `/...`, or a home-relative `~/...` path) into a decoded filesystem path
+ * and optional `#fragment`.
  *
  * Fail-closed gates:
- * - Rejects non-strings, NUL bytes, relative paths, protocol-relative (`//...`),
- *   remote `file://host/...` URLs (prevents SMB/UNC credential leaks), query
- *   strings, and malformed percent-encoding.
+ * - Rejects non-strings, NUL bytes, relative paths, `~otheruser/...`,
+ *   protocol-relative (`//...`), remote `file://host/...` URLs (prevents
+ *   SMB/UNC credential leaks), query strings, and malformed percent-encoding.
  */
-export function parseLocalFileHref(href: unknown): ParsedLocalFileLink | null {
+export function parseLocalFileHref(
+  href: unknown,
+  homeDir: string = homedir(),
+): ParsedLocalFileLink | null {
   if (typeof href !== "string" || href.length === 0 || href.includes("\0")) {
     return null;
+  }
+  if (href.startsWith("~/")) {
+    if (!homeDir || homeDir.includes("\0")) {
+      return null;
+    }
+    try {
+      const url = new URL("/" + href.slice(2), "file:///");
+      if (url.protocol !== "file:" || url.host !== "" || url.search !== "") {
+        return null;
+      }
+      const subPath = decodeURIComponent(url.pathname).replace(/^\/+/, "");
+      if (!subPath || subPath.includes("\0")) {
+        return null;
+      }
+      return { path: join(homeDir, subPath), hash: url.hash };
+    } catch {
+      return null;
+    }
   }
   if (!/^(?:file:\/\/\/|\/(?!\/))/i.test(href)) {
     return null;
@@ -42,6 +66,7 @@ export function parseLocalFileHref(href: unknown): ParsedLocalFileLink | null {
 }
 
 export interface LocalFileOpenIo {
+  homedir: () => string;
   realpath: (path: string) => Promise<string>;
   stat: (path: string) => Promise<{ isFile: () => boolean }>;
   /** Hand a regular file path to the OS default viewer; returns "" on success. */
@@ -51,6 +76,7 @@ export interface LocalFileOpenIo {
 }
 
 const defaultIo: LocalFileOpenIo = {
+  homedir: () => homedir(),
   realpath: (p) => realpath(p),
   stat: (p) => stat(p),
   openPath: () => Promise.resolve("not_wired"),
@@ -75,11 +101,11 @@ export async function openLocalFile(
   href: unknown,
   io: Partial<LocalFileOpenIo> = {},
 ): Promise<LocalFileOpenResult> {
-  const parsed = parseLocalFileHref(href);
+  const deps: LocalFileOpenIo = { ...defaultIo, ...io };
+  const parsed = parseLocalFileHref(href, deps.homedir());
   if (!parsed) {
     return { ok: false, reason: "invalid_path" };
   }
-  const deps: LocalFileOpenIo = { ...defaultIo, ...io };
 
   let canonical: string;
   try {

@@ -1933,6 +1933,7 @@ describe("Markdown locators (#task:2120)", () => {
 describe("Markdown local file links (#2)", () => {
   it.each([
     ["/Users/demo/screen.png", "/Users/demo/screen.png"],
+    ["~/Downloads/test.png", "~/Downloads/test.png"],
     ["file:///Users/demo/my%20report.html#section", "/Users/demo/my report.html"],
   ])(
     "renders local file destination %s as a non-navigable file action button with decoded path tooltip",

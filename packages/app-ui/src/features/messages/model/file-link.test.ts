@@ -21,16 +21,19 @@ afterEach(() => {
 describe("isLocalFileLink & decodeLocalFilePath", () => {
   it("recognizes local POSIX paths and file:/// URLs while rejecting remote or relative targets", () => {
     expect(isLocalFileLink("/Users/demo/screen.png")).toBe(true);
+    expect(isLocalFileLink("~/Downloads/test.png")).toBe(true);
     expect(isLocalFileLink("file:///Users/demo/report.html#section")).toBe(true);
     expect(isLocalFileLink("file:///C:/Users/demo/report.html")).toBe(true);
 
     expect(isLocalFileLink("https://example.com")).toBe(false);
     expect(isLocalFileLink("//server/share/a.png")).toBe(false);
     expect(isLocalFileLink("file://server/share/a.png")).toBe(false);
+    expect(isLocalFileLink("~other/Downloads/test.png")).toBe(false);
     expect(isLocalFileLink("relative/path.png")).toBe(false);
   });
 
   it("decodes filesystem paths without anchors and strips leading slash before Windows drives", () => {
+    expect(decodeLocalFilePath("~/Downloads/my%20test.png#top")).toBe("~/Downloads/my test.png");
     expect(decodeLocalFilePath("file:///Users/demo/my%20report.html#section")).toBe(
       "/Users/demo/my report.html",
     );
