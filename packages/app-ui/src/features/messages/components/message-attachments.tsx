@@ -4,11 +4,12 @@ import { useState, type ReactNode } from "react";
 import { DocumentIcon, ExpandIcon } from "@/icons";
 import { useCompactLayout } from "@/navigation/layout";
 import type { AttachmentSnapshot } from "@silverhand/shared";
-import { resolveAttachmentLabels } from "@silverhand/shared";
+import { attachmentMediaKind, resolveAttachmentLabels } from "@silverhand/shared";
 import {
   attachmentImageUrl,
   useAttachmentImage,
 } from "@/features/attachments/use-attachment-image";
+import { AttachmentMediaTile } from "./attachment-media-tile";
 import { Lightbox } from "./lightbox";
 import { AttachmentDownloadGlyph, AttachmentTaskGlyph } from "./attachment-task-glyph";
 import { saveAttachmentToDisk } from "../model/save-attachment";
@@ -87,7 +88,7 @@ export function AttachmentList({
 const STACK_MIN_IMAGES = 2;
 
 function isImageAttachment(attachment: AttachmentSnapshot): boolean {
-  return attachment.content_type.startsWith("image/");
+  return attachmentMediaKind(attachment.content_type, attachment.filename) === "image";
 }
 
 /** Tilt of the cards behind the top picture, nearest first. */
@@ -184,7 +185,9 @@ export function AttachmentTile({
   onExpandAttachment?: (attachment: AttachmentSnapshot) => void;
 }): JSX.Element {
   const compact = useCompactLayout();
-  const isImage = attachment.content_type.startsWith("image/");
+  const mediaKind = attachmentMediaKind(attachment.content_type, attachment.filename);
+  const isImage = mediaKind === "image";
+  const [mediaDecodeFailed, setMediaDecodeFailed] = useState(false);
   // The owner supplies the destination tab controller, directly or via a sibling
   // pane relay. Legacy generic MIME types still classify by filename suffix.
   const previewable =
@@ -266,6 +269,18 @@ export function AttachmentTile({
           />
         ) : null}
       </div>
+    );
+  }
+
+  if ((mediaKind === "audio" || mediaKind === "video") && !mediaDecodeFailed) {
+    return (
+      <AttachmentMediaTile
+        attachment={attachment}
+        kind={mediaKind}
+        label={label}
+        canExport={canExport}
+        onMediaError={() => setMediaDecodeFailed(true)}
+      />
     );
   }
 

@@ -215,7 +215,7 @@ export interface StreamMessageRefs {
 
 export interface StreamAttachmentItem {
   id: string;
-  kind: "image" | "html" | "file";
+  kind: "image" | "audio" | "video" | "html" | "file";
   filename: string;
   sizeLabel: string;
   mimeType?: string;

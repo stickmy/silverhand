@@ -137,6 +137,94 @@ public struct FileCardLayout: @unchecked Sendable {
   }
 }
 
+public struct AudioCardLayout: @unchecked Sendable {
+  public let item: StreamAttachmentItem
+  public let name: TextLayout
+  public let nameFrame: CGRect
+  public let sizeLabel: TextLayout
+  public let sizeFrame: CGRect
+  public let buttonFrame: CGRect
+  public let sliderFrame: CGRect
+  public let timeFrame: CGRect
+  public let size: CGSize
+
+  static func make(item: StreamAttachmentItem, maxWidth: CGFloat, env: StreamLayoutEnvironment)
+    -> AudioCardLayout
+  {
+    let width = min(maxWidth, 272)
+    let buttonFrame = CGRect(x: 10, y: 12, width: 34, height: 34)
+    let textX: CGFloat = 52
+    let rightPad: CGFloat = 10
+    let textW = max(1, width - textX - rightPad)
+    let nameAttr = InlineTextBuilder.plain(
+      item.filename, font: env.fonts.font(13, .medium), color: env.theme.textPrimary)
+    let sizeAttr = InlineTextBuilder.plain(
+      item.sizeLabel, font: env.fonts.font(11), color: env.theme.textMuted)
+    let name = TextLayout.singleLine(nameAttr, width: textW, truncation: .middle)
+    let size = TextLayout.singleLine(sizeAttr, width: textW)
+    let nameFrame = CGRect(origin: CGPoint(x: textX, y: 8), size: name.size)
+    let sliderY = nameFrame.maxY + 4
+    let timeW: CGFloat = 62
+    let sliderW = max(40, textW - timeW - 6)
+    let sliderFrame = CGRect(x: textX, y: sliderY, width: sliderW, height: 20)
+    let timeFrame = CGRect(x: sliderFrame.maxX + 6, y: sliderY + 2, width: timeW, height: 16)
+    let sizeFrame = CGRect(origin: CGPoint(x: textX, y: sliderFrame.maxY + 2), size: size.size)
+    let height = max(62, ceil(sizeFrame.maxY + 8))
+    return AudioCardLayout(
+      item: item,
+      name: name,
+      nameFrame: nameFrame,
+      sizeLabel: size,
+      sizeFrame: sizeFrame,
+      buttonFrame: buttonFrame,
+      sliderFrame: sliderFrame,
+      timeFrame: timeFrame,
+      size: CGSize(width: width, height: height)
+    )
+  }
+}
+
+public struct VideoCardLayout: @unchecked Sendable {
+  public let item: StreamAttachmentItem
+  public let previewFrame: CGRect
+  public let name: TextLayout
+  public let nameFrame: CGRect
+  public let sizeLabel: TextLayout
+  public let sizeFrame: CGRect
+  public let size: CGSize
+
+  static func make(item: StreamAttachmentItem, maxWidth: CGFloat, env: StreamLayoutEnvironment)
+    -> VideoCardLayout
+  {
+    let width = min(maxWidth, 272)
+    let previewH = round(width * 9 / 16)
+    let previewFrame = CGRect(x: 0, y: 0, width: width, height: previewH)
+    let sizeAttr = InlineTextBuilder.plain(
+      item.sizeLabel, font: env.fonts.font(11), color: env.theme.textMuted)
+    let size = TextLayout.singleLine(sizeAttr, width: max(1, width - 20))
+    let nameW = max(1, width - 20 - size.size.width - 8)
+    let nameAttr = InlineTextBuilder.plain(
+      item.filename, font: env.fonts.font(12.5, .medium), color: env.theme.textPrimary)
+    let name = TextLayout.singleLine(nameAttr, width: nameW, truncation: .middle)
+    let footerH = max(32, ceil(max(name.size.height, size.size.height) + 14))
+    let nameFrame = CGRect(
+      origin: CGPoint(x: 10, y: previewH + (footerH - name.size.height) / 2), size: name.size)
+    let sizeFrame = CGRect(
+      origin: CGPoint(
+        x: width - 10 - size.size.width, y: previewH + (footerH - size.size.height) / 2),
+      size: size.size)
+    return VideoCardLayout(
+      item: item,
+      previewFrame: previewFrame,
+      name: name,
+      nameFrame: nameFrame,
+      sizeLabel: size,
+      sizeFrame: sizeFrame,
+      size: CGSize(width: width, height: previewH + footerH)
+    )
+  }
+}
+
 public struct OptionsCardLayout: @unchecked Sendable {
   public static let otherId = "__other__"
 
@@ -545,6 +633,8 @@ public struct ThreadSummaryLayout: @unchecked Sendable {
 
 public enum MessageExtra: @unchecked Sendable {
   case images(ImageStackLayout, CGRect)
+  case audio(AudioCardLayout, CGRect)
+  case video(VideoCardLayout, CGRect)
   case file(FileCardLayout, CGRect)
   case options(OptionsCardLayout, CGRect)
   case linkedTask(LinkedTaskLayout, CGRect)
@@ -553,8 +643,8 @@ public enum MessageExtra: @unchecked Sendable {
 
   public var frame: CGRect {
     switch self {
-    case .images(_, let f), .file(_, let f), .options(_, let f), .linkedTask(_, let f),
-      .reactions(_, let f), .thread(_, let f):
+    case .images(_, let f), .audio(_, let f), .video(_, let f), .file(_, let f),
+      .options(_, let f), .linkedTask(_, let f), .reactions(_, let f), .thread(_, let f):
       return f
     }
   }
@@ -845,9 +935,18 @@ public enum RowLayoutBuilder {
         )
         extras.append(.images(layout, place(layout.size)))
       }
-      for file in attachments where file.kind != "image" {
-        let layout = FileCardLayout.make(item: file, maxWidth: extraMax, env: env)
-        extras.append(.file(layout, place(layout.size)))
+      for attachment in attachments where attachment.kind != "image" {
+        switch attachment.kind {
+        case "audio":
+          let layout = AudioCardLayout.make(item: attachment, maxWidth: extraMax, env: env)
+          extras.append(.audio(layout, place(layout.size)))
+        case "video":
+          let layout = VideoCardLayout.make(item: attachment, maxWidth: extraMax, env: env)
+          extras.append(.video(layout, place(layout.size)))
+        default:
+          let layout = FileCardLayout.make(item: attachment, maxWidth: extraMax, env: env)
+          extras.append(.file(layout, place(layout.size)))
+        }
       }
     }
     if let options = msg.options {

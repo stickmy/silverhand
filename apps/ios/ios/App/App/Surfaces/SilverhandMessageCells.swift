@@ -191,6 +191,10 @@ final class MessageRowCell: UICollectionViewCell {
       switch extra {
       case .images(let layout, _):
         view = ImageStackView(layout: layout, theme: theme, callbacks: callbacks)
+      case .audio(let layout, _):
+        view = AudioCardView(layout: layout, theme: theme)
+      case .video(let layout, _):
+        view = VideoCardView(layout: layout, theme: theme, onTap: callbacks.onTapAttachment)
       case .file(let layout, _):
         view = FileCardView(layout: layout, theme: theme, onTap: callbacks.onTapAttachment)
       case .options(let layout, _):

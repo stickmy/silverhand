@@ -85,6 +85,7 @@ function harness() {
     sharePng: vi.fn(async () => ({ completed: true })),
     previewPng: vi.fn(async () => ({ shared: true })),
     previewHtml: vi.fn(async () => {}),
+    previewMedia: vi.fn(async () => {}),
     messageStreamLayout: vi.fn(async () => {}),
     messageStreamSync: vi.fn(async () => ({ revision: 1 })),
     messageStreamRemove: vi.fn(async () => {}),

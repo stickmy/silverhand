@@ -1434,7 +1434,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
 
   private func pickPhotos() {
     var configuration = PHPickerConfiguration()
-    configuration.filter = .images
+    configuration.filter = .any(of: [.images, .videos])
     configuration.selectionLimit = 0
     configuration.preferredAssetRepresentationMode = .compatible
     let picker = PHPickerViewController(configuration: configuration)
@@ -1496,9 +1496,12 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
   }
 
-  /// The image's MIME type as the picker reports it, before it is read.
+  /// The picked photo or video's MIME type as the picker reports it, before it is read.
   private nonisolated static func imageType(_ provider: NSItemProvider) -> String {
     let types = provider.registeredTypeIdentifiers.compactMap(UTType.init)
+    if let movie = types.first(where: { $0.conforms(to: .movie) }) {
+      return movie.preferredMIMEType ?? "video/mp4"
+    }
     return types.first { $0.conforms(to: .image) }?.preferredMIMEType ?? "image/jpeg"
   }
 
@@ -1516,14 +1519,17 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   }
 
   private nonisolated static func load(_ provider: NSItemProvider, id: String) async -> ComposerFile? {
-    await withCheckedContinuation { continuation in
-      provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
+    let isMovie = provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
+    let typeIdentifier = isMovie ? UTType.movie.identifier : UTType.image.identifier
+    let fallbackBase = isMovie ? "video" : "image"
+    return await withCheckedContinuation { continuation in
+      provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, _ in
         guard let url, let data = try? Data(contentsOf: url) else {
           continuation.resume(returning: nil)
           return
         }
         let type = UTType(filenameExtension: url.pathExtension)
-        let base = provider.suggestedName ?? "image"
+        let base = provider.suggestedName ?? fallbackBase
         let ext = url.pathExtension
         let name =
           ext.isEmpty || base.lowercased().hasSuffix("." + ext.lowercased())

@@ -15,6 +15,7 @@ import type {
 } from "@silverhand/client";
 import {
   apiPaths,
+  attachmentMediaKind,
   isTaskAssignmentEvent,
   parseLocator,
   parseReference,
@@ -418,11 +419,12 @@ function formatByteSize(bytes: number): string {
 function classifyAttachmentKind(
   mimeType: string | null | undefined,
   filename: string,
-): "image" | "html" | "file" {
-  const mime = (mimeType ?? "").toLowerCase();
-  if (mime.startsWith("image/")) {
-    return "image";
+): "image" | "audio" | "video" | "html" | "file" {
+  const media = attachmentMediaKind(mimeType ?? "", filename);
+  if (media) {
+    return media;
   }
+  const mime = (mimeType ?? "").toLowerCase();
   const lower = filename.toLowerCase();
   if (mime === "text/html" || lower.endsWith(".html") || lower.endsWith(".htm")) {
     return "html";

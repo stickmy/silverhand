@@ -19,7 +19,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "chatListSync", "chatListRemove", "mePageSync", "mePageRemove", "navRailSync", "navRailRemove",
     "channelHeaderSync", "channelHeaderRemove", "selectionBarSync",
     "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "sharePng", "previewPng",
-    "previewHtml", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide",
+    "previewHtml", "previewMedia", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide",
     "filterSheetShow", "filterSheetHide", "confirmDialogShow", "createSheetShow",
     "createSheetHide", "projectSettingsSheetShow", "projectSettingsSheetHide", "modalSheetShow",
     "modalSheetHide", "contextMenuAvailable", "contextMenuShow",
@@ -136,12 +136,17 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
   }
 
   @MainActor func ensureMediaDownload() {
-    guard SilverhandMediaCache.shared.download == nil else {
-      return
+    if SilverhandMediaCache.shared.download == nil {
+      SilverhandMediaCache.shared.download = { [weak self] path in
+        guard let self else { throw URLError(.cancelled) }
+        return try await self.client().download(path: path)
+      }
     }
-    SilverhandMediaCache.shared.download = { [weak self] path in
-      guard let self else { throw URLError(.cancelled) }
-      return try await self.client().download(path: path)
+    if SilverhandMediaCache.shared.authorizedMediaRequest == nil {
+      SilverhandMediaCache.shared.authorizedMediaRequest = { [weak self] path in
+        guard let self else { throw URLError(.cancelled) }
+        return try self.client().authorizedMediaRequest(path: path)
+      }
     }
   }
 
@@ -157,6 +162,10 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     SilverhandMediaCache.shared.download = { [weak self] path in
       guard let self else { throw URLError(.cancelled) }
       return try await self.client().download(path: path)
+    }
+    SilverhandMediaCache.shared.authorizedMediaRequest = { [weak self] path in
+      guard let self else { throw URLError(.cancelled) }
+      return try self.client().authorizedMediaRequest(path: path)
     }
     session = client
     return client

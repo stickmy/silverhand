@@ -16,6 +16,10 @@ export function createDesktopPlatform(
       passwordRecovery: (input) => bridge.passwordRecovery(input),
       backendRequest: (input) => bridge.backendRequest(input),
       backendUpload: (input) => bridge.backendUpload(input),
+      getAttachmentMediaUrl: (attachmentId, revision) => {
+        const base = `silverhand-media://attachment/${encodeURIComponent(attachmentId)}`;
+        return revision ? `${base}?rev=${encodeURIComponent(revision)}` : base;
+      },
       recordEventWsDiagnostic: (input) => bridge.recordEventWsDiagnostic(input),
       getServerConnectionProfile: () => bridge.getServerConnectionProfile(),
       saveServerConnectionProfile: async (input) => {

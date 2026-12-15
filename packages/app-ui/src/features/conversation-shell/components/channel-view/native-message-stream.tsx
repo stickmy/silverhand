@@ -20,6 +20,7 @@ import type {
 } from "@silverhand/client";
 import {
   apiPaths,
+  attachmentMediaKind,
   type AgentDto,
   type AttachmentSnapshot,
   type ReplyBadgeSummary,
@@ -768,13 +769,23 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
           }
           const mime = (att.content_type ?? "").toLowerCase();
           const lower = att.filename.toLowerCase();
+          const mediaKind = attachmentMediaKind(att.content_type ?? "", att.filename);
           const files = getPlatform().files;
-          if (mime.startsWith("image/") && files.previewPngExport) {
+          if (mediaKind === "image" && files.previewPngExport) {
             void files.previewPngExport({
               image: { attachmentId: att.id },
               title: att.filename,
               shareLabel: t("messages.share"),
               closeLabel: t("common.close"),
+            });
+          } else if (
+            (mediaKind === "audio" || mediaKind === "video") &&
+            files.previewMediaAttachment
+          ) {
+            void files.previewMediaAttachment({
+              attachmentId: att.id,
+              filename: att.filename,
+              mimeType: att.content_type,
             });
           } else if (
             (mime === "text/html" || lower.endsWith(".html") || lower.endsWith(".htm")) &&

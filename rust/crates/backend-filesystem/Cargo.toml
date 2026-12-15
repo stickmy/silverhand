@@ -10,6 +10,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+futures-util.workspace = true
 getrandom.workspace = true
 serde_json.workspace = true
 silverhand-backend-core.workspace = true

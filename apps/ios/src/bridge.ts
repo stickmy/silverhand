@@ -109,6 +109,8 @@ export interface NativeBridge {
     closeLabel: string;
     shareLabel: string;
   }): Promise<void>;
+  /** Streams an audio/video attachment in a native AVPlayerViewController. */
+  previewMedia(input: { attachmentId: string; filename: string; mimeType?: string }): Promise<void>;
   /** The compact message-selection bar, in the composer's place. */
   selectionBarSync(input: { state: SelectionBarState }): Promise<void>;
   /** Removes the selection bar if it shows pane `key`. */

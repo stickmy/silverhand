@@ -1,3 +1,5 @@
+import AVFoundation
+import AVKit
 import Foundation
 import SilverhandNative
 import UIKit
@@ -10,6 +12,7 @@ final class SilverhandMediaCache {
   static let shared = SilverhandMediaCache()
 
   var download: (@Sendable (String) async throws -> Data)?
+  var authorizedMediaRequest: (@MainActor (String) throws -> ClientSession.AuthorizedMediaRequest)?
 
   private let memory = NSCache<NSString, UIImage>()
   private let mermaidMemory = NSCache<NSString, UIImage>()
@@ -95,9 +98,71 @@ final class SilverhandMediaCache {
     return rendered
   }
 
+  func cachedVideoThumbnail(for path: String) -> UIImage? {
+    memory.object(forKey: "vthumb:\(path)" as NSString)
+  }
+
+  /// Generates and caches a first-frame thumbnail for an authenticated video
+  /// attachment using AVURLAsset over HTTP Range streaming (never downloads the
+  /// full file).
+  func loadVideoThumbnail(path: String) async -> UIImage? {
+    let cacheKey = "vthumb:\(path)"
+    if let hit = memory.object(forKey: cacheKey as NSString) {
+      return hit
+    }
+    if let existing = inFlight[cacheKey] {
+      return await existing.value
+    }
+    guard let request = try? authorizedMediaRequest?(path) else {
+      return nil
+    }
+    let fileURL = diskFileURL(for: cacheKey)
+    let task = Task<UIImage?, Never> {
+      if let diskImage = await Task.detached(priority: .userInitiated, operation: { () -> UIImage? in
+        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+        return UIImage(data: data)
+      }).value {
+        return diskImage
+      }
+      let generated: UIImage? = await Task.detached(priority: .utility) { () -> UIImage? in
+        let asset = AVURLAsset(
+          url: request.url,
+          options: ["AVURLAssetHTTPHeaderFieldsKey": request.headers]
+        )
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 640, height: 360)
+        let cgImage: CGImage?
+        if #available(iOS 16.0, *) {
+          cgImage = try? await generator.image(at: .zero).image
+        } else {
+          cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil)
+        }
+        guard let cgImage else {
+          return nil
+        }
+        let image = UIImage(cgImage: cgImage)
+        if let jpeg = image.jpegData(compressionQuality: 0.75) {
+          try? jpeg.write(to: fileURL, options: .atomic)
+        }
+        return image
+      }.value
+      return generated
+    }
+    inFlight[cacheKey] = task
+    let image = await task.value
+    inFlight.removeValue(forKey: cacheKey)
+    if let image {
+      let cost = Int(image.size.width * image.size.height * image.scale * image.scale * 4)
+      memory.setObject(image, forKey: cacheKey as NSString, cost: max(1, cost))
+    }
+    return image
+  }
+
   func clearMemory() {
     memory.removeAllObjects()
     mermaidMemory.removeAllObjects()
+    SilverhandInlineAudioPlayer.shared.stop()
   }
 
   private func mermaidKey(source: String, dark: Bool) -> String {
@@ -112,5 +177,208 @@ final class SilverhandMediaCache {
       hash &*= 1099511628211
     }
     return diskDir.appendingPathComponent(String(format: "%016llx.bin", hash))
+  }
+}
+
+/// Shared single-active inline audio player for message stream audio cards.
+/// Streams directly via authenticated `AVURLAsset` HTTP Range requests.
+@MainActor
+final class SilverhandInlineAudioPlayer {
+  struct Snapshot {
+    let activePath: String?
+    let isPlaying: Bool
+    let currentSeconds: Double
+    let durationSeconds: Double
+  }
+
+  static let shared = SilverhandInlineAudioPlayer()
+
+  private var player: AVPlayer?
+  private var activePath: String?
+  private var isPlaying = false
+  private var currentSeconds: Double = 0
+  private var durationSeconds: Double = 0
+  private var timeObserver: Any?
+  private var endObserver: NSObjectProtocol?
+  private var listeners: [UUID: (Snapshot) -> Void] = [:]
+
+  private init() {}
+
+  func snapshot() -> Snapshot {
+    Snapshot(
+      activePath: activePath,
+      isPlaying: isPlaying,
+      currentSeconds: currentSeconds,
+      durationSeconds: durationSeconds
+    )
+  }
+
+  func addListener(_ handler: @escaping (Snapshot) -> Void) -> UUID {
+    let id = UUID()
+    listeners[id] = handler
+    handler(snapshot())
+    return id
+  }
+
+  func removeListener(_ id: UUID) {
+    listeners.removeValue(forKey: id)
+  }
+
+  func toggle(path: String) {
+    if activePath == path, let player {
+      if isPlaying {
+        player.pause()
+        isPlaying = false
+        emit()
+      } else {
+        configureAudioSession()
+        if durationSeconds > 0, currentSeconds >= durationSeconds - 0.15 {
+          player.seek(to: .zero)
+          currentSeconds = 0
+        }
+        player.play()
+        isPlaying = true
+        emit()
+      }
+      return
+    }
+    start(path: path)
+  }
+
+  func seek(path: String, fraction: Double) {
+    guard activePath == path, let player, durationSeconds.isFinite, durationSeconds > 0 else {
+      return
+    }
+    let clamped = min(max(fraction, 0), 1)
+    let target = clamped * durationSeconds
+    currentSeconds = target
+    player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+    emit()
+  }
+
+  func stop() {
+    tearDownPlayer()
+    activePath = nil
+    isPlaying = false
+    currentSeconds = 0
+    durationSeconds = 0
+    emit()
+  }
+
+  private func start(path: String) {
+    tearDownPlayer()
+    guard let req = try? SilverhandMediaCache.shared.authorizedMediaRequest?(path) else {
+      activePath = nil
+      isPlaying = false
+      emit()
+      return
+    }
+    configureAudioSession()
+    let asset = AVURLAsset(url: req.url, options: ["AVURLAssetHTTPHeaderFieldsKey": req.headers])
+    let item = AVPlayerItem(asset: asset)
+    let newPlayer = AVPlayer(playerItem: item)
+    player = newPlayer
+    activePath = path
+    isPlaying = true
+    currentSeconds = 0
+    durationSeconds = 0
+
+    timeObserver = newPlayer.addPeriodicTimeObserver(
+      forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+      queue: .main
+    ) { [weak self] time in
+      Task { @MainActor [weak self] in
+        guard let self, self.activePath == path else { return }
+        let sec = time.seconds
+        if sec.isFinite, sec >= 0 { self.currentSeconds = sec }
+        if let dur = self.player?.currentItem?.duration.seconds, dur.isFinite, dur > 0 {
+          self.durationSeconds = dur
+        }
+        self.emit()
+      }
+    }
+
+    endObserver = NotificationCenter.default.addObserver(
+      forName: .AVPlayerItemDidPlayToEndTime,
+      object: item,
+      queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor [weak self] in
+        guard let self, self.activePath == path else { return }
+        self.isPlaying = false
+        self.currentSeconds = self.durationSeconds
+        self.emit()
+      }
+    }
+
+    newPlayer.play()
+    emit()
+  }
+
+  private func tearDownPlayer() {
+    if let player, let timeObserver {
+      player.removeTimeObserver(timeObserver)
+    }
+    timeObserver = nil
+    if let endObserver {
+      NotificationCenter.default.removeObserver(endObserver)
+    }
+    endObserver = nil
+    player?.pause()
+    player = nil
+  }
+
+  private func configureAudioSession() {
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playback, mode: .default)
+    try? session.setActive(true)
+  }
+
+  private func emit() {
+    let snap = snapshot()
+    for handler in listeners.values {
+      handler(snap)
+    }
+  }
+}
+
+/// Presents native AVPlayerViewController streaming an authenticated media attachment.
+@MainActor
+enum MediaPreviewController {
+  private final class DismissTrackingPlayerViewController: AVPlayerViewController {
+    var onDismiss: (() -> Void)?
+
+    override func viewDidDisappear(_ animated: Bool) {
+      super.viewDidDisappear(animated)
+      if isBeingDismissed || presentingViewController == nil {
+        player?.pause()
+        let callback = onDismiss
+        onDismiss = nil
+        callback?()
+      }
+    }
+  }
+
+  static func present(
+    request: ClientSession.AuthorizedMediaRequest,
+    from host: UIViewController,
+    onDismiss: @escaping () -> Void
+  ) {
+    SilverhandInlineAudioPlayer.shared.stop()
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playback, mode: .moviePlayback)
+    try? session.setActive(true)
+
+    let asset = AVURLAsset(
+      url: request.url,
+      options: ["AVURLAssetHTTPHeaderFieldsKey": request.headers]
+    )
+    let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+    let controller = DismissTrackingPlayerViewController()
+    controller.player = player
+    controller.onDismiss = onDismiss
+    host.present(controller, animated: true) {
+      player.play()
+    }
   }
 }

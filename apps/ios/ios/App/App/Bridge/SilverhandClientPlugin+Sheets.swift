@@ -336,4 +336,30 @@ extension SilverhandClientPlugin {
       }
     }
   }
+
+  @objc public func previewMedia(_ call: CAPPluginCall) {
+    guard let attachmentId = call.getString("attachmentId"), !attachmentId.isEmpty else {
+      call.reject("Missing attachment id")
+      return
+    }
+    onMain {
+      guard let host = self.navigationHost ?? self.bridge?.viewController,
+        host.view.window != nil,
+        host.presentedViewController == nil
+      else {
+        call.reject("Unable to present media preview")
+        return
+      }
+      do {
+        let encoded =
+          attachmentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? attachmentId
+        let request = try self.client().authorizedMediaRequest(path: "/api/attachments/\(encoded)")
+        MediaPreviewController.present(request: request, from: host) {
+          call.resolve()
+        }
+      } catch {
+        call.reject(error.localizedDescription)
+      }
+    }
+  }
 }

@@ -189,7 +189,7 @@ public struct StreamMessageRefs: Codable, Hashable, Sendable {
 
 public struct StreamAttachmentItem: Codable, Equatable, Sendable {
   public let id: String
-  public let kind: String  // "image" | "html" | "file"
+  public let kind: String  // "image" | "audio" | "video" | "html" | "file"
   public let filename: String
   public let sizeLabel: String
   public let mimeType: String?

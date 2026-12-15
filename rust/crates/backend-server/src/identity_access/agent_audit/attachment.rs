@@ -3,11 +3,12 @@
 
 use axum::{
     extract::{Extension, Path, State},
+    http::{HeaderMap, header},
     response::Response,
 };
 use silverhand_backend_core::{
     conversation_messaging::messaging::AttachmentId,
-    foundation::blob_store::{BlobReadOutcome, BlobStore},
+    foundation::blob_store::BlobStore,
     foundation::identity::{AgentId, ConversationId, Principal, UserId},
     identity_access::agent_audit_read::{AgentAuditEvent, AgentAuditReadModel, AgentAuditSink},
 };
@@ -16,13 +17,16 @@ use super::{
     AgentAuditState, attachment_not_found, bad_request, conversation_floor, internal_error,
     not_found, owner_floor,
 };
-use crate::conversation_messaging::messaging::collaboration::attachment::download_success;
+use crate::conversation_messaging::messaging::collaboration::attachment::{
+    AttachmentStreamError, serve_attachment_stream,
+};
 use crate::foundation::error;
 
 pub(super) async fn download<P, B, S>(
     State(state): State<AgentAuditState<P, B, S>>,
     principal: Option<Extension<UserId>>,
     Path((raw_agent, raw_conversation, raw_attachment)): Path<(String, String, String)>,
+    headers: HeaderMap,
 ) -> Response
 where
     P: AgentAuditReadModel,
@@ -119,35 +123,34 @@ where
 
     // The row is legal; a blob-storage fault is a lane 500, distinct from the row-level
     // 404 above.
-    let read = match state.blobs.read(record.blob()).await {
-        Ok(BlobReadOutcome::Found(read)) => read,
-        Ok(BlobReadOutcome::Missing) => {
-            tracing::error!(
-                attachment = attachment.as_str(),
-                "audited attachment blob is missing"
-            );
-            return internal_error();
-        }
-        Err(cause) => {
-            tracing::error!(
-                error_chain =
-                    crate::foundation::safe_log_field::safe_display(&(error::describe(&cause))),
-                "agent-audit attachment blob read failed"
-            );
-            return internal_error();
-        }
-    };
-    if i64::try_from(read.actual_size()).ok() != Some(record.size().get()) {
-        tracing::error!(
-            attachment = attachment.as_str(),
-            expected = record.size().get(),
-            actual = read.actual_size(),
-            "audited attachment blob size differs from committed row"
-        );
-        return internal_error();
-    }
-
-    let response = download_success(record, read.into_bytes());
+    let response =
+        match serve_attachment_stream(record, &state.blobs, headers.get(header::RANGE)).await {
+            Ok(response) => response,
+            Err(AttachmentStreamError::Missing) => {
+                tracing::error!(
+                    attachment = attachment.as_str(),
+                    "audited attachment blob is missing"
+                );
+                return internal_error();
+            }
+            Err(AttachmentStreamError::SizeMismatch { expected, actual }) => {
+                tracing::error!(
+                    attachment = attachment.as_str(),
+                    expected,
+                    actual,
+                    "audited attachment blob size differs from committed row"
+                );
+                return internal_error();
+            }
+            Err(AttachmentStreamError::Storage(cause)) => {
+                tracing::error!(
+                    error_chain =
+                        crate::foundation::safe_log_field::safe_display(&(error::describe(&cause))),
+                    "agent-audit attachment blob read failed"
+                );
+                return internal_error();
+            }
+        };
     // Success emits exactly one audit event; every refusal and failure above emitted
     // none.
     state.audit.record(AgentAuditEvent::AttachmentRead {

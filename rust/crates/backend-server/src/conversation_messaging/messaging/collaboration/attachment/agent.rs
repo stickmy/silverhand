@@ -14,7 +14,7 @@ use std::sync::Arc;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Extension, Path, Request, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, patch, post},
 };
@@ -35,7 +35,7 @@ use silverhand_backend_core::{
             AttachmentPostCommitMaintenance,
         },
     },
-    foundation::blob_store::{BlobAliasId, BlobNamespace, BlobReadOutcome, BlobStore},
+    foundation::blob_store::{BlobAliasId, BlobNamespace, BlobStore},
     foundation::identity::AgentId,
     host_runtime::runtime_credential::RuntimePrincipal,
 };
@@ -44,10 +44,10 @@ use silverhand_backend_filesystem::foundation::blob_store::{
 };
 
 use super::{
-    BlobMaintenance, MULTIPART_ENVELOPE_BYTES, agent_multipart_upload, attachment_not_found,
-    cleanup_uncommitted, coded, detect_content_type, download_success, error, internal,
+    AttachmentStreamError, BlobMaintenance, MULTIPART_ENVELOPE_BYTES, agent_multipart_upload,
+    attachment_not_found, cleanup_uncommitted, coded, detect_content_type, error, internal,
     mint_attachment_id, multipart_file, payload_matches_locked_type, record_json,
-    sanitize_filename,
+    sanitize_filename, serve_attachment_stream,
 };
 use crate::conversation_messaging::messaging::agent_capability_wire::capability_denied;
 
@@ -637,6 +637,7 @@ async fn download<A, B>(
     State(state): State<ReadState<A, B>>,
     principal: Option<Extension<RuntimePrincipal>>,
     Path(path): Path<AgentAttachmentPath>,
+    headers: HeaderMap,
 ) -> Response
 where
     A: AgentAttachmentDownloadReadPort,
@@ -677,36 +678,36 @@ where
         }
     };
     let record = bound.record();
-    let read = match state.0.blobs.read(record.blob()).await {
-        Ok(BlobReadOutcome::Found(value)) => value,
-        Ok(BlobReadOutcome::Missing) => {
+    match serve_attachment_stream(record, &state.0.blobs, headers.get(header::RANGE)).await {
+        Ok(response) => response,
+        Err(AttachmentStreamError::Missing) => {
             tracing::error!(
                 attachment =
                     crate::foundation::safe_log_field::safe_display(&(attachment.as_str())),
                 "committed agent attachment blob is missing during download"
             );
-            return internal();
+            internal()
         }
-        Err(error) => {
+        Err(AttachmentStreamError::SizeMismatch { expected, actual }) => {
+            tracing::error!(
+                attachment =
+                    crate::foundation::safe_log_field::safe_display(&(attachment.as_str())),
+                expected,
+                actual,
+                "agent attachment blob size differs from committed row"
+            );
+            internal()
+        }
+        Err(AttachmentStreamError::Storage(error)) => {
             tracing::error!(
                 error_chain = crate::foundation::safe_log_field::safe_display(
                     &(crate::foundation::error::describe(&error))
                 ),
                 "agent attachment blob read failed"
             );
-            return internal();
+            internal()
         }
-    };
-    if i64::try_from(read.actual_size()).ok() != Some(record.size().get()) {
-        tracing::error!(
-            attachment = crate::foundation::safe_log_field::safe_display(&(attachment.as_str())),
-            expected = record.size().get(),
-            actual = read.actual_size(),
-            "agent attachment blob size differs from committed row"
-        );
-        return internal();
     }
-    download_success(record, read.into_bytes())
 }
 
 fn runtime_coordinates(

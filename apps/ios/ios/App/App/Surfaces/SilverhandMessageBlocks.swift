@@ -537,6 +537,207 @@ final class FileCardView: UIControl {
   }
 }
 
+/// Inline native audio player card backed by `SilverhandInlineAudioPlayer` over
+/// authenticated HTTP Range streaming.
+final class AudioCardView: UIView {
+  private let downloadPath: String
+  private let playButton = UIButton(type: .system)
+  private let slider = UISlider()
+  private let timeLabel = UILabel()
+  private var listenerId: UUID?
+  private var scrubbing = false
+
+  init(layout: AudioCardLayout, theme: StreamTheme) {
+    downloadPath = layout.item.downloadPath
+    super.init(frame: CGRect(origin: .zero, size: layout.size))
+    backgroundColor = theme.elevated.uiColor
+    layer.cornerRadius = 10
+    layer.borderWidth = 1 / UIScreen.main.scale
+    layer.borderColor = theme.border.cgColor
+
+    playButton.frame = layout.buttonFrame
+    playButton.backgroundColor = theme.accent.uiColor
+    playButton.tintColor = .white
+    playButton.layer.cornerRadius = layout.buttonFrame.width / 2
+    playButton.setImage(
+      UIImage(
+        systemName: "play.fill",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)),
+      for: .normal)
+    playButton.addTarget(self, action: #selector(togglePlay), for: .touchUpInside)
+    addSubview(playButton)
+
+    let canvas = StreamCanvasView(frame: bounds)
+    canvas.isUserInteractionEnabled = false
+    canvas.items = [
+      .text(layout.name, layout.nameFrame.origin),
+      .text(layout.sizeLabel, layout.sizeFrame.origin),
+    ]
+    addSubview(canvas)
+
+    slider.frame = layout.sliderFrame
+    slider.minimumValue = 0
+    slider.maximumValue = 1
+    slider.minimumTrackTintColor = theme.accent.uiColor
+    slider.maximumTrackTintColor = theme.border.uiColor
+    slider.setThumbImage(Self.thumbImage(color: theme.accent.uiColor), for: .normal)
+    slider.addTarget(self, action: #selector(scrubBegan), for: .touchDown)
+    slider.addTarget(
+      self, action: #selector(scrubEnded), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+    addSubview(slider)
+
+    timeLabel.frame = layout.timeFrame
+    timeLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+    timeLabel.textColor = theme.textMuted.uiColor
+    timeLabel.textAlignment = .right
+    timeLabel.text = "0:00"
+    addSubview(timeLabel)
+
+    listenerId = SilverhandInlineAudioPlayer.shared.addListener { [weak self] snap in
+      self?.apply(snap)
+    }
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  deinit {
+    if let listenerId {
+      Task { @MainActor in
+        SilverhandInlineAudioPlayer.shared.removeListener(listenerId)
+      }
+    }
+  }
+
+  private func apply(_ snap: SilverhandInlineAudioPlayer.Snapshot) {
+    let active = snap.activePath == downloadPath
+    let iconName = active && snap.isPlaying ? "pause.fill" : "play.fill"
+    playButton.setImage(
+      UIImage(
+        systemName: iconName,
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)),
+      for: .normal)
+    if active {
+      if !scrubbing {
+        slider.value =
+          snap.durationSeconds > 0 ? Float(min(max(snap.currentSeconds / snap.durationSeconds, 0), 1)) : 0
+      }
+      if snap.durationSeconds > 0 {
+        timeLabel.text = "\(Self.format(snap.currentSeconds))/\(Self.format(snap.durationSeconds))"
+      } else {
+        timeLabel.text = Self.format(snap.currentSeconds)
+      }
+    } else {
+      if !scrubbing { slider.value = 0 }
+      timeLabel.text = "0:00"
+    }
+  }
+
+  @objc private func togglePlay() {
+    SilverhandInlineAudioPlayer.shared.toggle(path: downloadPath)
+  }
+
+  @objc private func scrubBegan() {
+    scrubbing = true
+  }
+
+  @objc private func scrubEnded() {
+    scrubbing = false
+    SilverhandInlineAudioPlayer.shared.seek(path: downloadPath, fraction: Double(slider.value))
+  }
+
+  private static func format(_ seconds: Double) -> String {
+    let total = max(0, Int(seconds.rounded(.down)))
+    return String(format: "%d:%02d", total / 60, total % 60)
+  }
+
+  private static func thumbImage(color: UIColor) -> UIImage {
+    let size = CGSize(width: 10, height: 10)
+    return UIGraphicsImageRenderer(size: size).image { ctx in
+      color.setFill()
+      ctx.cgContext.fillEllipse(in: CGRect(origin: .zero, size: size))
+    }
+  }
+}
+
+/// Native video attachment card with async first-frame thumbnail and tap-to-play
+/// via `AVPlayerViewController`.
+final class VideoCardView: UIControl {
+  private let attachmentId: String
+  private let onTapCard: (String) -> Void
+  private var thumbTask: Task<Void, Never>?
+
+  init(layout: VideoCardLayout, theme: StreamTheme, onTap: @escaping (String) -> Void) {
+    attachmentId = layout.item.id
+    onTapCard = onTap
+    super.init(frame: CGRect(origin: .zero, size: layout.size))
+    backgroundColor = theme.elevated.uiColor
+    layer.cornerRadius = 10
+    layer.borderWidth = 1 / UIScreen.main.scale
+    layer.borderColor = theme.border.cgColor
+    clipsToBounds = true
+
+    let preview = UIView(frame: layout.previewFrame)
+    preview.backgroundColor = UIColor.black.withAlphaComponent(0.9)
+    preview.isUserInteractionEnabled = false
+    addSubview(preview)
+
+    let thumbView = UIImageView(frame: preview.bounds)
+    thumbView.contentMode = .scaleAspectFill
+    thumbView.clipsToBounds = true
+    preview.addSubview(thumbView)
+
+    let badgeSize: CGFloat = 44
+    let badge = UIView(
+      frame: CGRect(
+        x: (preview.bounds.width - badgeSize) / 2,
+        y: (preview.bounds.height - badgeSize) / 2,
+        width: badgeSize,
+        height: badgeSize
+      ))
+    badge.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+    badge.layer.cornerRadius = badgeSize / 2
+    let playIcon = UIImageView(
+      image: UIImage(
+        systemName: "play.fill",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)))
+    playIcon.tintColor = .white
+    playIcon.contentMode = .scaleAspectFit
+    playIcon.frame = CGRect(x: 14, y: 12, width: 18, height: 20)
+    badge.addSubview(playIcon)
+    preview.addSubview(badge)
+
+    let canvas = StreamCanvasView(frame: bounds)
+    canvas.isUserInteractionEnabled = false
+    canvas.items = [
+      .text(layout.name, layout.nameFrame.origin),
+      .text(layout.sizeLabel, layout.sizeFrame.origin),
+    ]
+    addSubview(canvas)
+    addTarget(self, action: #selector(tapped), for: .touchUpInside)
+
+    let path = layout.item.downloadPath
+    if let cached = SilverhandMediaCache.shared.cachedVideoThumbnail(for: path) {
+      thumbView.image = cached
+    } else {
+      thumbTask = Task { @MainActor [weak thumbView] in
+        if let image = await SilverhandMediaCache.shared.loadVideoThumbnail(path: path),
+          !Task.isCancelled
+        {
+          thumbView?.image = image
+        }
+      }
+    }
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  deinit { thumbTask?.cancel() }
+
+  @objc private func tapped() {
+    onTapCard(attachmentId)
+  }
+}
+
 // MARK: - Options
 
 /// Interactive single/multi choice card with "Other" free text and Withdraw.

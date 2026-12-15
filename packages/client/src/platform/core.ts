@@ -72,6 +72,11 @@ export interface ClientAdapter {
   passwordRecovery(input: PasswordRecoveryCall): Promise<PasswordRecoveryResult>;
   backendRequest(input: BackendProxyRequest): Promise<BackendProxyResponse>;
   backendUpload(input: BackendUploadRequest): Promise<BackendProxyResponse>;
+  /** Direct authenticated streaming URL (with Range support) for inline
+   *  `<audio>` / `<video>` elements when the host provides a privileged media
+   *  transport (e.g. Desktop `silverhand-media://`). Omit or return `null` to
+   *  fall back to blob-URL fetching. */
+  getAttachmentMediaUrl?(attachmentId: string, revision?: string): string | null;
   recordEventWsDiagnostic(input: EventWsDiagnostic): Promise<void>;
   getServerConnectionProfile(): Promise<ServerConnectionProfileView | null>;
   saveServerConnectionProfile(input: { serverUrl: string }): Promise<ProfileSaveWithTestResult>;
@@ -115,6 +120,13 @@ export interface FileCapability {
     title: string;
     closeLabel: string;
     shareLabel: string;
+  }): Promise<void>;
+  /** Streams an audio/video attachment in a native player sheet (AVPlayerViewController
+   *  on iOS using authenticated HTTP Range streaming). Resolves when dismissed. */
+  previewMediaAttachment?(input: {
+    attachmentId: string;
+    filename: string;
+    mimeType?: string;
   }): Promise<void>;
   savePngExport?(input: {
     pngBytes: Uint8Array;

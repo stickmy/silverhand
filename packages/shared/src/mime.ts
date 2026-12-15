@@ -69,6 +69,20 @@ export const EXT_TO_MIME: Readonly<Record<string, string>> = Object.freeze({
   jpeg: 'image/jpeg',
   gif: 'image/gif',
   webp: 'image/webp',
+  // Audio & video formats playable in modern browsers and AVFoundation.
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  opus: 'audio/opus',
+  flac: 'audio/flac',
+  weba: 'audio/webm',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  ogv: 'video/ogg',
 });
 
 /** Lowercase the trailing extension (without the dot). Returns `null`
@@ -86,6 +100,39 @@ export function mimeFromFilename(filename: string): string | null {
   if (!ext) return null;
   return EXT_TO_MIME[ext] ?? null;
 }
+
+/**
+ * Effective media type (without parameters) for an attachment: trusts a
+ * non-generic stored `contentType` and falls back to `mimeFromFilename` only
+ * when the stored type is empty or generic (`application/octet-stream`).
+ */
+export function effectiveAttachmentMime(contentType: string, filename: string): string | null {
+  const base = contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (!isGenericMimeHint(base)) return base;
+  return mimeFromFilename(filename);
+}
+
+export type AttachmentMediaKind = 'image' | 'audio' | 'video';
+
+/**
+ * Inline media classification shared across Desktop, Web, and iOS renderers.
+ * Returns `null` for non-media attachments (documents, archives, text, etc.).
+ */
+export function attachmentMediaKind(
+  contentType: string,
+  filename: string,
+): AttachmentMediaKind | null {
+  const mime = effectiveAttachmentMime(contentType, filename);
+  if (!mime) return null;
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('audio/')) return 'audio';
+  if (mime.startsWith('video/')) return 'video';
+  return null;
+}
+
+/** Server-enforced upload limits for attachments. */
+export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+export const ATTACHMENT_MEDIA_MAX_BYTES = 100 * 1024 * 1024;
 
 /**
  * Extensions safe to hand off to the OS default handler via
@@ -135,6 +182,21 @@ const SAFE_OPEN_EXTS: ReadonlySet<string> = Object.freeze(
     'jpeg',
     'gif',
     'webp',
+    // Audio & video files — OS default handlers are media players (QuickTime /
+    // Music / Preview), never a shell, installer, or script runtime.
+    'mp3',
+    'm4a',
+    'aac',
+    'wav',
+    'ogg',
+    'opus',
+    'flac',
+    'weba',
+    'mp4',
+    'm4v',
+    'mov',
+    'webm',
+    'ogv',
   ]),
 );
 

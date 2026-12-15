@@ -344,6 +344,27 @@ public final class ClientSession {
     return try await send(outgoing, path: path, method: method, binary: binary)
   }
 
+  public struct AuthorizedMediaRequest: Sendable {
+    public let url: URL
+    public let headers: [String: String]
+
+    public init(url: URL, headers: [String: String]) {
+      self.url = url
+      self.headers = headers
+    }
+  }
+
+  /// Builds an authenticated URL + HTTP headers for native streaming consumers
+  /// (AVURLAsset / AVPlayerViewController) without exposing the bearer to JS.
+  public func authorizedMediaRequest(path: String) throws -> AuthorizedMediaRequest {
+    try checkStorage()
+    guard let record, let token = record.token else { throw ClientError.unauthorized }
+    try checkAPIPath(path)
+    let outgoing = try request(origin: record.serverURL, path: path, token: token)
+    guard let url = outgoing.url else { throw ClientError.invalidURL }
+    return AuthorizedMediaRequest(url: url, headers: outgoing.allHTTPHeaderFields ?? [:])
+  }
+
   /// A GET under the same rules as `proxy` whose body native consumes itself
   /// (an image for a native sheet), so it never crosses the bridge.
   public func download(path: String) async throws -> Data {

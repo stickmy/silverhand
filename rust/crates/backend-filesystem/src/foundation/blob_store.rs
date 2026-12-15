@@ -26,14 +26,20 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use futures_util::stream;
 use silverhand_backend_core::foundation::blob_store::{
-    BlobAliasId, BlobDeleteOutcome, BlobNamespace, BlobRead, BlobReadOutcome, BlobStorageKey,
-    BlobStore, StorageKind, StoredBlob,
+    BlobAliasId, BlobByteRange, BlobByteStream, BlobDeleteOutcome, BlobNamespace, BlobRead,
+    BlobReadOutcome, BlobStorageKey, BlobStore, BlobStreamRead, BlobStreamReadOutcome, StorageKind,
+    StoredBlob,
 };
-use tokio::{fs, io::AsyncWriteExt as _};
+use tokio::{
+    fs,
+    io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _},
+};
 
 const RANDOM_BYTES: usize = 16;
 const COLLISION_ATTEMPTS: usize = 16;
+const STREAM_CHUNK_BYTES: usize = 64 * 1024;
 
 pub trait BlobKeyEntropy: Clone + Send + Sync + 'static {
     fn fill(&self, destination: &mut [u8]) -> Result<(), getrandom::Error>;
@@ -205,6 +211,53 @@ impl<E: BlobKeyEntropy> LocalBlobStore<E> {
             return Err(LocalBlobStoreError::PhysicalChangedDuringRead);
         }
         Ok(BlobReadOutcome::Found(BlobRead::exact(bytes)))
+    }
+
+    async fn open_stream_inner(
+        &self,
+        blob: &StoredBlob,
+        range: Option<BlobByteRange>,
+    ) -> Result<BlobStreamReadOutcome, LocalBlobStoreError> {
+        let Some((path, metadata)) = self.physical(blob).await? else {
+            return Ok(BlobStreamReadOutcome::Missing);
+        };
+        let total_size = metadata.len();
+        let (start, content_length) = match range {
+            None => (0, total_size),
+            Some(range) => {
+                if range.end_inclusive() >= total_size {
+                    return Ok(BlobStreamReadOutcome::RangeNotSatisfiable { total_size });
+                }
+                (range.start(), range.length())
+            }
+        };
+        let mut file = fs::File::open(&path)
+            .await
+            .map_err(|source| io_error("open physical blob for streaming", source))?;
+        if start > 0 {
+            file.seek(io::SeekFrom::Start(start))
+                .await
+                .map_err(|source| io_error("seek physical blob", source))?;
+        }
+        let limited = file.take(content_length);
+        let chunk_size = usize::try_from(content_length)
+            .unwrap_or(STREAM_CHUNK_BYTES)
+            .clamp(1, STREAM_CHUNK_BYTES);
+        let byte_stream: BlobByteStream = Box::pin(stream::unfold(
+            (limited, vec![0_u8; chunk_size]),
+            |(mut reader, mut buf)| async move {
+                match reader.read(&mut buf).await {
+                    Ok(0) => None,
+                    Ok(read) => Some((Ok(buf[..read].to_vec()), (reader, buf))),
+                    Err(error) => Some((Err(error), (reader, buf))),
+                }
+            },
+        ));
+        Ok(BlobStreamReadOutcome::Found(BlobStreamRead::new(
+            total_size,
+            content_length,
+            byte_stream,
+        )))
     }
 
     async fn delete_inner(
@@ -481,6 +534,14 @@ impl<E: BlobKeyEntropy> BlobStore for LocalBlobStore<E> {
         self.read_inner(blob).await
     }
 
+    async fn open_stream(
+        &self,
+        blob: &StoredBlob,
+        range: Option<BlobByteRange>,
+    ) -> Result<BlobStreamReadOutcome, Self::Error> {
+        self.open_stream_inner(blob, range).await
+    }
+
     async fn delete(&self, blob: &StoredBlob) -> Result<BlobDeleteOutcome, Self::Error> {
         self.delete_inner(blob).await
     }
@@ -624,9 +685,17 @@ fn extension_for_normalized_content_type(content_type: &str) -> &'static str {
         "application/x-tar" => ".tar",
         "application/gzip" => ".gz",
         "audio/mpeg" => ".mp3",
+        "audio/mp4" => ".m4a",
+        "audio/aac" => ".aac",
         "audio/wav" => ".wav",
+        "audio/ogg" => ".ogg",
+        "audio/opus" => ".opus",
+        "audio/flac" => ".flac",
+        "audio/webm" => ".weba",
         "video/mp4" => ".mp4",
         "video/quicktime" => ".mov",
+        "video/webm" => ".webm",
+        "video/ogg" => ".ogv",
         _ => ".bin",
     }
 }

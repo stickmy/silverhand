@@ -6,9 +6,10 @@
 //! lossless encoding of a semantic id: two different ids can never collapse to
 //! the same alias spelling.
 
-use std::{error::Error, future::Future};
+use std::{error::Error, future::Future, io, pin::Pin};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use futures_util::{Stream, stream};
 
 const MAX_KEY_BYTES: usize = 4_096;
 const MAX_SEGMENT_BYTES: usize = 255;
@@ -232,6 +233,84 @@ pub enum BlobReadOutcome {
     Missing,
 }
 
+/// Inclusive byte range (`start..=end_inclusive`) requested from a stored blob.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BlobByteRange {
+    start: u64,
+    end_inclusive: u64,
+}
+
+impl BlobByteRange {
+    pub fn new(start: u64, end_inclusive: u64) -> Option<Self> {
+        (start <= end_inclusive).then_some(Self {
+            start,
+            end_inclusive,
+        })
+    }
+
+    pub const fn start(self) -> u64 {
+        self.start
+    }
+
+    pub const fn end_inclusive(self) -> u64 {
+        self.end_inclusive
+    }
+
+    pub const fn length(self) -> u64 {
+        self.end_inclusive - self.start + 1
+    }
+}
+
+pub type BlobByteStream = Pin<Box<dyn Stream<Item = Result<Vec<u8>, io::Error>> + Send>>;
+
+pub struct BlobStreamRead {
+    total_size: u64,
+    content_length: u64,
+    stream: BlobByteStream,
+}
+
+impl BlobStreamRead {
+    pub fn new(total_size: u64, content_length: u64, stream: BlobByteStream) -> Self {
+        Self {
+            total_size,
+            content_length,
+            stream,
+        }
+    }
+
+    pub fn from_bytes(total_size: u64, bytes: Vec<u8>) -> Self {
+        let content_length = bytes.len() as u64;
+        let stream: BlobByteStream = if bytes.is_empty() {
+            Box::pin(stream::empty())
+        } else {
+            Box::pin(stream::once(async move { Ok(bytes) }))
+        };
+        Self {
+            total_size,
+            content_length,
+            stream,
+        }
+    }
+
+    pub const fn total_size(&self) -> u64 {
+        self.total_size
+    }
+
+    pub const fn content_length(&self) -> u64 {
+        self.content_length
+    }
+
+    pub fn into_stream(self) -> BlobByteStream {
+        self.stream
+    }
+}
+
+pub enum BlobStreamReadOutcome {
+    Found(BlobStreamRead),
+    RangeNotSatisfiable { total_size: u64 },
+    Missing,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BlobDeleteOutcome {
     Deleted,
@@ -255,6 +334,43 @@ pub trait BlobStore: Clone + Send + Sync + 'static {
         &self,
         blob: &StoredBlob,
     ) -> impl Future<Output = Result<BlobReadOutcome, Self::Error>> + Send;
+
+    /// Stream either the entire blob (`range == None`) or an inclusive byte slice
+    /// (`range == Some(...)`) without forcing callers to materialize large media
+    /// objects in memory. Implementations with direct filesystem or object-store
+    /// range access should override this; the default falls back to [`Self::read`].
+    fn open_stream(
+        &self,
+        blob: &StoredBlob,
+        range: Option<BlobByteRange>,
+    ) -> impl Future<Output = Result<BlobStreamReadOutcome, Self::Error>> + Send {
+        async move {
+            let Some(read) = (match self.read(blob).await? {
+                BlobReadOutcome::Found(read) => Some(read),
+                BlobReadOutcome::Missing => None,
+            }) else {
+                return Ok(BlobStreamReadOutcome::Missing);
+            };
+            let total_size = read.actual_size();
+            let bytes = read.into_bytes();
+            match range {
+                None => Ok(BlobStreamReadOutcome::Found(BlobStreamRead::from_bytes(
+                    total_size, bytes,
+                ))),
+                Some(range) => {
+                    if range.end_inclusive() >= total_size {
+                        return Ok(BlobStreamReadOutcome::RangeNotSatisfiable { total_size });
+                    }
+                    let start = range.start() as usize;
+                    let end = (range.end_inclusive() + 1) as usize;
+                    Ok(BlobStreamReadOutcome::Found(BlobStreamRead::from_bytes(
+                        total_size,
+                        bytes[start..end].to_vec(),
+                    )))
+                }
+            }
+        }
+    }
 
     fn delete(
         &self,

@@ -33,8 +33,8 @@ use silverhand_backend_core::{
 };
 
 use super::{
-    ATTACHMENT_ID_BYTES, MAX_FILE_BYTES, UploadFailure, coded, detect_content_type, error,
-    persist_upload, sanitize_filename,
+    ATTACHMENT_ID_BYTES, UploadFailure, coded, detect_content_type, error,
+    max_bytes_for_content_type, persist_upload, sanitize_filename,
 };
 use crate::conversation_messaging::messaging::admission::MAX_MESSAGE_ATTACHMENTS;
 
@@ -290,9 +290,6 @@ fn validate_file(
             "invalid_buffer",
         )));
     }
-    if bytes.len() > MAX_FILE_BYTES {
-        return Err(Box::new(too_large()));
-    }
     let Some(filename) =
         sanitize_filename(raw_filename).and_then(|raw| AttachmentFilename::parse(raw).ok())
     else {
@@ -309,6 +306,9 @@ fn validate_file(
             "invalid_content_type",
         )));
     };
+    if bytes.len() > max_bytes_for_content_type(content_type.as_str()) {
+        return Err(Box::new(too_large()));
+    }
     Ok(UnplacedFirstSendFile {
         filename,
         content_type,

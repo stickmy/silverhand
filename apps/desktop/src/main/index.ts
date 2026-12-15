@@ -19,12 +19,14 @@ import { desktopDaemonLauncher } from "./local-host/daemon-launcher";
 import { markEmbeddedDockIcon } from "./shell/embedded-dock-icon";
 import { watchProcessHealth } from "./shell/process-health";
 import { createMenuBar, setMenuBarConversations, setMenuBarUnread } from "./shell/menu-bar.js";
+import { MEDIA_PROTOCOL_SCHEME, handleAttachmentMediaRequest } from "./client/media-protocol.js";
 import {
   app,
   BrowserWindow,
   clipboard,
   dialog,
   Menu,
+  protocol,
   session as electronSession,
   shell,
   type MenuItemConstructorOptions,
@@ -2586,10 +2588,42 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
 
+// Register the authenticated attachment media scheme before `app.whenReady()`
+// so Chromium enables native `<audio>`/`<video>` Range streaming on it.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: MEDIA_PROTOCOL_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+    },
+  },
+]);
+
 app
   .whenReady()
   .then(async () => {
     if (!app.hasSingleInstanceLock()) return;
+    protocol.handle(MEDIA_PROTOCOL_SCHEME, (request) =>
+      handleAttachmentMediaRequest(request, {
+        getSession: () => {
+          const isCurrent = clientSessionGeneration.capture();
+          return {
+            token: userSessionToken,
+            switchingServer,
+            backendUrl: backend ? requireBackendUrl() : null,
+            isCurrent,
+          };
+        },
+        baseHeaders: () => proxyHeaders(undefined),
+        backendFetch: (url, init) => backendFetch(url, init),
+        onUnauthorized: () => {
+          void clearUserSessionAfterUnauthorized("media protocol request");
+        },
+      }),
+    );
     try {
       await bootstrap();
     } catch (err) {

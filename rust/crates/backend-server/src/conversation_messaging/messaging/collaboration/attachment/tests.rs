@@ -808,3 +808,195 @@ async fn publisher_failure_cannot_compensate_a_committed_pointer_swap() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, png_b);
 }
+
+#[tokio::test]
+async fn attachment_download_streams_http_byte_ranges_and_rejects_unsatisfiable_ranges() {
+    let (_directory, _database, store, blobs, events) = seeded().await;
+    let route = || app(&store, &blobs, &events, "owner");
+    let payload: Vec<u8> = (0_u8..32).collect();
+    let (content_type, body) = multipart("file", "clip.mp4", "video/mp4", &payload);
+    let (status, _, response) = call(
+        route(),
+        Method::POST,
+        "/api/channels/c/attachments",
+        Some(&content_type),
+        Body::from(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = json_body(&response)["id"].as_str().unwrap().to_owned();
+    let uri = format!("/api/attachments/{id}");
+
+    // Full download advertises Accept-Ranges: bytes.
+    let (status, headers, bytes) = call(route(), Method::GET, &uri, None, Body::empty()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers.get(header::ACCEPT_RANGES).unwrap(), "bytes");
+    assert_eq!(headers.get(header::CONTENT_LENGTH).unwrap(), "32");
+    assert_eq!(bytes, payload);
+
+    // Explicit range bytes=0-3.
+    let res = route()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(&uri)
+                .header(header::RANGE, "bytes=0-3")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(res.headers().get(header::ACCEPT_RANGES).unwrap(), "bytes");
+    assert_eq!(
+        res.headers().get(header::CONTENT_RANGE).unwrap(),
+        "bytes 0-3/32"
+    );
+    assert_eq!(res.headers().get(header::CONTENT_LENGTH).unwrap(), "4");
+    assert_eq!(
+        to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .as_ref(),
+        &payload[0..4]
+    );
+
+    // Open-ended range bytes=24-.
+    let res = route()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(&uri)
+                .header(header::RANGE, "bytes=24-")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        res.headers().get(header::CONTENT_RANGE).unwrap(),
+        "bytes 24-31/32"
+    );
+    assert_eq!(
+        to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .as_ref(),
+        &payload[24..32]
+    );
+
+    // Suffix range bytes=-5.
+    let res = route()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(&uri)
+                .header(header::RANGE, "bytes=-5")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        res.headers().get(header::CONTENT_RANGE).unwrap(),
+        "bytes 27-31/32"
+    );
+    assert_eq!(
+        to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .as_ref(),
+        &payload[27..32]
+    );
+
+    // Clamped end bytes=28-999.
+    let res = route()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(&uri)
+                .header(header::RANGE, "bytes=28-999")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        res.headers().get(header::CONTENT_RANGE).unwrap(),
+        "bytes 28-31/32"
+    );
+    assert_eq!(
+        to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .as_ref(),
+        &payload[28..32]
+    );
+
+    // Unsatisfiable range returns 416 with Content-Range: bytes */32.
+    let res = route()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(&uri)
+                .header(header::RANGE, "bytes=32-40")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(
+        res.headers().get(header::CONTENT_RANGE).unwrap(),
+        "bytes */32"
+    );
+    assert!(
+        to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn media_uploads_sniff_mime_and_allow_payloads_above_ten_mib() {
+    let (_directory, _database, store, blobs, events) = seeded().await;
+    let route = app(&store, &blobs, &events, "owner");
+
+    // Generic MIME falls back to magic/suffix for audio and video.
+    let mut mp4_header = vec![
+        0, 0, 0, 0x18, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm',
+    ];
+    mp4_header.resize(MAX_FILE_BYTES + 1024, 0x42);
+    let (content_type, body) =
+        multipart("file", "demo.mp4", "application/octet-stream", &mp4_header);
+    let (status, _, response) = call(
+        route.clone(),
+        Method::POST,
+        "/api/channels/c/attachments",
+        Some(&content_type),
+        Body::from(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let json = json_body(&response);
+    assert_eq!(json["content_type"], "video/mp4");
+    assert_eq!(json["size"], (MAX_FILE_BYTES + 1024) as i64);
+
+    // Audio magic sniff (RIFF....WAVE) resolves to audio/wav even with octet-stream.
+    let wav = b"RIFF\x24\x00\x00\x00WAVEfmt ";
+    let (content_type, body) = multipart("file", "note.bin", "application/octet-stream", wav);
+    let (status, _, response) = call(
+        route,
+        Method::POST,
+        "/api/channels/c/attachments",
+        Some(&content_type),
+        Body::from(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(json_body(&response)["content_type"], "audio/wav");
+}
