@@ -94,7 +94,6 @@ private final class BrandmarkWaveView: UIView {
   private static let waveHeight: CGFloat = 96
   private static let startPosition = CGPoint(x: 72, y: -48)
   private static let endPosition = CGPoint(x: 24, y: 120)
-  private static let waveStartDelay: CFTimeInterval = 0.12
   private static let sweepDuration: CFTimeInterval = 2.15
   private static let cycleDuration: CFTimeInterval = 2.55
 
@@ -214,7 +213,6 @@ private final class BrandmarkWaveView: UIView {
     group.animations = [sweep]
     group.duration = Self.cycleDuration
     group.repeatCount = .infinity
-    group.beginTime = CACurrentMediaTime() + Self.waveStartDelay
     group.isRemovedOnCompletion = false
     waveImageView.layer.add(group, forKey: Self.waveAnimationKey)
   }
