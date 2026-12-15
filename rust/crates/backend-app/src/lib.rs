@@ -1181,11 +1181,11 @@ mod max_attachment_config_tests {
             attachment::request_body_ceiling_bytes(attachment::DEFAULT_MAX_ATTACHMENT_BYTES),
             attachment::FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES + 1024 * 1024
         );
-        // Max configurable 512 MiB keeps first-send capped at 128 MiB + overhead while outer
-        // ceiling still covers a single 512 MiB upload (never 20 × 512 MiB = 10 GiB).
+        // Max configurable 512 MiB still fits a single full-size file on first-send
+        // without scaling up to 20 × 512 MiB (10 GiB).
         assert_eq!(
             attachment::first_send_body_bytes(attachment::MAX_CONFIGURABLE_ATTACHMENT_BYTES),
-            attachment::FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES + 1024 * 1024
+            attachment::multipart_envelope_bytes(attachment::MAX_CONFIGURABLE_ATTACHMENT_BYTES)
         );
         assert_eq!(
             attachment::request_body_ceiling_bytes(attachment::MAX_CONFIGURABLE_ATTACHMENT_BYTES),

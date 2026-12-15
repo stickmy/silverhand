@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttachmentDto } from "@silverhand/shared";
 
 vi.mock("../../lib/api", () => ({
-  apiUpload: vi.fn(),
+  apiUploadParts: vi.fn(),
   deleteAttachmentBestEffort: vi.fn().mockResolvedValue(true),
 }));
 
@@ -11,7 +11,7 @@ vi.mock("../attachments/attachment-blob-cache", () => ({
   setAttachmentBlobUrl: vi.fn(),
 }));
 
-import { apiUpload, deleteAttachmentBestEffort } from "../../lib/api";
+import { apiUploadParts, deleteAttachmentBestEffort } from "../../lib/api";
 import {
   releaseAttachmentPreview,
   setAttachmentBlobUrl,
@@ -21,10 +21,12 @@ import {
   assignAttachmentLabel,
   cleanupAllComposerDrafts,
   clearComposerDraft,
+  directDraftKey,
   dropSentAttachmentsFromDraft,
   hasComposerDraftInFlightUpload,
   MAX_DRAFTS,
   pendingAttachmentsBlockSend,
+  pendingAttachmentToUploadFile,
   readComposerDraft,
   startComposerDraftAttachmentUpload,
   writeComposerDraft,
@@ -120,7 +122,7 @@ describe("composer draft cache", () => {
   });
 
   it("upload success patches cache and transfers preview ownership", async () => {
-    vi.mocked(apiUpload).mockResolvedValueOnce(attachment("att-1"));
+    vi.mocked(apiUploadParts).mockResolvedValueOnce(attachment("att-1"));
     const file = testFile("image", "image.png", "image/png");
 
     await startComposerDraftAttachmentUpload({
@@ -137,7 +139,7 @@ describe("composer draft cache", () => {
   });
 
   it("upload error preserves file and preview for retry", async () => {
-    vi.mocked(apiUpload).mockRejectedValueOnce(new Error("network down"));
+    vi.mocked(apiUploadParts).mockRejectedValueOnce(new Error("network down"));
     const file = testFile("image", "image.png", "image/png");
 
     await startComposerDraftAttachmentUpload({
@@ -227,7 +229,7 @@ describe("composer draft cache", () => {
 
   it("drops submitted rows without cleaning later user attachments", async () => {
     let resolveUpload!: (value: AttachmentDto) => void;
-    vi.mocked(apiUpload).mockReturnValueOnce(
+    vi.mocked(apiUploadParts).mockReturnValueOnce(
       new Promise((resolve) => {
         resolveUpload = resolve;
       }),
@@ -257,6 +259,7 @@ describe("composer draft cache", () => {
     expect(deleteAttachmentBestEffort).not.toHaveBeenCalledWith("sent-id");
     expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:new");
 
+    await vi.waitFor(() => expect(apiUploadParts).toHaveBeenCalledTimes(1));
     resolveUpload(attachment("new-id"));
     await upload;
 
@@ -266,7 +269,7 @@ describe("composer draft cache", () => {
 
   it("abandoned upload deletes the late server attachment", async () => {
     let resolveUpload!: (value: AttachmentDto) => void;
-    vi.mocked(apiUpload).mockReturnValueOnce(
+    vi.mocked(apiUploadParts).mockReturnValueOnce(
       new Promise((resolve) => {
         resolveUpload = resolve;
       }),
@@ -280,12 +283,42 @@ describe("composer draft cache", () => {
     });
 
     expect(hasComposerDraftInFlightUpload("c1", "a1")).toBe(true);
+    await vi.waitFor(() => expect(apiUploadParts).toHaveBeenCalledTimes(1));
     cleanupAllComposerDrafts();
     resolveUpload(attachment("late-id"));
     await promise;
 
     expect(deleteAttachmentBestEffort).toHaveBeenCalledWith("late-id");
     expect(readComposerDraft("c1")).toBeNull();
+  });
+
+  it("pendingAttachmentToUploadFile converts both File and nativeRef forms", async () => {
+    const native = await pendingAttachmentToUploadFile({
+      filename: "clip.mp4",
+      contentType: "video/mp4",
+      nativeRef: "ref-123",
+    });
+    expect(native).toEqual({
+      fieldName: "file",
+      filename: "clip.mp4",
+      contentType: "video/mp4",
+      nativeRef: "ref-123",
+    });
+
+    const file = testFile("abc", "note.txt", "text/plain");
+    const bytes = await pendingAttachmentToUploadFile({
+      filename: "note.txt",
+      contentType: "text/plain",
+      file,
+    });
+    expect(bytes).toEqual({
+      fieldName: "file",
+      filename: "note.txt",
+      contentType: "text/plain",
+      bytes: new Uint8Array([97, 98, 99]),
+    });
+
+    expect(directDraftKey({ kind: "agent", id: "a-1" })).toBe("direct-draft:agent:a-1");
   });
 });
 
@@ -418,7 +451,7 @@ describe("composer draft attachment labels (#task:1324)", () => {
 
   it("carries the label through an upload from start to done", async () => {
     let resolveUpload!: (dto: AttachmentDto) => void;
-    vi.mocked(apiUpload).mockReturnValueOnce(
+    vi.mocked(apiUploadParts).mockReturnValueOnce(
       new Promise<AttachmentDto>((res) => {
         resolveUpload = res;
       }),
@@ -431,6 +464,7 @@ describe("composer draft attachment labels (#task:1324)", () => {
       label,
     });
     expect(readComposerDraft("c1")?.pending[0]?.label).toBe("Image #1");
+    await vi.waitFor(() => expect(apiUploadParts).toHaveBeenCalledTimes(1));
     resolveUpload(attachment("real-id"));
     await promise;
     const done = readComposerDraft("c1")?.pending[0];

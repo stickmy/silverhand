@@ -94,17 +94,19 @@ pub fn multipart_envelope_bytes(max_attachment_bytes: usize) -> usize {
     max_attachment_bytes.saturating_add(MULTIPART_ENVELOPE_OVERHEAD)
 }
 
-pub fn first_send_body_bytes(max_attachment_bytes: usize) -> usize {
+pub fn first_send_payload_cap_bytes(max_attachment_bytes: usize) -> usize {
     max_attachment_bytes
         .saturating_mul(MAX_MESSAGE_ATTACHMENTS)
         .min(FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES)
-        .saturating_add(MULTIPART_ENVELOPE_OVERHEAD)
+        .max(max_attachment_bytes)
+}
+
+pub fn first_send_body_bytes(max_attachment_bytes: usize) -> usize {
+    first_send_payload_cap_bytes(max_attachment_bytes).saturating_add(MULTIPART_ENVELOPE_OVERHEAD)
 }
 
 pub fn request_body_ceiling_bytes(max_attachment_bytes: usize) -> usize {
-    first_send_body_bytes(max_attachment_bytes)
-        .max(multipart_envelope_bytes(max_attachment_bytes))
-        .max(MIN_REQUEST_BODY_CEILING_BYTES)
+    first_send_body_bytes(max_attachment_bytes).max(MIN_REQUEST_BODY_CEILING_BYTES)
 }
 
 pub(super) fn too_large_response(limit: usize) -> Response {
@@ -112,6 +114,15 @@ pub(super) fn too_large_response(limit: usize) -> Response {
         format!("attachment exceeds {} MiB", limit / (1024 * 1024))
     } else {
         format!("attachment exceeds {limit} bytes")
+    };
+    coded(StatusCode::PAYLOAD_TOO_LARGE, message, "too_large")
+}
+
+pub(super) fn total_too_large_response(limit: usize) -> Response {
+    let message = if limit.is_multiple_of(1024 * 1024) {
+        format!("attachments exceed {} MiB", limit / (1024 * 1024))
+    } else {
+        format!("attachments exceed {limit} bytes")
     };
     coded(StatusCode::PAYLOAD_TOO_LARGE, message, "too_large")
 }

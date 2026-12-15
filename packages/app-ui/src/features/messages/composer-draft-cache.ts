@@ -1,4 +1,5 @@
 import type { LogicalSend } from "@/features/channels/logical-send";
+import type { BackendUploadFile } from "@silverhand/client";
 import type { AttachmentDto } from "@silverhand/shared";
 import {
   apiPaths,
@@ -6,7 +7,7 @@ import {
   formatAttachmentLabel,
   parseAttachmentLabel,
 } from "@silverhand/shared";
-import { apiUpload, apiUploadParts, deleteAttachmentBestEffort } from "../../lib/api";
+import { apiUploadParts, deleteAttachmentBestEffort } from "../../lib/api";
 import { getOptionalPlatform } from "@/platform";
 import {
   releaseAttachmentPreview,
@@ -19,6 +20,35 @@ export const MAX_DRAFTS = 10;
 /** Composite draft/stream key for a reply cluster inside a channel. */
 export function threadDraftKey(channelId: string, rootMessageId: string): string {
   return `${channelId}#cluster#${rootMessageId}`;
+}
+
+/** Draft key for an unminted direct-message target before first send. */
+export function directDraftKey(target: { kind: string; id: string }): string {
+  return `direct-draft:${target.kind}:${target.id}`;
+}
+
+/** Single wire converter shared by channel eager upload and direct-pair first-send. */
+export async function pendingAttachmentToUploadFile(
+  item: Pick<CachedPendingAttachment, "file" | "nativeRef" | "filename" | "contentType">,
+  fieldName = "file",
+): Promise<BackendUploadFile> {
+  if (item.nativeRef) {
+    return {
+      fieldName,
+      filename: item.filename,
+      contentType: item.contentType || "application/octet-stream",
+      nativeRef: item.nativeRef,
+    };
+  }
+  if (item.file) {
+    return {
+      fieldName,
+      filename: item.file.name || item.filename,
+      contentType: item.file.type || item.contentType || "application/octet-stream",
+      bytes: new Uint8Array(await item.file.arrayBuffer()),
+    };
+  }
+  throw new Error("Missing upload file");
 }
 
 export type CachedPendingAttachment = {
@@ -352,25 +382,23 @@ async function uploadAttachment(
   try {
     const channelId = input.uploadChannelId ?? input.conversationId;
     const path = apiPaths.channelAttachments(channelId);
-    let dto: AttachmentDto;
-    if (input.nativeFile) {
-      dto = await apiUploadParts<AttachmentDto>(path, {
-        files: [
-          {
-            fieldName: "file",
-            filename: input.nativeFile.filename,
-            contentType: input.nativeFile.contentType || "application/octet-stream",
+    const uploadFile = await pendingAttachmentToUploadFile(
+      input.nativeFile
+        ? {
             nativeRef: input.nativeFile.nativeRef,
+            filename: input.nativeFile.filename,
+            contentType: input.nativeFile.contentType,
+          }
+        : {
+            file: input.file,
+            filename: input.file?.name ?? "file",
+            contentType: input.file?.type || "application/octet-stream",
           },
-        ],
-      });
-    } else if (input.file) {
-      const form = new FormData();
-      form.append("file", input.file, input.file.name);
-      dto = await apiUpload<AttachmentDto>(path, form);
-    } else {
-      throw new Error("Missing upload file");
+    );
+    if (abandonedUploads.has(key) || !hasAttachment(input.conversationId, input.attachmentKey)) {
+      return;
     }
+    const dto = await apiUploadParts<AttachmentDto>(path, { files: [uploadFile] });
     if (abandonedUploads.has(key) || !hasAttachment(input.conversationId, input.attachmentKey)) {
       void deleteAttachmentBestEffort(dto.id);
       return;

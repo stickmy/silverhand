@@ -12,6 +12,7 @@ export const directPairs = {
   send: "Send",
   cantReachTheServer: "Can’t reach the server. Check your connection and try again.",
   attachmentsMustBe10: "One or more attachments exceed the server's size limit.",
+  totalAttachmentsTooLarge: "Total attachment size exceeds {limit}.",
   thatMessageIsToo: "That message is too long to send.",
   oneOfTheAttachments: "One of the attachments can’t be sent.",
   thatMessageCantBe: "That message can’t be sent as a direct message.",

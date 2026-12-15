@@ -34,7 +34,8 @@ use silverhand_backend_core::{
 
 use super::{
     ATTACHMENT_ID_BYTES, DEFAULT_MAX_ATTACHMENT_BYTES, UploadFailure, coded, detect_content_type,
-    error, first_send_body_bytes, persist_upload, sanitize_filename, too_large_response,
+    error, first_send_body_bytes, first_send_payload_cap_bytes, persist_upload, sanitize_filename,
+    too_large_response, total_too_large_response,
 };
 use crate::conversation_messaging::messaging::admission::MAX_MESSAGE_ATTACHMENTS;
 
@@ -243,6 +244,7 @@ pub(crate) async fn read_first_send_multipart(
     max_attachment_bytes: usize,
 ) -> Result<FirstSendMultipart, Box<Response>> {
     let max_body_bytes = first_send_body_bytes(max_attachment_bytes);
+    let total_payload_cap = first_send_payload_cap_bytes(max_attachment_bytes);
     if let Some(declared) = request.headers().get(header::CONTENT_LENGTH) {
         let declared = declared
             .to_str()
@@ -250,13 +252,13 @@ pub(crate) async fn read_first_send_multipart(
             .and_then(|value| value.parse::<u64>().ok())
             .ok_or_else(|| Box::new(error(StatusCode::BAD_REQUEST, "invalid content-length")))?;
         if declared > max_body_bytes as u64 {
-            return Err(Box::new(too_large_response(max_attachment_bytes)));
+            return Err(Box::new(total_too_large_response(total_payload_cap)));
         }
     }
     DefaultBodyLimit::max(max_body_bytes).apply(&mut request);
     let mut multipart = Multipart::from_request(request, &())
         .await
-        .map_err(|rejection| Box::new(read_failure(rejection.status(), max_attachment_bytes)))?;
+        .map_err(|rejection| Box::new(read_failure(rejection.status(), total_payload_cap)))?;
     let mut payload = None;
     let mut payload_seen = false;
     let mut files = Vec::new();
@@ -264,13 +266,13 @@ pub(crate) async fn read_first_send_multipart(
         let field = multipart
             .next_field()
             .await
-            .map_err(|failure| Box::new(read_failure(failure.status(), max_attachment_bytes)))?;
+            .map_err(|failure| Box::new(read_failure(failure.status(), total_payload_cap)))?;
         let Some(mut field) = field else { break };
         match field.name() {
             Some("payload") if !payload_seen => {
                 payload_seen = true;
                 let bytes = field.bytes().await.map_err(|failure| {
-                    Box::new(read_failure(failure.status(), max_attachment_bytes))
+                    Box::new(read_failure(failure.status(), total_payload_cap))
                 })?;
                 payload = serde_json::from_slice(&bytes).ok();
             }
@@ -288,7 +290,7 @@ pub(crate) async fn read_first_send_multipart(
                 let explicit = field.content_type().map(str::to_owned);
                 let mut bytes = Vec::new();
                 while let Some(chunk) = field.chunk().await.map_err(|failure| {
-                    Box::new(read_failure(failure.status(), max_attachment_bytes))
+                    Box::new(read_failure(failure.status(), total_payload_cap))
                 })? {
                     if bytes.len().saturating_add(chunk.len()) > max_attachment_bytes {
                         return Err(Box::new(too_large_response(max_attachment_bytes)));
@@ -375,9 +377,9 @@ pub(crate) fn first_send_attachment_id(
         .expect("a non-empty encoding is a valid attachment id")
 }
 
-fn read_failure(status: StatusCode, max_attachment_bytes: usize) -> Response {
+fn read_failure(status: StatusCode, total_payload_cap: usize) -> Response {
     if status == StatusCode::PAYLOAD_TOO_LARGE {
-        too_large_response(max_attachment_bytes)
+        total_too_large_response(total_payload_cap)
     } else {
         error(StatusCode::BAD_REQUEST, "multipart/form-data required")
     }
@@ -385,7 +387,64 @@ fn read_failure(status: StatusCode, max_attachment_bytes: usize) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use axum::body::Body;
+
     use super::*;
+    use crate::conversation_messaging::messaging::collaboration::attachment::{
+        FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES, multipart_envelope_bytes,
+    };
+
+    #[test]
+    fn first_send_payload_cap_covers_single_max_file_above_128_mib() {
+        let limit_200_mib = 200 * 1024 * 1024;
+        assert_eq!(first_send_payload_cap_bytes(limit_200_mib), limit_200_mib);
+        assert_eq!(
+            first_send_body_bytes(limit_200_mib),
+            multipart_envelope_bytes(limit_200_mib)
+        );
+        assert_eq!(
+            first_send_payload_cap_bytes(DEFAULT_MAX_ATTACHMENT_BYTES),
+            FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES
+        );
+    }
+
+    #[tokio::test]
+    async fn first_send_content_length_gate_allows_full_file_when_limit_exceeds_128_mib() {
+        let limit_200_mib = 200 * 1024 * 1024;
+        let boundary = "----silverhand-test-boundary";
+        let body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"payload\"\r\n\r\n{{\"content\":\"hi\"}}\r\n--{boundary}--\r\n"
+        );
+        // Declared length equal to a full 200 MiB file + envelope headroom passes the header gate.
+        let within_cap = Request::builder()
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .header(header::CONTENT_LENGTH, (limit_200_mib + 1024).to_string())
+            .body(Body::from(body.clone()))
+            .unwrap();
+        let parsed = read_first_send_multipart(within_cap, limit_200_mib).await;
+        assert!(parsed.is_ok());
+
+        // One byte over the 200 MiB + 1 MiB envelope is rejected with 413.
+        let over_cap = Request::builder()
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .header(
+                header::CONTENT_LENGTH,
+                (first_send_body_bytes(limit_200_mib) + 1).to_string(),
+            )
+            .body(Body::from(body))
+            .unwrap();
+        let rejected = read_first_send_multipart(over_cap, limit_200_mib)
+            .await
+            .err()
+            .expect("oversize declared content-length must be rejected");
+        assert_eq!(rejected.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
 
     #[test]
     fn first_send_ids_are_stable_per_position_and_distinct_otherwise() {

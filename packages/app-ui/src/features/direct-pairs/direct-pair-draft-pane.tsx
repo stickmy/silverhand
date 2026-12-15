@@ -12,20 +12,14 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import {
-  formatAttachmentLabel,
-  attachmentLabelKind,
-  isGenericMimeHint,
-  mimeFromFilename,
-} from "@silverhand/shared";
 import { Button } from "@/components/ui/button";
 import { AttachFileIcon } from "@/icons";
+import { COMPOSER_TOOL_CLASS, resizeTextarea } from "@/features/messages/components/composer";
 import {
-  COMPOSER_TOOL_CLASS,
-  effectiveContentType,
-  resizeTextarea,
-} from "@/features/messages/components/composer";
-import { formatAttachmentLimit } from "@/features/messages/hooks/use-composer-draft";
+  formatAttachmentLimit,
+  useComposerDraft,
+  type ComposerSendPayload,
+} from "@/features/messages/hooks/use-composer-draft";
 import { useMaxAttachmentBytes } from "@/features/session/server-environment";
 import { Lightbox } from "@/features/messages/components/lightbox";
 import {
@@ -34,10 +28,8 @@ import {
   PendingAttachmentTray,
 } from "@/features/messages/components/pending-attachment-tray";
 import {
+  directDraftKey,
   pendingAttachmentsBlockSend,
-  releaseNativeDraftFiles,
-  type CachedPendingAttachment,
-  type NativeDraftFile,
 } from "@/features/messages/composer-draft-cache";
 import { MAX_ATTACHMENTS } from "@/features/messages/model/oversize-paste";
 import {
@@ -56,7 +48,12 @@ import { ApiError } from "@/lib/api";
 import type { DirectMessageTarget } from "./target";
 import { useDraftCounterpart } from "./use-draft-counterpart";
 
-import { decideDraftHandoff, useDirectPairs, useInitiateDirectMessage } from "./hooks";
+import {
+  decideDraftHandoff,
+  firstSendTotalPayloadCap,
+  useDirectPairs,
+  useInitiateDirectMessage,
+} from "./hooks";
 import { t } from "@/lib/i18n";
 
 interface DirectPairDraftPaneProps {
@@ -69,9 +66,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
   const counterpart = targetQuery.counterpart;
   const initiate = useInitiateDirectMessage(target);
   const maxAttachmentBytes = useMaxAttachmentBytes();
-  const [draft, setDraft] = useState("");
-  const draftFiles = useDraftFiles(maxAttachmentBytes);
-  const files = draftFiles.items;
+  const [totalLimitError, setTotalLimitError] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState<{
     url: string;
     alt: string;
@@ -87,6 +82,67 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     (pair) => pair.counterpart.kind === target.kind && pair.counterpart.id === target.id,
   );
 
+  // While the send is in flight the draft is frozen: the request already holds
+  // its text and files, so an edit now would be lost or sent unseen.
+  const sending = initiate.isPending;
+
+  const sendFirstMessage = ({ content, attachments }: ComposerSendPayload): void => {
+    const userId = getCurrentUserId();
+    if (!userId) return;
+    if (maxAttachmentBytes !== null && attachments.length > 0) {
+      const totalBytes = attachments.reduce((sum, item) => sum + item.size, 0);
+      const totalCap = firstSendTotalPayloadCap(maxAttachmentBytes);
+      if (totalBytes > totalCap) {
+        setTotalLimitError(
+          t("directPairs.totalAttachmentsTooLarge", { limit: formatAttachmentLimit(totalCap) }),
+        );
+        return;
+      }
+    }
+    setTotalLimitError(null);
+    if (
+      !attemptRef.current ||
+      attemptRef.current.userId !== userId ||
+      attemptRef.current.target.kind !== target.kind ||
+      attemptRef.current.target.id !== target.id
+    ) {
+      attemptRef.current = { id: crypto.randomUUID(), userId, target };
+    }
+    void initiate
+      .mutateAsync({
+        content,
+        client_message_id: attemptRef.current.id,
+        attachments,
+      })
+      .then((ack) => {
+        if (getCurrentUserId() !== userId) return;
+        attemptRef.current = undefined;
+        composer.clear();
+        onOpenPair(ack.message.conversation_id);
+      })
+      .catch(() => {
+        // The draft stays exactly as typed and the reason renders below the
+        // composer from `initiate.error`. Both survive a pair appearing
+        // underneath us mid-failure, because the handoff rule stays put while
+        // either is live.
+      });
+  };
+
+  const composer = useComposerDraft({
+    strategy: {
+      mode: "deferred",
+      draftKey: directDraftKey(target),
+      sending,
+      send: sendFirstMessage,
+      onEdit: () => {
+        attemptRef.current = undefined;
+        setTotalLimitError(null);
+      },
+    },
+    disabled: sending,
+  });
+  const { draftKey, draft, caret, pending: files } = composer;
+
   // The line can come into existence without this pane's help — the participant
   // messaged the viewer first while the draft sat open, or our own first send
   // MINTED the pair and then failed to persist the message. Whether that means
@@ -99,7 +155,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     existingPairId: existingPair?.conversation_id ?? null,
     draftDirty: trimmed.length > 0 || files.length > 0,
     sendPending: initiate.isPending,
-    sendFailed: initiate.isError,
+    sendFailed: initiate.isError || totalLimitError !== null,
   });
   const handoffTo = handoff.kind === "handoff" ? handoff.conversationId : null;
   useEffect(() => {
@@ -111,9 +167,6 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     resizeTextarea(textareaRef.current);
   }, [draft]);
 
-  // While the send is in flight the draft is frozen: the request already holds
-  // its text and files, so an edit now would be lost or sent unseen.
-  const sending = initiate.isPending;
   const sendDisabled =
     (trimmed.length === 0 && files.length === 0) || sending || pendingAttachmentsBlockSend(files);
   // Same label rule the pair's own header will use once it exists
@@ -153,55 +206,6 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     },
   );
 
-  const submit = (text: string = draft): void => {
-    const content = text.trim();
-    if (
-      sending ||
-      pendingAttachmentsBlockSend(files) ||
-      (content.length === 0 && files.length === 0)
-    ) {
-      return;
-    }
-    const userId = getCurrentUserId();
-    if (!userId) return;
-    if (
-      !attemptRef.current ||
-      attemptRef.current.userId !== userId ||
-      attemptRef.current.target.kind !== target.kind ||
-      attemptRef.current.target.id !== target.id
-    ) {
-      attemptRef.current = { id: crypto.randomUUID(), userId, target };
-    }
-    void initiate
-      .mutateAsync({
-        content,
-        client_message_id: attemptRef.current.id,
-        attachments: files.map((item) =>
-          item.nativeRef
-            ? {
-                nativeRef: item.nativeRef,
-                filename: item.filename,
-                contentType: item.contentType,
-                label: item.label,
-              }
-            : { file: item.file!, label: item.label },
-        ),
-      })
-      .then((ack) => {
-        if (getCurrentUserId() !== userId) return;
-        attemptRef.current = undefined;
-        setDraft("");
-        draftFiles.clear();
-        onOpenPair(ack.message.conversation_id);
-      })
-      .catch(() => {
-        // The draft stays exactly as typed and the reason renders below the
-        // composer from `initiate.error`. Both survive a pair appearing
-        // underneath us mid-failure, because the handoff rule stays put while
-        // either is live.
-      });
-  };
-
   const nativeComposer = useNativeComposerPlatform();
   const [accessoryHeight, setAccessoryHeight] = useState(0);
   const accessoryRef = useRef<HTMLDivElement>(null);
@@ -209,7 +213,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
   const nativeComposerApi = useNativeComposer({
     host: nativeHostRef,
     shown: nativeComposer && counterpart !== null,
-    draftKey: `direct-draft:${target.kind}:${target.id}`,
+    draftKey,
     conversationId: null,
     placeholder: t("directPairs.message"),
     enabled: !sending,
@@ -224,38 +228,23 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     attachments: files,
     removeAttachmentsDisabled: sending,
     draft,
-    caret: draft.length,
-    onChange: (text) => {
-      attemptRef.current = undefined;
-      setDraft(text);
+    caret,
+    onChange: (text, nextCaret) => {
+      composer.updateDraft(text, nextCaret);
     },
-    onSend: (text) => {
-      setDraft(text);
-      submit(text);
+    onSend: (text, nextCaret) => {
+      if (text !== composer.current().text) {
+        composer.updateDraft(text, nextCaret);
+      }
+      composer.submit();
     },
     onPick: () => {},
     onTrigger: () => {},
-    onNativeFiles: (list) => {
-      if (sending || list.length === 0) {
-        releaseNativeDraftFiles(list.map((item) => item.nativeRef));
-        return;
-      }
-      attemptRef.current = undefined;
-      draftFiles.addNative(list);
-    },
-    onReserveFiles: (entries) => {
-      if (sending || entries.length === 0) return [];
-      attemptRef.current = undefined;
-      return draftFiles.reserve(entries);
-    },
-    onFillNativeFile: (key, file) => {
-      attemptRef.current = undefined;
-      draftFiles.fillNative(key, file);
-    },
-    onFailFile: (key, reason) => {
-      draftFiles.fail(key, reason);
-    },
-    onRemoveAttachment: (key) => removeFile(key),
+    onNativeFiles: (list) => composer.addNativeFiles(list),
+    onReserveFiles: (entries) => composer.reservePending(entries),
+    onFillNativeFile: (key, file) => composer.fillPendingNative(key, file),
+    onFailFile: (key, reason) => composer.failPending(key, reason),
+    onRemoveAttachment: (key) => composer.removePending(key),
     onPreviewAttachment: (key) => {
       const item = files.find((candidate) => candidate.key === key);
       if (item?.previewUrl) {
@@ -269,7 +258,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     },
     onInsertAttachmentLabel: (key) => {
       const item = files.find((candidate) => candidate.key === key);
-      if (item?.label && !sending) {
+      if (item?.label && item.state !== "error" && !sending) {
         insertLabel(item.label);
       }
     },
@@ -287,40 +276,26 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
 
   const onSubmit = (e: FormEvent): void => {
     e.preventDefault();
-    submit();
-  };
-
-  // Any change to the files is a different message, so a retry after it
-  // must not reuse the previous attempt's identity.
-  const addFiles = (list: FileList | File[]): void => {
-    if (sending || list.length === 0) return;
-    attemptRef.current = undefined;
-    draftFiles.add(Array.from(list));
-  };
-
-  const removeFile = (key: string): void => {
-    if (sending) return;
-    attemptRef.current = undefined;
-    draftFiles.remove(key);
+    composer.submit();
   };
 
   const insertLabel = (label: string): void => {
     if (sending) return;
+    const { text: currentText, caret: currentCaret } = composer.current();
     const el = textareaRef.current;
-    const pos = el?.selectionStart ?? draft.length;
-    const before = draft.slice(0, pos);
+    const pos = el?.selectionStart ?? currentCaret;
+    const before = currentText.slice(0, pos);
     const insertion = `${before.length > 0 && !/\s$/.test(before) ? " " : ""}${label} `;
-    const nextDraft = before + insertion + draft.slice(pos);
-    const caret = before.length + insertion.length;
-    attemptRef.current = undefined;
-    setDraft(nextDraft);
+    const nextDraft = before + insertion + currentText.slice(pos);
+    const nextCaret = before.length + insertion.length;
+    composer.updateDraft(nextDraft, nextCaret);
     if (nativeComposer) {
-      nativeComposerApi.focusText(nextDraft, caret);
+      nativeComposerApi.focusText(nextDraft, nextCaret);
       return;
     }
     requestAnimationFrame(() => {
       el?.focus();
-      el?.setSelectionRange(caret, caret);
+      el?.setSelectionRange(nextCaret, nextCaret);
     });
   };
 
@@ -328,13 +303,13 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     const pasted = e.clipboardData?.files;
     if (!pasted || pasted.length === 0) return;
     e.preventDefault();
-    addFiles(pasted);
+    composer.addFiles(pasted);
   };
 
   const onDrop = (e: DragEvent<HTMLFormElement>): void => {
     e.preventDefault();
     setDragOver(false);
-    if (e.dataTransfer.files.length > 0) addFiles(e.dataTransfer.files);
+    if (e.dataTransfer.files.length > 0) composer.addFiles(e.dataTransfer.files);
   };
 
   const onDragOver = (e: DragEvent<HTMLFormElement>): void => {
@@ -356,12 +331,17 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     if (e.shiftKey) return;
     if (composing || e.nativeEvent.isComposing) return;
     e.preventDefault();
-    submit();
+    composer.submit();
   };
 
-  const sendError = initiate.isError ? (
+  const errorBannerText =
+    totalLimitError ??
+    (initiate.isError
+      ? friendlyInitiateError(initiate.error, title, files.length > 0, maxAttachmentBytes)
+      : null);
+  const sendError = errorBannerText ? (
     <div className="mb-2 text-xs text-error" role="alert">
-      {friendlyInitiateError(initiate.error, title, files.length > 0, maxAttachmentBytes)}
+      {errorBannerText}
     </div>
   ) : null;
   const tray = (
@@ -373,9 +353,13 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
               <PendingAttachmentMotion key={item.key}>
                 <AttachmentChip
                   item={item}
-                  onRemove={() => removeFile(item.key)}
+                  onRemove={() => composer.removePending(item.key)}
                   removeDisabled={sending}
-                  onInsertLabel={sending ? undefined : () => insertLabel(item.label!)}
+                  onInsertLabel={
+                    sending || item.state === "error" || !item.label
+                      ? undefined
+                      : () => insertLabel(item.label!)
+                  }
                   onPreview={
                     item.previewUrl
                       ? () =>
@@ -383,6 +367,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
                             url: item.previewUrl!,
                             alt: item.filename,
                             file: item.file,
+                            nativeRef: item.nativeRef,
                           })
                       : undefined
                   }
@@ -488,8 +473,13 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
                 data-composer-input
                 disabled={sending}
                 onChange={(e) => {
-                  attemptRef.current = undefined;
-                  setDraft(e.target.value);
+                  composer.updateDraft(
+                    e.target.value,
+                    e.target.selectionStart ?? e.target.value.length,
+                  );
+                }}
+                onSelect={(e) => {
+                  composer.updateCaret(e.currentTarget.selectionStart ?? draft.length);
                 }}
                 onKeyDown={onKeyDown}
                 onPaste={onPaste}
@@ -506,7 +496,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
               multiple
               className="hidden"
               onChange={(e) => {
-                if (e.target.files) addFiles(e.target.files);
+                if (e.target.files) composer.addFiles(e.target.files);
                 e.target.value = "";
               }}
             />
@@ -545,197 +535,6 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
 
 const NO_AVATARS = new Map<string, string | null>();
 
-type DraftFile = CachedPendingAttachment & { label: string };
-
-function effectiveNativeDraftContentType(contentType: string, filename: string): string {
-  if (!isGenericMimeHint(contentType)) {
-    return contentType;
-  }
-  return mimeFromFilename(filename) ?? "application/octet-stream";
-}
-
-function revokeBlobPreview(url?: string): void {
-  if (url && url.startsWith("blob:")) {
-    URL.revokeObjectURL(url);
-  }
-}
-
-/**
- * The files of an unsent first message. They stay on this device until Send,
- * because there is no conversation to upload them into before then. Labels are
- * assigned once and never renumbered, the same rule the conversation composer
- * keeps, so a reference typed into the text keeps pointing at its file.
- */
-function useDraftFiles(maxAttachmentBytes: number | null) {
-  const [items, setItems] = useState<DraftFile[]>([]);
-  const sequence = useRef({ image: 0, file: 0 });
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
-  const maxBytesRef = useRef(maxAttachmentBytes);
-  maxBytesRef.current = maxAttachmentBytes;
-
-  useEffect(
-    () => () => {
-      const refs: string[] = [];
-      for (const item of itemsRef.current) {
-        revokeBlobPreview(item.previewUrl);
-        if (item.nativeRef) refs.push(item.nativeRef);
-      }
-      releaseNativeDraftFiles(refs);
-    },
-    [],
-  );
-
-  const allocateLabel = (contentType: string): string => {
-    const kind = attachmentLabelKind(contentType);
-    const ordinal = kind === "Image" ? ++sequence.current.image : ++sequence.current.file;
-    return formatAttachmentLabel(kind, ordinal);
-  };
-
-  const reserve = (entries: { filename: string; contentType: string }[]): string[] => {
-    const room = MAX_ATTACHMENTS - itemsRef.current.length;
-    if (room <= 0) return [];
-    const next = entries.slice(0, room).map((entry): DraftFile => {
-      const contentType = effectiveNativeDraftContentType(entry.contentType, entry.filename);
-      return {
-        key: `draft-${crypto.randomUUID()}`,
-        filename: entry.filename,
-        size: 0,
-        contentType,
-        state: "uploading",
-        label: allocateLabel(contentType),
-      };
-    });
-    itemsRef.current = [...itemsRef.current, ...next];
-    setItems(itemsRef.current);
-    return next.map((item) => item.key);
-  };
-
-  const fillNative = (key: string, file: NativeDraftFile): void => {
-    const existing = itemsRef.current.find((item) => item.key === key);
-    if (!existing) {
-      releaseNativeDraftFiles([file.nativeRef]);
-      return;
-    }
-    const contentType = effectiveNativeDraftContentType(file.contentType, file.filename);
-    const limit = maxBytesRef.current;
-    if (limit !== null && file.size > limit) {
-      releaseNativeDraftFiles([file.nativeRef]);
-      itemsRef.current = itemsRef.current.map((item) =>
-        item.key === key
-          ? {
-              ...item,
-              filename: file.filename,
-              size: file.size,
-              contentType,
-              state: "error",
-              error: t("messages.fileTooLarge", { limit: formatAttachmentLimit(limit) }),
-            }
-          : item,
-      );
-      setItems(itemsRef.current);
-      return;
-    }
-    itemsRef.current = itemsRef.current.map((item) =>
-      item.key === key
-        ? {
-            ...item,
-            filename: file.filename,
-            size: file.size,
-            contentType,
-            state: "done",
-            nativeRef: file.nativeRef,
-            previewUrl: file.previewDataUrl,
-            error: undefined,
-          }
-        : item,
-    );
-    setItems(itemsRef.current);
-  };
-
-  const fail = (key: string, reason?: "too_large"): void => {
-    const limit = maxBytesRef.current;
-    const error =
-      reason === "too_large" && limit !== null
-        ? t("messages.fileTooLarge", { limit: formatAttachmentLimit(limit) })
-        : t("messages.couldntReadFile");
-    itemsRef.current = itemsRef.current.map((item) =>
-      item.key === key ? { ...item, state: "error", error } : item,
-    );
-    setItems(itemsRef.current);
-  };
-
-  const addNative = (list: NativeDraftFile[]): void => {
-    const keys = reserve(
-      list.map((file) => ({ filename: file.filename, contentType: file.contentType })),
-    );
-    list.forEach((file, index) => {
-      const key = keys[index];
-      if (key) {
-        fillNative(key, file);
-      } else {
-        releaseNativeDraftFiles([file.nativeRef]);
-      }
-    });
-  };
-
-  const add = (list: File[]): void => {
-    const room = MAX_ATTACHMENTS - itemsRef.current.length;
-    if (room <= 0) return;
-    const limit = maxBytesRef.current;
-    const next = list.slice(0, room).map((file): DraftFile => {
-      const contentType = effectiveContentType(file);
-      const kind = attachmentLabelKind(contentType);
-      const label = allocateLabel(contentType);
-      if (limit !== null && file.size > limit) {
-        return {
-          key: `draft-${crypto.randomUUID()}`,
-          filename: file.name,
-          size: file.size,
-          contentType,
-          state: "error",
-          error: t("messages.fileTooLarge", { limit: formatAttachmentLimit(limit) }),
-          label,
-        };
-      }
-      return {
-        key: `draft-${crypto.randomUUID()}`,
-        filename: file.name,
-        size: file.size,
-        contentType,
-        state: "done",
-        file,
-        previewUrl: kind === "Image" ? URL.createObjectURL(file) : undefined,
-        label,
-      };
-    });
-    itemsRef.current = [...itemsRef.current, ...next];
-    setItems(itemsRef.current);
-  };
-
-  const remove = (key: string): void => {
-    const gone = itemsRef.current.find((item) => item.key === key);
-    revokeBlobPreview(gone?.previewUrl);
-    if (gone?.nativeRef) releaseNativeDraftFiles([gone.nativeRef]);
-    itemsRef.current = itemsRef.current.filter((item) => item.key !== key);
-    setItems(itemsRef.current);
-  };
-
-  const clear = (): void => {
-    const refs: string[] = [];
-    for (const item of itemsRef.current) {
-      revokeBlobPreview(item.previewUrl);
-      if (item.nativeRef) refs.push(item.nativeRef);
-    }
-    releaseNativeDraftFiles(refs);
-    itemsRef.current = [];
-    sequence.current = { image: 0, file: 0 };
-    setItems([]);
-  };
-
-  return { items, add, addNative, reserve, fillNative, fail, remove, clear };
-}
-
 /** Surface the server's admission result; a visible profile is not authorization. */
 function friendlyInitiateError(
   error: Error,
@@ -751,6 +550,11 @@ function friendlyInitiateError(
     if (error.status === 404) return t("directPairs.noLongerAvailable", { name: target });
     if (error.status === 413) {
       if (!hasFiles) return t("directPairs.thatMessageIsToo");
+      if (maxAttachmentBytes !== null && error.body.includes("attachments exceed")) {
+        return t("directPairs.totalAttachmentsTooLarge", {
+          limit: formatAttachmentLimit(firstSendTotalPayloadCap(maxAttachmentBytes)),
+        });
+      }
       return maxAttachmentBytes !== null
         ? t("messages.fileTooLarge", { limit: formatAttachmentLimit(maxAttachmentBytes) })
         : t("directPairs.attachmentsMustBe10");

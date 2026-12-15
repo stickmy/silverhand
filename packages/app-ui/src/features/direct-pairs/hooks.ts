@@ -7,7 +7,11 @@ import type {
   MessageSendAck,
 } from "@silverhand/shared";
 import { apiPaths } from "@silverhand/shared";
-import type { BackendUploadFile } from "@silverhand/client";
+import {
+  pendingAttachmentToUploadFile,
+  type CachedPendingAttachment,
+} from "@/features/messages/composer-draft-cache";
+import { MAX_ATTACHMENTS } from "@/features/messages/model/oversize-paste";
 import { api, apiUploadParts } from "@/lib/api";
 import { isCurrentViewerScope, onWsFrame, subscribeViewerScope } from "@/lib/ws-client";
 
@@ -363,9 +367,17 @@ export function useDirectPairsSync(): void {
  * caller retains one client_message_id while retrying the unedited draft;
  * the server binds it to the authenticated human and admitted request.
  */
-export type InitiateDirectMessageAttachment =
-  | { file: File; label: string }
-  | { nativeRef: string; filename: string; contentType: string; label: string };
+/** Mirrors backend `FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES`: in-memory first-send
+ *  multipart caps aggregate payload at 128 MiB unless a single configured file
+ *  limit is larger, in which case one full-size file is always allowed. */
+export const FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES = 128 * 1024 * 1024;
+
+export function firstSendTotalPayloadCap(maxAttachmentBytes: number): number {
+  return Math.max(
+    maxAttachmentBytes,
+    Math.min(maxAttachmentBytes * MAX_ATTACHMENTS, FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES),
+  );
+}
 
 export function useInitiateDirectMessage(target: DirectMessageTarget) {
   const qc = useQueryClient();
@@ -375,7 +387,9 @@ export function useInitiateDirectMessage(target: DirectMessageTarget) {
     {
       content: string;
       client_message_id: string;
-      attachments?: ReadonlyArray<InitiateDirectMessageAttachment>;
+      attachments?: ReadonlyArray<
+        Pick<CachedPendingAttachment, "file" | "nativeRef" | "filename" | "contentType" | "label">
+      >;
     }
   >({
     mutationFn: async ({ content, client_message_id, attachments = [] }) => {
@@ -391,24 +405,9 @@ export function useInitiateDirectMessage(target: DirectMessageTarget) {
       }
       // The pair the files belong to does not exist yet, so they travel with
       // the first message and the server stores them once it opens the pair.
-      const files: BackendUploadFile[] = [];
-      for (const item of attachments) {
-        if ("nativeRef" in item) {
-          files.push({
-            fieldName: "file",
-            filename: item.filename,
-            contentType: item.contentType || "application/octet-stream",
-            nativeRef: item.nativeRef,
-          });
-        } else {
-          files.push({
-            fieldName: "file",
-            filename: item.file.name,
-            contentType: item.file.type || "application/octet-stream",
-            bytes: new Uint8Array(await item.file.arrayBuffer()),
-          });
-        }
-      }
+      const files = await Promise.all(
+        attachments.map((item) => pendingAttachmentToUploadFile(item)),
+      );
       return apiUploadParts<MessageSendAck>(path, {
         fields: [
           {

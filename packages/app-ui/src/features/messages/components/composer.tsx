@@ -88,11 +88,14 @@ export function Composer({
   const pageLive = usePageLive();
   const sources = useComposerDirectory(directory, conversationId);
   const composer = useComposerDraft({
-    conversationId,
-    threadRootId,
+    strategy: {
+      mode: "channel",
+      conversationId,
+      threadRootId,
+      mentionSource: sources.mentionSource,
+      refetchMentionResolver: sources.refetchMentionResolver,
+    },
     disabled,
-    mentionSource: sources.mentionSource,
-    refetchMentionResolver: sources.refetchMentionResolver,
   });
   const { draftKey, draft, caret, pending } = composer;
 
