@@ -244,7 +244,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     onRemoveAttachment: (key) => composer.removePending(key),
     onPreviewAttachment: (key) => {
       const item = files.find((candidate) => candidate.key === key);
-      if (item?.previewUrl) {
+      if (item?.contentType.startsWith("image/") && item.previewUrl) {
         setPreviewing({
           url: item.previewUrl,
           alt: item.filename,
@@ -364,7 +364,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
                       : () => insertLabel(item.label!)
                   }
                   onPreview={
-                    item.previewUrl
+                    item.contentType.startsWith("image/") && item.previewUrl
                       ? () =>
                           setPreviewing({
                             url: item.previewUrl!,

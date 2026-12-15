@@ -1,3 +1,4 @@
+import AVFoundation
 import ImageIO
 import PhotosUI
 import SilverhandNative
@@ -1608,7 +1609,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
             ext.isEmpty || base.lowercased().hasSuffix("." + ext.lowercased())
             ? base
             : base + "." + ext
-          let preview = mime.hasPrefix("image/") ? Self.imageThumbnailDataUrl(at: staged.url) : nil
+          let preview = Self.previewThumbnailDataUrl(at: staged.url, mime: mime)
           continuation.resume(
             returning: .staged(
               ComposerFile(
@@ -1643,10 +1644,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
           do {
             let staged = try StagedUploadStore.shared.stage(
               copyingFrom: entry.url, maxBytes: maxBytes)
-            let preview =
-              entry.type.hasPrefix("image/")
-              ? Self.imageThumbnailDataUrl(at: staged.url)
-              : nil
+            let preview = Self.previewThumbnailDataUrl(at: staged.url, mime: entry.type)
             return .staged(
               ComposerFile(
                 id: entry.id, name: entry.name, type: entry.type, size: staged.size,
@@ -1660,6 +1658,16 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         deliverStaged(outcome, id: entry.id, key: key)
       }
     }
+  }
+
+  private nonisolated static func previewThumbnailDataUrl(at url: URL, mime: String) -> String? {
+    if mime.hasPrefix("image/") {
+      return imageThumbnailDataUrl(at: url)
+    }
+    if mime.hasPrefix("video/") {
+      return videoThumbnailDataUrl(at: url)
+    }
+    return nil
   }
 
   /// Downsamples an on-disk image straight to a tiny JPEG data URL via ImageIO
@@ -1676,6 +1684,22 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     else { return nil }
     let image = UIImage(cgImage: cgImage)
     guard let jpeg = image.jpegData(compressionQuality: 0.72) else { return nil }
+    return "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
+  }
+
+  /// Extracts a compact first-frame JPEG poster for a staged local video file.
+  private nonisolated static func videoThumbnailDataUrl(at url: URL) -> String? {
+    let asset = AVURLAsset(url: url)
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: 192, height: 192)
+    guard let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) else {
+      return nil
+    }
+    let image = UIImage(cgImage: cgImage)
+    guard let jpeg = image.jpegData(compressionQuality: 0.72) else {
+      return nil
+    }
     return "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
   }
 

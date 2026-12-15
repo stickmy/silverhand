@@ -1,6 +1,7 @@
 import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import { forwardRef, type ReactNode } from "react";
-import { AttachmentIcon, CloseIcon, SpinnerIcon } from "@/icons";
+import { attachmentMediaKind } from "@silverhand/shared";
+import { AttachmentIcon, CloseIcon, PlayIcon, SpinnerIcon, VolumeIcon } from "@/icons";
 import type { CachedPendingAttachment as PendingAttachment } from "@/features/messages/composer-draft-cache";
 import { formatBytes } from "@/features/messages/model/format-bytes";
 import { t } from "@/lib/i18n";
@@ -83,19 +84,19 @@ export function AttachmentChip({
       : item.state === "uploading"
         ? "border-border-subtle text-text-muted"
         : "border-border-subtle text-text-secondary";
-  const isImage = item.contentType.startsWith("image/");
+  const mediaKind = attachmentMediaKind(item.contentType, item.filename);
+  const isImage = mediaKind === "image";
+  const isVideo = mediaKind === "video";
+  const isAudio = mediaKind === "audio";
   // The card shows the moment a file is chosen, before its bytes are read on
   // iOS: until the upload ends a spinner holds the thumbnail's place.
   const uploading = item.state === "uploading";
 
-  // Image chip: small thumbnail + filename + remove. Click thumbnail
-  // opens the lightbox. Non-image chip: paperclip icon + filename.
+  // Image chip: clickable thumbnail + filename + remove. Video chip: poster
+  // thumbnail (or framed video tile) with play badge. Audio chip: audio glyph.
   // Two-line layout (#task:1324): the filename owns the main line and
-  // truncates; the `Image #N` label + size sit on a light sub-line so the
-  // label never competes with the filename for horizontal width. The label
-  // doubles as the "insert reference" button — clicking it drops the label
-  // into the message body as plain text — but it's de-emphasized to a subtle
-  // text button, not a heavy accent badge.
+  // truncates; the `Image #N` / `File #N` label + size sit on a light sub-line
+  // so the label never competes with the filename for horizontal width.
   return (
     <div
       className={`flex max-w-70 items-center gap-1.5 rounded-md border bg-bg-floating px-2 py-1 text-xs ${stateClass}`}
@@ -121,6 +122,28 @@ export function AttachmentChip({
             />
           ) : null}
         </button>
+      ) : isVideo ? (
+        <span className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-sm border border-border-subtle bg-bg-elevated">
+          {item.previewUrl ? (
+            <img
+              src={item.previewUrl}
+              alt={item.filename}
+              className={`absolute inset-0 size-full object-cover ${uploading ? "opacity-50" : ""}`}
+            />
+          ) : null}
+          {uploading ? (
+            <SpinnerIcon
+              aria-label={t("messages.uploading")}
+              className="relative size-3.5 motion-safe:animate-spin"
+            />
+          ) : item.previewUrl ? (
+            <span className="relative flex size-4 items-center justify-center rounded-full bg-black/55 text-white">
+              <PlayIcon className="size-2.5 translate-x-[0.5px] fill-current" />
+            </span>
+          ) : (
+            <PlayIcon className="relative size-3.5 translate-x-[0.5px] fill-current text-text-secondary" />
+          )}
+        </span>
       ) : uploading ? (
         <span className="grid size-8 shrink-0 place-items-center rounded-sm border border-border-subtle">
           <SpinnerIcon
@@ -128,6 +151,8 @@ export function AttachmentChip({
             className="size-3.5 motion-safe:animate-spin"
           />
         </span>
+      ) : isAudio ? (
+        <VolumeIcon className="size-3.5 shrink-0" />
       ) : (
         <AttachmentIcon className="size-3 shrink-0" />
       )}

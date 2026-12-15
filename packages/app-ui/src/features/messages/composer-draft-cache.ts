@@ -403,9 +403,15 @@ async function uploadAttachment(
       void deleteAttachmentBestEffort(dto.id);
       return;
     }
-    if (input.previewUrl && input.previewUrl.startsWith("blob:")) {
-      // Seed the local preview under the server's revision so a redelivered
+    if (
+      dto.content_type.startsWith("image/") &&
+      input.previewUrl &&
+      input.previewUrl.startsWith("blob:")
+    ) {
+      // Seed the local image preview under the server's revision so a redelivered
       // `attachment_changed` for this same revision is a no-op (#task:1769).
+      // Video poster blobs stay composer-local and must never be cached as the
+      // attachment's own media bytes.
       setAttachmentBlobUrl(dto.id, input.previewUrl, dto.content_revision);
     }
     patchAttachment(
@@ -566,14 +572,14 @@ function cleanupAttachment(
     releaseNativeDraftFiles([item.nativeRef]);
   }
   const attachmentId = item.attachment?.id;
-  if (attachmentId) {
-    if (!sentAttachmentIds.has(attachmentId)) {
+  const previewTransferred = Boolean(attachmentId && item.contentType.startsWith("image/"));
+  if (attachmentId && !sentAttachmentIds.has(attachmentId)) {
+    if (previewTransferred) {
       releaseAttachmentPreview(attachmentId);
-      void deleteAttachmentBestEffort(attachmentId);
     }
-    return;
+    void deleteAttachmentBestEffort(attachmentId);
   }
-  if (item.previewUrl && item.previewUrl.startsWith("blob:")) {
+  if (item.previewUrl && item.previewUrl.startsWith("blob:") && !previewTransferred) {
     URL.revokeObjectURL(item.previewUrl);
   }
 }

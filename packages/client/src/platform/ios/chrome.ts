@@ -81,9 +81,11 @@ export interface ComposerAttachment {
   state: "uploading" | "done" | "error";
   /** Upload/read error message, shown in error state. */
   error?: string;
-  /** Local image preview URL (rasterized to base64 PNG before crossing the bridge). */
+  /** Local image or video poster preview URL (rasterized to base64 PNG before crossing the bridge). */
   preview?: string;
   isImage: boolean;
+  /** Coarse media kind for native chip iconography and video play badge. */
+  mediaKind?: "image" | "video" | "audio" | "file";
   canPreview: boolean;
   canInsertLabel: boolean;
   canRemove: boolean;

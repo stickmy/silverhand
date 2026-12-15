@@ -440,6 +440,10 @@ extension SilverhandClientPlugin {
       attachments: (state["attachments"] as? JSArray ?? []).compactMap { value in
         guard let item = value as? JSObject, let id = item["id"] as? String else { return nil }
         let rawState = item["state"] as? String ?? "done"
+        let isImage = item["isImage"] as? Bool ?? false
+        let rawMediaKind = item["mediaKind"] as? String ?? ""
+        let mediaKind =
+          ComposerAttachment.MediaKind(rawValue: rawMediaKind) ?? (isImage ? .image : .file)
         return ComposerAttachment(
           id: id,
           filename: item["filename"] as? String ?? "",
@@ -448,7 +452,8 @@ extension SilverhandClientPlugin {
           state: ComposerAttachment.State(rawValue: rawState) ?? .done,
           error: item["error"] as? String,
           preview: item["preview"] as? String,
-          isImage: item["isImage"] as? Bool ?? false,
+          isImage: isImage,
+          mediaKind: mediaKind,
           canPreview: item["canPreview"] as? Bool ?? false,
           canInsertLabel: item["canInsertLabel"] as? Bool ?? false,
           canRemove: item["canRemove"] as? Bool ?? true,

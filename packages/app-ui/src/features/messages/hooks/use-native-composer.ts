@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { attachmentMediaKind } from "@silverhand/shared";
 import type {
   ComposerAttachment,
   ComposerEvent,
@@ -212,7 +213,9 @@ function nativeAttachmentsOf(
 ): ComposerAttachment[] {
   return items.map((item) => {
     const uploading = item.state === "uploading";
-    const isImage = item.contentType.startsWith("image/");
+    const mediaKind = attachmentMediaKind(item.contentType, item.filename) ?? "file";
+    const isImage = mediaKind === "image";
+    const hasVisualPreview = Boolean((isImage || mediaKind === "video") && item.previewUrl);
     const canPreview = Boolean(isImage && item.previewUrl);
     const canInsertLabel = Boolean(!removeDisabled && item.label && item.state !== "error");
 
@@ -223,8 +226,9 @@ function nativeAttachmentsOf(
       label: item.label,
       state: item.state,
       error: item.error,
-      preview: canPreview ? item.previewUrl : undefined,
+      preview: hasVisualPreview ? item.previewUrl : undefined,
       isImage,
+      mediaKind,
       canPreview,
       canInsertLabel,
       canRemove: !removeDisabled,

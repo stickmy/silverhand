@@ -193,7 +193,7 @@ export function Composer({
     onRemoveAttachment: (key) => composer.removePending(key),
     onPreviewAttachment: (key) => {
       const item = pending.find((candidate) => candidate.key === key);
-      if (item?.previewUrl) {
+      if (item?.contentType.startsWith("image/") && item.previewUrl) {
         setPreviewing({
           url: item.previewUrl,
           alt: item.filename,
@@ -420,7 +420,7 @@ export function Composer({
                     p.label && p.state !== "error" ? () => insertLabel(p.label!) : undefined
                   }
                   onPreview={
-                    p.previewUrl
+                    p.contentType.startsWith("image/") && p.previewUrl
                       ? () => setPreviewing({ url: p.previewUrl!, alt: p.filename, file: p.file })
                       : undefined
                   }

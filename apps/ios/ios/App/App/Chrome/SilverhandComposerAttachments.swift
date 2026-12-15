@@ -8,6 +8,13 @@ struct ComposerAttachment: Equatable {
     case error
   }
 
+  enum MediaKind: String, Equatable {
+    case image
+    case video
+    case audio
+    case file
+  }
+
   let id: String
   let filename: String
   let sizeLabel: String?
@@ -17,12 +24,47 @@ struct ComposerAttachment: Equatable {
   /// Base64 3x PNG thumbnail once rasterized by Web.
   let preview: String?
   let isImage: Bool
+  let mediaKind: MediaKind
   let canPreview: Bool
   let canInsertLabel: Bool
   let canRemove: Bool
   let removeLabel: String
   let previewLabel: String?
   let insertLabel: String?
+
+  init(
+    id: String,
+    filename: String,
+    sizeLabel: String?,
+    label: String?,
+    state: State,
+    error: String?,
+    preview: String?,
+    isImage: Bool,
+    mediaKind: MediaKind? = nil,
+    canPreview: Bool,
+    canInsertLabel: Bool,
+    canRemove: Bool,
+    removeLabel: String,
+    previewLabel: String?,
+    insertLabel: String?
+  ) {
+    self.id = id
+    self.filename = filename
+    self.sizeLabel = sizeLabel
+    self.label = label
+    self.state = state
+    self.error = error
+    self.preview = preview
+    self.isImage = isImage
+    self.mediaKind = mediaKind ?? (isImage ? .image : .file)
+    self.canPreview = canPreview
+    self.canInsertLabel = canInsertLabel
+    self.canRemove = canRemove
+    self.removeLabel = removeLabel
+    self.previewLabel = previewLabel
+    self.insertLabel = insertLabel
+  }
 }
 
 /// Horizontal scrollable strip of pending attachment chips floating directly
@@ -139,6 +181,8 @@ private final class ComposerAttachmentChipView: UIView {
   private let errorBorder = UIView()
   private let thumbButton = UIButton(type: .custom)
   private let thumbImageView = UIImageView()
+  private let playBadgeView = UIView()
+  private let playBadgeGlyph = UIImageView()
   private let fileGlyphView = UIImageView()
   private let spinner = UIActivityIndicatorView(style: .medium)
   private let bodyButton = AttachmentLabelControl()
@@ -186,6 +230,23 @@ private final class ComposerAttachmentChipView: UIView {
     thumbImageView.isUserInteractionEnabled = false
     thumbImageView.translatesAutoresizingMaskIntoConstraints = false
     thumbButton.addSubview(thumbImageView)
+
+    playBadgeView.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+    playBadgeView.layer.cornerRadius = 9
+    playBadgeView.isUserInteractionEnabled = false
+    playBadgeView.isHidden = true
+    playBadgeView.translatesAutoresizingMaskIntoConstraints = false
+    thumbButton.addSubview(playBadgeView)
+
+    playBadgeGlyph.image = UIImage(
+      systemName: "play.fill",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+    )
+    playBadgeGlyph.tintColor = .white
+    playBadgeGlyph.contentMode = .center
+    playBadgeGlyph.isUserInteractionEnabled = false
+    playBadgeGlyph.translatesAutoresizingMaskIntoConstraints = false
+    playBadgeView.addSubview(playBadgeGlyph)
 
     fileGlyphView.contentMode = .center
     fileGlyphView.isUserInteractionEnabled = false
@@ -267,6 +328,14 @@ private final class ComposerAttachmentChipView: UIView {
       thumbImageView.topAnchor.constraint(equalTo: thumbButton.topAnchor),
       thumbImageView.bottomAnchor.constraint(equalTo: thumbButton.bottomAnchor),
 
+      playBadgeView.centerXAnchor.constraint(equalTo: thumbButton.centerXAnchor),
+      playBadgeView.centerYAnchor.constraint(equalTo: thumbButton.centerYAnchor),
+      playBadgeView.widthAnchor.constraint(equalToConstant: 18),
+      playBadgeView.heightAnchor.constraint(equalToConstant: 18),
+
+      playBadgeGlyph.centerXAnchor.constraint(equalTo: playBadgeView.centerXAnchor, constant: 0.5),
+      playBadgeGlyph.centerYAnchor.constraint(equalTo: playBadgeView.centerYAnchor),
+
       fileGlyphView.centerXAnchor.constraint(equalTo: thumbButton.centerXAnchor),
       fileGlyphView.centerYAnchor.constraint(equalTo: thumbButton.centerYAnchor),
 
@@ -306,15 +375,31 @@ private final class ComposerAttachmentChipView: UIView {
       }
       thumbImageView.isHidden = false
       thumbImageView.alpha = isUploading ? 0.45 : 1
+      playBadgeView.isHidden = isUploading || next.mediaKind != .video
       fileGlyphView.isHidden = true
     } else {
       appliedPreview = nil
       thumbImageView.image = nil
       thumbImageView.isHidden = true
+      playBadgeView.isHidden = true
       if isUploading {
         fileGlyphView.isHidden = true
       } else {
-        let symbolName = isError ? "exclamationmark.triangle" : (next.isImage ? "photo" : "doc")
+        let symbolName: String
+        if isError {
+          symbolName = "exclamationmark.triangle"
+        } else {
+          switch next.mediaKind {
+          case .image:
+            symbolName = "photo"
+          case .video:
+            symbolName = "play.fill"
+          case .audio:
+            symbolName = "waveform"
+          case .file:
+            symbolName = "doc"
+          }
+        }
         fileGlyphView.image = UIImage(
           systemName: symbolName,
           withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)

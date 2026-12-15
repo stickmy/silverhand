@@ -320,6 +320,30 @@ describe("composer draft cache", () => {
 
     expect(directDraftKey({ kind: "agent", id: "a-1" })).toBe("direct-draft:agent:a-1");
   });
+
+  it("video poster blob URL stays composer-local and is revoked on send cleanup", async () => {
+    vi.mocked(apiUploadParts).mockResolvedValueOnce({
+      ...attachment("vid-1"),
+      filename: "clip.mp4",
+      content_type: "video/mp4",
+    });
+    const file = testFile("video", "clip.mp4", "video/mp4");
+
+    await startComposerDraftAttachmentUpload({
+      conversationId: "c1",
+      attachmentKey: "v1",
+      file,
+      previewUrl: "blob:video-poster",
+    });
+
+    expect(setAttachmentBlobUrl).not.toHaveBeenCalled();
+
+    clearComposerDraft("c1", { sentAttachmentIds: ["vid-1"] });
+
+    expect(releaseAttachmentPreview).not.toHaveBeenCalledWith("vid-1");
+    expect(deleteAttachmentBestEffort).not.toHaveBeenCalledWith("vid-1");
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:video-poster");
+  });
 });
 
 describe("composer draft attachment labels (#task:1324)", () => {

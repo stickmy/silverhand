@@ -32,6 +32,7 @@ import {
 import { formatBytes } from "../model/format-bytes";
 import { canResolveShorthandNow, type ComposerMentionSource } from "../model/composer-picker";
 import { MAX_ATTACHMENTS } from "../model/oversize-paste";
+import { extractVideoPosterUrl } from "../model/video-poster";
 import { usePageLive } from "@/navigation/page-stack";
 import { t } from "@/lib/i18n";
 import { ApiError } from "@/lib/api";
@@ -359,12 +360,30 @@ export function useComposerDraft({
         file,
       });
     };
-    if (!contentType.startsWith("image/")) {
-      finish(undefined);
-    } else if (isTiff(contentType)) {
-      void displayableObjectUrl(new Blob([file], { type: contentType })).then(finish);
-    } else {
-      finish(URL.createObjectURL(file));
+    if (contentType.startsWith("image/")) {
+      if (isTiff(contentType)) {
+        void displayableObjectUrl(new Blob([file], { type: contentType })).then(finish);
+      } else {
+        finish(URL.createObjectURL(file));
+      }
+      return;
+    }
+    finish(undefined);
+    if (contentType.startsWith("video/")) {
+      void extractVideoPosterUrl(file).then((posterUrl) => {
+        if (!posterUrl) {
+          return;
+        }
+        const latest = pendingRef.current.find((candidate) => candidate.key === key);
+        if (!latest || latest.state === "error") {
+          URL.revokeObjectURL(posterUrl);
+          return;
+        }
+        upsertComposerDraftAttachment(draftKey, {
+          ...latest,
+          previewUrl: posterUrl,
+        });
+      });
     }
   }
 
