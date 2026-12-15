@@ -1,7 +1,12 @@
 /* ── Markdown body — applied to .markdown-body wrapper around <ReactMarkdown> ── */
+/* Keep max-width as a definite length (not `min(100%, ...)`): a percentage-bearing
+   max-width is unresolvable during a `width: fit-content` parent's intrinsic sizing,
+   causing `[data-own-bubble]` to stretch to the unwrapped line width while `.markdown-body`
+   wraps at 640px inside it. Normal block flow + `min-width: 0` + the bubble wrapper's
+   `max-w-full` already prevent overflowing narrower containers. */
 .markdown-body {
   min-width: 0;
-  max-width: min(100%, var(--prose-max-width, 640px));
+  max-width: var(--prose-max-width, 640px);
   line-height: 1.7;
   overflow-wrap: anywhere;
   font-family: var(--appearance-prose-font, var(--font-sans));
