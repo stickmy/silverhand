@@ -1,6 +1,5 @@
-import { randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   SILVERHAND_CONVERSATION_ID_ENV,
@@ -10,6 +9,7 @@ import {
 import { defaultAppRoot, resolveStandaloneDaemonPaths } from '@silverhand/shared/app-data-layout';
 import type { RuntimeScope } from '../protocol.js';
 import type { DaemonLogger } from './logger.js';
+import { DAEMON_INSTANCE_ID_PATTERN } from './runtime-pidfiles.js';
 import {
   summarizeSilverhandEnvPresence,
   type SilverhandEnvPresenceSummary,
@@ -35,17 +35,17 @@ export interface SpawnPrepInput {
   daemonSocketPath?: string;
   /**
    * Silverhand-managed private runtime spawn root (e.g. `~/.silverhand/run/runtime-spawns`).
-   * Never defaults to OS `tmpdir()`, which macOS `dirhelper` sweeps after 3 days
-   * of idle mtime even while long-lived agent processes remain online.
+   * Kept outside OS `tmpdir()` so macOS `dirhelper` cannot sweep active
+   * long-lived agent CLI shims.
    */
-  rootDir?: string;
+  rootDir: string;
   /**
-   * Current daemon instance id (`<startedAt>-<pid>`). When supplied, per-spawn
-   * directories live directly under `<rootDir>/<daemonInstanceId>/s-XXXXXX` so
-   * paths stay short and startup orphan reconciliation can safely sweep dead
-   * prior daemon instances.
+   * Current daemon instance id (`<startedAt>-<pid>`). Per-spawn directories
+   * live directly under `<rootDir>/<daemonInstanceId>/s-XXXXXX` so paths stay
+   * short and startup orphan reconciliation can safely sweep dead prior daemon
+   * instances.
    */
-  daemonInstanceId?: string;
+  daemonInstanceId: string;
 }
 
 export interface SpawnPrepHandle {
@@ -59,19 +59,6 @@ export interface SpawnPrepHandle {
    *  files (e.g. the profile MCP config handed to a runtime) are written
    *  under here so they're cleaned up together. */
   dir: string;
-  /**
-   * Synchronous fast-path check for whether `bin/silverhand` is present and
-   * executable. Keeps healthy deliveries free of extra async hops before stdin
-   * writes; returns `true` after `cleanup()` so exited handles never enter repair.
-   */
-  isCliShimReadySync(): boolean;
-  /**
-   * Verifies `bin/silverhand` still exists and is executable; recreates it
-   * atomically from the spawn's cached shim content if it disappeared while
-   * the runtime remained alive. Returns `true` when recreated, `false` when
-   * already healthy (or already cleaned up).
-   */
-  ensureCliShim(): Promise<boolean>;
   cleanup(): Promise<void>;
 }
 
@@ -83,53 +70,14 @@ export interface RuntimeSpawnReconcileResult {
   errors: number;
 }
 
-const DAEMON_INSTANCE_ID_PATTERN = /^\d{10,}-\d+$/;
 const SPAWN_DIR_NAME_PATTERN = /^s-[A-Za-z0-9_-]+$/;
 
 export function defaultRuntimeSpawnRootDir(): string {
   return resolveStandaloneDaemonPaths(defaultAppRoot()).runtimeSpawns;
 }
 
-async function isExecutableFile(path: string): Promise<boolean> {
-  try {
-    const info = await lstat(path);
-    return info.isFile() && (info.mode & 0o100) !== 0;
-  } catch {
-    return false;
-  }
-}
-
-function isExecutableFileSync(path: string): boolean {
-  try {
-    const info = lstatSync(path);
-    return info.isFile() && (info.mode & 0o100) !== 0;
-  } catch {
-    return false;
-  }
-}
-
-async function writeShimAtomically(
-  dir: string,
-  binDir: string,
-  silverhandShimPath: string,
-  shim: string,
-): Promise<void> {
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  await mkdir(binDir, { recursive: true, mode: 0o700 });
-  const tmpPath = join(binDir, `.silverhand.${randomBytes(6).toString('hex')}.tmp`);
-  try {
-    await writeFile(tmpPath, shim, { encoding: 'utf-8', mode: 0o700, flag: 'wx' });
-    await chmod(tmpPath, 0o700);
-    await rename(tmpPath, silverhandShimPath);
-  } catch (err) {
-    await rm(tmpPath, { force: true }).catch(() => {});
-    throw err;
-  }
-}
-
 export async function prepareSpawnFiles(input: SpawnPrepInput): Promise<SpawnPrepHandle> {
-  const rootDir = input.rootDir ?? defaultRuntimeSpawnRootDir();
-  const parentDir = input.daemonInstanceId ? join(rootDir, input.daemonInstanceId) : rootDir;
+  const parentDir = join(input.rootDir, input.daemonInstanceId);
   await mkdir(parentDir, { recursive: true, mode: 0o700 });
   const dir = await mkdtemp(join(parentDir, 's-'));
 
@@ -159,8 +107,11 @@ export async function prepareSpawnFiles(input: SpawnPrepInput): Promise<SpawnPre
       input.runtimeScope.kind === 'agent' ? [SILVERHAND_CONVERSATION_ID_ENV] : [],
     );
 
+    await mkdir(binDir, { recursive: true, mode: 0o700 });
     const writeResults = await Promise.allSettled([
-      writeShimAtomically(dir, binDir, silverhandShimPath, shim),
+      writeFile(silverhandShimPath, shim, { encoding: 'utf-8', mode: 0o700 }).then(() =>
+        chmod(silverhandShimPath, 0o700),
+      ),
       writeFile(systemPromptPath, input.systemPromptText, 'utf-8'),
     ]);
     const rejected = writeResults.find(
@@ -169,31 +120,6 @@ export async function prepareSpawnFiles(input: SpawnPrepInput): Promise<SpawnPre
     if (rejected) {
       throw rejected.reason;
     }
-
-    let cleanedUp = false;
-    let shimOp: Promise<void> = Promise.resolve();
-
-    const isCliShimReadySync = (): boolean => {
-      if (cleanedUp) return true;
-      return isExecutableFileSync(silverhandShimPath);
-    };
-
-    const ensureCliShim = async (): Promise<boolean> => {
-      if (cleanedUp) return false;
-      if (await isExecutableFile(silverhandShimPath)) return false;
-      let recreated = false;
-      const run = shimOp
-        .catch(() => {})
-        .then(async () => {
-          if (cleanedUp) return;
-          if (await isExecutableFile(silverhandShimPath)) return;
-          await writeShimAtomically(dir, binDir, silverhandShimPath, shim);
-          recreated = true;
-        });
-      shimOp = run;
-      await run;
-      return recreated;
-    };
 
     return {
       systemPromptPath,
@@ -204,11 +130,7 @@ export async function prepareSpawnFiles(input: SpawnPrepInput): Promise<SpawnPre
         conversationIdRequired: input.runtimeScope.kind === 'conversation',
       }),
       dir,
-      isCliShimReadySync,
-      ensureCliShim,
       cleanup: async () => {
-        cleanedUp = true;
-        await shimOp.catch(() => {});
         await rm(dir, { recursive: true, force: true }).catch(() => {});
       },
     };

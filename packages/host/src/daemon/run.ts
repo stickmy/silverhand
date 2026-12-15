@@ -24,7 +24,7 @@ import {
   resolveComputerSlotFromComputersRoot,
 } from '@silverhand/shared/app-data-layout';
 import { claimPidFile, installShutdownHandlers, releasePidFile } from './lifecycle.js';
-import { readFileSync, rmdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DaemonHostConfig } from '@silverhand/shared';
 import { IntentDispatcher } from './dispatcher.js';
@@ -969,13 +969,6 @@ export async function runDaemon(opts: RunDaemonOptions): Promise<RunningDaemon> 
       await supervisor?.shutdown();
     } catch (err) {
       logger.error({ err: (err as Error).message }, 'runtime shutdown failed; continuing teardown');
-    }
-    if (runtimeSpawnRootDir !== null) {
-      try {
-        rmdirSync(join(runtimeSpawnRootDir, daemonInstanceId));
-      } catch {
-        /* best-effort: remove only when empty (ENOENT / ENOTEMPTY stay untouched) */
-      }
     }
     outboundSupervisor.stop(reason);
     directOutboundClient?.stop(reason);

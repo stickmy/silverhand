@@ -8,7 +8,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -139,6 +138,7 @@ describe('prepareSpawnFiles', () => {
     const rootDir = join(makeSandboxRoot(), 'runtime-spawns');
     const handle = await prepareSpawnFiles({
       rootDir,
+      daemonInstanceId: '1700000000000-42',
       runtimeScope: { kind: 'agent', agent_id: 'agent-shim' },
       agentId: 'agent-shim',
       systemPromptText: 'agent scoped system prompt',
@@ -178,77 +178,44 @@ describe('prepareSpawnFiles', () => {
     });
   });
 
-  it('self-heals a deleted bin/silverhand shim and refuses resurrection after cleanup', async () => {
+  it('removes the per-spawn directory on cleanup with no leftover intermediate scope dirs', async () => {
     const rootDir = join(makeSandboxRoot(), 'runtime-spawns');
+    const daemonInstanceId = '1700000000000-42';
     const handle = await prepareSpawnFiles({
       rootDir,
+      daemonInstanceId,
       runtimeScope: {
         kind: 'conversation',
-        conversation_id: 'conv-heal',
-        agent_id: 'agent-heal',
+        conversation_id: 'conv-clean',
+        agent_id: 'agent-clean',
       },
-      agentId: 'agent-heal',
-      systemPromptText: 'heal prompt',
+      agentId: 'agent-clean',
+      systemPromptText: 'clean prompt',
       silverhandCli: {
         command: process.execPath,
         args: ['-e', `console.log(process.env.${SILVERHAND_AGENT_ID_ENV})`],
       },
       silverhandEnv: {
-        [SILVERHAND_CONVERSATION_ID_ENV]: 'conv-heal',
-        [SILVERHAND_AGENT_ID_ENV]: 'agent-heal',
+        [SILVERHAND_CONVERSATION_ID_ENV]: 'conv-clean',
+        [SILVERHAND_AGENT_ID_ENV]: 'agent-clean',
         [SILVERHAND_SERVER_URL_ENV]: 'https://silverhand.example.test',
-        [SILVERHAND_AUTH_TOKEN_ENV]: 'tok-heal',
+        [SILVERHAND_AUTH_TOKEN_ENV]: 'tok-clean',
       },
     });
     handles.push(handle);
 
-    // Already healthy: fast-path returns false.
-    expect(await handle.ensureCliShim()).toBe(false);
-
-    // Simulate external purge (e.g. emptied bin dir).
-    await rm(handle.binDir, { recursive: true, force: true });
-    expect(existsSync(handle.silverhandShimPath)).toBe(false);
-
-    expect(await handle.ensureCliShim()).toBe(true);
     expect(existsSync(handle.silverhandShimPath)).toBe(true);
-    expect(
-      execFileSync(handle.silverhandShimPath, [], {
-        encoding: 'utf-8',
-        env: { PATH: '/usr/bin:/bin' },
-      }).trim(),
-    ).toBe('agent-heal');
-
-    // Second call is a fast-path no-op again.
-    expect(await handle.ensureCliShim()).toBe(false);
-
-    // After cleanup, ensureCliShim must never resurrect the directory, and no
-    // intermediate scope directories remain behind.
     await handle.cleanup();
     expect(existsSync(handle.dir)).toBe(false);
-    expect(readdirSync(rootDir)).toEqual([]);
-    expect(await handle.ensureCliShim()).toBe(false);
-    expect(existsSync(handle.dir)).toBe(false);
+    expect(readdirSync(join(rootDir, daemonInstanceId))).toEqual([]);
   });
 
-  it('defaults to SILVERHAND_DIR/daemon/runtime-spawns rather than OS tmpdir()', async () => {
+  it('resolves defaultRuntimeSpawnRootDir under SILVERHAND_DIR/daemon/runtime-spawns rather than OS tmpdir()', () => {
     const sandbox = makeSandboxRoot();
     const prev = process.env.SILVERHAND_DIR;
     process.env.SILVERHAND_DIR = sandbox;
     try {
       expect(defaultRuntimeSpawnRootDir()).toBe(join(sandbox, 'daemon', 'runtime-spawns'));
-      const handle = await prepareSpawnFiles({
-        runtimeScope: { kind: 'agent', agent_id: 'agent-default-root' },
-        agentId: 'agent-default-root',
-        systemPromptText: 'default root prompt',
-        silverhandCli: { command: process.execPath, args: ['-v'] },
-        silverhandEnv: {
-          [SILVERHAND_AGENT_ID_ENV]: 'agent-default-root',
-          [SILVERHAND_SERVER_URL_ENV]: 'https://silverhand.example.test',
-          [SILVERHAND_AUTH_TOKEN_ENV]: 'tok-default',
-        },
-      });
-      handles.push(handle);
-      expect(handle.dir.startsWith(join(sandbox, 'daemon', 'runtime-spawns'))).toBe(true);
     } finally {
       if (prev === undefined) delete process.env.SILVERHAND_DIR;
       else process.env.SILVERHAND_DIR = prev;
@@ -257,9 +224,11 @@ describe('prepareSpawnFiles', () => {
 
   it('cleans up the spawn directory and leaves no CLI shim behind when a parallel write fails', async () => {
     const rootDir = join(makeSandboxRoot(), 'runtime-spawns');
+    const daemonInstanceId = '1700000000000-42';
     await expect(
       prepareSpawnFiles({
         rootDir,
+        daemonInstanceId,
         runtimeScope: { kind: 'agent', agent_id: 'agent-fail' },
         agentId: 'agent-fail',
         systemPromptText: null as unknown as string,
@@ -272,7 +241,7 @@ describe('prepareSpawnFiles', () => {
       }),
     ).rejects.toThrow();
 
-    expect(readdirSync(rootDir)).toEqual([]);
+    expect(readdirSync(join(rootDir, daemonInstanceId))).toEqual([]);
   });
 });
 

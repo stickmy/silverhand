@@ -833,29 +833,16 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
     }
   });
 
-  it('stores spawn files under runtimeSpawnRootDir, self-heals a deleted CLI shim before delivery, and cleans up on exit', async () => {
+  it('stores spawn files under runtimeSpawnRootDir/<daemonInstanceId>/s-* and cleans up on exit', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'silverhand-supervisor-spawn-dir-'));
     const runtimeSpawnRootDir = join(dir, 'runtime-spawns');
-    const daemonInstanceId = '2000-77';
+    const daemonInstanceId = '1700000002000-77';
     let capturedSystemPromptPath: string | null = null;
-    const warnCalls: Array<{ fields: Record<string, unknown>; msg: string }> = [];
-    const logger: DaemonLogger = {
-      ...silentLogger(),
-      warn: (fields, msg) => {
-        if (typeof fields === 'string') {
-          warnCalls.push({ fields: {}, msg: fields });
-        } else {
-          warnCalls.push({ fields: fields as Record<string, unknown>, msg: msg ?? '' });
-        }
-      },
-    };
     let supervisor: Supervisor | null = null;
     try {
-      let events: EventFrame[] = [];
-      ({ supervisor, events } = makeSupervisor({
+      ({ supervisor } = makeSupervisor({
         runtimeSpawnRootDir,
         daemonInstanceId,
-        logger,
         onSpawnCtx: (ctx) => {
           capturedSystemPromptPath = ctx.systemPromptPath;
         },
@@ -865,55 +852,9 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
 
       expect(capturedSystemPromptPath).not.toBeNull();
       const spawnDir = dirname(capturedSystemPromptPath!);
-      const binDir = join(spawnDir, 'bin');
-      const shimPath = join(binDir, 'silverhand');
-      expect(spawnDir.startsWith(join(runtimeSpawnRootDir, daemonInstanceId))).toBe(true);
+      const shimPath = join(spawnDir, 'bin', 'silverhand');
+      expect(dirname(spawnDir)).toBe(join(runtimeSpawnRootDir, daemonInstanceId));
       expect(existsSync(shimPath)).toBe(true);
-
-      // Wait until the runtime is ready to accept deliveries.
-      await waitFor(
-        () =>
-          events.some((e) => e.event === 'runtime_ready_for_drain') ||
-          supervisor!.status({ conversation_id: 'Conversation0001', agent_id: 'a1' }).runtimes[0]
-            ?.phase === 'ready',
-        5_000,
-      );
-
-      // Simulate macOS dirhelper wiping the session's bin directory while the agent stays online.
-      rmSync(binDir, { recursive: true, force: true });
-      expect(existsSync(shimPath)).toBe(false);
-
-      const delivered = await supervisor.deliver(
-        {
-          conversation_id: 'Conversation0001',
-          agent_id: 'a1',
-          runtime_generation: 1,
-          delivery_ids: [101],
-          deliveries: [
-            {
-              delivery_id: 101,
-              seq: 10,
-              presentation: {
-                body: 'hello after bin wipe',
-                instruction: 'user_for_recipient',
-              },
-            },
-          ],
-          kind: 'message',
-          text: 'hello after bin wipe',
-          target: {
-            conversation_id: 'Conversation0001',
-            workspace: { id: 'ws1', name: 'ws1' },
-          },
-          spawn_options: baseStartParams.options,
-        },
-        { owner: 'test-owner' },
-      );
-      expect(delivered.disposition).toBe('admitted');
-
-      // Delivery self-healed bin/silverhand before writing to stdin and logged the repair.
-      await waitFor(() => existsSync(shimPath), 5_000);
-      await waitFor(() => warnCalls.some((w) => w.fields.action === 'cli_shim_recreated'), 5_000);
 
       await supervisor.stop({
         runtime_scope: {
@@ -949,7 +890,7 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
     try {
       const { supervisor } = makeSupervisor({
         runtimeSpawnRootDir,
-        daemonInstanceId: '2000-88',
+        daemonInstanceId: '1700000002000-88',
         onSpawnCtx: (ctx) => {
           capturedSystemPromptPath = ctx.systemPromptPath;
         },
@@ -962,65 +903,6 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
       await expect(supervisor.start(baseStartParams)).rejects.toThrow(/without a pid/);
       expect(capturedSystemPromptPath).not.toBeNull();
       expect(existsSync(dirname(capturedSystemPromptPath!))).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('settles a startup delivery exactly once if the child exits during async CLI shim repair', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'silverhand-supervisor-repair-exit-'));
-    const runtimeSpawnRootDir = join(dir, 'runtime-spawns');
-    let capturedSpawnDir = '';
-    const child = new ControlledRuntime(true);
-    try {
-      const { supervisor, events } = makeSupervisor({
-        runtimeSpawnRootDir,
-        daemonInstanceId: '1700000002000-88',
-        spawnFn: () => child as unknown as ChildProcess,
-        onSpawnCtx: (ctx) => {
-          capturedSpawnDir = dirname(ctx.systemPromptPath);
-        },
-      });
-      const started = await supervisor.start(baseStartParams);
-      assertStarted(started);
-      await waitFor(() => events.some((e) => e.event === 'runtime_ready_for_drain'), 5_000);
-
-      rmSync(join(capturedSpawnDir, 'bin'), { recursive: true, force: true });
-      const delivered = await supervisor.deliver(
-        {
-          conversation_id: 'Conversation0001',
-          agent_id: 'a1',
-          runtime_generation: 1,
-          delivery_ids: [101],
-          deliveries: [
-            {
-              delivery_id: 101,
-              seq: 10,
-              presentation: {
-                body: 'hello during repair exit',
-                instruction: 'user_for_recipient',
-              },
-            },
-          ],
-          kind: 'message',
-          text: 'hello during repair exit',
-          target: {
-            conversation_id: 'Conversation0001',
-            workspace: { id: 'ws1', name: 'ws1' },
-          },
-          spawn_options: baseStartParams.options,
-        },
-        { owner: 'test-owner' },
-      );
-      expect(delivered.disposition).toBe('admitted');
-
-      child.exit(1);
-      await waitFor(() => !existsSync(capturedSpawnDir), 5_000);
-      await new Promise((resolve) => setTimeout(resolve, 40));
-
-      const failedEvents = events.filter((e) => e.event === 'runtime_delivery_failed');
-      expect(failedEvents).toHaveLength(1);
-      expect(child.writes).toHaveLength(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -89,13 +89,17 @@ import {
   RuntimeStartResolveError,
 } from '../runtime-start-resolve.js';
 import { bundleCwdUsable } from '../agent-materialize/index.js';
-import { unlinkRuntimePidfile, writeRuntimePidfile } from '../runtime-pidfiles.js';
+import {
+  buildDaemonInstanceId,
+  unlinkRuntimePidfile,
+  writeRuntimePidfile,
+} from '../runtime-pidfiles.js';
 import { applyHostAuthoritativeSpawnEnv, buildDaemonSpawnEnv } from '../spawn-env.js';
 import { readDaemonProxyConfig } from '../proxy-config.js';
 import {
+  defaultRuntimeSpawnRootDir,
   prepareSpawnFiles,
   type SilverhandCliLauncher,
-  type SpawnPrepHandle,
 } from '../spawn-prep.js';
 import { buildProfileMcpSpawnArgs } from '../mcp-spawn.js';
 import { chooseSilverhandCliLauncher } from '../silverhand-cli-launcher.js';
@@ -643,8 +647,9 @@ export class Supervisor implements SupervisorContract {
   private readonly deletionCustodySettleTimeoutMs: number;
   private readonly reservationStallWarnMs: number;
   private readonly daemonInstanceId: string | null;
+  private readonly spawnInstanceId: string;
   private readonly runtimePidRootDir: string | null;
-  private readonly runtimeSpawnRootDir: string | null;
+  private readonly runtimeSpawnRootDir: string;
   private readonly proxyConfigPath: () => string | null;
   private readonly localSilverhandCliLauncher: SilverhandCliLauncher | null;
   private readonly controlPlaneServerUrl: () => string | null;
@@ -661,10 +666,6 @@ export class Supervisor implements SupervisorContract {
   /** Waiters notified the instant a dead handle's deferred startup admission
    *  gate settles (`clearStartupGate` / `onStdoutDrained`). */
   private readonly startupGateSettleResolvers = new Map<RuntimeHandle, () => void>();
-  /** In-flight `spawnPrep.cleanup()` promises triggered by exited handles,
-   *  drained before `shutdown()` resolves so clean daemon teardown can
-   *  `rmdir` the now-empty instance directory without racing `rm`. */
-  private readonly pendingSpawnCleanups = new Set<Promise<void>>();
   /** Monotonic stale-receive CALL token source (#task:1614 review
    *  P1-3): each pull call mints one so waiter cleanup is keyed to the
    *  exact call, never to the (shared) stale event id. */
@@ -719,7 +720,7 @@ export class Supervisor implements SupervisorContract {
       opts.reservationStallWarnMs ?? NEXT_TURN_RESERVATION_STALL_WARN_MS;
     this.daemonInstanceId = opts.daemonInstanceId ?? null;
     this.runtimePidRootDir = opts.runtimePidRootDir ?? null;
-    this.runtimeSpawnRootDir = opts.runtimeSpawnRootDir ?? null;
+    this.runtimeSpawnRootDir = opts.runtimeSpawnRootDir ?? defaultRuntimeSpawnRootDir();
     const proxyConfigPath = opts.proxyConfigPath ?? null;
     this.proxyConfigPath =
       typeof proxyConfigPath === 'function' ? proxyConfigPath : () => proxyConfigPath;
@@ -739,6 +740,7 @@ export class Supervisor implements SupervisorContract {
     this.compactionStaleMs = opts.compactionStaleMs ?? DEFAULT_COMPACTION_STALE_MS;
     this.emitRawRuntimeOutput = opts.emitRawRuntimeOutput ?? false;
     this.daemonStartedAt = this.now();
+    this.spawnInstanceId = this.daemonInstanceId ?? buildDaemonInstanceId(this.daemonStartedAt);
   }
 
   /** #task:1557 / #task:2210: mint a stable uuid for one encoded stdin
@@ -1413,7 +1415,7 @@ export class Supervisor implements SupervisorContract {
         // before the exited handle's private spawn directory is removed.
         setImmediate(() => {
           if (handle.phase === 'exited' && handle.pullReservation === null) {
-            this.scheduleSpawnPrepCleanup(handle);
+            void handle.spawnPrep.cleanup();
           }
         });
       }
@@ -1669,188 +1671,87 @@ export class Supervisor implements SupervisorContract {
         [SILVERHAND_AUTH_TOKEN_ENV]: startOptions.env_policy.silverhand.auth_token,
       },
       daemonSocketPath: this.daemonSocketPath ?? undefined,
-      rootDir: this.runtimeSpawnRootDir ?? undefined,
-      daemonInstanceId: this.daemonInstanceId ?? undefined,
+      rootDir: this.runtimeSpawnRootDir,
+      daemonInstanceId: this.spawnInstanceId,
     });
 
     let spawnPrepOwned = false;
     try {
-      return await this.finishSpawnWithPrep({
-        k,
-        params,
-        startOptions,
-        resolvedOptions,
+      const spawnCtx: DriverSpawnContext = {
+        agentId: params.agent_id,
+        agentName: startOptions.agent.name,
+        workspacePath: resolvedOptions.cwd,
+        cliSessionId: startOptions.driver.cli_session_id,
+        model: startOptions.driver.model,
+        reasoningEffort: startOptions.driver.reasoning_effort,
+        serviceTier: startOptions.driver.service_tier,
+        systemPromptPath: spawnPrep.systemPromptPath,
+        initialPrompt:
+          driver.oneShot && params.startup_delivery ? params.startup_delivery.text : '',
+      };
+
+      // Profile MCP (#task:1135): the subject's additive MCP layer. Keyed by
+      // runtime, drops the whole layer (loud) on a bad file but never blocks
+      // spawn. argv runtimes get flags appended after buildArgs; opencode
+      // (#task:1405) gets `env`; runtimes that place it themselves read
+      // `spawnCtx.profileMcp`, so it is set before buildArgs.
+      const mcpSpawn = await buildProfileMcpSpawnArgs({
         runtimeKind,
-        driver,
-        resolved,
-        binary,
-        controlPlaneServerUrl,
-        spawnPrep,
-        initAttempt,
-        markOwned: () => {
-          spawnPrepOwned = true;
-        },
+        agentHomeDir: resolvedOptions.agent.home_dir,
+        spawnDir: spawnPrep.dir,
+        systemPromptPath: spawnPrep.systemPromptPath,
+        agentId: params.agent_id,
+        logger: this.logger,
       });
-    } finally {
-      if (!spawnPrepOwned) {
-        await spawnPrep.cleanup();
-      }
-    }
-  }
-
-  private async finishSpawnWithPrep(ctx: {
-    k: string;
-    params: StartUnlockedParams;
-    startOptions: RuntimeStartParams['options'];
-    resolvedOptions: Awaited<ReturnType<typeof resolveRuntimeStartPaths>>;
-    runtimeKind: RuntimeKind;
-    driver: Driver;
-    resolved: ResolvedRuntime;
-    binary: string;
-    controlPlaneServerUrl: string;
-    spawnPrep: SpawnPrepHandle;
-    initAttempt: number;
-    markOwned: () => void;
-  }): Promise<RuntimeStartResult> {
-    const {
-      k,
-      params,
-      startOptions,
-      resolvedOptions,
-      runtimeKind,
-      driver,
-      resolved,
-      binary,
-      controlPlaneServerUrl,
-      spawnPrep,
-      initAttempt,
-      markOwned,
-    } = ctx;
-
-    const spawnCtx: DriverSpawnContext = {
-      agentId: params.agent_id,
-      agentName: startOptions.agent.name,
-      workspacePath: resolvedOptions.cwd,
-      cliSessionId: startOptions.driver.cli_session_id,
-      model: startOptions.driver.model,
-      reasoningEffort: startOptions.driver.reasoning_effort,
-      serviceTier: startOptions.driver.service_tier,
-      systemPromptPath: spawnPrep.systemPromptPath,
-      initialPrompt: driver.oneShot && params.startup_delivery ? params.startup_delivery.text : '',
-    };
-
-    // Profile MCP (#task:1135): the subject's additive MCP layer. Keyed by
-    // runtime, drops the whole layer (loud) on a bad file but never blocks
-    // spawn. argv runtimes get flags appended after buildArgs; opencode
-    // (#task:1405) gets `env`; runtimes that place it themselves read
-    // `spawnCtx.profileMcp`, so it is set before buildArgs.
-    const mcpSpawn = await buildProfileMcpSpawnArgs({
-      runtimeKind,
-      agentHomeDir: resolvedOptions.agent.home_dir,
-      spawnDir: spawnPrep.dir,
-      systemPromptPath: spawnPrep.systemPromptPath,
-      agentId: params.agent_id,
-      logger: this.logger,
-    });
-    spawnCtx.profileMcp = mcpSpawn.profileMcp;
-    const args = driver.buildArgs(spawnCtx);
-    args.push(...(mcpSpawn.args ?? []));
-    const daemonEnv = buildDaemonSpawnEnv({
-      driver,
-      options: startOptions,
-      conversationId: params.conversation_id,
-      agentId: params.agent_id,
-      daemonSocketPath: this.daemonSocketPath ?? undefined,
-      lastDeliveredSeqPath: spawnPrep.lastDeliveredSeqPath,
-      binDir: spawnPrep.binDir,
-      controlPlaneServerUrl,
-      proxyConfig: readDaemonProxyConfig(this.proxyConfigPath(), this.logger),
-    });
-    const env = applyHostAuthoritativeSpawnEnv(
-      {
-        ...daemonEnv,
-        // The profile-MCP env layer (opencode's OPENCODE_CONFIG_CONTENT) is
-        // authoritative for its own keys over user-configured env. Host-owned
-        // Silverhand keys (and their explicit absence) plus the shim PATH
-        // prefix are enforced on the final merged env below.
-        ...(mcpSpawn.env ?? {}),
-      },
-      {
-        runtimeScopeKind: startOptions.runtime_scope.kind,
+      spawnCtx.profileMcp = mcpSpawn.profileMcp;
+      const args = driver.buildArgs(spawnCtx);
+      args.push(...(mcpSpawn.args ?? []));
+      const daemonEnv = buildDaemonSpawnEnv({
+        driver,
+        options: startOptions,
         conversationId: params.conversation_id,
         agentId: params.agent_id,
-        serverUrl: controlPlaneServerUrl,
-        authToken: startOptions.env_policy.silverhand.auth_token,
         daemonSocketPath: this.daemonSocketPath ?? undefined,
         lastDeliveredSeqPath: spawnPrep.lastDeliveredSeqPath,
         binDir: spawnPrep.binDir,
-      },
-    );
-    spawnCtx.acpAutoCompactThreshold = env[SILVERHAND_ACP_AUTO_COMPACT_ENV] ?? null;
-    const userEnvKeys = new Set(
-      (startOptions.env_policy.user_env ?? []).map((entry) => entry.name),
-    );
-    const startedAt = this.now();
-
-    // #task:1420 — pre-spawn diagnostics. Log-only: capture exactly what env
-    // and which binary this daemon process is about to exec, so the next
-    // runtime failure is legible without a repro. Secret-safe by construction
-    // (see spawn-diagnostics.ts): no token/secret/cert body or user-configured
-    // env value is emitted.
-    this.logger.info(
-      {
-        kind: 'process',
-        action: 'runtime_spawn_attempt',
-        daemon_pid: process.pid,
-        daemon_started_at: this.daemonStartedAt,
-        conversationId: params.conversation_id,
-        agent_id: params.agent_id,
-        runtime: runtimeKind,
-        binary,
-        binary_source: platformBinaryCandidates(runtimeKind).includes(binary)
-          ? 'platform_candidate'
-          : 'path_or_detected',
-        argv: redactSpawnArgs(args),
-        cwd: spawnCtx.workspacePath,
-        path_summary: summarizeSpawnPath(
-          env.PATH,
-          userEnvKeys.has('PATH') ? { redactEntriesAfterDir: spawnPrep.binDir } : undefined,
-        ),
-        env_summary: summarizeSpawnEnv(
-          env,
-          userEnvKeys.size > 0 ? { redactedKeys: userEnvKeys } : undefined,
-        ),
-        silverhand_env_presence: {
-          child: summarizeSilverhandEnvPresence(env, {
-            conversationIdRequired: startOptions.runtime_scope.kind === 'conversation',
-          }),
-          shim: spawnPrep.silverhandShimEnvPresence,
+        controlPlaneServerUrl,
+        proxyConfig: readDaemonProxyConfig(this.proxyConfigPath(), this.logger),
+      });
+      const env = applyHostAuthoritativeSpawnEnv(
+        {
+          ...daemonEnv,
+          // The profile-MCP env layer (opencode's OPENCODE_CONFIG_CONTENT) is
+          // authoritative for its own keys over user-configured env. Host-owned
+          // Silverhand keys (and their explicit absence) plus the shim PATH
+          // prefix are enforced on the final merged env below.
+          ...(mcpSpawn.env ?? {}),
         },
-      },
-      'spawning runtime child',
-    );
+        {
+          runtimeScopeKind: startOptions.runtime_scope.kind,
+          conversationId: params.conversation_id,
+          agentId: params.agent_id,
+          serverUrl: controlPlaneServerUrl,
+          authToken: startOptions.env_policy.silverhand.auth_token,
+          daemonSocketPath: this.daemonSocketPath ?? undefined,
+          lastDeliveredSeqPath: spawnPrep.lastDeliveredSeqPath,
+          binDir: spawnPrep.binDir,
+        },
+      );
+      spawnCtx.acpAutoCompactThreshold = env[SILVERHAND_ACP_AUTO_COMPACT_ENV] ?? null;
+      const userEnvKeys = new Set(
+        (startOptions.env_policy.user_env ?? []).map((entry) => entry.name),
+      );
+      const startedAt = this.now();
 
-    // Preparation above awaits filesystem/config work. Shutdown may have begun
-    // before a handle existed; recheck at the synchronous spawn boundary.
-    if (this.shuttingDown) throw new Error('runtime_start: daemon is shutting down');
-    const child = this.spawnFn(binary, args, {
-      cwd: spawnCtx.workspacePath,
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      // Keep the child attached; daemon shutdown explicitly drains handles.
-      // A signal sent to the daemon PID alone is not a process-group signal.
-    });
-
-    // `spawn()` can return a ChildProcess with no pid and emit `error`
-    // asynchronously. Register before checking pid so a single failed
-    // runtime_start cannot become an unhandled EventEmitter error that
-    // terminates the daemon.
-    const earlyChildErrorListener = (err: Error): void => {
-      const spawnError = describeSpawnError(err);
-      this.logger.error(
+      // #task:1420 — pre-spawn diagnostics. Log-only: capture exactly what env
+      // and which binary this daemon process is about to exec, so the next
+      // runtime failure is legible without a repro. Secret-safe by construction
+      // (see spawn-diagnostics.ts): no token/secret/cert body or user-configured
+      // env value is emitted.
+      this.logger.info(
         {
           kind: 'process',
-          action: 'child_error_before_handle',
+          action: 'runtime_spawn_attempt',
           daemon_pid: process.pid,
           daemon_started_at: this.daemonStartedAt,
           conversationId: params.conversation_id,
@@ -1860,279 +1761,334 @@ export class Supervisor implements SupervisorContract {
           binary_source: platformBinaryCandidates(runtimeKind).includes(binary)
             ? 'platform_candidate'
             : 'path_or_detected',
-          workspace_path: spawnCtx.workspacePath,
-          spawn_error: spawnError,
+          argv: redactSpawnArgs(args),
+          cwd: spawnCtx.workspacePath,
+          path_summary: summarizeSpawnPath(
+            env.PATH,
+            userEnvKeys.has('PATH') ? { redactEntriesAfterDir: spawnPrep.binDir } : undefined,
+          ),
+          env_summary: summarizeSpawnEnv(
+            env,
+            userEnvKeys.size > 0 ? { redactedKeys: userEnvKeys } : undefined,
+          ),
+          silverhand_env_presence: {
+            child: summarizeSilverhandEnvPresence(env, {
+              conversationIdRequired: startOptions.runtime_scope.kind === 'conversation',
+            }),
+            shim: spawnPrep.silverhandShimEnvPresence,
+          },
         },
-        `runtime child failed to spawn before handle was registered: ${spawnError.readable}`,
+        'spawning runtime child',
       );
-    };
-    child.once('error', earlyChildErrorListener);
 
-    const pid = child.pid;
-    if (typeof pid !== 'number') {
-      throw new Error(`runtime_start: child spawned without a pid for runtime "${runtimeKind}"`);
-    }
-    try {
-      this.writeRuntimePidfile({
+      // Preparation above awaits filesystem/config work. Shutdown may have begun
+      // before a handle existed; recheck at the synchronous spawn boundary.
+      if (this.shuttingDown) throw new Error('runtime_start: daemon is shutting down');
+      const child = this.spawnFn(binary, args, {
+        cwd: spawnCtx.workspacePath,
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        // Keep the child attached; daemon shutdown explicitly drains handles.
+        // A signal sent to the daemon PID alone is not a process-group signal.
+      });
+
+      // `spawn()` can return a ChildProcess with no pid and emit `error`
+      // asynchronously. Register before checking pid so a single failed
+      // runtime_start cannot become an unhandled EventEmitter error that
+      // terminates the daemon.
+      const earlyChildErrorListener = (err: Error): void => {
+        const spawnError = describeSpawnError(err);
+        this.logger.error(
+          {
+            kind: 'process',
+            action: 'child_error_before_handle',
+            daemon_pid: process.pid,
+            daemon_started_at: this.daemonStartedAt,
+            conversationId: params.conversation_id,
+            agent_id: params.agent_id,
+            runtime: runtimeKind,
+            binary,
+            binary_source: platformBinaryCandidates(runtimeKind).includes(binary)
+              ? 'platform_candidate'
+              : 'path_or_detected',
+            workspace_path: spawnCtx.workspacePath,
+            spawn_error: spawnError,
+          },
+          `runtime child failed to spawn before handle was registered: ${spawnError.readable}`,
+        );
+      };
+      child.once('error', earlyChildErrorListener);
+
+      const pid = child.pid;
+      if (typeof pid !== 'number') {
+        throw new Error(`runtime_start: child spawned without a pid for runtime "${runtimeKind}"`);
+      }
+      try {
+        this.writeRuntimePidfile({
+          runtimeScope: params.options.runtime_scope,
+          pid,
+          startedAt,
+          runtime: runtimeKind,
+          cmd: binary,
+        });
+      } catch (err) {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          /* already gone */
+        }
+        throw new Error(
+          `runtime_start: failed to write runtime pidfile for "${params.conversation_id}/${params.agent_id}": ${(err as Error).message}`,
+        );
+      }
+
+      // Step-0 mutex (Cindy `_JjyK8UrpcmYA5Iu`): if backend supplied a
+      // startup_delivery, the runtime starts in `startup_pending` and
+      // the gate stays closed until the supervisor settles the batch.
+      // Without startup_delivery the gate is already open.
+      if (params.startup_delivery) {
+        this.assertDeliveryMetadataConsistent(
+          params.conversation_id,
+          params.agent_id,
+          params.startup_delivery.delivery_ids,
+          params.startup_delivery.deliveries,
+          'startup_delivery',
+        );
+      }
+      const startupBatch =
+        params.startup_delivery && !driver.oneShot
+          ? {
+              conversationId: params.startup_delivery.conversation_id,
+              actionWorkdir: params.startup_delivery.action_workdir,
+              deliveryIds: [...params.startup_delivery.delivery_ids],
+              deliveries: params.startup_delivery.deliveries,
+              text: params.startup_delivery.text,
+            }
+          : null;
+
+      const handle: RuntimeHandle = {
         runtimeScope: params.options.runtime_scope,
+        cwd: resolvedOptions.cwd,
+        conversationId: params.conversation_id,
+        agentId: params.agent_id,
+        runtimeGeneration: params.runtime_generation,
         pid,
         startedAt,
-        runtime: runtimeKind,
-        cmd: binary,
-      });
-    } catch (err) {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        /* already gone */
-      }
-      throw new Error(
-        `runtime_start: failed to write runtime pidfile for "${params.conversation_id}/${params.agent_id}": ${(err as Error).message}`,
-      );
-    }
-
-    // Step-0 mutex (Cindy `_JjyK8UrpcmYA5Iu`): if backend supplied a
-    // startup_delivery, the runtime starts in `startup_pending` and
-    // the gate stays closed until the supervisor settles the batch.
-    // Without startup_delivery the gate is already open.
-    if (params.startup_delivery) {
-      this.assertDeliveryMetadataConsistent(
-        params.conversation_id,
-        params.agent_id,
-        params.startup_delivery.delivery_ids,
-        params.startup_delivery.deliveries,
-        'startup_delivery',
-      );
-    }
-    const startupBatch =
-      params.startup_delivery && !driver.oneShot
-        ? {
-            conversationId: params.startup_delivery.conversation_id,
-            actionWorkdir: params.startup_delivery.action_workdir,
-            deliveryIds: [...params.startup_delivery.delivery_ids],
-            deliveries: params.startup_delivery.deliveries,
-            text: params.startup_delivery.text,
-          }
-        : null;
-
-    const handle: RuntimeHandle = {
-      runtimeScope: params.options.runtime_scope,
-      cwd: resolvedOptions.cwd,
-      conversationId: params.conversation_id,
-      agentId: params.agent_id,
-      runtimeGeneration: params.runtime_generation,
-      pid,
-      startedAt,
-      lastActivityAt: startedAt,
-      driver,
-      child,
-      spawnPrep,
-      lastDeliveredSeqPath: spawnPrep.lastDeliveredSeqPath,
-      inputTurnActive: driver.oneShot && !!params.startup_delivery,
-      nextTurnReserved: false,
-      nextTurnReservedAt: null,
-      reservationStallWarned: false,
-      reservationStallTimer: null,
-      turnEndCount: 0,
-      pendingStaleEvent: null,
-      ensuredActionWorkdirs: new Set(
-        params.startup_delivery ? [params.startup_delivery.action_workdir] : [],
-      ),
-      inputPayloadUuids: new Map(),
-      phase: startupBatch ? 'startup_pending' : 'spawning',
-      outputPaused: false,
-      exitCode: null,
-      intentionalExit: false,
-      sigkillTimer: null,
-      fatalReclaimTimer: null,
-      // 3b additions
-      startupDelivery: startupBatch,
-      startupAwaitingInit: false,
-      startupAdmission: null,
-      stdoutEnded: false,
-      startupGateExitReason: null,
-      startupConsumeInFlight: false,
-      readyForDrainEmitted: false,
-      initObserved: false,
-      cliSessionId: spawnCtx.cliSessionId,
-      stdoutLineBuffer: '',
-      runState: null,
-      activitySnippetBuffer: null,
-      busy: { outstandingToolUses: 0, compacting: false },
-      deferredQueue: [],
-      flushingDeferred: false,
-      pullReservation: null,
-      pullWaiter: null,
-      // 3c-b additions
-      // Strip `startup_delivery` from the cached params so an internal
-      // retry respawn doesn't try to replay a payload the previous
-      // attempt already consumed (or already failed). Backend re-pumps
-      // pending inbox rows via `runtime_deliver` against the new handle.
-      spawnParams: {
-        conversation_id: params.conversation_id,
-        agent_id: params.agent_id,
-        runtime_generation: params.runtime_generation,
-        options: params.options,
-      },
-      initWatchdogArmed: false,
-      initStartedAt: startedAt,
-      initProtocolObserved: false,
-      initTimedOut: false,
-      initTimeoutReason: null,
-      initLivenessSilenceTimer: null,
-      initPreProtocolCapTimer: null,
-      initPostProtocolTimer: null,
-      initAttempt,
-      initRetryPlanned: false,
-      compactionWatchdog: null,
-    };
-    this.handles.set(k, handle);
-    markOwned();
-
-    this.logger.info(
-      {
-        kind: 'process',
-        action: 'spawn',
-        pid,
-        conversationId: handle.conversationId,
-        agent_id: handle.agentId,
-        runtime: runtimeKind,
-        // #task:1909 — the release profile can be version-derived, so the
-        // spawn record is the only place the pair is observable. Backend's
-        // static driver view logs the class default and may differ.
-        runtime_version: resolved.version,
-        release_profile: driver.releaseProfile,
-        startup_delivery: startupBatch ? startupBatch.deliveryIds : null,
-      },
-      'spawned agent runtime',
-    );
-
-    // Initial phase emit — same contract as FakeSupervisor.
-    this.emitState(handle);
-
-    this.attachChildListeners(handle);
-    child.off('error', earlyChildErrorListener);
-
-    if (driver.oneShot && params.startup_delivery) {
-      // oneShot drivers consume the startup batch at spawn time (no gate).
-      // #task:2095: the retired per-stream observed admission is gone; the
-      // scalar sidecar write below still records the last delivered seq
-      // (dedup cursor only on a ConversationSlot; diagnostic on an AgentSlot —
-      // see writeLastDeliveredSeq), and `inputTurnActive` was already set at
-      // handle init (a oneShot spawn carrying a startup batch begins a turn).
-      void this.writeLastDeliveredSeq(
-        handle,
-        deliveredUpToSeqOf(params.startup_delivery.deliveries),
-      );
-      this.emitStartupDeliveryConsumed(handle, params.startup_delivery.delivery_ids);
-    }
-
-    // 3c-b: driver-side init handshake. Codex needs `bindIO` to send
-    // its JSON-RPC `initialize` → `thread/start` immediately after
-    // spawn — without it the child never reaches `thread/started` and
-    // every spawn hits the post-protocol watchdog. Drivers without a
-    // handshake (claude, cursor) leave `bindIO` undefined.
-    //
-    // The writeLine wrapper (a) routes through `writeStdinPayload`
-    // which is the single point of stdin writes (preserves the
-    // backpressure / drain semantics) and (b) asserts the driver did
-    // NOT include a trailing `\n` — `writeStdinPayload` always appends
-    // one, so a driver that already terminates would emit a
-    // double-newline frame. Cindy `-pdNvRYOWip5e9yA` flagged this as
-    // the bindIO failure mode worth catching at the seam, not at the
-    // child. Cindy `HyC05fC-FEs94uoZ` follow-up: throw SYNCHRONOUSLY
-    // (not a rejected Promise) — drivers like Codex call
-    // `void this.io?.writeLine(...)` which would swallow a rejection
-    // into an unhandled rejection. A sync throw blows up the bound
-    // callsite immediately and surfaces during driver-author testing.
-    if (handle.driver.bindIO) {
-      handle.driver.bindIO({
-        writeLine: (line: string) => {
-          if (line.endsWith('\n')) {
-            throw new Error(
-              'driver.writeLine: line must not end with "\\n" (writeStdinPayload appends the newline)',
-            );
-          }
-          // A stopping runtime must not start new work from driver-initiated writes.
-          if (handle.phase === 'draining' || handle.phase === 'exited') {
-            return Promise.reject(new Error(`runtime is ${handle.phase}`));
-          }
-          return this.writeStdinPayload(handle, line);
+        lastActivityAt: startedAt,
+        driver,
+        child,
+        spawnPrep,
+        lastDeliveredSeqPath: spawnPrep.lastDeliveredSeqPath,
+        inputTurnActive: driver.oneShot && !!params.startup_delivery,
+        nextTurnReserved: false,
+        nextTurnReservedAt: null,
+        reservationStallWarned: false,
+        reservationStallTimer: null,
+        turnEndCount: 0,
+        pendingStaleEvent: null,
+        ensuredActionWorkdirs: new Set(
+          params.startup_delivery ? [params.startup_delivery.action_workdir] : [],
+        ),
+        inputPayloadUuids: new Map(),
+        phase: startupBatch ? 'startup_pending' : 'spawning',
+        outputPaused: false,
+        exitCode: null,
+        intentionalExit: false,
+        sigkillTimer: null,
+        fatalReclaimTimer: null,
+        // 3b additions
+        startupDelivery: startupBatch,
+        startupAwaitingInit: false,
+        startupAdmission: null,
+        stdoutEnded: false,
+        startupGateExitReason: null,
+        startupConsumeInFlight: false,
+        readyForDrainEmitted: false,
+        initObserved: false,
+        cliSessionId: spawnCtx.cliSessionId,
+        stdoutLineBuffer: '',
+        runState: null,
+        activitySnippetBuffer: null,
+        busy: { outstandingToolUses: 0, compacting: false },
+        deferredQueue: [],
+        flushingDeferred: false,
+        pullReservation: null,
+        pullWaiter: null,
+        // 3c-b additions
+        // Strip `startup_delivery` from the cached params so an internal
+        // retry respawn doesn't try to replay a payload the previous
+        // attempt already consumed (or already failed). Backend re-pumps
+        // pending inbox rows via `runtime_deliver` against the new handle.
+        spawnParams: {
+          conversation_id: params.conversation_id,
+          agent_id: params.agent_id,
+          runtime_generation: params.runtime_generation,
+          options: params.options,
         },
-        spawnCtx,
-        onInputRejected: (uuid) => this.observeInputRejected(handle, uuid),
-        onWarning: (event) => {
-          this.logger.warn(
-            {
-              kind: 'process',
-              action: event.action,
-              pid: handle.pid,
-              conversationId: handle.conversationId,
-              agent_id: handle.agentId,
-              ...(event.details ?? {}),
-            },
-            event.message,
-          );
+        initWatchdogArmed: false,
+        initStartedAt: startedAt,
+        initProtocolObserved: false,
+        initTimedOut: false,
+        initTimeoutReason: null,
+        initLivenessSilenceTimer: null,
+        initPreProtocolCapTimer: null,
+        initPostProtocolTimer: null,
+        initAttempt,
+        initRetryPlanned: false,
+        compactionWatchdog: null,
+      };
+      this.handles.set(k, handle);
+      spawnPrepOwned = true;
+
+      this.logger.info(
+        {
+          kind: 'process',
+          action: 'spawn',
+          pid,
+          conversationId: handle.conversationId,
+          agent_id: handle.agentId,
+          runtime: runtimeKind,
+          // #task:1909 — the release profile can be version-derived, so the
+          // spawn record is the only place the pair is observable. Backend's
+          // static driver view logs the class default and may differ.
+          runtime_version: resolved.version,
+          release_profile: driver.releaseProfile,
+          startup_delivery: startupBatch ? startupBatch.deliveryIds : null,
         },
-      });
-    }
+        'spawned agent runtime',
+      );
 
-    // 3c-b: 3-tier init watchdog. Two arming paths:
-    //
-    //   - `self_inits`: arm immediately at spawn. These runtimes own
-    //     their startup protocol and should emit session-ready without
-    //     any user stdin.
-    //   - `requires_first_message`: defer until the FIRST successful
-    //     stdin write (a `runtime_deliver` batch — at spawn or into a
-    //     ready handle). Claude
-    //     Code does not emit `system.init` merely because the process
-    //     spawned; it emits only after accepting a real user turn. A
-    //     spawn-time watchdog therefore kills legitimate idle Claude
-    //     processes and retry respawns that are waiting for backend to
-    //     replay the still-pending inbox row.
-    if (handle.driver.kickoffMode !== 'requires_first_message') {
-      this.startInitWatchdog(handle);
-    }
-
-    // Optimistic ready transition. The init watchdog is armed above
-    // when required; we still mark the runtime `ready` after a single
-    // tick so backend can observe a live process while protocol init
-    // continues. The startup_delivery write below settles
-    // asynchronously; until it settles, `maybeEmitReadyForDrain` is
-    // gated by `handle.startupDelivery !== null` and will not emit.
-    // (Cindy `_JjyK8UrpcmYA5Iu`: pending startup batch keeps
-    // ready_for_drain bottled up; a concurrent `runtime_deliver` is
-    // sync-refused `startup_pending` during the same window.)
-    setImmediate(() => {
-      if (handle.phase !== 'spawning' && handle.phase !== 'startup_pending') {
-        return;
-      }
-      handle.phase = 'ready';
+      // Initial phase emit — same contract as FakeSupervisor.
       this.emitState(handle);
-      this.maybeEmitReadyForDrain(handle);
-    });
 
-    // Consume startup_delivery asynchronously — settle order (Cindy
-    // `wuiwdLKrLFyGip_s` + Option A v2 `UMGu36zoTDVuKWXi`):
-    //   1. wait until `driver.readyToEncode()` (stateless drivers like
-    //      claude: immediate; stateful drivers like codex: after
-    //      `thread/started`)
-    //   2. encode raw text via `driver.encodeStdinMessage(text, cliSessionId)`
-    //   3. write encoded line to stdin (or fail)
-    //   4. emit `runtime_delivery_consumed` OR `_failed`
-    //   5. clear `handle.startupDelivery = null`
-    //   6. THEN re-evaluate ready_for_drain
-    // We don't `await` here — start() must return promptly so backend
-    // can move on; the settle continues on the next microtask.
-    if (startupBatch) {
-      void this.consumeStartupDelivery(handle);
+      this.attachChildListeners(handle);
+      child.off('error', earlyChildErrorListener);
+
+      if (driver.oneShot && params.startup_delivery) {
+        // oneShot drivers consume the startup batch at spawn time (no gate).
+        // #task:2095: the retired per-stream observed admission is gone; the
+        // scalar sidecar write below still records the last delivered seq
+        // (dedup cursor only on a ConversationSlot; diagnostic on an AgentSlot —
+        // see writeLastDeliveredSeq), and `inputTurnActive` was already set at
+        // handle init (a oneShot spawn carrying a startup batch begins a turn).
+        void this.writeLastDeliveredSeq(
+          handle,
+          deliveredUpToSeqOf(params.startup_delivery.deliveries),
+        );
+        this.emitStartupDeliveryConsumed(handle, params.startup_delivery.delivery_ids);
+      }
+
+      // 3c-b: driver-side init handshake. Codex needs `bindIO` to send
+      // its JSON-RPC `initialize` → `thread/start` immediately after
+      // spawn — without it the child never reaches `thread/started` and
+      // every spawn hits the post-protocol watchdog. Drivers without a
+      // handshake (claude, cursor) leave `bindIO` undefined.
+      //
+      // The writeLine wrapper (a) routes through `writeStdinPayload`
+      // which is the single point of stdin writes (preserves the
+      // backpressure / drain semantics) and (b) asserts the driver did
+      // NOT include a trailing `\n` — `writeStdinPayload` always appends
+      // one, so a driver that already terminates would emit a
+      // double-newline frame. Cindy `-pdNvRYOWip5e9yA` flagged this as
+      // the bindIO failure mode worth catching at the seam, not at the
+      // child. Cindy `HyC05fC-FEs94uoZ` follow-up: throw SYNCHRONOUSLY
+      // (not a rejected Promise) — drivers like Codex call
+      // `void this.io?.writeLine(...)` which would swallow a rejection
+      // into an unhandled rejection. A sync throw blows up the bound
+      // callsite immediately and surfaces during driver-author testing.
+      if (handle.driver.bindIO) {
+        handle.driver.bindIO({
+          writeLine: (line: string) => {
+            if (line.endsWith('\n')) {
+              throw new Error(
+                'driver.writeLine: line must not end with "\\n" (writeStdinPayload appends the newline)',
+              );
+            }
+            // A stopping runtime must not start new work from driver-initiated writes.
+            if (handle.phase === 'draining' || handle.phase === 'exited') {
+              return Promise.reject(new Error(`runtime is ${handle.phase}`));
+            }
+            return this.writeStdinPayload(handle, line);
+          },
+          spawnCtx,
+          onInputRejected: (uuid) => this.observeInputRejected(handle, uuid),
+          onWarning: (event) => {
+            this.logger.warn(
+              {
+                kind: 'process',
+                action: event.action,
+                pid: handle.pid,
+                conversationId: handle.conversationId,
+                agent_id: handle.agentId,
+                ...(event.details ?? {}),
+              },
+              event.message,
+            );
+          },
+        });
+      }
+
+      // 3c-b: 3-tier init watchdog. Two arming paths:
+      //
+      //   - `self_inits`: arm immediately at spawn. These runtimes own
+      //     their startup protocol and should emit session-ready without
+      //     any user stdin.
+      //   - `requires_first_message`: defer until the FIRST successful
+      //     stdin write (a `runtime_deliver` batch — at spawn or into a
+      //     ready handle). Claude
+      //     Code does not emit `system.init` merely because the process
+      //     spawned; it emits only after accepting a real user turn. A
+      //     spawn-time watchdog therefore kills legitimate idle Claude
+      //     processes and retry respawns that are waiting for backend to
+      //     replay the still-pending inbox row.
+      if (handle.driver.kickoffMode !== 'requires_first_message') {
+        this.startInitWatchdog(handle);
+      }
+
+      // Optimistic ready transition. The init watchdog is armed above
+      // when required; we still mark the runtime `ready` after a single
+      // tick so backend can observe a live process while protocol init
+      // continues. The startup_delivery write below settles
+      // asynchronously; until it settles, `maybeEmitReadyForDrain` is
+      // gated by `handle.startupDelivery !== null` and will not emit.
+      // (Cindy `_JjyK8UrpcmYA5Iu`: pending startup batch keeps
+      // ready_for_drain bottled up; a concurrent `runtime_deliver` is
+      // sync-refused `startup_pending` during the same window.)
+      setImmediate(() => {
+        if (handle.phase !== 'spawning' && handle.phase !== 'startup_pending') {
+          return;
+        }
+        handle.phase = 'ready';
+        this.emitState(handle);
+        this.maybeEmitReadyForDrain(handle);
+      });
+
+      // Consume startup_delivery asynchronously — settle order (Cindy
+      // `wuiwdLKrLFyGip_s` + Option A v2 `UMGu36zoTDVuKWXi`):
+      //   1. wait until `driver.readyToEncode()` (stateless drivers like
+      //      claude: immediate; stateful drivers like codex: after
+      //      `thread/started`)
+      //   2. encode raw text via `driver.encodeStdinMessage(text, cliSessionId)`
+      //   3. write encoded line to stdin (or fail)
+      //   4. emit `runtime_delivery_consumed` OR `_failed`
+      //   5. clear `handle.startupDelivery = null`
+      //   6. THEN re-evaluate ready_for_drain
+      // We don't `await` here — start() must return promptly so backend
+      // can move on; the settle continues on the next microtask.
+      if (startupBatch) {
+        void this.consumeStartupDelivery(handle);
+      }
+
+      return {
+        started: true,
+        pid,
+        started_at: startedAt,
+      };
+    } finally {
+      if (!spawnPrepOwned) {
+        await spawnPrep.cleanup();
+      }
     }
-
-    return {
-      started: true,
-      pid,
-      started_at: startedAt,
-    };
   }
 
   private async consumeStartupDelivery(handle: RuntimeHandle): Promise<void> {
@@ -2231,27 +2187,6 @@ export class Supervisor implements SupervisorContract {
       this.clearStartupGate(handle);
       this.maybeEmitReadyForDrain(handle);
       return;
-    }
-
-    // Defense-in-depth (#task:3275): verify `bin/silverhand` still exists and
-    // is executable before dispatching a turn to a live runtime. Healthy
-    // deliveries take a synchronous `lstatSync` fast path with zero extra
-    // microtask hop; only a missing/broken shim triggers atomic rebuild.
-    if (!handle.spawnPrep.isCliShimReadySync()) {
-      await this.ensureRuntimeCliShim(handle);
-      // If the child exited during the async repair, `onChildExit` already
-      // settled and cleared this startup batch (`handle.startupDelivery ===
-      // null`). Never emit a duplicate failure; only fail here when this
-      // exact batch is still unsettled on a now-draining/exited handle.
-      if (handle.startupDelivery !== batch) {
-        return;
-      }
-      if (this.isHandleStopped(handle)) {
-        this.emitStartupDeliveryFailed(handle, deliveryIds, 'child_exit');
-        this.clearStartupGate(handle);
-        this.maybeEmitReadyForDrain(handle);
-        return;
-      }
     }
 
     // #task:2210: arm the `lifecycle-start` admission gate BEFORE the stdin
@@ -3492,49 +3427,6 @@ export class Supervisor implements SupervisorContract {
     void this.flushDeferred(handle);
   }
 
-  private isHandleStopped(handle: RuntimeHandle): boolean {
-    return handle.phase === 'exited' || handle.phase === 'draining';
-  }
-
-  private scheduleSpawnPrepCleanup(handle: RuntimeHandle): void {
-    const cleanup = handle.spawnPrep.cleanup().finally(() => {
-      this.pendingSpawnCleanups.delete(cleanup);
-    });
-    this.pendingSpawnCleanups.add(cleanup);
-  }
-
-  private async ensureRuntimeCliShim(handle: RuntimeHandle): Promise<void> {
-    try {
-      const recreated = await handle.spawnPrep.ensureCliShim();
-      if (recreated) {
-        this.logger.warn(
-          {
-            kind: 'process',
-            action: 'cli_shim_recreated',
-            pid: handle.pid,
-            conversationId: handle.conversationId,
-            agent_id: handle.agentId,
-            shim_path: handle.spawnPrep.silverhandShimPath,
-          },
-          'recreated missing silverhand CLI shim before delivery',
-        );
-      }
-    } catch (err) {
-      this.logger.warn(
-        {
-          kind: 'process',
-          action: 'cli_shim_ensure_failed',
-          pid: handle.pid,
-          conversationId: handle.conversationId,
-          agent_id: handle.agentId,
-          shim_path: handle.spawnPrep.silverhandShimPath,
-          error_message: (err as Error).message,
-        },
-        'failed to ensure silverhand CLI shim before delivery',
-      );
-    }
-  }
-
   private async writeLastDeliveredSeq(
     handle: RuntimeHandle,
     deliveredUpToSeq: number,
@@ -3666,9 +3558,7 @@ export class Supervisor implements SupervisorContract {
 
   shutdown(): Promise<void> {
     this.shuttingDown = true;
-    this.shutdownPromise ??= this.stopAll({}).then(async () => {
-      await Promise.allSettled([...this.pendingSpawnCleanups]);
-    });
+    this.shutdownPromise ??= this.stopAll({}).then(() => undefined);
     return this.shutdownPromise;
   }
 
@@ -4894,7 +4784,7 @@ export class Supervisor implements SupervisorContract {
     handle.exitCode = code;
     this.unlinkRuntimePidfileForHandle(handle);
     if (handle.pullReservation === null) {
-      this.scheduleSpawnPrepCleanup(handle);
+      void handle.spawnPrep.cleanup();
     }
 
     const intentional = handle.intentionalExit;

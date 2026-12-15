@@ -61,6 +61,9 @@ export function defaultRuntimePidRootDir(): string {
   return resolveStandaloneDaemonPaths(defaultAppRoot()).runtimePids;
 }
 
+/** Matches instance directory names produced by {@link buildDaemonInstanceId}. */
+export const DAEMON_INSTANCE_ID_PATTERN = /^\d{10,}-\d+$/;
+
 export function buildDaemonInstanceId(startedAtMs: number, pid = process.pid): string {
   return `${startedAtMs}-${pid}`;
 }
