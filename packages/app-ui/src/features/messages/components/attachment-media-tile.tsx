@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { effectiveAttachmentMime, type AttachmentSnapshot } from "@silverhand/shared";
 import { RangeInput } from "@/components/ui/range-input";
 import { ExpandIcon, PauseIcon, PlayIcon, ReloadIcon, VolumeIcon, VolumeMutedIcon } from "@/icons";
@@ -15,6 +15,17 @@ import { AttachmentDownloadGlyph } from "./attachment-task-glyph";
 
 type MediaKind = "audio" | "video";
 type PlaybackErrorKind = "retryable" | "unsupported" | null;
+
+// Video controls sit on a permanent black scrim regardless of app theme, so
+// inline tokens keep the track and thumb legible even under poster theme hooks.
+const VIDEO_SCRUBBER_STYLE = {
+  "--range-height": "16px",
+  "--range-thumb-size": "10px",
+  "--range-thumb-bg": "#ffffff",
+  "--range-thumb-border": "#ffffff",
+  "--range-thumb-active-bg": "#ffffff",
+  "--range-track-bg": "rgba(255, 255, 255, 0.35)",
+} as CSSProperties;
 
 function classifyMediaError(
   element: HTMLMediaElement,
@@ -595,7 +606,8 @@ function VideoMediaTile({
                   disabled={duration <= 0}
                   aria-label={t("messages.videoSeek")}
                   onChange={(e) => handleSeek(Number(e.currentTarget.value))}
-                  className="min-w-0 flex-1 [--range-height:16px] [--range-thumb-bg:#ffffff] [--range-thumb-border:#ffffff] [--range-thumb-size:10px] [--range-track-bg:rgba(255,255,255,0.35)]"
+                  style={VIDEO_SCRUBBER_STYLE}
+                  className="min-w-0 flex-1"
                 />
                 {timeText ? (
                   <span className="shrink-0 font-mono text-(length:--text-badge) tabular-nums text-white/85">

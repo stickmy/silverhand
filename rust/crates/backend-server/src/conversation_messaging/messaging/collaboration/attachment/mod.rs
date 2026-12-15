@@ -85,6 +85,7 @@ pub const DEFAULT_MAX_ATTACHMENT_BYTES: usize = 20 * 1024 * 1024;
 pub const MIN_MAX_ATTACHMENT_BYTES: usize = 1024;
 pub const MAX_CONFIGURABLE_ATTACHMENT_BYTES: usize = 512 * 1024 * 1024;
 pub const MIN_REQUEST_BODY_CEILING_BYTES: usize = 16 * 1024 * 1024;
+pub const FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES: usize = 128 * 1024 * 1024;
 const MULTIPART_ENVELOPE_OVERHEAD: usize = 1024 * 1024;
 const MAX_INITIAL_UPLOAD_CAPACITY: usize = 1024 * 1024;
 const ATTACHMENT_ID_BYTES: usize = 12;
@@ -96,11 +97,14 @@ pub fn multipart_envelope_bytes(max_attachment_bytes: usize) -> usize {
 pub fn first_send_body_bytes(max_attachment_bytes: usize) -> usize {
     max_attachment_bytes
         .saturating_mul(MAX_MESSAGE_ATTACHMENTS)
+        .min(FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES)
         .saturating_add(MULTIPART_ENVELOPE_OVERHEAD)
 }
 
 pub fn request_body_ceiling_bytes(max_attachment_bytes: usize) -> usize {
-    first_send_body_bytes(max_attachment_bytes).max(MIN_REQUEST_BODY_CEILING_BYTES)
+    first_send_body_bytes(max_attachment_bytes)
+        .max(multipart_envelope_bytes(max_attachment_bytes))
+        .max(MIN_REQUEST_BODY_CEILING_BYTES)
 }
 
 pub(super) fn too_large_response(limit: usize) -> Response {

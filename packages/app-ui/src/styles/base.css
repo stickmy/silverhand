@@ -118,78 +118,65 @@ button:disabled {
   cursor: not-allowed;
 }
 
-/* Width belongs to the consumer; thumb geometry follows the track tokens. */
-:where(.range-input) {
-  --range-height: 20px;
-  --range-track-height: 2px;
-  --range-track-bg: color-mix(in oklab, var(--text-muted) 30%, transparent);
-  --range-radius: 999px;
-  --range-thumb-size: 14px;
-  --range-thumb-border-width: 1.5px;
-  --range-thumb-border: var(--accent);
-  --range-thumb-bg: var(--bg-floating);
-  --range-thumb-active-bg: var(--range-thumb-bg);
-  --range-thumb-shadow: 0 1px 3px rgba(var(--shadow-base), 0.18);
-  --range-cursor: auto;
-  --range-thumb-cursor: auto;
-  --range-thumb-active-cursor: auto;
-  --range-focus-color: var(--border-focus);
-  --range-focus-offset: 2px;
-  height: var(--range-height);
+/* Width belongs to the consumer; thumb geometry follows the track tokens.
+   Defaults live in var() fallbacks instead of custom-property declarations so
+   Tailwind utilities ([--range-*]) in @layer utilities can override them. */
+.range-input {
+  height: var(--range-height, 20px);
   appearance: none;
   background: transparent;
-  cursor: var(--range-cursor);
+  cursor: var(--range-cursor, auto);
 }
 .range-input:focus-visible {
   outline: none;
 }
 .range-input::-webkit-slider-runnable-track {
-  height: var(--range-track-height);
+  height: var(--range-track-height, 2px);
   border: 0;
-  border-radius: var(--range-radius);
-  background: var(--range-track-bg);
+  border-radius: var(--range-radius, 999px);
+  background: var(--range-track-bg, color-mix(in oklab, var(--text-muted) 30%, transparent));
 }
 .range-input::-webkit-slider-thumb {
-  width: var(--range-thumb-size);
-  height: var(--range-thumb-size);
-  margin-top: calc((var(--range-track-height) - var(--range-thumb-size)) / 2);
+  width: var(--range-thumb-size, 14px);
+  height: var(--range-thumb-size, 14px);
+  margin-top: calc((var(--range-track-height, 2px) - var(--range-thumb-size, 14px)) / 2);
   appearance: none;
-  border: var(--range-thumb-border-width) solid var(--range-thumb-border);
-  border-radius: var(--range-radius);
-  background: var(--range-thumb-bg);
-  box-shadow: var(--range-thumb-shadow);
-  cursor: var(--range-thumb-cursor);
+  border: var(--range-thumb-border-width, 1.5px) solid var(--range-thumb-border, var(--accent));
+  border-radius: var(--range-radius, 999px);
+  background: var(--range-thumb-bg, var(--bg-floating));
+  box-shadow: var(--range-thumb-shadow, 0 1px 3px rgba(var(--shadow-base), 0.18));
+  cursor: var(--range-thumb-cursor, auto);
 }
 .range-input:active::-webkit-slider-thumb {
-  background: var(--range-thumb-active-bg);
-  cursor: var(--range-thumb-active-cursor);
+  background: var(--range-thumb-active-bg, var(--range-thumb-bg, var(--bg-floating)));
+  cursor: var(--range-thumb-active-cursor, auto);
 }
 .range-input:focus-visible::-webkit-slider-thumb {
-  outline: 2px solid var(--range-focus-color);
-  outline-offset: var(--range-focus-offset);
+  outline: 2px solid var(--range-focus-color, var(--border-focus));
+  outline-offset: var(--range-focus-offset, 2px);
 }
 .range-input::-moz-range-track {
-  height: var(--range-track-height);
+  height: var(--range-track-height, 2px);
   border: 0;
-  border-radius: var(--range-radius);
-  background: var(--range-track-bg);
+  border-radius: var(--range-radius, 999px);
+  background: var(--range-track-bg, color-mix(in oklab, var(--text-muted) 30%, transparent));
 }
 .range-input::-moz-range-thumb {
-  width: var(--range-thumb-size);
-  height: var(--range-thumb-size);
-  border: var(--range-thumb-border-width) solid var(--range-thumb-border);
-  border-radius: var(--range-radius);
-  background: var(--range-thumb-bg);
-  box-shadow: var(--range-thumb-shadow);
-  cursor: var(--range-thumb-cursor);
+  width: var(--range-thumb-size, 14px);
+  height: var(--range-thumb-size, 14px);
+  border: var(--range-thumb-border-width, 1.5px) solid var(--range-thumb-border, var(--accent));
+  border-radius: var(--range-radius, 999px);
+  background: var(--range-thumb-bg, var(--bg-floating));
+  box-shadow: var(--range-thumb-shadow, 0 1px 3px rgba(var(--shadow-base), 0.18));
+  cursor: var(--range-thumb-cursor, auto);
 }
 .range-input:active::-moz-range-thumb {
-  background: var(--range-thumb-active-bg);
-  cursor: var(--range-thumb-active-cursor);
+  background: var(--range-thumb-active-bg, var(--range-thumb-bg, var(--bg-floating)));
+  cursor: var(--range-thumb-active-cursor, auto);
 }
 .range-input:focus-visible::-moz-range-thumb {
-  outline: 2px solid var(--range-focus-color);
-  outline-offset: var(--range-focus-offset);
+  outline: 2px solid var(--range-focus-color, var(--border-focus));
+  outline-offset: var(--range-focus-offset, 2px);
 }
 
 /* Unset painting slots defer to the component's existing utility styles. */

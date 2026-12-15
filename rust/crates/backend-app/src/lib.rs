@@ -1172,10 +1172,24 @@ mod max_attachment_config_tests {
             attachment::request_body_ceiling_bytes(attachment::MIN_MAX_ATTACHMENT_BYTES),
             attachment::MIN_REQUEST_BODY_CEILING_BYTES
         );
-        // Default 20 MiB allows full multi-attachment first-send bodies.
-        assert!(
-            attachment::first_send_body_bytes(attachment::DEFAULT_MAX_ATTACHMENT_BYTES)
-                >= attachment::DEFAULT_MAX_ATTACHMENT_BYTES * 2
+        // Default 20 MiB caps in-memory first-send multipart at 128 MiB + overhead (fits 6 × 20 MiB).
+        assert_eq!(
+            attachment::first_send_body_bytes(attachment::DEFAULT_MAX_ATTACHMENT_BYTES),
+            attachment::FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES + 1024 * 1024
+        );
+        assert_eq!(
+            attachment::request_body_ceiling_bytes(attachment::DEFAULT_MAX_ATTACHMENT_BYTES),
+            attachment::FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES + 1024 * 1024
+        );
+        // Max configurable 512 MiB keeps first-send capped at 128 MiB + overhead while outer
+        // ceiling still covers a single 512 MiB upload (never 20 × 512 MiB = 10 GiB).
+        assert_eq!(
+            attachment::first_send_body_bytes(attachment::MAX_CONFIGURABLE_ATTACHMENT_BYTES),
+            attachment::FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES + 1024 * 1024
+        );
+        assert_eq!(
+            attachment::request_body_ceiling_bytes(attachment::MAX_CONFIGURABLE_ATTACHMENT_BYTES),
+            attachment::multipart_envelope_bytes(attachment::MAX_CONFIGURABLE_ATTACHMENT_BYTES)
         );
     }
 }
