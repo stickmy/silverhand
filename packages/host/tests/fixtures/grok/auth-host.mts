@@ -38,6 +38,7 @@ const supervisor = new Supervisor({
   localSilverhandCliLauncher: { command: '/usr/bin/false', args: [] },
   emitRawRuntimeOutput: false,
   runtimePidRootDir: join(root, 'pids'),
+  runtimeSpawnRootDir: join(root, 'spawns'),
   sigtermToSigkillMs: 100,
   sigkillTimeoutMs: 1000,
 });

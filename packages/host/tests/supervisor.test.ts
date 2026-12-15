@@ -265,7 +265,7 @@ function makeSupervisor(
     spawnFn?: (b: string, a: ReadonlyArray<string>, o: SpawnOptions) => ChildProcess;
     daemonInstanceId?: string;
     runtimePidRootDir?: string | null;
-    runtimeSpawnRootDir?: string | null;
+    runtimeSpawnRootDir?: string;
     runtimeStartResolveDeps?: ReturnType<typeof testRuntimeStartResolveDeps>;
     emitRawRuntimeOutput?: boolean;
     logger?: DaemonLogger;
@@ -300,8 +300,7 @@ function makeSupervisor(
     spawnFn,
     daemonInstanceId: opts.daemonInstanceId,
     runtimePidRootDir: opts.runtimePidRootDir,
-    runtimeSpawnRootDir:
-      opts.runtimeSpawnRootDir === undefined ? SUPERVISOR_SPAWN_ROOT : opts.runtimeSpawnRootDir,
+    runtimeSpawnRootDir: opts.runtimeSpawnRootDir ?? SUPERVISOR_SPAWN_ROOT,
     runtimeStartResolveDeps:
       opts.runtimeStartResolveDeps ??
       testRuntimeStartResolveDeps({ agentHomeRootDir: SUPERVISOR_AGENTS_ROOT }),

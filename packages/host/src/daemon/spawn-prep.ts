@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   SILVERHAND_CONVERSATION_ID_ENV,
@@ -52,7 +52,6 @@ export interface SpawnPrepHandle {
   systemPromptPath: string;
   lastDeliveredSeqPath: string;
   binDir: string;
-  silverhandShimPath: string;
   /** Secret-free proof of which required Silverhand env keys were embedded. */
   silverhandShimEnvPresence: SilverhandEnvPresenceSummary;
   /** The per-spawn private dir (mkdtemp root). Other spawn-time generated
@@ -109,9 +108,7 @@ export async function prepareSpawnFiles(input: SpawnPrepInput): Promise<SpawnPre
 
     await mkdir(binDir, { recursive: true, mode: 0o700 });
     const writeResults = await Promise.allSettled([
-      writeFile(silverhandShimPath, shim, { encoding: 'utf-8', mode: 0o700 }).then(() =>
-        chmod(silverhandShimPath, 0o700),
-      ),
+      writeFile(silverhandShimPath, shim, { encoding: 'utf-8', mode: 0o700 }),
       writeFile(systemPromptPath, input.systemPromptText, 'utf-8'),
     ]);
     const rejected = writeResults.find(
@@ -125,7 +122,6 @@ export async function prepareSpawnFiles(input: SpawnPrepInput): Promise<SpawnPre
       systemPromptPath,
       lastDeliveredSeqPath,
       binDir,
-      silverhandShimPath,
       silverhandShimEnvPresence: summarizeSilverhandEnvPresence(shimEnv, {
         conversationIdRequired: input.runtimeScope.kind === 'conversation',
       }),

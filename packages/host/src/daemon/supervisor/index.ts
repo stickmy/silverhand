@@ -96,11 +96,7 @@ import {
 } from '../runtime-pidfiles.js';
 import { applyHostAuthoritativeSpawnEnv, buildDaemonSpawnEnv } from '../spawn-env.js';
 import { readDaemonProxyConfig } from '../proxy-config.js';
-import {
-  defaultRuntimeSpawnRootDir,
-  prepareSpawnFiles,
-  type SilverhandCliLauncher,
-} from '../spawn-prep.js';
+import { prepareSpawnFiles, type SilverhandCliLauncher } from '../spawn-prep.js';
 import { buildProfileMcpSpawnArgs } from '../mcp-spawn.js';
 import { chooseSilverhandCliLauncher } from '../silverhand-cli-launcher.js';
 import {
@@ -292,7 +288,7 @@ export interface SupervisorOptions {
    *  null/undefined to disable filesystem pidfiles. */
   daemonInstanceId?: string;
   runtimePidRootDir?: string | null;
-  runtimeSpawnRootDir?: string | null;
+  runtimeSpawnRootDir: string;
   proxyConfigPath?: string | null | (() => string | null);
   /**
    * Host-local launcher for the `silverhand` CLI shim exposed to runtimes.
@@ -720,7 +716,7 @@ export class Supervisor implements SupervisorContract {
       opts.reservationStallWarnMs ?? NEXT_TURN_RESERVATION_STALL_WARN_MS;
     this.daemonInstanceId = opts.daemonInstanceId ?? null;
     this.runtimePidRootDir = opts.runtimePidRootDir ?? null;
-    this.runtimeSpawnRootDir = opts.runtimeSpawnRootDir ?? defaultRuntimeSpawnRootDir();
+    this.runtimeSpawnRootDir = opts.runtimeSpawnRootDir;
     const proxyConfigPath = opts.proxyConfigPath ?? null;
     this.proxyConfigPath =
       typeof proxyConfigPath === 'function' ? proxyConfigPath : () => proxyConfigPath;

@@ -125,9 +125,8 @@ export interface RunDaemonOptions {
   /** Root for per-spawn private runtime directories (`bin/silverhand`,
    *  `system-prompt.md`, `last-delivered-seq`, MCP config). Production defaults
    *  to `<app-root>/daemon/runtime-spawns`; desktop and connect pass their
-   *  `run/runtime-spawns` path; tests pass a temp dir or `null` to skip orphan
-   *  reconciliation. */
-  runtimeSpawnRootDir?: string | null;
+   *  `run/runtime-spawns` path; tests pass a temp dir. */
+  runtimeSpawnRootDir?: string;
   /**
    * #task:1608 — the per-computer durable slots root
    * (`<app-root>/computers`). When set (desktop), the ACCEPTED binding's
@@ -246,7 +245,7 @@ export interface RunDaemonOptions {
         agentHomeMutationCoordinator: AgentHomeMutationCoordinator;
         daemonInstanceId: string;
         runtimePidRootDir: string | null;
-        runtimeSpawnRootDir: string | null;
+        runtimeSpawnRootDir: string;
         daemonSocketPath: string;
         /**
          * D4.e-6 — host path resolution deps for `runtime_start`. The
@@ -331,10 +330,7 @@ export async function runDaemon(opts: RunDaemonOptions): Promise<RunningDaemon> 
   const daemonInstanceId = buildDaemonInstanceId(startedAt);
   const runtimePidRootDir =
     opts.runtimePidRootDir === undefined ? defaultRuntimePidRootDir() : opts.runtimePidRootDir;
-  const runtimeSpawnRootDir =
-    opts.runtimeSpawnRootDir === undefined
-      ? defaultRuntimeSpawnRootDir()
-      : opts.runtimeSpawnRootDir;
+  const runtimeSpawnRootDir = opts.runtimeSpawnRootDir ?? defaultRuntimeSpawnRootDir();
   const daemonIdentityPath =
     opts.daemonIdentityPath === undefined ? defaultDaemonIdentityPath() : opts.daemonIdentityPath;
   const daemonIdentity =
@@ -424,41 +420,39 @@ export async function runDaemon(opts: RunDaemonOptions): Promise<RunningDaemon> 
     }
   }
 
-  if (runtimeSpawnRootDir !== null) {
-    if (!canReconcileSpawns) {
+  if (!canReconcileSpawns) {
+    logger.warn(
+      {
+        runtimeSpawnRootDir,
+        daemonInstanceId,
+      },
+      'skipping runtime spawn orphan reconcile because pidfile reconcile did not complete',
+    );
+  } else {
+    try {
+      const spawnReconcile = reconcileRuntimeSpawns({
+        rootDir: runtimeSpawnRootDir,
+        selfDaemonInstanceId: daemonInstanceId,
+        preservedDaemonInstanceIds,
+        logger,
+      });
+      logger.info(
+        {
+          runtimeSpawnRootDir,
+          daemonInstanceId,
+          ...spawnReconcile,
+        },
+        'runtime spawn orphan reconcile completed',
+      );
+    } catch (err) {
       logger.warn(
         {
           runtimeSpawnRootDir,
           daemonInstanceId,
+          err: (err as Error).message,
         },
-        'skipping runtime spawn orphan reconcile because pidfile reconcile did not complete',
+        'runtime spawn orphan reconcile failed; continuing daemon boot',
       );
-    } else {
-      try {
-        const spawnReconcile = reconcileRuntimeSpawns({
-          rootDir: runtimeSpawnRootDir,
-          selfDaemonInstanceId: daemonInstanceId,
-          preservedDaemonInstanceIds,
-          logger,
-        });
-        logger.info(
-          {
-            runtimeSpawnRootDir,
-            daemonInstanceId,
-            ...spawnReconcile,
-          },
-          'runtime spawn orphan reconcile completed',
-        );
-      } catch (err) {
-        logger.warn(
-          {
-            runtimeSpawnRootDir,
-            daemonInstanceId,
-            err: (err as Error).message,
-          },
-          'runtime spawn orphan reconcile failed; continuing daemon boot',
-        );
-      }
     }
   }
 

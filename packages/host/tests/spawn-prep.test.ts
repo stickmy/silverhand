@@ -95,7 +95,6 @@ describe('prepareSpawnFiles', () => {
     expect(dirname(handle.dir)).toBe(join(rootDir, '1700000000000-42'));
     expect(basename(handle.dir).startsWith('s-')).toBe(true);
     const shimPath = join(handle.binDir, 'silverhand');
-    expect(handle.silverhandShimPath).toBe(shimPath);
     const out = execFileSync(
       shimPath,
       [
@@ -204,7 +203,7 @@ describe('prepareSpawnFiles', () => {
     });
     handles.push(handle);
 
-    expect(existsSync(handle.silverhandShimPath)).toBe(true);
+    expect(existsSync(join(handle.binDir, 'silverhand'))).toBe(true);
     await handle.cleanup();
     expect(existsSync(handle.dir)).toBe(false);
     expect(readdirSync(join(rootDir, daemonInstanceId))).toEqual([]);
