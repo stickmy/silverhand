@@ -661,6 +661,10 @@ export class Supervisor implements SupervisorContract {
   /** Waiters notified the instant a dead handle's deferred startup admission
    *  gate settles (`clearStartupGate` / `onStdoutDrained`). */
   private readonly startupGateSettleResolvers = new Map<RuntimeHandle, () => void>();
+  /** In-flight `spawnPrep.cleanup()` promises triggered by exited handles,
+   *  drained before `shutdown()` resolves so clean daemon teardown can
+   *  `rmdir` the now-empty instance directory without racing `rm`. */
+  private readonly pendingSpawnCleanups = new Set<Promise<void>>();
   /** Monotonic stale-receive CALL token source (#task:1614 review
    *  P1-3): each pull call mints one so waiter cleanup is keyed to the
    *  exact call, never to the (shared) stale event id. */
@@ -1409,7 +1413,7 @@ export class Supervisor implements SupervisorContract {
         // before the exited handle's private spawn directory is removed.
         setImmediate(() => {
           if (handle.phase === 'exited' && handle.pullReservation === null) {
-            void handle.spawnPrep.cleanup();
+            this.scheduleSpawnPrepCleanup(handle);
           }
         });
       }
@@ -2231,10 +2235,17 @@ export class Supervisor implements SupervisorContract {
 
     // Defense-in-depth (#task:3275): verify `bin/silverhand` still exists and
     // is executable before dispatching a turn to a live runtime. Healthy
-    // deliveries take a synchronous `accessSync(X_OK)` fast path with zero
-    // extra microtask hop; only a missing/broken shim triggers atomic rebuild.
+    // deliveries take a synchronous `lstatSync` fast path with zero extra
+    // microtask hop; only a missing/broken shim triggers atomic rebuild.
     if (!handle.spawnPrep.isCliShimReadySync()) {
       await this.ensureRuntimeCliShim(handle);
+      // If the child exited during the async repair, `onChildExit` already
+      // settled and cleared this startup batch (`handle.startupDelivery ===
+      // null`). Never emit a duplicate failure; only fail here when this
+      // exact batch is still unsettled on a now-draining/exited handle.
+      if (handle.startupDelivery !== batch) {
+        return;
+      }
       if (this.isHandleStopped(handle)) {
         this.emitStartupDeliveryFailed(handle, deliveryIds, 'child_exit');
         this.clearStartupGate(handle);
@@ -3485,6 +3496,13 @@ export class Supervisor implements SupervisorContract {
     return handle.phase === 'exited' || handle.phase === 'draining';
   }
 
+  private scheduleSpawnPrepCleanup(handle: RuntimeHandle): void {
+    const cleanup = handle.spawnPrep.cleanup().finally(() => {
+      this.pendingSpawnCleanups.delete(cleanup);
+    });
+    this.pendingSpawnCleanups.add(cleanup);
+  }
+
   private async ensureRuntimeCliShim(handle: RuntimeHandle): Promise<void> {
     try {
       const recreated = await handle.spawnPrep.ensureCliShim();
@@ -3648,7 +3666,9 @@ export class Supervisor implements SupervisorContract {
 
   shutdown(): Promise<void> {
     this.shuttingDown = true;
-    this.shutdownPromise ??= this.stopAll({}).then(() => undefined);
+    this.shutdownPromise ??= this.stopAll({}).then(async () => {
+      await Promise.allSettled([...this.pendingSpawnCleanups]);
+    });
     return this.shutdownPromise;
   }
 
@@ -4874,7 +4894,7 @@ export class Supervisor implements SupervisorContract {
     handle.exitCode = code;
     this.unlinkRuntimePidfileForHandle(handle);
     if (handle.pullReservation === null) {
-      void handle.spawnPrep.cleanup();
+      this.scheduleSpawnPrepCleanup(handle);
     }
 
     const intentional = handle.intentionalExit;

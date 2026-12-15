@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -83,6 +83,9 @@ export interface RuntimeSpawnReconcileResult {
   errors: number;
 }
 
+const DAEMON_INSTANCE_ID_PATTERN = /^\d{10,}-\d+$/;
+const SPAWN_DIR_NAME_PATTERN = /^s-[A-Za-z0-9_-]+$/;
+
 export function defaultRuntimeSpawnRootDir(): string {
   return resolveStandaloneDaemonPaths(defaultAppRoot()).runtimeSpawns;
 }
@@ -130,78 +133,89 @@ export async function prepareSpawnFiles(input: SpawnPrepInput): Promise<SpawnPre
   await mkdir(parentDir, { recursive: true, mode: 0o700 });
   const dir = await mkdtemp(join(parentDir, 's-'));
 
-  const systemPromptPath = join(dir, 'system-prompt.md');
-  // #task:2095: both scopes now write a bare `<seq>\n` scalar (the per-stream
-  // `{version:1,streams}` JSON is retired), so the agent-arm `.json` filename
-  // is gone — one filename for both, matching origin/main.
-  const lastDeliveredSeqPath = join(dir, 'last-delivered-seq');
-  const binDir = join(dir, 'bin');
-  const silverhandShimPath = join(binDir, 'silverhand');
-  const shimEnv: Record<string, string> = {
-    ...(input.silverhandCli.env ?? {}),
-    ...input.silverhandEnv,
-    ...(input.daemonSocketPath ? { [SILVERHAND_DAEMON_SOCKET_ENV]: input.daemonSocketPath } : {}),
-    [SILVERHAND_LAST_DELIVERED_SEQ_FILE_ENV]: lastDeliveredSeqPath,
-  };
-  // A configured launcher may carry a legacy ambient conversation env of its
-  // own. AgentSlot must delete it from the generated shim just as the child
-  // process env does; omission from `silverhandEnv` is not sufficient.
-  if (input.runtimeScope.kind === 'agent') {
-    delete shimEnv[SILVERHAND_CONVERSATION_ID_ENV];
+  try {
+    const systemPromptPath = join(dir, 'system-prompt.md');
+    // #task:2095: both scopes now write a bare `<seq>\n` scalar (the per-stream
+    // `{version:1,streams}` JSON is retired), so the agent-arm `.json` filename
+    // is gone — one filename for both, matching origin/main.
+    const lastDeliveredSeqPath = join(dir, 'last-delivered-seq');
+    const binDir = join(dir, 'bin');
+    const silverhandShimPath = join(binDir, 'silverhand');
+    const shimEnv: Record<string, string> = {
+      ...(input.silverhandCli.env ?? {}),
+      ...input.silverhandEnv,
+      ...(input.daemonSocketPath ? { [SILVERHAND_DAEMON_SOCKET_ENV]: input.daemonSocketPath } : {}),
+      [SILVERHAND_LAST_DELIVERED_SEQ_FILE_ENV]: lastDeliveredSeqPath,
+    };
+    // A configured launcher may carry a legacy ambient conversation env of its
+    // own. AgentSlot must delete it from the generated shim just as the child
+    // process env does; omission from `silverhandEnv` is not sufficient.
+    if (input.runtimeScope.kind === 'agent') {
+      delete shimEnv[SILVERHAND_CONVERSATION_ID_ENV];
+    }
+    const shim = renderSilverhandShim(
+      input.silverhandCli,
+      shimEnv,
+      input.runtimeScope.kind === 'agent' ? [SILVERHAND_CONVERSATION_ID_ENV] : [],
+    );
+
+    const writeResults = await Promise.allSettled([
+      writeShimAtomically(dir, binDir, silverhandShimPath, shim),
+      writeFile(systemPromptPath, input.systemPromptText, 'utf-8'),
+    ]);
+    const rejected = writeResults.find(
+      (entry): entry is PromiseRejectedResult => entry.status === 'rejected',
+    );
+    if (rejected) {
+      throw rejected.reason;
+    }
+
+    let cleanedUp = false;
+    let shimOp: Promise<void> = Promise.resolve();
+
+    const isCliShimReadySync = (): boolean => {
+      if (cleanedUp) return true;
+      return isExecutableFileSync(silverhandShimPath);
+    };
+
+    const ensureCliShim = async (): Promise<boolean> => {
+      if (cleanedUp) return false;
+      if (await isExecutableFile(silverhandShimPath)) return false;
+      let recreated = false;
+      const run = shimOp
+        .catch(() => {})
+        .then(async () => {
+          if (cleanedUp) return;
+          if (await isExecutableFile(silverhandShimPath)) return;
+          await writeShimAtomically(dir, binDir, silverhandShimPath, shim);
+          recreated = true;
+        });
+      shimOp = run;
+      await run;
+      return recreated;
+    };
+
+    return {
+      systemPromptPath,
+      lastDeliveredSeqPath,
+      binDir,
+      silverhandShimPath,
+      silverhandShimEnvPresence: summarizeSilverhandEnvPresence(shimEnv, {
+        conversationIdRequired: input.runtimeScope.kind === 'conversation',
+      }),
+      dir,
+      isCliShimReadySync,
+      ensureCliShim,
+      cleanup: async () => {
+        cleanedUp = true;
+        await shimOp.catch(() => {});
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
+      },
+    };
+  } catch (err) {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+    throw err;
   }
-  const shim = renderSilverhandShim(
-    input.silverhandCli,
-    shimEnv,
-    input.runtimeScope.kind === 'agent' ? [SILVERHAND_CONVERSATION_ID_ENV] : [],
-  );
-
-  await Promise.all([
-    writeShimAtomically(dir, binDir, silverhandShimPath, shim),
-    writeFile(systemPromptPath, input.systemPromptText, 'utf-8'),
-  ]);
-
-  let cleanedUp = false;
-  let shimOp: Promise<void> = Promise.resolve();
-
-  const isCliShimReadySync = (): boolean => {
-    if (cleanedUp) return true;
-    return isExecutableFileSync(silverhandShimPath);
-  };
-
-  const ensureCliShim = async (): Promise<boolean> => {
-    if (cleanedUp) return false;
-    if (await isExecutableFile(silverhandShimPath)) return false;
-    let recreated = false;
-    const run = shimOp
-      .catch(() => {})
-      .then(async () => {
-        if (cleanedUp) return;
-        if (await isExecutableFile(silverhandShimPath)) return;
-        await writeShimAtomically(dir, binDir, silverhandShimPath, shim);
-        recreated = true;
-      });
-    shimOp = run;
-    await run;
-    return recreated;
-  };
-
-  return {
-    systemPromptPath,
-    lastDeliveredSeqPath,
-    binDir,
-    silverhandShimPath,
-    silverhandShimEnvPresence: summarizeSilverhandEnvPresence(shimEnv, {
-      conversationIdRequired: input.runtimeScope.kind === 'conversation',
-    }),
-    dir,
-    isCliShimReadySync,
-    ensureCliShim,
-    cleanup: async () => {
-      cleanedUp = true;
-      await shimOp.catch(() => {});
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
-    },
-  };
 }
 
 /**
@@ -260,8 +274,51 @@ export function reconcileRuntimeSpawns(params: {
       continue;
     }
     const entryPath = join(params.rootDir, entry.name);
+    if (!entry.isDirectory() || !DAEMON_INSTANCE_ID_PATTERN.test(entry.name)) {
+      result.preserved++;
+      params.logger.warn(
+        {
+          runtime_spawn_entry: entryPath,
+          entry_name: entry.name,
+        },
+        'preserving unrecognized entry in runtime spawn root',
+      );
+      continue;
+    }
+    let children;
     try {
-      rmSync(entryPath, { recursive: true, force: true });
+      children = readdirSync(entryPath, { withFileTypes: true });
+    } catch (err) {
+      result.errors++;
+      params.logger.warn(
+        {
+          runtime_spawn_entry: entryPath,
+          daemon_instance: entry.name,
+          err: (err as Error).message,
+        },
+        'failed to inspect runtime spawn instance directory; preserving',
+      );
+      continue;
+    }
+    const hasUnexpectedChild = children.some(
+      (child) => !child.isDirectory() || !SPAWN_DIR_NAME_PATTERN.test(child.name),
+    );
+    if (hasUnexpectedChild) {
+      result.preserved++;
+      params.logger.warn(
+        {
+          runtime_spawn_entry: entryPath,
+          daemon_instance: entry.name,
+        },
+        'preserving runtime spawn instance directory containing unrecognized entries',
+      );
+      continue;
+    }
+    try {
+      for (const child of children) {
+        rmSync(join(entryPath, child.name), { recursive: true, force: true });
+      }
+      rmdirSync(entryPath);
       result.removed++;
       params.logger.info(
         {

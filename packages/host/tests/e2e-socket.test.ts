@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createConnection } from 'node:net';
 import { runDaemon, type RunningDaemon } from '../src/daemon/index.js';
+import { FakeSupervisor } from './_helpers/fake-supervisor.js';
 import { HostClient } from '../src/client/index.js';
 
 /**
@@ -200,5 +201,46 @@ describe('e2e — real Unix socket', () => {
     expect(malformed!.line_bytes).toBe(Buffer.byteLength(bad, 'utf8') - 1);
     expect(typeof malformed!.parse_error).toBe('string');
     rmSync(f.dir, { recursive: true, force: true });
+  });
+
+  it('protects unknown files on boot and preserves occupied spawn instance dir if shutdown throws', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'silverhand-host-spawn-safety-'));
+    const spawnRoot = join(dir, 'data');
+    const userDir = join(spawnRoot, 'agents', 'A');
+    mkdirSync(userDir, { recursive: true });
+    writeFileSync(join(userDir, 'keep.md'), 'sentinel');
+
+    let liveShimPath = '';
+    const daemon = await runDaemon({
+      socketPath: join(dir, 'daemon.sock'),
+      pidFilePath: join(dir, 'daemon.pid'),
+      logDir: join(dir, 'logs'),
+      daemonIdentityPath: join(dir, 'identity.json'),
+      agentHomeRootDir: join(spawnRoot, 'agents'),
+      runtimePidRootDir: join(dir, 'runtime-pids'),
+      runtimeSpawnRootDir: spawnRoot,
+      installSignals: false,
+      writeStdoutHandshake: false,
+      alsoStderr: false,
+      supervisorFactory: (deps) => {
+        const liveBin = join(spawnRoot, deps.daemonInstanceId, 's-AbCdEF', 'bin');
+        mkdirSync(liveBin, { recursive: true });
+        liveShimPath = join(liveBin, 'silverhand');
+        writeFileSync(liveShimPath, '#!/bin/sh\n');
+        const stub = new FakeSupervisor({ emit: deps.emit });
+        stub.shutdown = async () => {
+          throw new Error('simulated shutdown failure');
+        };
+        return stub;
+      },
+    });
+    try {
+      expect(existsSync(join(userDir, 'keep.md'))).toBe(true);
+      await daemon.stop('test_shutdown_error');
+      expect(existsSync(liveShimPath)).toBe(true);
+      expect(existsSync(join(userDir, 'keep.md'))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

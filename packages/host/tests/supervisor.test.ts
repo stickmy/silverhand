@@ -967,6 +967,65 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
     }
   });
 
+  it('settles a startup delivery exactly once if the child exits during async CLI shim repair', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'silverhand-supervisor-repair-exit-'));
+    const runtimeSpawnRootDir = join(dir, 'runtime-spawns');
+    let capturedSpawnDir = '';
+    const child = new ControlledRuntime(true);
+    try {
+      const { supervisor, events } = makeSupervisor({
+        runtimeSpawnRootDir,
+        daemonInstanceId: '1700000002000-88',
+        spawnFn: () => child as unknown as ChildProcess,
+        onSpawnCtx: (ctx) => {
+          capturedSpawnDir = dirname(ctx.systemPromptPath);
+        },
+      });
+      const started = await supervisor.start(baseStartParams);
+      assertStarted(started);
+      await waitFor(() => events.some((e) => e.event === 'runtime_ready_for_drain'), 5_000);
+
+      rmSync(join(capturedSpawnDir, 'bin'), { recursive: true, force: true });
+      const delivered = await supervisor.deliver(
+        {
+          conversation_id: 'Conversation0001',
+          agent_id: 'a1',
+          runtime_generation: 1,
+          delivery_ids: [101],
+          deliveries: [
+            {
+              delivery_id: 101,
+              seq: 10,
+              presentation: {
+                body: 'hello during repair exit',
+                instruction: 'user_for_recipient',
+              },
+            },
+          ],
+          kind: 'message',
+          text: 'hello during repair exit',
+          target: {
+            conversation_id: 'Conversation0001',
+            workspace: { id: 'ws1', name: 'ws1' },
+          },
+          spawn_options: baseStartParams.options,
+        },
+        { owner: 'test-owner' },
+      );
+      expect(delivered.disposition).toBe('admitted');
+
+      child.exit(1);
+      await waitFor(() => !existsSync(capturedSpawnDir), 5_000);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      const failedEvents = events.filter((e) => e.event === 'runtime_delivery_failed');
+      expect(failedEvents).toHaveLength(1);
+      expect(child.writes).toHaveLength(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('start is idempotent — second start while running returns the same pid + started_at', async () => {
     const { supervisor } = makeSupervisor();
     const first = await supervisor.start(baseStartParams);

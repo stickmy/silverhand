@@ -24,7 +24,7 @@ import {
   resolveComputerSlotFromComputersRoot,
 } from '@silverhand/shared/app-data-layout';
 import { claimPidFile, installShutdownHandlers, releasePidFile } from './lifecycle.js';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DaemonHostConfig } from '@silverhand/shared';
 import { IntentDispatcher } from './dispatcher.js';
@@ -972,9 +972,9 @@ export async function runDaemon(opts: RunDaemonOptions): Promise<RunningDaemon> 
     }
     if (runtimeSpawnRootDir !== null) {
       try {
-        rmSync(join(runtimeSpawnRootDir, daemonInstanceId), { recursive: true, force: true });
+        rmdirSync(join(runtimeSpawnRootDir, daemonInstanceId));
       } catch {
-        /* best-effort cleanup of this daemon instance's empty spawn dir */
+        /* best-effort: remove only when empty (ENOENT / ENOTEMPTY stay untouched) */
       }
     }
     outboundSupervisor.stop(reason);

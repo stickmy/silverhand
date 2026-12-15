@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -246,6 +254,26 @@ describe('prepareSpawnFiles', () => {
       else process.env.SILVERHAND_DIR = prev;
     }
   });
+
+  it('cleans up the spawn directory and leaves no CLI shim behind when a parallel write fails', async () => {
+    const rootDir = join(makeSandboxRoot(), 'runtime-spawns');
+    await expect(
+      prepareSpawnFiles({
+        rootDir,
+        runtimeScope: { kind: 'agent', agent_id: 'agent-fail' },
+        agentId: 'agent-fail',
+        systemPromptText: null as unknown as string,
+        silverhandCli: { command: process.execPath, args: ['-v'] },
+        silverhandEnv: {
+          [SILVERHAND_AGENT_ID_ENV]: 'agent-fail',
+          [SILVERHAND_SERVER_URL_ENV]: 'https://silverhand.example.test',
+          [SILVERHAND_AUTH_TOKEN_ENV]: 'secret-token',
+        },
+      }),
+    ).rejects.toThrow();
+
+    expect(readdirSync(rootDir)).toEqual([]);
+  });
 });
 
 describe('reconcileRuntimeSpawns', () => {
@@ -275,5 +303,50 @@ describe('reconcileRuntimeSpawns', () => {
     expect(existsSync(selfDir)).toBe(true);
     expect(existsSync(epermDir)).toBe(true);
     expect(existsSync(join(rootDir, '1700000000000-100'))).toBe(false);
+  });
+
+  it('preserves unrecognized files, directories, symlinks, and foreign children', () => {
+    const sandbox = makeSandboxRoot();
+    const rootDir = join(sandbox, 'runtime-spawns');
+    const outsideDir = join(sandbox, 'outside');
+    mkdirSync(rootDir, { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(join(outsideDir, 'target.txt'), 'keep');
+
+    const docsDir = join(rootDir, 'documents');
+    mkdirSync(docsDir);
+    writeFileSync(join(docsDir, 'keep.txt'), 'keep');
+    const foreignFile = join(rootDir, 'keep.txt');
+    writeFileSync(foreignFile, 'keep');
+    symlinkSync(outsideDir, join(rootDir, '1700000000000-55'));
+
+    const mixedInstance = join(rootDir, '1700000000000-66');
+    mkdirSync(join(mixedInstance, 's-AbCdEF'), { recursive: true });
+    writeFileSync(join(mixedInstance, 'user-note.md'), 'keep');
+
+    const ownedDead = join(rootDir, '1700000000000-42', 's-AbCdEF');
+    mkdirSync(ownedDead, { recursive: true });
+    const ownedEmptyDead = join(rootDir, '1700000000000-43');
+    mkdirSync(ownedEmptyDead, { recursive: true });
+
+    const result = reconcileRuntimeSpawns({
+      rootDir,
+      selfDaemonInstanceId: '1700000002000-50',
+      logger: makeFakeLogger(),
+    });
+
+    expect(result).toEqual({
+      skipped: false,
+      scanned: 6,
+      removed: 2,
+      preserved: 4,
+      errors: 0,
+    });
+    expect(existsSync(join(rootDir, '1700000000000-42'))).toBe(false);
+    expect(existsSync(ownedEmptyDead)).toBe(false);
+    expect(existsSync(join(docsDir, 'keep.txt'))).toBe(true);
+    expect(existsSync(foreignFile)).toBe(true);
+    expect(existsSync(join(outsideDir, 'target.txt'))).toBe(true);
+    expect(existsSync(join(mixedInstance, 'user-note.md'))).toBe(true);
   });
 });
