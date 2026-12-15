@@ -119,7 +119,7 @@ button:disabled {
 }
 
 /* Width belongs to the consumer; thumb geometry follows the track tokens. */
-.range-input {
+:where(.range-input) {
   --range-height: 20px;
   --range-track-height: 2px;
   --range-track-bg: color-mix(in oklab, var(--text-muted) 30%, transparent);

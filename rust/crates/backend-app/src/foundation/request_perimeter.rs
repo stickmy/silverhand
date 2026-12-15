@@ -1,13 +1,15 @@
 //! The single app/proxy request-body perimeter.
 //!
-//! One ratified ceiling — 128 MiB per request — applied to every route at the
+//! One outer request-body ceiling — derived from the server's configured
+//! `max_attachment_bytes` (with a 16 MiB floor) — applied to every route at the
 //! composition root, ahead of authentication and every domain check. It is a
 //! deployment/packaging policy (a fronting proxy would enforce the same envelope),
 //! NOT a domain rule, so it lives in this executable composition crate and no
 //! endpoint copies the constant. Product routes still impose their own tighter caps
-//! INSIDE the stream (avatar upload 5 MiB, message send ~512 KiB); this ceiling only
-//! bounds the outer envelope so those in-stream caps are never truncated from below
-//! and an oversized body cannot aggregate without limit.
+//! INSIDE the stream (avatar upload 5 MiB, message send ~512 KiB, per-attachment
+//! `max_attachment_bytes`); this ceiling only bounds the outer envelope so those
+//! in-stream caps are never truncated from below and an oversized body cannot
+//! aggregate without limit.
 //!
 //! `axum::extract::DefaultBodyLimit` on its own is insufficient here: it is consulted
 //! only by body extractors (`Bytes`/`Json`), so a multipart field reader or a raw

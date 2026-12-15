@@ -164,6 +164,7 @@ export interface NativeBridge {
   previewPng(input: {
     base64?: string;
     attachmentId?: string;
+    nativeRef?: string;
     title: string;
     shareLabel: string;
     closeLabel: string;

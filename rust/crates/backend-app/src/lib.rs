@@ -1119,3 +1119,63 @@ pub fn describe(error: &(dyn Error + 'static)) -> String {
 #[cfg(test)]
 #[path = "../../backend-sqlite/tests/support/current_schema_snapshot.rs"]
 mod current_schema;
+
+#[cfg(test)]
+mod max_attachment_config_tests {
+    use super::*;
+
+    #[test]
+    fn parse_max_attachment_bytes_defaults_and_accepts_bounds() {
+        assert_eq!(
+            parse_max_attachment_bytes(None).unwrap(),
+            attachment::DEFAULT_MAX_ATTACHMENT_BYTES
+        );
+        assert_eq!(
+            parse_max_attachment_bytes(Some("")).unwrap(),
+            attachment::DEFAULT_MAX_ATTACHMENT_BYTES
+        );
+        assert_eq!(
+            parse_max_attachment_bytes(Some("   ")).unwrap(),
+            attachment::DEFAULT_MAX_ATTACHMENT_BYTES
+        );
+        assert_eq!(
+            parse_max_attachment_bytes(Some("1024")).unwrap(),
+            attachment::MIN_MAX_ATTACHMENT_BYTES
+        );
+        assert_eq!(
+            parse_max_attachment_bytes(Some(" 536870912 ")).unwrap(),
+            attachment::MAX_CONFIGURABLE_ATTACHMENT_BYTES
+        );
+    }
+
+    #[test]
+    fn parse_and_validate_max_attachment_bytes_reject_out_of_range_and_non_integers() {
+        for invalid in ["0", "1023", "536870913", "-1", "20mb", "abc"] {
+            assert!(
+                matches!(
+                    parse_max_attachment_bytes(Some(invalid)),
+                    Err(ConfigError::InvalidMaxAttachmentBytes(_))
+                ),
+                "expected rejection for {invalid:?}"
+            );
+        }
+        assert!(matches!(
+            validate_max_attachment_bytes(attachment::MIN_MAX_ATTACHMENT_BYTES - 1),
+            Err(ConfigError::InvalidMaxAttachmentBytes(_))
+        ));
+        assert!(matches!(
+            validate_max_attachment_bytes(attachment::MAX_CONFIGURABLE_ATTACHMENT_BYTES + 1),
+            Err(ConfigError::InvalidMaxAttachmentBytes(_))
+        ));
+        // Outer request ceiling never drops below 16 MiB even for a tiny configured limit.
+        assert_eq!(
+            attachment::request_body_ceiling_bytes(attachment::MIN_MAX_ATTACHMENT_BYTES),
+            attachment::MIN_REQUEST_BODY_CEILING_BYTES
+        );
+        // Default 20 MiB allows full multi-attachment first-send bodies.
+        assert!(
+            attachment::first_send_body_bytes(attachment::DEFAULT_MAX_ATTACHMENT_BYTES)
+                >= attachment::DEFAULT_MAX_ATTACHMENT_BYTES * 2
+        );
+    }
+}

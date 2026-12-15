@@ -265,7 +265,7 @@ pub(crate) async fn read_first_send_multipart(
             .next_field()
             .await
             .map_err(|failure| Box::new(read_failure(failure.status(), max_attachment_bytes)))?;
-        let Some(field) = field else { break };
+        let Some(mut field) = field else { break };
         match field.name() {
             Some("payload") if !payload_seen => {
                 payload_seen = true;
@@ -286,13 +286,15 @@ pub(crate) async fn read_first_send_multipart(
                     )));
                 }
                 let explicit = field.content_type().map(str::to_owned);
-                let bytes = field
-                    .bytes()
-                    .await
-                    .map_err(|failure| {
-                        Box::new(read_failure(failure.status(), max_attachment_bytes))
-                    })?
-                    .to_vec();
+                let mut bytes = Vec::new();
+                while let Some(chunk) = field.chunk().await.map_err(|failure| {
+                    Box::new(read_failure(failure.status(), max_attachment_bytes))
+                })? {
+                    if bytes.len().saturating_add(chunk.len()) > max_attachment_bytes {
+                        return Err(Box::new(too_large_response(max_attachment_bytes)));
+                    }
+                    bytes.extend_from_slice(&chunk);
+                }
                 files.push(validate_file(
                     &raw_filename,
                     explicit.as_deref(),

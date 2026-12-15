@@ -72,9 +72,12 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
   const [draft, setDraft] = useState("");
   const draftFiles = useDraftFiles(maxAttachmentBytes);
   const files = draftFiles.items;
-  const [previewing, setPreviewing] = useState<{ url: string; alt: string; file?: File } | null>(
-    null,
-  );
+  const [previewing, setPreviewing] = useState<{
+    url: string;
+    alt: string;
+    file?: File;
+    nativeRef?: string;
+  } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attemptRef = useRef<{ id: string; userId: string; target: DirectMessageTarget }>();
@@ -256,7 +259,12 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
     onPreviewAttachment: (key) => {
       const item = files.find((candidate) => candidate.key === key);
       if (item?.previewUrl) {
-        setPreviewing({ url: item.previewUrl, alt: item.filename, file: item.file });
+        setPreviewing({
+          url: item.previewUrl,
+          alt: item.filename,
+          file: item.file,
+          nativeRef: item.nativeRef,
+        });
       }
     },
     onInsertAttachmentLabel: (key) => {
@@ -395,6 +403,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
       src={previewing?.url ?? ""}
       alt={previewing?.alt ?? ""}
       file={previewing?.file}
+      nativeRef={previewing?.nativeRef}
     />
   );
 

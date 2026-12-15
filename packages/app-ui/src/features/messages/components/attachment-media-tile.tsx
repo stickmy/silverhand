@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { AttachmentSnapshot } from "@silverhand/shared";
+import { effectiveAttachmentMime, type AttachmentSnapshot } from "@silverhand/shared";
 import { RangeInput } from "@/components/ui/range-input";
 import { ExpandIcon, PauseIcon, PlayIcon, ReloadIcon, VolumeIcon, VolumeMutedIcon } from "@/icons";
 import { getPlatform } from "@/platform";
@@ -16,10 +16,26 @@ import { AttachmentDownloadGlyph } from "./attachment-task-glyph";
 type MediaKind = "audio" | "video";
 type PlaybackErrorKind = "retryable" | "unsupported" | null;
 
-function classifyMediaError(element: HTMLMediaElement): "retryable" | "unsupported" {
+function classifyMediaError(
+  element: HTMLMediaElement,
+  contentType: string,
+  filename: string,
+): "retryable" | "unsupported" {
   const code = element.error?.code;
-  // 3 = MEDIA_ERR_DECODE, 4 = MEDIA_ERR_SRC_NOT_SUPPORTED
-  return code === 3 || code === 4 ? "unsupported" : "retryable";
+  // 3 = MEDIA_ERR_DECODE (codec/container decode failure)
+  if (code === 3) {
+    return "unsupported";
+  }
+  // 4 = MEDIA_ERR_SRC_NOT_SUPPORTED. Chromium also reports HTTP 401/404/502 as
+  // code 4, so treat it as unsupported only when the browser says it cannot
+  // play the MIME type at all; otherwise offer Retry.
+  if (code === 4) {
+    const mime = effectiveAttachmentMime(contentType, filename);
+    if (mime && element.canPlayType(mime) === "") {
+      return "unsupported";
+    }
+  }
+  return "retryable";
 }
 
 // Keep at most one inline media element playing at a time, matching iOS.
@@ -260,7 +276,9 @@ function AudioMediaTile({
             }}
             onError={(e) => {
               setPlaying(false);
-              setPlaybackError(classifyMediaError(e.currentTarget));
+              setPlaybackError(
+                classifyMediaError(e.currentTarget, attachment.content_type, attachment.filename),
+              );
             }}
             className="hidden"
           />
@@ -488,15 +506,15 @@ function VideoMediaTile({
               type="button"
               onClick={handleRetry}
               aria-label={t("messages.retryMedia")}
-              className="flex size-full flex-col items-center justify-center gap-2 bg-bg-elevated/90 px-4 text-xs text-text-secondary hover:text-text-primary focus-outline"
+              className="flex size-full flex-col items-center justify-center gap-2 bg-bg-floating px-4 text-xs text-text-secondary hover:text-text-primary focus-outline"
             >
-              <span className="flex size-10 items-center justify-center rounded-full border border-border-subtle bg-bg-floating text-text-primary">
+              <span className="flex size-10 items-center justify-center rounded-full border border-border-subtle bg-bg-hover text-text-primary">
                 <ReloadIcon className="size-4" />
               </span>
               <span>{t("messages.mediaLoadFailed")}</span>
             </button>
           ) : isUnsupported ? (
-            <div className="flex size-full items-center justify-center bg-bg-elevated/90 px-4 text-center text-xs text-text-muted">
+            <div className="flex size-full items-center justify-center bg-bg-floating px-4 text-center text-xs text-text-muted">
               {t("messages.mediaFormatUnsupported")}
             </div>
           ) : url ? (
@@ -530,7 +548,13 @@ function VideoMediaTile({
                 }}
                 onError={(e) => {
                   setPlaying(false);
-                  setPlaybackError(classifyMediaError(e.currentTarget));
+                  setPlaybackError(
+                    classifyMediaError(
+                      e.currentTarget,
+                      attachment.content_type,
+                      attachment.filename,
+                    ),
+                  );
                 }}
                 className="size-full cursor-pointer object-contain"
               />

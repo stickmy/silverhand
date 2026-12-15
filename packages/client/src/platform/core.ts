@@ -107,7 +107,7 @@ export interface FileCapability {
    * sheet closes, with whether a share completed. The sheet opens at once:
    * given an attachment id, native downloads the bytes itself while it shows. */
   previewPngExport?(input: {
-    image: { pngBytes: Uint8Array } | { attachmentId: string };
+    image: { pngBytes: Uint8Array } | { attachmentId: string } | { nativeRef: string };
     title: string;
     shareLabel: string;
     closeLabel: string;

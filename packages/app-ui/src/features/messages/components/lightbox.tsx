@@ -23,6 +23,9 @@ interface LightboxProps {
   /** The sent attachment shown, when there is one: a native preview fetches
    *  it itself instead of waiting on the page for its bytes. */
   attachmentId?: string;
+  /** Opaque handle for an iOS staged on-disk image so native opens the full
+   *  original resolution without shipping bytes through the JS bridge. */
+  nativeRef?: string;
   /**
    * Optional save-as callback. When provided, the footer shows a
    * "Download" action alongside "Copy". Omitted for the composer's
@@ -123,6 +126,7 @@ export function Lightbox({
   loadExportBytes,
   file,
   attachmentId,
+  nativeRef,
 }: LightboxProps): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -327,19 +331,26 @@ export function Lightbox({
     };
     void (async () => {
       try {
-        // WKWebView refuses `fetch` of a `blob:` URL, so a local file is read
-        // directly.
-        const local = await (
-          file ? file.arrayBuffer() : fetch(src).then((res) => res.arrayBuffer())
-        )
-          .then((buffer) => new Uint8Array(buffer))
-          .catch((err: unknown) => {
-            if (!attachmentId) {
-              throw err;
-            }
-            return null;
-          });
-        const image = local ? { pngBytes: local } : { attachmentId: attachmentId! };
+        let image: { pngBytes: Uint8Array } | { attachmentId: string } | { nativeRef: string };
+        if (nativeRef) {
+          image = { nativeRef };
+        } else if (attachmentId && !file && src.startsWith("data:")) {
+          image = { attachmentId };
+        } else {
+          // WKWebView refuses `fetch` of a `blob:` URL, so a local file is read
+          // directly.
+          const local = await (
+            file ? file.arrayBuffer() : fetch(src).then((res) => res.arrayBuffer())
+          )
+            .then((buffer) => new Uint8Array(buffer))
+            .catch((err: unknown) => {
+              if (!attachmentId) {
+                throw err;
+              }
+              return null;
+            });
+          image = local ? { pngBytes: local } : { attachmentId: attachmentId! };
+        }
         if (generation !== exportGeneration.current) {
           return;
         }
@@ -351,7 +362,7 @@ export function Lightbox({
         onOpenChange(false);
       }
     })();
-  }, [open, src]);
+  }, [open, src, nativeRef, attachmentId]);
 
   useEffect(() => {
     if (!copied) {

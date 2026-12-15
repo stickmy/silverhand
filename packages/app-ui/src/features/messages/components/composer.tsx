@@ -103,9 +103,13 @@ export function Composer({
   const [active, setActive] = useState(0);
   // Escape hides the picker for the trigger at this position.
   const [dismissedPos, setDismissedPos] = useState<number | null>(null);
-  const [previewing, setPreviewing] = useState<{ url: string; alt: string; file?: File } | null>(
-    null,
-  );
+  const [previewing, setPreviewing] = useState<{
+    url: string;
+    alt: string;
+    file?: File;
+    nativeRef?: string;
+    attachmentId?: string;
+  } | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -190,7 +194,13 @@ export function Composer({
     onPreviewAttachment: (key) => {
       const item = pending.find((candidate) => candidate.key === key);
       if (item?.previewUrl) {
-        setPreviewing({ url: item.previewUrl, alt: item.filename, file: item.file });
+        setPreviewing({
+          url: item.previewUrl,
+          alt: item.filename,
+          file: item.file,
+          nativeRef: item.nativeRef,
+          attachmentId: item.attachment?.id,
+        });
       }
     },
     onInsertAttachmentLabel: (key) => {
@@ -444,6 +454,8 @@ export function Composer({
       src={previewing?.url ?? ""}
       alt={previewing?.alt ?? ""}
       file={previewing?.file}
+      nativeRef={previewing?.nativeRef}
+      attachmentId={previewing?.attachmentId}
     />
   );
 

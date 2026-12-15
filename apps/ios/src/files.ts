@@ -18,7 +18,9 @@ export function createIOSFiles(bridge: NativeBridge): ClientPlatform["files"] {
       bridge.previewPng({
         ...("attachmentId" in image
           ? { attachmentId: image.attachmentId }
-          : { base64: encodeBytes(image.pngBytes) }),
+          : "nativeRef" in image
+            ? { nativeRef: image.nativeRef }
+            : { base64: encodeBytes(image.pngBytes) }),
         ...labels,
       }),
     previewHtmlAttachment: (input) => bridge.previewHtml(input),

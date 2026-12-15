@@ -1573,10 +1573,10 @@ pub(super) async fn compose_after_audit(
                 "/metrics",
                 axum::routing::any(|| async { axum::http::StatusCode::FORBIDDEN }),
             )
-            // The single request-body ceiling derived from `config.max_attachment_bytes`,
-            // applied as the OUTERMOST layer over the fully-composed router.
+            // The single outer request-body ceiling derived from `config.max_attachment_bytes`
+            // (floored at 16 MiB), applied as the OUTERMOST layer over the fully-composed router.
             .layer(axum::middleware::from_fn_with_state(
-                attachment::first_send_body_bytes(config.max_attachment_bytes),
+                attachment::request_body_ceiling_bytes(config.max_attachment_bytes),
                 crate::foundation::request_perimeter::enforce_request_body_ceiling,
             ))
             .layer(axum::middleware::from_fn(

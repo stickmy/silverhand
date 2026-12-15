@@ -87,7 +87,49 @@ final class StagedUploadTests: XCTestCase {
     XCTAssertTrue(body.range(of: Data("Content-Type: video/mp4".utf8)) != nil)
     XCTAssertTrue(body.range(of: payload) != nil)
     let bodyURL = try XCTUnwrap(capturedBodyURL)
+    XCTAssertEqual(bodyURL.deletingLastPathComponent(), StagedUploadStore.shared.rootURL)
     XCTAssertFalse(FileManager.default.fileExists(atPath: bodyURL.path))
+  }
+
+  @MainActor
+  func testStreamingUploadAbortsWhenSessionChangesDuringMultipartWrite() async throws {
+    let store = StagedUploadStore(rootURL: tempRoot.appendingPathComponent("staging", isDirectory: true))
+    let payload = Data(repeating: 0x55, count: 1_000_000)
+    let staged = try store.stage(data: payload)
+
+    var uploadInvoked = false
+    let sessionStore = MemorySessionStore(
+      record: SessionRecord(serverURL: "https://old.example", updatedAt: 1, token: "old-tok"))
+    let session = try ClientSession(
+      store: sessionStore,
+      uploadFromFile: { _, _ in
+        uploadInvoked = true
+        return HTTPResult(status: 401, data: Data())
+      })
+
+    let uploadTask = Task { @MainActor in
+      try await session.upload(
+        path: "/api/channels/c1/attachments",
+        fields: [],
+        files: [
+          ClientSession.UploadFile(
+            fieldName: "file", filename: "clip.mp4", contentType: "video/mp4", fileURL: staged.url)
+        ])
+    }
+    // Let `upload` start on @MainActor and suspend at the detached multipart write,
+    // then clear the profile mid-write to verify generation was captured before await.
+    await Task.yield()
+    _ = try session.clearProfile()
+    do {
+      _ = try await uploadTask.value
+      XCTFail("Expected staleSession error")
+    } catch let error as ClientError {
+      guard case .staleSession = error else {
+        XCTFail("Expected staleSession, got \(error)")
+        return
+      }
+    }
+    XCTAssertFalse(uploadInvoked)
   }
 }
 

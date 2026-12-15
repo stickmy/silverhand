@@ -1,4 +1,5 @@
 import Capacitor
+import SilverhandNative
 import UIKit
 
 extension SilverhandClientPlugin {
@@ -234,13 +235,15 @@ extension SilverhandClientPlugin {
     }
   }
 
-  /// The image comes inline (`base64`) or as an attachment native downloads
-  /// itself (`attachmentId`), so the sheet never waits on the page for bytes.
+  /// The image comes inline (`base64`), from a staged local handle (`nativeRef`),
+  /// or as an attachment native downloads itself (`attachmentId`), so the sheet
+  /// never waits on the page for full-resolution bytes.
   @objc func previewPng(_ call: CAPPluginCall) {
     Task { @MainActor in
       let inline = call.getString("base64").flatMap { Data(base64Encoded: $0) }
       let attachment = call.getString("attachmentId")
-      guard inline != nil || attachment != nil,
+      let nativeRef = call.getString("nativeRef")
+      guard inline != nil || attachment != nil || nativeRef != nil,
         let host = self.navigationHost ?? self.bridge?.viewController,
         host.view.window != nil,
         host.presentedViewController == nil
@@ -253,6 +256,14 @@ extension SilverhandClientPlugin {
         closeLabel: call.getString("closeLabel") ?? "", from: host,
         load: {
           if let inline { return inline }
+          if let nativeRef {
+            guard let url = StagedUploadStore.shared.resolve(nativeRef) else {
+              throw StagedUploadError.missingRef
+            }
+            return try await Task.detached(priority: .userInitiated) {
+              try Data(contentsOf: url)
+            }.value
+          }
           let id = attachment?.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
           return try await self.client().download(path: "/api/attachments/\(id)")
         }

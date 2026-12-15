@@ -427,11 +427,14 @@ public final class ClientSession {
       return false
     }
     if hasFilePayload {
+      let captured = generation
+      let bodyDir = StagedUploadStore.shared.rootURL
       let bodyURL = try await Task.detached(priority: .userInitiated) {
-        try Self.writeMultipartFile(boundary: boundary, fields: fields, files: files)
+        try Self.writeMultipartFile(
+          boundary: boundary, fields: fields, files: files, directory: bodyDir)
       }.value
       defer { try? FileManager.default.removeItem(at: bodyURL) }
-      let captured = generation
+      try check(captured)
       let response = try await uploadFromFile(outgoing, bodyURL)
       try check(captured)
       if response.status == 401 {
@@ -439,7 +442,7 @@ public final class ClientSession {
       }
       return response.bridge(binary: false)
     }
-    outgoing.httpBody = Self.multipart(boundary: boundary, fields: fields, files: files)
+    outgoing.httpBody = try Self.multipart(boundary: boundary, fields: fields, files: files)
     return try await send(outgoing, path: path, method: "POST", binary: false)
   }
 
@@ -451,11 +454,14 @@ public final class ClientSession {
       .replacingOccurrences(of: "\n", with: "%0A")
   }
 
-  /// Streams a multipart/form-data body to a temporary file in 64 KiB chunks.
+  /// Streams a multipart/form-data body to a temporary file inside the staging
+  /// directory in 64 KiB chunks so startup cleanup sweeps interrupted uploads.
   nonisolated static func writeMultipartFile(
-    boundary: String, fields: [(name: String, value: String)], files: [UploadFile]
+    boundary: String, fields: [(name: String, value: String)], files: [UploadFile],
+    directory: URL = StagedUploadStore.shared.rootURL
   ) throws -> URL {
-    let bodyURL = FileManager.default.temporaryDirectory
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let bodyURL = directory
       .appendingPathComponent("silverhand-multipart-\(UUID().uuidString).tmp", isDirectory: false)
     FileManager.default.createFile(atPath: bodyURL.path, contents: nil)
     do {
@@ -503,7 +509,7 @@ public final class ClientSession {
   /// form data, which the server's parser reads back.
   static func multipart(
     boundary: String, fields: [(name: String, value: String)], files: [UploadFile]
-  ) -> Data {
+  ) throws -> Data {
     var body = Data()
     for field in fields {
       body.append(
@@ -522,10 +528,8 @@ public final class ClientSession {
       switch file.payload {
       case .data(let data):
         body.append(data)
-      case .fileURL(let url):
-        if let data = try? Data(contentsOf: url) {
-          body.append(data)
-        }
+      case .fileURL:
+        throw StagedUploadError.unreadable
       }
       body.append(Data("\r\n".utf8))
     }

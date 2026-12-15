@@ -14,7 +14,7 @@ export const directPairs: Translation<typeof en> = {
   sending: "正在发送…",
   send: "发送",
   cantReachTheServer: "无法连接服务器，请检查网络后重试。",
-  attachmentsMustBe10: "每个附件不能超过 10 MB。",
+  attachmentsMustBe10: "附件超过服务器的大小上限。",
   thatMessageIsToo: "消息太长，无法发送。",
   oneOfTheAttachments: "有一个附件无法发送。",
   thatMessageCantBe: "这条消息无法作为私信发送。",

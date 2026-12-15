@@ -70,7 +70,9 @@ use silverhand_backend_filesystem::foundation::blob_store::{
     LocalBlobAliasOutcome, LocalBlobAliasStore,
 };
 
-use crate::conversation_messaging::messaging::author_wire::author_dto;
+use crate::conversation_messaging::messaging::{
+    admission::MAX_MESSAGE_ATTACHMENTS, author_wire::author_dto,
+};
 
 pub const CHANNEL_ATTACHMENTS_PATH: &str = "/api/channels/{id}/attachments";
 pub const CHANNEL_ATTACHMENT_SENDERS_PATH: &str = "/api/channels/{id}/attachments/senders";
@@ -82,8 +84,9 @@ const MAX_LIST_LIMIT: u16 = 100;
 pub const DEFAULT_MAX_ATTACHMENT_BYTES: usize = 20 * 1024 * 1024;
 pub const MIN_MAX_ATTACHMENT_BYTES: usize = 1024;
 pub const MAX_CONFIGURABLE_ATTACHMENT_BYTES: usize = 512 * 1024 * 1024;
+pub const MIN_REQUEST_BODY_CEILING_BYTES: usize = 16 * 1024 * 1024;
 const MULTIPART_ENVELOPE_OVERHEAD: usize = 1024 * 1024;
-const FIRST_SEND_BODY_OVERHEAD: usize = 6 * 1024 * 1024;
+const MAX_INITIAL_UPLOAD_CAPACITY: usize = 1024 * 1024;
 const ATTACHMENT_ID_BYTES: usize = 12;
 
 pub fn multipart_envelope_bytes(max_attachment_bytes: usize) -> usize {
@@ -91,7 +94,13 @@ pub fn multipart_envelope_bytes(max_attachment_bytes: usize) -> usize {
 }
 
 pub fn first_send_body_bytes(max_attachment_bytes: usize) -> usize {
-    max_attachment_bytes.saturating_add(FIRST_SEND_BODY_OVERHEAD)
+    max_attachment_bytes
+        .saturating_mul(MAX_MESSAGE_ATTACHMENTS)
+        .saturating_add(MULTIPART_ENVELOPE_OVERHEAD)
+}
+
+pub fn request_body_ceiling_bytes(max_attachment_bytes: usize) -> usize {
+    first_send_body_bytes(max_attachment_bytes).max(MIN_REQUEST_BODY_CEILING_BYTES)
 }
 
 pub(super) fn too_large_response(limit: usize) -> Response {
@@ -966,9 +975,10 @@ async fn multipart_envelope(
         };
         let content_type = field.content_type().map(str::to_owned);
         let initial_cap = declared_content_length
-            .map(|len| usize::try_from(len).unwrap_or(max_attachment_bytes))
+            .map(|len| usize::try_from(len).unwrap_or(MAX_INITIAL_UPLOAD_CAPACITY))
             .unwrap_or(0)
-            .min(max_attachment_bytes);
+            .min(max_attachment_bytes)
+            .min(MAX_INITIAL_UPLOAD_CAPACITY);
         let mut bytes = Vec::with_capacity(initial_cap);
         while let Some(chunk) = field.chunk().await.map_err(|failure| {
             Box::new(if failure.status() == StatusCode::PAYLOAD_TOO_LARGE {
