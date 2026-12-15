@@ -18,7 +18,7 @@
  */
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { execPath } from 'node:process';
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
@@ -65,6 +65,7 @@ const NO_OUTPUT_FIXTURE = join(__dirname, '_fixtures', 'no-output-runtime.cjs');
  * Tests that need an UNUSABLE cwd (path occupied by a non-dir file) pass their
  * own agents root and skip this. */
 const SUPERVISOR_AGENTS_ROOT = mkdtempSync(join(tmpdir(), 'sh-sup-agents-'));
+const SUPERVISOR_SPAWN_ROOT = mkdtempSync(join(tmpdir(), 'sh-sup-spawns-'));
 function ensureSupervisorBundle(agentId: string, workspaceId = 'ws1'): void {
   const bundleDir = join(SUPERVISOR_AGENTS_ROOT, agentId, 'workspaces', workspaceId);
   // The cwd is the only hard prerequisite — a directory the process can enter.
@@ -76,6 +77,7 @@ ensureSupervisorBundle('aX');
 afterAll(() => {
   try {
     rmSync(SUPERVISOR_AGENTS_ROOT, { recursive: true, force: true });
+    rmSync(SUPERVISOR_SPAWN_ROOT, { recursive: true, force: true });
   } catch {
     /* best-effort */
   }
@@ -263,6 +265,7 @@ function makeSupervisor(
     spawnFn?: (b: string, a: ReadonlyArray<string>, o: SpawnOptions) => ChildProcess;
     daemonInstanceId?: string;
     runtimePidRootDir?: string | null;
+    runtimeSpawnRootDir?: string | null;
     runtimeStartResolveDeps?: ReturnType<typeof testRuntimeStartResolveDeps>;
     emitRawRuntimeOutput?: boolean;
     logger?: DaemonLogger;
@@ -297,6 +300,8 @@ function makeSupervisor(
     spawnFn,
     daemonInstanceId: opts.daemonInstanceId,
     runtimePidRootDir: opts.runtimePidRootDir,
+    runtimeSpawnRootDir:
+      opts.runtimeSpawnRootDir === undefined ? SUPERVISOR_SPAWN_ROOT : opts.runtimeSpawnRootDir,
     runtimeStartResolveDeps:
       opts.runtimeStartResolveDeps ??
       testRuntimeStartResolveDeps({ agentHomeRootDir: SUPERVISOR_AGENTS_ROOT }),
@@ -423,6 +428,7 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
     const bundleDir = join(agentsRoot, 'a1', 'workspaces', 'ws1');
     expect(existsSync(bundleDir)).toBe(false);
     const { supervisor } = makeSupervisor({
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: agentsRoot,
       }),
@@ -463,6 +469,7 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
     writeFileSync(bundleDir, 'not a directory\n', 'utf8');
     let spawnCalled = false;
     const { supervisor } = makeSupervisor({
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: agentsRoot,
       }),
@@ -601,6 +608,7 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
       driverFor: () => driver,
       resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version: null }),
       spawnFn: (bin, args, options) => spawn(execPath, [bin, ...args.slice(1)], options),
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir,
       }),
@@ -676,6 +684,7 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
     const promptTexts: string[] = [];
     const childEnvs: Array<NodeJS.ProcessEnv> = [];
     const { supervisor, events } = makeSupervisor({
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({ agentHomeRootDir }),
       onSpawnCtx: (ctx) => {
         spawnContexts.push(ctx);
@@ -824,6 +833,140 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
     }
   });
 
+  it('stores spawn files under runtimeSpawnRootDir, self-heals a deleted CLI shim before delivery, and cleans up on exit', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'silverhand-supervisor-spawn-dir-'));
+    const runtimeSpawnRootDir = join(dir, 'runtime-spawns');
+    const daemonInstanceId = '2000-77';
+    let capturedSystemPromptPath: string | null = null;
+    const warnCalls: Array<{ fields: Record<string, unknown>; msg: string }> = [];
+    const logger: DaemonLogger = {
+      ...silentLogger(),
+      warn: (fields, msg) => {
+        if (typeof fields === 'string') {
+          warnCalls.push({ fields: {}, msg: fields });
+        } else {
+          warnCalls.push({ fields: fields as Record<string, unknown>, msg: msg ?? '' });
+        }
+      },
+    };
+    let supervisor: Supervisor | null = null;
+    try {
+      let events: EventFrame[] = [];
+      ({ supervisor, events } = makeSupervisor({
+        runtimeSpawnRootDir,
+        daemonInstanceId,
+        logger,
+        onSpawnCtx: (ctx) => {
+          capturedSystemPromptPath = ctx.systemPromptPath;
+        },
+      }));
+      const res = await supervisor.start(baseStartParams);
+      assertStarted(res);
+
+      expect(capturedSystemPromptPath).not.toBeNull();
+      const spawnDir = dirname(capturedSystemPromptPath!);
+      const binDir = join(spawnDir, 'bin');
+      const shimPath = join(binDir, 'silverhand');
+      expect(spawnDir.startsWith(join(runtimeSpawnRootDir, daemonInstanceId))).toBe(true);
+      expect(existsSync(shimPath)).toBe(true);
+
+      // Wait until the runtime is ready to accept deliveries.
+      await waitFor(
+        () =>
+          events.some((e) => e.event === 'runtime_ready_for_drain') ||
+          supervisor!.status({ conversation_id: 'Conversation0001', agent_id: 'a1' }).runtimes[0]
+            ?.phase === 'ready',
+        5_000,
+      );
+
+      // Simulate macOS dirhelper wiping the session's bin directory while the agent stays online.
+      rmSync(binDir, { recursive: true, force: true });
+      expect(existsSync(shimPath)).toBe(false);
+
+      const delivered = await supervisor.deliver(
+        {
+          conversation_id: 'Conversation0001',
+          agent_id: 'a1',
+          runtime_generation: 1,
+          delivery_ids: [101],
+          deliveries: [
+            {
+              delivery_id: 101,
+              seq: 10,
+              presentation: {
+                body: 'hello after bin wipe',
+                instruction: 'user_for_recipient',
+              },
+            },
+          ],
+          kind: 'message',
+          text: 'hello after bin wipe',
+          target: {
+            conversation_id: 'Conversation0001',
+            workspace: { id: 'ws1', name: 'ws1' },
+          },
+          spawn_options: baseStartParams.options,
+        },
+        { owner: 'test-owner' },
+      );
+      expect(delivered.disposition).toBe('admitted');
+
+      // Delivery self-healed bin/silverhand before writing to stdin and logged the repair.
+      await waitFor(() => existsSync(shimPath), 5_000);
+      await waitFor(() => warnCalls.some((w) => w.fields.action === 'cli_shim_recreated'), 5_000);
+
+      await supervisor.stop({
+        runtime_scope: {
+          kind: 'conversation',
+          conversation_id: 'Conversation0001',
+          agent_id: 'a1',
+        },
+        runtime_generation: 1,
+        mode: 'hard',
+      });
+      await waitFor(() => !existsSync(spawnDir), 5_000);
+      expect(existsSync(spawnDir)).toBe(false);
+    } finally {
+      await supervisor
+        ?.stop({
+          runtime_scope: {
+            kind: 'conversation',
+            conversation_id: 'Conversation0001',
+            agent_id: 'a1',
+          },
+          runtime_generation: 1,
+          mode: 'hard',
+        })
+        .catch(() => {});
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('cleans up the spawn directory immediately when child spawn fails before handle registration', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'silverhand-supervisor-spawn-fail-'));
+    const runtimeSpawnRootDir = join(dir, 'runtime-spawns');
+    let capturedSystemPromptPath: string | null = null;
+    try {
+      const { supervisor } = makeSupervisor({
+        runtimeSpawnRootDir,
+        daemonInstanceId: '2000-88',
+        onSpawnCtx: (ctx) => {
+          capturedSystemPromptPath = ctx.systemPromptPath;
+        },
+        spawnFn: () => {
+          const fake = new EventEmitter() as unknown as ChildProcess;
+          (fake as { pid?: number }).pid = undefined;
+          return fake;
+        },
+      });
+      await expect(supervisor.start(baseStartParams)).rejects.toThrow(/without a pid/);
+      expect(capturedSystemPromptPath).not.toBeNull();
+      expect(existsSync(dirname(capturedSystemPromptPath!))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('start is idempotent — second start while running returns the same pid + started_at', async () => {
     const { supervisor } = makeSupervisor();
     const first = await supervisor.start(baseStartParams);
@@ -870,6 +1013,7 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
       logger: silentLogger(),
       driverFor: () => makeFakeDriver(),
       resolveRuntime: async () => null,
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -900,6 +1044,7 @@ describe('Supervisor 3a — spawn / status / phase emit', () => {
           },
         }),
         resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version }),
+        runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
         runtimeStartResolveDeps: testRuntimeStartResolveDeps({
           agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
         }),
@@ -944,6 +1089,7 @@ describe('Supervisor 3a — output pump', () => {
       }),
       resolveRuntime: async (_kind, binary) => ({ binary, version: null }),
       spawnFn: () => child as unknown as ChildProcess,
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -1309,6 +1455,7 @@ describe('Supervisor 3a — hard stop / exit', () => {
       driverFor: () => driver,
       resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version: null }),
       spawnFn,
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -1736,6 +1883,7 @@ function makeSupervisorWithDriver(
     driverFor: () => driver,
     resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version: null }),
     spawnFn,
+    runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
     runtimeStartResolveDeps: testRuntimeStartResolveDeps({
       agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
     }),
@@ -2497,6 +2645,7 @@ describe('Supervisor 3b — #task:2210 lifecycle-start admission gate', () => {
       driverFor: () => driver,
       resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version: null }),
       spawnFn,
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -2870,6 +3019,7 @@ describe('Supervisor 3b — Cindy `YW2BGWryWjfymPkU` B2: deferred SPAWN-batch co
       driverFor: () => driver,
       resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version: null }),
       spawnFn,
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -3221,6 +3371,7 @@ function make3cSupervisor(
     driverFor: () => driver,
     resolveRuntime: async (_kind, fallback) => ({ binary: fallback, version: null }),
     spawnFn,
+    runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
     runtimeStartResolveDeps: testRuntimeStartResolveDeps({
       agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
     }),
@@ -4214,6 +4365,7 @@ describe('Supervisor #task:3267 — intra-generation init-timeout retry', () => 
         children.push(child);
         return child as unknown as ChildProcess;
       },
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -4417,6 +4569,7 @@ describe('Supervisor #task:3267 — intra-generation init-timeout retry', () => 
         return null; // binary vanished on retry
       },
       spawnFn: () => new ControlledRuntime(true) as unknown as ChildProcess,
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -4484,6 +4637,7 @@ describe('Supervisor #task:3267 — intra-generation init-timeout retry', () => 
         }
         return child as unknown as ChildProcess;
       },
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -4660,6 +4814,7 @@ describe('Supervisor #task:3267 — intra-generation init-timeout retry', () => 
         }
         return child as unknown as ChildProcess;
       },
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -4759,6 +4914,7 @@ describe('Supervisor #task:3267 — intra-generation init-timeout retry', () => 
         }
         return child as unknown as ChildProcess;
       },
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -4866,6 +5022,7 @@ describe('Supervisor #task:3267 — intra-generation init-timeout retry', () => 
           }
           return child as unknown as ChildProcess;
         },
+        runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
         runtimeStartResolveDeps: testRuntimeStartResolveDeps({
           agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
         }),
@@ -6017,6 +6174,7 @@ describe('Supervisor Stage 3 — daemon mid-turn deferred queue', () => {
         firstSpawn = false;
         return stub as unknown as ChildProcess;
       },
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -7451,6 +7609,7 @@ describe('Supervisor Stage 3 — daemon mid-turn deferred queue', () => {
       driverFor: () => driver,
       resolveRuntime: async (_k, fb) => ({ binary: fb, version: null }),
       spawnFn: () => stub as unknown as ChildProcess,
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -8095,6 +8254,7 @@ describe('Supervisor #task:1614 — agent_stale_receive deferred pull (custody c
         firstSpawn = false;
         return stub as unknown as ChildProcess;
       },
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -9193,6 +9353,7 @@ describe('Supervisor — runtime version binding on the spawn path (#task:1909)'
         spawnedArgs.push([...args]);
         return spawn(execPath, [bin, ...args.slice(1)], options);
       },
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -9243,6 +9404,7 @@ describe('Supervisor — runtime version binding on the spawn path (#task:1909)'
         version: null,
       }),
       spawnFn: (bin, args, options) => spawn(execPath, [bin, ...args.slice(1)], options),
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),
@@ -9293,6 +9455,7 @@ describe('Supervisor — runtime version binding on the spawn path (#task:1909)'
         version: versions[generation] ?? null,
       }),
       spawnFn: (bin, _args, options) => spawn(execPath, [bin], options),
+      runtimeSpawnRootDir: SUPERVISOR_SPAWN_ROOT,
       runtimeStartResolveDeps: testRuntimeStartResolveDeps({
         agentHomeRootDir: SUPERVISOR_AGENTS_ROOT,
       }),

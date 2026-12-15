@@ -103,6 +103,7 @@ describe('Supervisor: agent user_env isolation, spawn-log redaction, and ACP aut
       },
       driverFor: () => new AntigravityDriver(),
       resolveRuntime: async () => ({ binary: '/usr/local/bin/agy', version: '1.5.18' }),
+      runtimeSpawnRootDir: join(dir, 'spawns'),
       runtimeStartResolveDeps: resolveDeps,
       controlPlaneServerUrl: () => 'http://127.0.0.1:8765',
       localSilverhandCliLauncher: { command: process.execPath, args: ['-e', ''] },

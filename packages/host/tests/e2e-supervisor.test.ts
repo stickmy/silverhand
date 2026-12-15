@@ -56,6 +56,7 @@ async function setupFixture(opts?: { failStartupDelivery?: boolean }): Promise<E
   const pidFilePath = join(dir, 'daemon.pid');
   const logDir = join(dir, 'logs');
   const runtimePidRootDir = join(dir, 'runtime-pids');
+  const runtimeSpawnRootDir = join(dir, 'runtime-spawns');
   const daemon = await runDaemon({
     socketPath,
     pidFilePath,
@@ -63,6 +64,7 @@ async function setupFixture(opts?: { failStartupDelivery?: boolean }): Promise<E
     daemonIdentityPath: join(dir, 'identity.json'),
     agentHomeRootDir: join(dir, 'agents'),
     runtimePidRootDir,
+    runtimeSpawnRootDir,
     installSignals: false,
     writeStdoutHandshake: false,
     alsoStderr: false,

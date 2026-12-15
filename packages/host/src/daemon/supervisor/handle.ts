@@ -15,6 +15,7 @@
  */
 import type { ChildProcess } from 'node:child_process';
 import type { AgentRunState } from '@silverhand/shared';
+import type { SpawnPrepHandle } from '../spawn-prep.js';
 import type { Driver } from '../../drivers/index.js';
 import type { RuntimeDelivery, RuntimeScope, RuntimeStartParams } from '../../protocol.js';
 
@@ -245,6 +246,7 @@ export interface RuntimeHandle {
   /** The actual child process. Owned by the handle; cleanup releases
    *  stdio streams + removes listeners. */
   readonly child: ChildProcess;
+  readonly spawnPrep: SpawnPrepHandle;
   readonly lastDeliveredSeqPath: string;
   /** True once an admitted input batch is expected to be driving the
    *  current model action. Cleared on turn_end/runtime resolution.

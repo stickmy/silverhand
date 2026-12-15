@@ -198,6 +198,10 @@ export interface SpawnDaemonOptions {
    *  each other's runtime children. Omit to let daemon entry use its
    *  legacy default. */
   runtimePidRootDir?: string | null;
+  /** Root for per-spawn private runtime directories owned by this daemon
+   *  (`bin/silverhand`, system prompts, MCP configs). Desktop passes
+   *  `paths.run.runtimeSpawns` so spawn files stay out of OS `tmpdir()`. */
+  runtimeSpawnRootDir?: string | null;
   /** #task:1608 — the per-computer durable slots root
    *  (`<app-root>/computers`) forwarded to the daemon child
    *  (`--computers-root-dir`). The daemon freezes the actual
@@ -388,6 +392,7 @@ export async function spawnDaemonChild(opts: SpawnDaemonOptions): Promise<Daemon
         ? ['--local-outbound-socket-path', opts.localOutboundSocketPath]
         : []),
       ...(opts.runtimePidRootDir ? ['--runtime-pid-root-dir', opts.runtimePidRootDir] : []),
+      ...(opts.runtimeSpawnRootDir ? ['--runtime-spawn-root-dir', opts.runtimeSpawnRootDir] : []),
       ...(opts.computersRootDir ? ['--computers-root-dir', opts.computersRootDir] : []),
       ...(opts.silverhandStateRootDir
         ? ['--silverhand-state-root-dir', opts.silverhandStateRootDir]

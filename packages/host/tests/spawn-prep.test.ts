@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   SILVERHAND_AGENT_ID_ENV,
   SILVERHAND_AUTH_TOKEN_ENV,
@@ -9,17 +12,48 @@ import {
   SILVERHAND_LAST_DELIVERED_SEQ_FILE_ENV,
   SILVERHAND_SERVER_URL_ENV,
 } from '@silverhand/shared';
-import { prepareSpawnFiles, type SpawnPrepHandle } from '../src/daemon/spawn-prep.js';
+import { createDaemonLogControl, type DaemonLogger } from '../src/daemon/logger.js';
+import {
+  defaultRuntimeSpawnRootDir,
+  prepareSpawnFiles,
+  reconcileRuntimeSpawns,
+  type SpawnPrepHandle,
+} from '../src/daemon/spawn-prep.js';
 
 const handles: SpawnPrepHandle[] = [];
+const tempRoots: string[] = [];
+
+function makeSandboxRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), 'silverhand-spawn-prep-test-'));
+  tempRoots.push(root);
+  return root;
+}
+
+function makeFakeLogger(): DaemonLogger {
+  return {
+    filePath: '/dev/null',
+    logControl: createDaemonLogControl('debug'),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    close: vi.fn(async () => {}),
+  };
+}
 
 afterEach(async () => {
   await Promise.all(handles.splice(0).map((handle) => handle.cleanup()));
+  for (const root of tempRoots.splice(0)) {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe('prepareSpawnFiles', () => {
-  it('writes a self-contained silverhand shim with per-spawn CLI env', async () => {
+  it('writes a self-contained silverhand shim with per-spawn CLI env under the private runtime spawn root', async () => {
+    const rootDir = join(makeSandboxRoot(), 'runtime-spawns');
     const handle = await prepareSpawnFiles({
+      rootDir,
+      daemonInstanceId: '1700000000000-42',
       runtimeScope: {
         kind: 'conversation',
         conversation_id: 'conv-shim',
@@ -51,7 +85,11 @@ describe('prepareSpawnFiles', () => {
     });
     handles.push(handle);
 
+    expect(
+      handle.dir.startsWith(join(rootDir, '1700000000000-42', 'conv-shim', 'agent-shim')),
+    ).toBe(true);
     const shimPath = join(handle.binDir, 'silverhand');
+    expect(handle.silverhandShimPath).toBe(shimPath);
     const out = execFileSync(
       shimPath,
       [
@@ -91,7 +129,9 @@ describe('prepareSpawnFiles', () => {
   });
 
   it('removes a launcher-provided ambient conversation from an AgentSlot shim', async () => {
+    const rootDir = join(makeSandboxRoot(), 'runtime-spawns');
     const handle = await prepareSpawnFiles({
+      rootDir,
       runtimeScope: { kind: 'agent', agent_id: 'agent-shim' },
       agentId: 'agent-shim',
       systemPromptText: 'agent scoped system prompt',
@@ -129,5 +169,110 @@ describe('prepareSpawnFiles', () => {
       present_keys: [SILVERHAND_AGENT_ID_ENV, SILVERHAND_SERVER_URL_ENV, SILVERHAND_AUTH_TOKEN_ENV],
       missing_keys: [],
     });
+  });
+
+  it('self-heals a deleted bin/silverhand shim and refuses resurrection after cleanup', async () => {
+    const rootDir = join(makeSandboxRoot(), 'runtime-spawns');
+    const handle = await prepareSpawnFiles({
+      rootDir,
+      runtimeScope: {
+        kind: 'conversation',
+        conversation_id: 'conv-heal',
+        agent_id: 'agent-heal',
+      },
+      agentId: 'agent-heal',
+      systemPromptText: 'heal prompt',
+      silverhandCli: {
+        command: process.execPath,
+        args: ['-e', `console.log(process.env.${SILVERHAND_AGENT_ID_ENV})`],
+      },
+      silverhandEnv: {
+        [SILVERHAND_CONVERSATION_ID_ENV]: 'conv-heal',
+        [SILVERHAND_AGENT_ID_ENV]: 'agent-heal',
+        [SILVERHAND_SERVER_URL_ENV]: 'https://silverhand.example.test',
+        [SILVERHAND_AUTH_TOKEN_ENV]: 'tok-heal',
+      },
+    });
+    handles.push(handle);
+
+    // Already healthy: fast-path returns false.
+    expect(await handle.ensureCliShim()).toBe(false);
+
+    // Simulate external purge (e.g. emptied bin dir).
+    await rm(handle.binDir, { recursive: true, force: true });
+    expect(existsSync(handle.silverhandShimPath)).toBe(false);
+
+    expect(await handle.ensureCliShim()).toBe(true);
+    expect(existsSync(handle.silverhandShimPath)).toBe(true);
+    expect(
+      execFileSync(handle.silverhandShimPath, [], {
+        encoding: 'utf-8',
+        env: { PATH: '/usr/bin:/bin' },
+      }).trim(),
+    ).toBe('agent-heal');
+
+    // Second call is a fast-path no-op again.
+    expect(await handle.ensureCliShim()).toBe(false);
+
+    // After cleanup, ensureCliShim must never resurrect the directory.
+    await handle.cleanup();
+    expect(existsSync(handle.dir)).toBe(false);
+    expect(await handle.ensureCliShim()).toBe(false);
+    expect(existsSync(handle.dir)).toBe(false);
+  });
+
+  it('defaults to SILVERHAND_DIR/daemon/runtime-spawns rather than OS tmpdir()', async () => {
+    const sandbox = makeSandboxRoot();
+    const prev = process.env.SILVERHAND_DIR;
+    process.env.SILVERHAND_DIR = sandbox;
+    try {
+      expect(defaultRuntimeSpawnRootDir()).toBe(join(sandbox, 'daemon', 'runtime-spawns'));
+      const handle = await prepareSpawnFiles({
+        runtimeScope: { kind: 'agent', agent_id: 'agent-default-root' },
+        agentId: 'agent-default-root',
+        systemPromptText: 'default root prompt',
+        silverhandCli: { command: process.execPath, args: ['-v'] },
+        silverhandEnv: {
+          [SILVERHAND_AGENT_ID_ENV]: 'agent-default-root',
+          [SILVERHAND_SERVER_URL_ENV]: 'https://silverhand.example.test',
+          [SILVERHAND_AUTH_TOKEN_ENV]: 'tok-default',
+        },
+      });
+      handles.push(handle);
+      expect(handle.dir.startsWith(join(sandbox, 'daemon', 'runtime-spawns'))).toBe(true);
+    } finally {
+      if (prev === undefined) delete process.env.SILVERHAND_DIR;
+      else process.env.SILVERHAND_DIR = prev;
+    }
+  });
+});
+
+describe('reconcileRuntimeSpawns', () => {
+  it('removes dead prior daemon instances while preserving self and EPERM-preserved instances', () => {
+    const rootDir = join(makeSandboxRoot(), 'runtime-spawns');
+    const selfDir = join(rootDir, '1700000002000-200', 'agent', 'a1', 'spawn-self');
+    const epermDir = join(rootDir, '1700000001000-150', 'agent', 'a2', 'spawn-eperm');
+    const deadDir = join(rootDir, '1700000000000-100', 'conv-1', 'a3', 'spawn-dead');
+    mkdirSync(selfDir, { recursive: true });
+    mkdirSync(epermDir, { recursive: true });
+    mkdirSync(deadDir, { recursive: true });
+
+    const result = reconcileRuntimeSpawns({
+      rootDir,
+      selfDaemonInstanceId: '1700000002000-200',
+      preservedDaemonInstanceIds: ['1700000002000-200', '1700000001000-150'],
+      logger: makeFakeLogger(),
+    });
+
+    expect(result).toEqual({
+      skipped: false,
+      scanned: 3,
+      removed: 1,
+      preserved: 2,
+      errors: 0,
+    });
+    expect(existsSync(selfDir)).toBe(true);
+    expect(existsSync(epermDir)).toBe(true);
+    expect(existsSync(join(rootDir, '1700000000000-100'))).toBe(false);
   });
 });

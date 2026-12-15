@@ -35,6 +35,7 @@ async function setupFixture(
   const pidFilePath = join(dir, 'daemon.pid');
   const logDir = join(dir, 'logs');
   const runtimePidRootDir = join(dir, 'runtime-pids');
+  const runtimeSpawnRootDir = join(dir, 'runtime-spawns');
   const localOutboundSocketPath = opts.withLocalOutbound ? join(dir, 'daemon-outbound.sock') : null;
   const daemon = await runDaemon({
     socketPath,
@@ -43,6 +44,7 @@ async function setupFixture(
     daemonIdentityPath: join(dir, 'identity.json'),
     agentHomeRootDir: join(dir, 'agents'),
     runtimePidRootDir,
+    runtimeSpawnRootDir,
     ...(localOutboundSocketPath ? { localOutboundSocketPath } : {}),
     installSignals: false,
     writeStdoutHandshake: false,
@@ -120,6 +122,7 @@ describe('e2e — real Unix socket', () => {
         daemonIdentityPath: join(f.dir, 'other-identity.json'),
         agentHomeRootDir: join(f.dir, 'agents'),
         runtimePidRootDir: join(f.dir, 'other-runtime-pids'),
+        runtimeSpawnRootDir: join(f.dir, 'other-runtime-spawns'),
         installSignals: false,
         writeStdoutHandshake: false,
         supervisorFactory: null,

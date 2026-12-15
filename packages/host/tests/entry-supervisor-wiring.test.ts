@@ -116,6 +116,8 @@ describe('daemon entry — production supervisor wiring (Cindy `MlwnvOfs-L5Nv_x2
       // coordinate survives spawn → argv → entry → runDaemon (no sibling
       // derivation left to fall back on).
       daemonIdentityPath: join(dir, 'run', 'identity.json'),
+      runtimePidRootDir: join(dir, 'run', 'runtime-pids'),
+      runtimeSpawnRootDir: join(dir, 'run', 'runtime-spawns'),
       computersRootDir,
       silverhandStateRootDir,
       alsoStderr: false,

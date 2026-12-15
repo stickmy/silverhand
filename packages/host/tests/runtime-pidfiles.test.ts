@@ -185,6 +185,7 @@ describe('runtime pidfile orphan reconcile', () => {
       pidFilePath: join(f.dir, 'daemon.pid'),
       logDir: join(f.dir, 'logs'),
       runtimePidRootDir: f.rootDir,
+      runtimeSpawnRootDir: join(f.dir, 'runtime-spawns'),
       installSignals: false,
       writeStdoutHandshake: false,
       supervisorFactory: null,

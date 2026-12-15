@@ -33,6 +33,7 @@ describe('root-resolution semantics matrix (v2: ONE unified SILVERHAND_DIR contr
     expect(legacy.stateDir).toBe('/home/u/.silverhand/daemon');
     expect(legacy.identity).toBe('/home/u/.silverhand/daemon/identity.json');
     expect(legacy.runtimePids).toBe('/home/u/.silverhand/daemon/runtime-pids');
+    expect(legacy.runtimeSpawns).toBe('/home/u/.silverhand/daemon/runtime-spawns');
   });
 
   it('computersRootDir — the per-computer profiles root', () => {
@@ -57,6 +58,7 @@ describe('resolveDesktopAppPaths — current desktop layout', () => {
     expect(p.run.pidFile).toBe(`${R}/run/daemon.pid`);
     expect(p.run.identity).toBe(`${R}/run/identity.json`);
     expect(p.run.runtimePids).toBe(`${R}/run/runtime-pids`);
+    expect(p.run.runtimeSpawns).toBe(`${R}/run/runtime-spawns`);
     expect(p.run.controlPlaneServerUrl).toBe(`${R}/run/control-plane-server-url`);
   });
 
@@ -107,6 +109,7 @@ describe('resolveComputerDataPaths — explicit data roots (connect / custom)', 
     expect(c.run.socket).toBe('/data/root/daemon.sock');
     expect(c.run.pidFile).toBe('/data/root/silverhand-daemon.pid');
     expect(c.run.runtimePids).toBe('/data/root/runtime-pids');
+    expect(c.run.runtimeSpawns).toBe('/data/root/runtime-spawns');
   });
 });
 
@@ -121,6 +124,7 @@ describe('resolveConnectProfilePaths — default connect profiles (#task:1608)',
     expect(p.run.socket).toBe(`${R}/run/connect-host_1/daemon.sock`);
     expect(p.run.pidFile).toBe(`${R}/run/connect-host_1/silverhand-daemon.pid`);
     expect(p.run.runtimePids).toBe(`${R}/run/connect-host_1/runtime-pids`);
+    expect(p.run.runtimeSpawns).toBe(`${R}/run/connect-host_1/runtime-spawns`);
     // Logs under the single support-bundle root.
     expect(p.logs).toBe(`${R}/logs/connect-host_1`);
   });

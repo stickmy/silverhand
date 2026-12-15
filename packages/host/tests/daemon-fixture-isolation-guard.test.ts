@@ -78,6 +78,7 @@ function isolationViolations(source: string, filename: string): string[] {
       for (const alternatives of [
         ['agentHomeRootDir', 'computersRootDir'],
         ['daemonIdentityPath'],
+        ['runtimeSpawnRootDir'],
       ]) {
         if (!alternatives.some((name) => names.has(name))) {
           violations.push(
@@ -94,18 +95,19 @@ function isolationViolations(source: string, filename: string): string[] {
 
 describe('daemon test fixtures cannot address the real ~/.silverhand', () => {
   it.each([
-    ['runDaemon ( { computersRootDir, daemonIdentityPath } )', 0],
+    ['runDaemon ( { computersRootDir, daemonIdentityPath, runtimeSpawnRootDir } )', 0],
     [
-      "import { runDaemon as boot } from '../src/daemon/run.js'; boot({ agentHomeRootDir, daemonIdentityPath });",
+      "import { runDaemon as boot } from '../src/daemon/run.js'; boot({ agentHomeRootDir, daemonIdentityPath, runtimeSpawnRootDir });",
       0,
     ],
     ['// runDaemon({})', 0],
-    ['runDaemon({ /* agentHomeRootDir, daemonIdentityPath */ })', 2],
-    ['runDaemon({ nested: { agentHomeRootDir, daemonIdentityPath } })', 2],
-    ['runDaemon({}); runDaemon({ agentHomeRootDir, daemonIdentityPath });', 2],
-    ['runDaemon(options)', 2],
-    ['runDaemon({ agentHomeRootDir })', 1],
-    ['runDaemon({ daemonIdentityPath })', 1],
+    ['runDaemon({ /* agentHomeRootDir, daemonIdentityPath, runtimeSpawnRootDir */ })', 3],
+    ['runDaemon({ nested: { agentHomeRootDir, daemonIdentityPath, runtimeSpawnRootDir } })', 3],
+    ['runDaemon({}); runDaemon({ agentHomeRootDir, daemonIdentityPath, runtimeSpawnRootDir });', 3],
+    ['runDaemon(options)', 3],
+    ['runDaemon({ agentHomeRootDir, runtimeSpawnRootDir })', 1],
+    ['runDaemon({ daemonIdentityPath, runtimeSpawnRootDir })', 1],
+    ['runDaemon({ agentHomeRootDir, daemonIdentityPath })', 1],
   ])('checks only this call’s explicit coordinates: %s', (source, count) => {
     expect(isolationViolations(source, 'fixture.ts')).toHaveLength(count);
   });

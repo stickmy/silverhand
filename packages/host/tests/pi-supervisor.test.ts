@@ -145,6 +145,7 @@ describe.skipIf(!binary)('Pi installed RPC through production supervisor', () =>
         controlPlaneServerUrl: () => 'http://127.0.0.1:1',
         emitRawRuntimeOutput: false,
         runtimePidRootDir: join(dir, 'pids'),
+        runtimeSpawnRootDir: join(dir, 'spawns'),
         sigtermToSigkillMs: 100,
         sigkillTimeoutMs: 1000,
       });

@@ -57,6 +57,7 @@ async function captureSpawnArgs(
   opts: {
     localOutboundSocketPath?: string | null;
     runtimePidRootDir?: string | null;
+    runtimeSpawnRootDir?: string | null;
     computersRootDir?: string | null;
     silverhandStateRootDir?: string | null;
     daemonIdentityPath?: string | null;
@@ -86,6 +87,9 @@ async function captureSpawnArgs(
       ? { localOutboundSocketPath: opts.localOutboundSocketPath }
       : {}),
     ...(opts.runtimePidRootDir !== undefined ? { runtimePidRootDir: opts.runtimePidRootDir } : {}),
+    ...(opts.runtimeSpawnRootDir !== undefined
+      ? { runtimeSpawnRootDir: opts.runtimeSpawnRootDir }
+      : {}),
     ...(opts.computersRootDir !== undefined ? { computersRootDir: opts.computersRootDir } : {}),
     ...(opts.silverhandStateRootDir !== undefined
       ? { silverhandStateRootDir: opts.silverhandStateRootDir }
@@ -139,6 +143,23 @@ describe('spawnDaemonChild — local outbound socket arg forwarding (D5.a-3)', (
 
     const nullArgs = await captureSpawnArgs({ runtimePidRootDir: null });
     expect(nullArgs).not.toContain('--runtime-pid-root-dir');
+  });
+
+  it('forwards --runtime-spawn-root-dir when runtimeSpawnRootDir is set', async () => {
+    const args = await captureSpawnArgs({
+      runtimeSpawnRootDir: '/tmp/silverhand-fake-runtime-spawns',
+    });
+    const idx = args.indexOf('--runtime-spawn-root-dir');
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(args[idx + 1]).toBe('/tmp/silverhand-fake-runtime-spawns');
+  });
+
+  it('omits --runtime-spawn-root-dir when runtimeSpawnRootDir is unset or null', async () => {
+    const unsetArgs = await captureSpawnArgs();
+    expect(unsetArgs).not.toContain('--runtime-spawn-root-dir');
+
+    const nullArgs = await captureSpawnArgs({ runtimeSpawnRootDir: null });
+    expect(nullArgs).not.toContain('--runtime-spawn-root-dir');
   });
 
   it('forwards --computers-root-dir when computersRootDir is set (#task:1608)', async () => {

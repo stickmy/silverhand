@@ -278,6 +278,7 @@ export async function runConnectCommand(
     pidFilePath: paths.pidFilePath,
     logDir: paths.logDir,
     runtimePidRootDir: paths.runtimePidRootDir,
+    runtimeSpawnRootDir: paths.runtimeSpawnRootDir,
     agentHomeRootDir: paths.agentHomeRootDir,
     // The state root stays the GLOBAL home
     // root even for a custom data root: its live consumer is the per-computer
@@ -464,6 +465,7 @@ interface ConnectRuntimePaths {
   /** Where transient run files live; created before the daemon starts. */
   runStateDir: string;
   runtimePidRootDir: string;
+  runtimeSpawnRootDir: string;
   agentHomeRootDir: string;
   proxyConfigPath: string;
 }
@@ -486,6 +488,7 @@ export function defaultConnectRuntimePaths(
     launcherLogPath: join(profile.logs, CONNECT_LAUNCHER_LOG),
     runStateDir: profile.run.root,
     runtimePidRootDir: profile.run.runtimePids,
+    runtimeSpawnRootDir: profile.run.runtimeSpawns,
     agentHomeRootDir: profile.slot.agents,
     proxyConfigPath: profile.slot.proxyConfig,
   };
@@ -502,6 +505,7 @@ export function explicitConnectRuntimePaths(dataRoot: string): ConnectRuntimePat
     launcherLogPath: join(computer.logs, CONNECT_LAUNCHER_LOG),
     runStateDir: computer.run.root,
     runtimePidRootDir: computer.run.runtimePids,
+    runtimeSpawnRootDir: computer.run.runtimeSpawns,
     agentHomeRootDir: computer.agents,
     proxyConfigPath: computer.proxyConfig,
   };

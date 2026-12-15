@@ -63,12 +63,14 @@ export function resolveStandaloneDaemonPaths(appRoot: string): {
   stateDir: string;
   identity: string;
   runtimePids: string;
+  runtimeSpawns: string;
 } {
   const stateDir = join(appRoot, 'daemon');
   return {
     stateDir,
     identity: join(stateDir, 'identity.json'),
     runtimePids: join(stateDir, 'runtime-pids'),
+    runtimeSpawns: join(stateDir, 'runtime-spawns'),
   };
 }
 
@@ -141,6 +143,7 @@ export interface ConnectProfilePaths {
     socket: string;
     pidFile: string;
     runtimePids: string;
+    runtimeSpawns: string;
   };
 }
 
@@ -158,6 +161,7 @@ export function resolveConnectProfilePaths(
       socket: join(runRoot, 'daemon.sock'),
       pidFile: join(runRoot, 'silverhand-daemon.pid'),
       runtimePids: join(runRoot, 'runtime-pids'),
+      runtimeSpawns: join(runRoot, 'runtime-spawns'),
     },
   };
 }
@@ -184,6 +188,7 @@ export interface ComputerDataPaths {
     pidFile: string;
     identity: string;
     runtimePids: string;
+    runtimeSpawns: string;
     controlPlaneServerUrl: string;
   };
 }
@@ -206,6 +211,7 @@ export interface AppRunPaths {
   pidFile: string;
   identity: string;
   runtimePids: string;
+  runtimeSpawns: string;
   controlPlaneServerUrl: string;
 }
 
@@ -259,6 +265,7 @@ export function resolveComputerDataPaths(root: string): ComputerDataPaths {
       pidFile: join(root, 'silverhand-daemon.pid'),
       identity: join(root, 'identity.json'),
       runtimePids: join(root, 'runtime-pids'),
+      runtimeSpawns: join(root, 'runtime-spawns'),
       controlPlaneServerUrl: join(root, 'control-plane-server-url'),
     },
   };
@@ -307,6 +314,7 @@ export function resolveDesktopAppPaths(appRoot: string): DesktopAppPaths {
       pidFile: join(runRoot, 'daemon.pid'),
       identity: join(runRoot, 'identity.json'),
       runtimePids: join(runRoot, 'runtime-pids'),
+      runtimeSpawns: join(runRoot, 'runtime-spawns'),
       controlPlaneServerUrl: join(runRoot, 'control-plane-server-url'),
     },
     computersRoot: computersRootDir(appRoot),

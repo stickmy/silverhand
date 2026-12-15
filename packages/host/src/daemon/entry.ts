@@ -22,6 +22,9 @@
  *                         Desktop passes a SILVERHAND_DIR-scoped path
  *                         so two app instances cannot reap each other's
  *                         runtime children.
+ *   --runtime-spawn-root-dir <abs>
+ *                         optional; root for per-spawn private runtime dirs
+ *                         (`bin/silverhand`, system prompt, MCP configs).
  *   --computers-root-dir <abs>
  *                         optional (#task:1608); the per-computer durable
  *                         slots root (`<app-root>/computers`). The daemon
@@ -74,6 +77,7 @@ interface ParsedArgv {
   hostConfigPath: string | null;
   localOutboundSocketPath: string | null;
   runtimePidRootDir: string | null;
+  runtimeSpawnRootDir: string | null;
   computersRootDir: string | null;
   silverhandStateRootDir: string | null;
   daemonIdentityPath: string | null;
@@ -89,6 +93,7 @@ function parseArgv(argv: readonly string[]): ParsedArgv | { error: string } {
   let hostConfigPath: string | null = null;
   let localOutboundSocketPath: string | null = null;
   let runtimePidRootDir: string | null = null;
+  let runtimeSpawnRootDir: string | null = null;
   let computersRootDir: string | null = null;
   let silverhandStateRootDir: string | null = null;
   let daemonIdentityPath: string | null = null;
@@ -115,6 +120,9 @@ function parseArgv(argv: readonly string[]): ParsedArgv | { error: string } {
         break;
       case '--runtime-pid-root-dir':
         runtimePidRootDir = argv[++i] ?? null;
+        break;
+      case '--runtime-spawn-root-dir':
+        runtimeSpawnRootDir = argv[++i] ?? null;
         break;
       case '--computers-root-dir':
         computersRootDir = argv[++i] ?? null;
@@ -153,6 +161,9 @@ function parseArgv(argv: readonly string[]): ParsedArgv | { error: string } {
   if (runtimePidRootDir !== null && !runtimePidRootDir.startsWith('/')) {
     return { error: '--runtime-pid-root-dir must be absolute' };
   }
+  if (runtimeSpawnRootDir !== null && !runtimeSpawnRootDir.startsWith('/')) {
+    return { error: '--runtime-spawn-root-dir must be absolute' };
+  }
   if (computersRootDir !== null && !computersRootDir.startsWith('/')) {
     return { error: '--computers-root-dir must be absolute' };
   }
@@ -175,6 +186,7 @@ function parseArgv(argv: readonly string[]): ParsedArgv | { error: string } {
     hostConfigPath,
     localOutboundSocketPath,
     runtimePidRootDir,
+    runtimeSpawnRootDir,
     computersRootDir,
     silverhandStateRootDir,
     daemonIdentityPath,
@@ -208,6 +220,7 @@ async function main(): Promise<void> {
       hostConfigPath: parsed.hostConfigPath,
       localOutboundSocketPath: parsed.localOutboundSocketPath,
       runtimePidRootDir: parsed.runtimePidRootDir ?? undefined,
+      runtimeSpawnRootDir: parsed.runtimeSpawnRootDir ?? undefined,
       computersRootDir: parsed.computersRootDir ?? undefined,
       silverhandStateRootDir: parsed.silverhandStateRootDir ?? undefined,
       daemonIdentityPath: parsed.daemonIdentityPath ?? undefined,

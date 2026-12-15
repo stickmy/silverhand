@@ -52,6 +52,7 @@ const TOKENS = [
   'daemon.sock',
   'daemon-outbound.sock',
   'runtime-pids',
+  'runtime-spawns',
   'control-plane-server-url',
   'identity.json',
   'proxy-config.json',

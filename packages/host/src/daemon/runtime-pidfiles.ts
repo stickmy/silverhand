@@ -44,6 +44,10 @@ export interface RuntimePidfileReconcileResult {
   preservedSelf: number;
   preservedEperm: number;
   errors: number;
+  /** Daemon instance ids that still own live/unverified children and therefore
+   *  must not have their `runtime-spawns/<instance>` subtree swept. Always
+   *  includes `selfDaemonInstanceId`. */
+  preservedDaemonInstanceIds: string[];
 }
 
 type ProbeResult = 'alive' | 'dead' | 'eperm' | 'error';
@@ -116,6 +120,7 @@ export function reconcileRuntimePidfiles(params: {
   selfDaemonInstanceId: string;
   logger: DaemonLogger;
 }): RuntimePidfileReconcileResult {
+  const preservedInstances = new Set<string>([params.selfDaemonInstanceId]);
   const result: RuntimePidfileReconcileResult = {
     skipped: false,
     scanned: 0,
@@ -125,6 +130,7 @@ export function reconcileRuntimePidfiles(params: {
     preservedSelf: 0,
     preservedEperm: 0,
     errors: 0,
+    preservedDaemonInstanceIds: [params.selfDaemonInstanceId],
   };
 
   if (!existsSync(params.rootDir)) {
@@ -160,6 +166,7 @@ export function reconcileRuntimePidfiles(params: {
       entries = readdirSync(instanceDir, { withFileTypes: true });
     } catch (err) {
       result.errors++;
+      preservedInstances.add(daemonInstanceId);
       params.logger.warn(
         {
           runtime_pid_dir: instanceDir,
@@ -192,6 +199,7 @@ export function reconcileRuntimePidfiles(params: {
         }
       } catch (err) {
         result.errors++;
+        preservedInstances.add(daemonInstanceId);
         params.logger.warn(
           {
             runtime_pid_dir: namespaceDir,
@@ -229,6 +237,7 @@ export function reconcileRuntimePidfiles(params: {
         }
         if (probe === 'eperm') {
           result.preservedEperm++;
+          preservedInstances.add(daemonInstanceId);
           params.logger.warn(
             {
               runtime_pidfile: filePath,
@@ -241,6 +250,7 @@ export function reconcileRuntimePidfiles(params: {
         }
         if (probe === 'error') {
           result.errors++;
+          preservedInstances.add(daemonInstanceId);
           params.logger.warn(
             {
               runtime_pidfile: filePath,
@@ -279,6 +289,7 @@ export function reconcileRuntimePidfiles(params: {
         } else {
           result.errors++;
         }
+        preservedInstances.add(daemonInstanceId);
         params.logger.warn(
           {
             runtime_pidfile: filePath,
@@ -289,6 +300,7 @@ export function reconcileRuntimePidfiles(params: {
         );
       } catch (err) {
         result.errors++;
+        preservedInstances.add(daemonInstanceId);
         params.logger.warn(
           {
             runtime_pidfile: filePath,
@@ -300,6 +312,7 @@ export function reconcileRuntimePidfiles(params: {
     }
   }
 
+  result.preservedDaemonInstanceIds = [...preservedInstances];
   return result;
 }
 

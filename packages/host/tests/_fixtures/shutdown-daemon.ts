@@ -31,6 +31,7 @@ await runDaemon({
   logDir: join(root, 'logs'),
   daemonIdentityPath: join(root, 'identity.json'),
   runtimePidRootDir: join(root, 'runtime-pids'),
+  runtimeSpawnRootDir: join(root, 'runtime-spawns'),
   agentHomeRootDir: join(root, 'agents'),
   installSignals: true,
   writeStdoutHandshake: true,

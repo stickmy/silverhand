@@ -96,6 +96,7 @@ function makeHarness(initialNow = 10_000) {
     },
     driverFor: () => new ClaudeDriver(),
     resolveRuntime: async () => ({ binary: '/usr/local/bin/claude', version: '2.1.100' }),
+    runtimeSpawnRootDir: join(dir, 'spawns'),
     runtimeStartResolveDeps: resolveDeps,
     controlPlaneServerUrl: () => 'http://127.0.0.1:8765',
     localSilverhandCliLauncher: { command: process.execPath, args: ['-e', ''] },

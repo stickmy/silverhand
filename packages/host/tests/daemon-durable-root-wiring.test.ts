@@ -76,6 +76,7 @@ describe('runDaemon wiring — durable agent-tree placement', () => {
       // dirname(daemonIdentityPath).
       daemonIdentityPath: join(runDir, 'identity.json'),
       runtimePidRootDir: join(runDir, 'runtime-pids'),
+      runtimeSpawnRootDir: join(runDir, 'runtime-spawns'),
       agentHomeRootDir,
       localOutboundSocketPath: join(runDir, 'daemon-outbound.sock'),
       installSignals: false,
@@ -144,6 +145,7 @@ describe('runDaemon wiring — durable agent-tree placement', () => {
         host_token: 'token-direct',
       },
       runtimePidRootDir: join(dir, 'runtime-pids'),
+      runtimeSpawnRootDir: join(dir, 'runtime-spawns'),
       computersRootDir: join(dir, 'computers'),
       silverhandStateRootDir: dir,
       daemonIdentityPath: join(dir, 'identity.json'),
@@ -202,6 +204,7 @@ describe('slot mode fails closed before registration (#task:1608 P0-2)', () => {
       pidFilePath: join(dir, 'daemon.pid'),
       logDir: join(dir, 'logs'),
       runtimePidRootDir: join(dir, 'runtime-pids'),
+      runtimeSpawnRootDir: join(dir, 'runtime-spawns'),
       computersRootDir: join(dir, 'computers'),
       silverhandStateRootDir: dir,
       daemonIdentityPath: join(dir, 'identity.json'),

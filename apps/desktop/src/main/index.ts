@@ -437,6 +437,7 @@ interface DaemonPaths {
   pidFilePath: string;
   logDir: string;
   runtimePidRootDir: string;
+  runtimeSpawnRootDir: string;
   computersRootDir: string;
   silverhandStateRootDir: string;
   daemonIdentityPath: string;
@@ -453,6 +454,7 @@ function daemonPaths(): DaemonPaths {
     pidFilePath: paths.run.pidFile,
     logDir: paths.logs,
     runtimePidRootDir: paths.run.runtimePids,
+    runtimeSpawnRootDir: paths.run.runtimeSpawns,
     computersRootDir: paths.computersRoot,
     silverhandStateRootDir: paths.appRoot,
     daemonIdentityPath: paths.run.identity,
@@ -1776,6 +1778,7 @@ async function bootstrap(): Promise<void> {
       pidFilePath: paths.pidFilePath,
       logDir: paths.logDir,
       runtimePidRootDir: paths.runtimePidRootDir,
+      runtimeSpawnRootDir: paths.runtimeSpawnRootDir,
       computersRootDir: paths.computersRootDir,
       silverhandStateRootDir: paths.silverhandStateRootDir,
       daemonIdentityPath: paths.daemonIdentityPath,

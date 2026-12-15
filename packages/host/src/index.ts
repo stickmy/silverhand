@@ -39,6 +39,7 @@ export { enableNodeSystemCa, type NodeSystemCaActivation } from './node-system-c
 // orphan runtime children BEFORE any durable move.
 export { reclaimStaleDaemonIfPresent } from './daemon/reclaim.js';
 export { reconcileRuntimePidfiles } from './daemon/runtime-pidfiles.js';
+export { reconcileRuntimeSpawns } from './daemon/spawn-prep.js';
 export { createDaemonLogger, type DaemonLogger } from './daemon/logger.js';
 export {
   spawnDaemonChild,

@@ -332,6 +332,7 @@ describe('silverhand-daemon connect command', () => {
     expect(p.pidFilePath).toBe(`${stateRoot}/run/connect-host_1/silverhand-daemon.pid`);
     expect(p.runStateDir).toBe(`${stateRoot}/run/connect-host_1`);
     expect(p.runtimePidRootDir).toBe(`${stateRoot}/run/connect-host_1/runtime-pids`);
+    expect(p.runtimeSpawnRootDir).toBe(`${stateRoot}/run/connect-host_1/runtime-spawns`);
     expect(p.logDir).toBe(`${stateRoot}/logs/connect-host_1`);
     expect(p.launcherLogPath).toBe(`${stateRoot}/logs/connect-host_1/connect-launcher.log`);
     expect(p.agentHomeRootDir).toBe(`${stateRoot}/computers/host_1/agents`);
@@ -344,6 +345,7 @@ describe('silverhand-daemon connect command', () => {
     expect(p.pidFilePath).toBe('/data/custom/silverhand-daemon.pid');
     expect(p.runStateDir).toBe('/data/custom');
     expect(p.runtimePidRootDir).toBe('/data/custom/runtime-pids');
+    expect(p.runtimeSpawnRootDir).toBe('/data/custom/runtime-spawns');
     expect(p.logDir).toBe('/data/custom/logs');
     expect(p.agentHomeRootDir).toBe('/data/custom/agents');
     expect(p.proxyConfigPath).toBe('/data/custom/proxy-config.json');

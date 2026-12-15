@@ -73,6 +73,8 @@ describe('dev daemon package runtime handoff', () => {
       pidFilePath: join(root, 'd.pid'),
       logDir: join(root, 'logs'),
       daemonIdentityPath: join(root, 'identity.json'),
+      runtimePidRootDir: join(root, 'runtime-pids'),
+      runtimeSpawnRootDir: join(root, 'runtime-spawns'),
       computersRootDir: join(root, 'computers'),
       silverhandStateRootDir: join(root, 'state'),
       maxRestarts: 0,
@@ -112,6 +114,7 @@ describe('dev daemon package runtime handoff', () => {
           close: async () => {},
         },
         localSilverhandCliLauncher: localLauncher,
+        runtimeSpawnRootDir: join(root, 'spawns'),
         runtimeStartResolveDeps: testRuntimeStartResolveDeps({
           agentHomeRootDir: join(root, 'agents'),
         }),

@@ -92,7 +92,11 @@ import { bundleCwdUsable } from '../agent-materialize/index.js';
 import { unlinkRuntimePidfile, writeRuntimePidfile } from '../runtime-pidfiles.js';
 import { applyHostAuthoritativeSpawnEnv, buildDaemonSpawnEnv } from '../spawn-env.js';
 import { readDaemonProxyConfig } from '../proxy-config.js';
-import { prepareSpawnFiles, type SilverhandCliLauncher } from '../spawn-prep.js';
+import {
+  prepareSpawnFiles,
+  type SilverhandCliLauncher,
+  type SpawnPrepHandle,
+} from '../spawn-prep.js';
 import { buildProfileMcpSpawnArgs } from '../mcp-spawn.js';
 import { chooseSilverhandCliLauncher } from '../silverhand-cli-launcher.js';
 import {
@@ -279,11 +283,12 @@ export interface SupervisorOptions {
   /** #task:1563 test seam: override the next-turn reservation stall warn
    *  threshold (default {@link NEXT_TURN_RESERVATION_STALL_WARN_MS}). */
   reservationStallWarnMs?: number;
-  /** Daemon-owned runtime pidfile context. Production `runDaemon`
-   *  supplies both fields; unit tests can leave `runtimePidRootDir`
+  /** Daemon-owned runtime pidfile and spawn-dir context. Production `runDaemon`
+   *  supplies these fields; unit tests can leave `runtimePidRootDir`
    *  null/undefined to disable filesystem pidfiles. */
   daemonInstanceId?: string;
   runtimePidRootDir?: string | null;
+  runtimeSpawnRootDir?: string | null;
   proxyConfigPath?: string | null | (() => string | null);
   /**
    * Host-local launcher for the `silverhand` CLI shim exposed to runtimes.
@@ -639,6 +644,7 @@ export class Supervisor implements SupervisorContract {
   private readonly reservationStallWarnMs: number;
   private readonly daemonInstanceId: string | null;
   private readonly runtimePidRootDir: string | null;
+  private readonly runtimeSpawnRootDir: string | null;
   private readonly proxyConfigPath: () => string | null;
   private readonly localSilverhandCliLauncher: SilverhandCliLauncher | null;
   private readonly controlPlaneServerUrl: () => string | null;
@@ -709,6 +715,7 @@ export class Supervisor implements SupervisorContract {
       opts.reservationStallWarnMs ?? NEXT_TURN_RESERVATION_STALL_WARN_MS;
     this.daemonInstanceId = opts.daemonInstanceId ?? null;
     this.runtimePidRootDir = opts.runtimePidRootDir ?? null;
+    this.runtimeSpawnRootDir = opts.runtimeSpawnRootDir ?? null;
     const proxyConfigPath = opts.proxyConfigPath ?? null;
     this.proxyConfigPath =
       typeof proxyConfigPath === 'function' ? proxyConfigPath : () => proxyConfigPath;
@@ -1396,6 +1403,16 @@ export class Supervisor implements SupervisorContract {
           this.pullReservationsByAgent.delete(handle.agentId);
         }
       }
+      if (handle.phase === 'exited' && handle.pullReservation === null) {
+        // Defer past the settlement microtask chain so any post-settle reader
+        // (such as deletion-custody verification of `last-delivered-seq`) runs
+        // before the exited handle's private spawn directory is removed.
+        setImmediate(() => {
+          if (handle.phase === 'exited' && handle.pullReservation === null) {
+            void handle.spawnPrep.cleanup();
+          }
+        });
+      }
     }
   }
 
@@ -1648,7 +1665,63 @@ export class Supervisor implements SupervisorContract {
         [SILVERHAND_AUTH_TOKEN_ENV]: startOptions.env_policy.silverhand.auth_token,
       },
       daemonSocketPath: this.daemonSocketPath ?? undefined,
+      rootDir: this.runtimeSpawnRootDir ?? undefined,
+      daemonInstanceId: this.daemonInstanceId ?? undefined,
     });
+
+    let spawnPrepOwned = false;
+    try {
+      return await this.finishSpawnWithPrep({
+        k,
+        params,
+        startOptions,
+        resolvedOptions,
+        runtimeKind,
+        driver,
+        resolved,
+        binary,
+        controlPlaneServerUrl,
+        spawnPrep,
+        initAttempt,
+        markOwned: () => {
+          spawnPrepOwned = true;
+        },
+      });
+    } finally {
+      if (!spawnPrepOwned) {
+        await spawnPrep.cleanup();
+      }
+    }
+  }
+
+  private async finishSpawnWithPrep(ctx: {
+    k: string;
+    params: StartUnlockedParams;
+    startOptions: RuntimeStartParams['options'];
+    resolvedOptions: Awaited<ReturnType<typeof resolveRuntimeStartPaths>>;
+    runtimeKind: RuntimeKind;
+    driver: Driver;
+    resolved: ResolvedRuntime;
+    binary: string;
+    controlPlaneServerUrl: string;
+    spawnPrep: SpawnPrepHandle;
+    initAttempt: number;
+    markOwned: () => void;
+  }): Promise<RuntimeStartResult> {
+    const {
+      k,
+      params,
+      startOptions,
+      resolvedOptions,
+      runtimeKind,
+      driver,
+      resolved,
+      binary,
+      controlPlaneServerUrl,
+      spawnPrep,
+      initAttempt,
+      markOwned,
+    } = ctx;
 
     const spawnCtx: DriverSpawnContext = {
       agentId: params.agent_id,
@@ -1849,6 +1922,7 @@ export class Supervisor implements SupervisorContract {
       lastActivityAt: startedAt,
       driver,
       child,
+      spawnPrep,
       lastDeliveredSeqPath: spawnPrep.lastDeliveredSeqPath,
       inputTurnActive: driver.oneShot && !!params.startup_delivery,
       nextTurnReserved: false,
@@ -1909,6 +1983,7 @@ export class Supervisor implements SupervisorContract {
       compactionWatchdog: null,
     };
     this.handles.set(k, handle);
+    markOwned();
 
     this.logger.info(
       {
@@ -2152,6 +2227,20 @@ export class Supervisor implements SupervisorContract {
       this.clearStartupGate(handle);
       this.maybeEmitReadyForDrain(handle);
       return;
+    }
+
+    // Defense-in-depth (#task:3275): verify `bin/silverhand` still exists and
+    // is executable before dispatching a turn to a live runtime. Healthy
+    // deliveries take a synchronous `accessSync(X_OK)` fast path with zero
+    // extra microtask hop; only a missing/broken shim triggers atomic rebuild.
+    if (!handle.spawnPrep.isCliShimReadySync()) {
+      await this.ensureRuntimeCliShim(handle);
+      if (this.isHandleStopped(handle)) {
+        this.emitStartupDeliveryFailed(handle, deliveryIds, 'child_exit');
+        this.clearStartupGate(handle);
+        this.maybeEmitReadyForDrain(handle);
+        return;
+      }
     }
 
     // #task:2210: arm the `lifecycle-start` admission gate BEFORE the stdin
@@ -3390,6 +3479,42 @@ export class Supervisor implements SupervisorContract {
     if (handle.flushingDeferred) return;
     if (handle.pullReservation !== null) return;
     void this.flushDeferred(handle);
+  }
+
+  private isHandleStopped(handle: RuntimeHandle): boolean {
+    return handle.phase === 'exited' || handle.phase === 'draining';
+  }
+
+  private async ensureRuntimeCliShim(handle: RuntimeHandle): Promise<void> {
+    try {
+      const recreated = await handle.spawnPrep.ensureCliShim();
+      if (recreated) {
+        this.logger.warn(
+          {
+            kind: 'process',
+            action: 'cli_shim_recreated',
+            pid: handle.pid,
+            conversationId: handle.conversationId,
+            agent_id: handle.agentId,
+            shim_path: handle.spawnPrep.silverhandShimPath,
+          },
+          'recreated missing silverhand CLI shim before delivery',
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        {
+          kind: 'process',
+          action: 'cli_shim_ensure_failed',
+          pid: handle.pid,
+          conversationId: handle.conversationId,
+          agent_id: handle.agentId,
+          shim_path: handle.spawnPrep.silverhandShimPath,
+          error_message: (err as Error).message,
+        },
+        'failed to ensure silverhand CLI shim before delivery',
+      );
+    }
   }
 
   private async writeLastDeliveredSeq(
@@ -4748,6 +4873,9 @@ export class Supervisor implements SupervisorContract {
     handle.phase = 'exited';
     handle.exitCode = code;
     this.unlinkRuntimePidfileForHandle(handle);
+    if (handle.pullReservation === null) {
+      void handle.spawnPrep.cleanup();
+    }
 
     const intentional = handle.intentionalExit;
     const ts = this.now();
