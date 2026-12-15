@@ -1332,12 +1332,11 @@ async fn the_root_mounts_the_four_host_residual_routes_behind_auth_over_the_real
     let bearer = format!("Bearer {TOKEN}");
     let host_not_found = r#"{"error":"host not found","error_code":"host_not_found"}"#;
 
-    // (method, unknown-id path) for detail, revoke, connect-token rotate, delete. Each
+    // (method, unknown-id path) for detail, connect-token rotate, delete. Each
     // uses the `{id}` param subtree; `unknown-host` never matches the static
     // `connect-token`/`claim-or-create` siblings.
     let routes = [
         ("GET", "/api/hosts/unknown-host"),
-        ("POST", "/api/hosts/unknown-host/revoke"),
         ("POST", "/api/hosts/unknown-host/connect-token/rotate"),
         ("DELETE", "/api/hosts/unknown-host"),
     ];
@@ -2548,18 +2547,10 @@ async fn the_composition_mounts_every_declared_route() {
     // The 114 human-perimeter product doors. Anonymous (no bearer) → the human
     // session perimeter's `401` envelope, never a `404`: each path IS mounted and
     // guarded. (`.layer` runs the perimeter for any matched human route.)
-    const HUMAN_PERIMETER_DOORS: [(&str, &str); 117] = [
+    const HUMAN_PERIMETER_DOORS: [(&str, &str); 115] = [
         ("POST", "/api/hosts"),
-        // #2219 CP4 host-custody batch B — the three perimeter-guarded custody doors.
-        // `GET /api/hosts` shares the path node with the invite POST above, so its anon
-        // 401 only witnesses the shared path-guard; the authenticated two-arm gate below
-        // bears that GET actually dispatches to the list handler while POST still reaches
-        // the invite. `connect-token/resolve` is NOT here — it is the allowlisted
-        // anonymous host door, asserted with the other anon faces below. The other two
-        // carry their own distinct paths.
         ("GET", "/api/hosts"),
         ("POST", "/api/hosts/claim-or-create"),
-        ("POST", "/api/hosts/host-1/rotate-token"),
         ("POST", "/api/channels/conv000000000001/messages"),
         ("GET", "/api/direct-pairs"),
         // Direct-pair initiation write door, Wave 3A checkpoint A6 (#2203). Distinct
@@ -2637,7 +2628,6 @@ async fn the_composition_mounts_every_declared_route() {
         // is borne by `the_api_hosts_id_path_dispatches_get_detail_patch_update_and_delete_teardown`.
         ("GET", "/api/hosts/host-1"),
         ("DELETE", "/api/hosts/host-1"),
-        ("POST", "/api/hosts/host-1/revoke"),
         ("POST", "/api/hosts/host-1/connect-token/rotate"),
         // #2234 CP1: the six host-management doors, mounted behind the human perimeter.
         // `PATCH /api/hosts/{id}` accumulates onto the CP5 GET+DELETE node (disjoint
@@ -2784,7 +2774,7 @@ async fn the_composition_mounts_every_declared_route() {
         ("GET", "/api/tasks/by-number"),
         ("GET", "/api/tasks/task-1"),
     ];
-    assert_eq!(HUMAN_PERIMETER_DOORS.len(), 117);
+    assert_eq!(HUMAN_PERIMETER_DOORS.len(), 115);
     for (method, path) in HUMAN_PERIMETER_DOORS {
         let (status, body) = request(&router, method, path, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}: {body}");
@@ -8312,14 +8302,10 @@ async fn the_composition_resolves_a_freshly_invited_connect_token_anonymously() 
     );
 }
 
-/// #2219 real-authority binding — the claim→rotate chain under the Embedded profile.
-/// Claim mints a `kind:"local"` computer off live SQLite; rotate then re-mints that
-/// computer's long-lived token via the embedded router's real `RotateHostToken`. A
-/// no-op mount could not (a) return a fresh 43-char token that DIFFERS from the claim's,
-/// nor (b) answer a byte-exact `host_not_found` for an absent id. Anti-enumeration and
-/// the method checksum ride along so a mount that widened the door reddens here.
+/// Real-authority binding — claiming an `app_install` local computer and deleting it
+/// through the unified `DELETE /api/hosts/{id}` route.
 #[tokio::test]
-async fn the_composition_claims_a_local_computer_and_rotates_its_token_embedded() {
+async fn the_composition_claims_and_deletes_an_app_managed_computer() {
     let fixture = fixture(true).await;
     seed_human(&fixture.path).await;
     let app = prepare(&config(fixture.path.clone())).await.unwrap();
@@ -8334,7 +8320,7 @@ async fn the_composition_claims_a_local_computer_and_rotates_its_token_embedded(
         "claim is behind the perimeter"
     );
 
-    // A well-formed claim mints a local computer and reveals its first token.
+    // A well-formed claim mints a local app_install computer and reveals its first token.
     let claim_body = r#"{"installation_id":"11111111-1111-4111-8111-111111111111"}"#;
     let (status, body) = json_request_with_body(
         &router,
@@ -8358,10 +8344,7 @@ async fn the_composition_claims_a_local_computer_and_rotates_its_token_embedded(
         "claim reveals the minted token: {body}"
     );
 
-    // A malformed installation_id reaches the frozen `ValidatedJson` admission and
-    // collapses to the wave's minimal semantic `422 {"error":"invalid input"}` (the
-    // ratified `is_uuid` garde rule; see `host_runtime/claim.rs`
-    // `a_semantic_value_fault_is_the_minimal_422_before_the_claim`), never a lookup.
+    // A malformed installation_id reaches ValidatedJson admission.
     let (status, body) = json_request_with_body(
         &router,
         "POST",
@@ -8377,79 +8360,25 @@ async fn the_composition_claims_a_local_computer_and_rotates_its_token_embedded(
         "a malformed body is invalid input, not a not-found"
     );
 
-    // Rotate that freshly claimed local computer through the embedded router's real
-    // authority: a new 43-char token that differs from the claim's.
-    let rotate_uri = format!("/api/hosts/{host_id}/rotate-token");
-    let (status, body) = request(&router, "POST", &rotate_uri, Some(&bearer)).await;
-    assert_eq!(status, StatusCode::OK, "rotate: {body}");
-    let rotated: serde_json::Value = serde_json::from_str(&body).unwrap();
-    let second_token = rotated["host_token"].as_str().unwrap().to_owned();
-    assert_eq!(second_token.len(), 43, "rotate re-mints a token: {body}");
-    assert_ne!(first_token, second_token, "the token was actually rotated");
-
-    // Anti-enumeration: rotating an absent computer is a byte-exact `host_not_found`
-    // from the HANDLER (proving the handler ran), never a bare unmounted-path 404.
-    let (status, body) = request(
-        &router,
-        "POST",
-        "/api/hosts/host-absent/rotate-token",
-        Some(&bearer),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "absent rotate: {body}");
+    // Unified delete removes the app_install computer cleanly.
+    let delete_uri = format!("/api/hosts/{host_id}");
+    let (status, body) = request(&router, "DELETE", &delete_uri, Some(&bearer)).await;
+    assert_eq!(status, StatusCode::OK, "delete app_install host: {body}");
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&body).unwrap(),
-        serde_json::json!({ "error": "host not found", "error_code": "host_not_found" }),
-        "the handler's anti-enumeration 404, not an unmounted-path 404"
+        serde_json::json!({ "host_id": host_id, "deleted": true })
     );
 
-    // Anon → 401 (behind the perimeter); GET → 405 (path present, method absent).
-    let (status, _) = request(&router, "POST", &rotate_uri, None).await;
-    assert_eq!(
-        status,
-        StatusCode::UNAUTHORIZED,
-        "rotate is behind the perimeter"
-    );
-    let (status, _) = request(&router, "GET", &rotate_uri, Some(&bearer)).await;
-    assert_eq!(
-        status,
-        StatusCode::METHOD_NOT_ALLOWED,
-        "rotate is POST-only"
-    );
-}
-
-/// #2219 real-authority binding — the standalone (RemoteOnly) rotate arm. The key
-/// differential: with no daemon connected, rotate answers `503 transport_no_connection`,
-/// NOT `503 host_runtime_disabled`. The latter is the composition-time `None` stub; the
-/// former can only come from a wired `Some(coordinator)` that attempted delivery and
-/// found no transport. This proves `standalone_router` was composed with the real daemon
-/// coordinator, not disabled.
-#[tokio::test]
-async fn the_standalone_composition_rotates_a_claimed_computer_through_the_daemon_coordinator() {
-    let fixture = fixture(true).await;
-    seed_human(&fixture.path).await;
-    let app = prepare(&remote_config(fixture.path.clone())).await.unwrap();
-    let router = app.router;
-    let bearer = format!("Bearer {TOKEN}");
-
-    // Claim mints a local computer under RemoteOnly too — the perimeter chain mounts
-    // claim regardless of profile.
-    let (status, body) = json_request_with_body(
+    // Retired revoke and rotate-token routes are unmounted (404).
+    let (status, _) = request(
         &router,
         "POST",
-        "/api/hosts/claim-or-create",
+        &format!("/api/hosts/{host_id}/revoke"),
         Some(&bearer),
-        Body::from(r#"{"installation_id":"11111111-1111-4111-8111-111111111111"}"#),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "claim (standalone): {body}");
-    let host_id = serde_json::from_str::<serde_json::Value>(&body).unwrap()["host_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-
-    // Rotate reaches the standalone coordinator, which finds no connected daemon.
-    let (status, body) = request(
+    assert_eq!(status, StatusCode::NOT_FOUND, "revoke route is retired");
+    let (status, _) = request(
         &router,
         "POST",
         &format!("/api/hosts/{host_id}/rotate-token"),
@@ -8458,16 +8387,8 @@ async fn the_standalone_composition_rotates_a_claimed_computer_through_the_daemo
     .await;
     assert_eq!(
         status,
-        StatusCode::SERVICE_UNAVAILABLE,
-        "standalone rotate: {body}"
-    );
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&body).unwrap(),
-        serde_json::json!({
-            "error": "host token rotation transport failed",
-            "error_code": "transport_no_connection"
-        }),
-        "a wired Some(coordinator) with no transport, NOT the None host_runtime_disabled stub"
+        StatusCode::NOT_FOUND,
+        "rotate-token route is retired"
     );
 }
 

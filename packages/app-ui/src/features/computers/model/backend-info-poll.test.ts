@@ -101,10 +101,6 @@ describe("connectingRefetchIntervalMs — only polls inside the connecting windo
     ).toBe(false);
   });
 
-  it("revoked → no poll (terminal, will never attach)", () => {
-    expect(connectingRefetchIntervalMs(snap({ local_host_status: "revoked" }))).toBe(false);
-  });
-
   it("error → no poll (transient, but caller refresh will retry)", () => {
     // `error` IS recoverable, but recovery comes from the next user
     // action (refetch on mount, mutation invalidate), not from
@@ -124,20 +120,6 @@ describe("connectingRefetchIntervalMs — terminal arms with stale attached_at a
   // stale `attached_at` on a terminal status (it shouldn't —
   // `snapshotLocalHostInfo` only reads it on `claimed`), the helper
   // must not start polling on those rows.
-  it("revoked + stale attached_at → no poll", () => {
-    expect(
-      connectingRefetchIntervalMs(
-        snap({
-          local_host_status: "revoked",
-          local_host_ws_attachment: {
-            observable: true,
-            attached_at: 1_700_000_000_000,
-          },
-        }),
-      ),
-    ).toBe(false);
-  });
-
   it("failed + stale attached_at → no poll", () => {
     expect(
       connectingRefetchIntervalMs(

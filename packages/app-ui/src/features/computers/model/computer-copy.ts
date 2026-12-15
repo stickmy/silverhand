@@ -157,38 +157,4 @@ export const computerCopy = () =>
      *  collapses the whole section to this one short line (shiki-frozen copy;
      *  do not expand into "readable but locked" — offline means neither). */
     proxyOfflineHint: t("computers.pleaseConnectFirst"),
-
-    /* ── Refresh credentials (app-managed, current-machine only) ──── */
-    /** Section heading. Refresh rotates the backend-issued host token in
-     *  local daemon config — token bytes stay in main-process memory and
-     *  never enter the renderer. Independent of the user-managed
-     *  `Generate connection command` flow; do not merge the copy. */
-    refreshCredentialsTitle: t("computers.credentials"),
-    refreshCredentialsBody: t("computers.thisComputersConnectionCredentials"),
-    refreshCredentials: t("computers.refreshCredentials"),
-    refreshingCredentials: t("computers.refreshing"),
-    refreshCredentialsSuccess: t("computers.credentialsRefreshed"),
-    refreshCredentialsFailed: t("computers.couldntRefreshCredentialsTry"),
-
-    /* ── Revoke (app-managed, soft) ────────────────────────────────── */
-    /** Soft revoke: writes `revoked_at`, invalidates the credential, and
-     *  force-drops the live connection. Agents and workspaces are
-     *  preserved (per doc §5.3). Never bundled with sign-out — user
-     *  sessions are user-level and independent of Computer lifecycle.
-     *
-     *  Confirm copy is three user-visible consequences, in dependency
-     *  order: what disappears (the live connection), what that costs
-     *  right now (running agents stop), and what does NOT disappear
-     *  (records/workspaces/messages). Anything less than all three lets
-     *  the user click Revoke without seeing the durability boundary. */
-    revokeComputer: t("computers.revokeComputer"),
-    revokeConfirmTitle: t("computers.revokeThisComputer"),
-    revokeConfirmFacts: [
-      t("computers.theComputerDisconnectsAnd"),
-      t("computers.runningAgentsStop"),
-      t("computers.agentRecordsWorkspacesAnd"),
-    ] as const,
-    revokeConfirm: t("computers.revoke"),
-    revoking: t("computers.revoking"),
-    revokeFailed: t("computers.couldntRevokeThisComputer"),
   }) as const;

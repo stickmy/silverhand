@@ -83,9 +83,7 @@ use silverhand_backend_core::{
         ClaimRuntimeCustody, RuntimeCredentialHash, RuntimeCustodyPort, RuntimeEventTime,
         RuntimePrincipal, RuntimeScope,
     },
-    host_runtime::{
-        aftermath::DaemonConnectionControl, read::ComputerReadModel, rotation::DaemonRotationAck,
-    },
+    host_runtime::{aftermath::DaemonConnectionControl, read::ComputerReadModel},
 };
 use silverhand_backend_sqlite::{
     conversation_messaging::runtime_delivery::SqliteRuntimeDeliveryStore,
@@ -111,7 +109,6 @@ use crate::{
     host_runtime::{
         cascade_effects::{DaemonCascadeEffects, DaemonHostConnections},
         daemon_runtime_codecs::runtime_start as runtime_start_codec,
-        rotate_token::{parse_rotation_ack, rotation_params},
     },
 };
 
@@ -2659,74 +2656,6 @@ async fn runtime_control_start_traverses_typed_codec_and_production_fifo() {
             .unwrap(),
         Some(ConversationId::parse("conversation-a").unwrap())
     );
-}
-
-#[test]
-fn the_rotate_token_frame_is_keyed_as_the_daemon_expects() {
-    assert_eq!(
-        rotation_params("host-1", "cleartext-token".to_owned(), 100, 61),
-        json!({
-            "host_id": "host-1",
-            "host_token": "cleartext-token",
-            "issued_at": 100,
-            "grace_until": 61,
-        })
-    );
-}
-
-#[test]
-fn a_stored_ack_carries_the_computer_and_the_refresh_instant() {
-    assert_eq!(
-        parse_rotation_ack(&json!({
-            "rotated": true,
-            "host_id": "host-1",
-            "config_refreshed_at": 42,
-        })),
-        Some(DaemonRotationAck::Stored {
-            computer: HostId::parse("host-1").unwrap(),
-            config_refreshed_at: 42,
-        })
-    );
-}
-
-#[test]
-fn false_or_absent_rotated_preserves_the_daemon_refusal_reason() {
-    assert_eq!(
-        parse_rotation_ack(&json!({ "rotated": false, "reason": "daemon_busy" })),
-        Some(DaemonRotationAck::Refused {
-            reason: "daemon_busy".to_owned(),
-        })
-    );
-    // A daemon that answered without saying it rotated has refused, matching the TS
-    // coordinator's `!rotated` branch; with no reason to carry the field is empty.
-    assert_eq!(
-        parse_rotation_ack(&json!({ "reason": "nope" })),
-        Some(DaemonRotationAck::Refused {
-            reason: "nope".to_owned(),
-        })
-    );
-    assert_eq!(
-        parse_rotation_ack(&json!({ "rotated": false })),
-        Some(DaemonRotationAck::Refused {
-            reason: String::new(),
-        })
-    );
-}
-
-#[test]
-fn a_broken_success_frame_is_not_an_acknowledgement() {
-    // `rotated: true` with no computer, or no refresh instant, or not an object at
-    // all: none stores anything. The caller reads the `None` as unreachable (502),
-    // never as a silent success.
-    assert_eq!(
-        parse_rotation_ack(&json!({ "rotated": true, "config_refreshed_at": 42 })),
-        None
-    );
-    assert_eq!(
-        parse_rotation_ack(&json!({ "rotated": true, "host_id": "host-1" })),
-        None
-    );
-    assert_eq!(parse_rotation_ack(&json!("rotated")), None);
 }
 
 #[test]

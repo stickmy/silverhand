@@ -122,11 +122,7 @@ import { HostDiagnosticsAction } from "./host-diagnostics-action";
 import { computerCopy } from "../../../features/computers/model/computer-copy";
 import { formatOsShort } from "../model/format-os";
 import { ProxySection } from "./host-proxy-section";
-import {
-  RefreshCredentialsSection,
-  RevokeComputerSection,
-  DeleteComputerSection,
-} from "./host-danger-sections";
+import { DeleteComputerSection } from "./host-danger-sections";
 import { Banner, HostSection } from "./host-section";
 import { t, tRich } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
@@ -190,16 +186,9 @@ export function HostDetailView({ host }: HostDetailViewProps): JSX.Element {
       ? viewerState.id
       : null;
   const canEditHostLocalConfig = viewerId !== null && host.creator_user_id === viewerId;
-  const backendInfo = useBackendInfoSnapshot();
-  const currentLocalHostId = backendInfo.data?.local_host_id ?? null;
-  // The mutex among Connection / Delete / Refresh / Revoke is derived
-  // by one pure predicate (`computerActions`). See its docstring for
-  // the ownership + lifecycle + provisioning-source rules and the
-  // four-matrix test that locks them.
   const actions = computerActions({
     host,
     viewerId,
-    currentLocalHostId,
   });
 
   return (
@@ -266,21 +255,10 @@ export function HostDetailView({ host }: HostDetailViewProps): JSX.Element {
               {actions.connection && statusQuery.data.availability === "available" ? (
                 <ConnectionSection host={host} status={statusQuery.data} />
               ) : null}
-              {actions.refresh ? <RefreshCredentialsSection host={host} /> : null}
             </>
           ) : null}
-          {/* Footer action group (#task:1619, shiki 2026-07-26). `Copy
-              diagnostics` and the one terminal verb this computer allows are ONE
-              group: full-width buttons, a single divider above the group, none
-              between them. They used to be two sibling `<section>`s, so the
-              divider + double `py-6` read as two unrelated pages of settings.
-              Diagnostics still lives outside the status-conditional branches
-              above — offline / unreachable / status-load-failed is exactly when a
-              user reaches for it — and `revoke` / `delete` are mutually exclusive
-              per `computerActions`, so this group is never more than two rows. */}
           <section className="flex flex-col gap-2 border-t border-border-subtle py-6 first:border-t-0">
             <HostDiagnosticsAction host={host} />
-            {actions.revoke ? <RevokeComputerSection host={host} /> : null}
             {actions.delete ? <DeleteComputerSection host={host} /> : null}
           </section>
         </div>

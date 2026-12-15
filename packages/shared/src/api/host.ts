@@ -637,37 +637,6 @@ export const HostDeletePendingAgentsResponseSchema = z.object({
 });
 export type HostDeletePendingAgentsResponse = z.infer<typeof HostDeletePendingAgentsResponseSchema>;
 
-/** `POST /api/hosts/{id}/revoke` response. Returns the updated DTO so
- *  the caller can refresh local UI without a follow-up GET. */
-export const HostRevokeResponseSchema = z.object({
-  host: HostDtoSchema,
-});
-export type HostRevokeResponse = z.infer<typeof HostRevokeResponseSchema>;
-
-/** Embedded `POST /api/hosts/{id}/rotate-token` response.
- *
- *  IMPORTANT: this shape is consumed by Electron main only —
- *  `host_token` is cleartext and must be written to `daemon-config.json`
- *  before any return value crosses the IPC boundary. The renderer
- *  never sees this schema; the renderer-facing IPC return strips
- *  the token and only echoes `{ ok, host_id, status }`. */
-export const HostRotateTokenEmbeddedResponseSchema = z.object({
-  host_id: z.string(),
-  host: HostDtoSchema,
-  host_token: z.string().min(1),
-});
-
-/** Standalone D2 outbound rotation response.
- *
- *  The cleartext replacement token is delivered only over the authenticated
- *  host WebSocket `rotate_token` command; the HTTP caller only learns that the
- *  rotation completed. */
-export const HostRotateTokenStandaloneResponseSchema = z.object({
-  host_id: z.string(),
-  host: HostDtoSchema,
-  status: z.literal('rotated'),
-});
-
 /** User-managed connect-token rotation response. Cleartext is reveal-once and
  *  is intentionally returned to the renderer for the command card. */
 export const HostRotateTokenUserManagedResponseSchema = z.object({
@@ -688,10 +657,3 @@ export const HostDisconnectResponseSchema = z.object({
   disconnected: z.boolean(),
 });
 export type HostDisconnectResponse = z.infer<typeof HostDisconnectResponseSchema>;
-
-export const HostRotateTokenResponseSchema = z.union([
-  HostRotateTokenEmbeddedResponseSchema,
-  HostRotateTokenStandaloneResponseSchema,
-  HostRotateTokenUserManagedResponseSchema,
-]);
-export type HostRotateTokenResponse = z.infer<typeof HostRotateTokenResponseSchema>;

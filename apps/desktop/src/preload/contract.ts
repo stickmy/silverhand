@@ -16,7 +16,6 @@ import type {
   BackendUploadRequest,
   LocalHostProxyConfig,
   LocalHostProxyConfigResult,
-  LocalHostMutationResult,
   LocalHostSaveServerUrlResult,
   ProfileSaveWithTestResult,
   LocalHostPartialApplyState,
@@ -46,7 +45,6 @@ export interface DesktopBridge {
   recordEventWsDiagnostic(input: EventWsDiagnostic): Promise<void>;
 
   setPinchZoom(enabled: boolean): void;
-  rotateHostToken(input: { hostId: string }): Promise<LocalHostMutationResult>;
   getHostProxyConfig(input: { hostId: string }): Promise<LocalHostProxyConfigResult>;
   saveHostProxyConfig(input: {
     hostId: string;

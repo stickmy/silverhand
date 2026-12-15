@@ -33,7 +33,7 @@ export function ComputerSidebarShell({
   onAddComputer,
 }: ComputerSidebarShellProps): JSX.Element {
   const sorted = sortHostsForSidebar(
-    hosts.filter((host) => host.status === "active" || host.status === "revoked"),
+    hosts.filter((host) => host.status === "active"),
     localHostId,
   );
 
@@ -126,19 +126,15 @@ function ComputerRow({
   isSelected: boolean;
   onSelect: () => void;
 }): JSX.Element {
-  // Lifecycle bucketing reads the backend-owned `status` enum; never
-  // re-derive it from raw timestamps. Pending is filtered out upstream
-  // (modal-scoped draft), so a row is either `active` or `revoked` here.
-  const isRevoked = host.status === "revoked";
   const isAppManaged = host.provisioning_source === "app_install";
 
   // Live availability — one request on mount, then event-driven via
-  // host-connection-sync. Disabled for revoked (terminal, nothing live).
-  const statusQuery = useHostStatusQuery(host.id, { enabled: !isRevoked });
+  // host-connection-sync.
+  const statusQuery = useHostStatusQuery(host.id);
   const view = statusQuery.data ? describeHostStatus(statusQuery.data) : null;
 
-  const availabilityLabel = isRevoked ? computerCopy().lifecycleRevoked : (view?.label ?? null);
-  const pip = isRevoked ? null : view ? TONE_TO_PIP[view.tone] : null;
+  const availabilityLabel = view?.label ?? null;
+  const pip = view ? TONE_TO_PIP[view.tone] : null;
 
   return (
     <SidebarRow

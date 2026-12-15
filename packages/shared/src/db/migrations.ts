@@ -4500,6 +4500,19 @@ export const migrations: Migration[] = [
       CREATE INDEX idx_messages_search_recency ON messages(created_at DESC, seq DESC, id DESC);
     `,
   },
+  {
+    version: 110,
+    name: 'purge_revoked_hosts',
+    // Revoke lifecycle is retired in favor of unified computer deletion.
+    // Remove any historical revoked computers and their rooted agents on
+    // startup under foreign_keys = ON so dependent rows and triggers cascade.
+    up: `
+      DELETE FROM agents
+       WHERE host_id IN (SELECT id FROM hosts WHERE revoked_at IS NOT NULL);
+      DELETE FROM hosts
+       WHERE revoked_at IS NOT NULL;
+    `,
+  },
 ];
 
 /**

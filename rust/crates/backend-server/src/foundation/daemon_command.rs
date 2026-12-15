@@ -30,7 +30,6 @@ pub(crate) enum IssuedDaemonCommandKind {
     McpProbe,
     ProxyConfigGet,
     ProxyConfigSet,
-    RotateToken,
     RuntimeCatalog,
     RuntimeClearSession,
     RuntimeDeliver,
@@ -40,7 +39,7 @@ pub(crate) enum IssuedDaemonCommandKind {
 }
 
 impl IssuedDaemonCommandKind {
-    pub(crate) const ALL: [Self; 18] = [
+    pub(crate) const ALL: [Self; 17] = [
         Self::AgentFilesPurge,
         Self::AgentMaterialize,
         Self::AgentProfileMcpRead,
@@ -52,7 +51,6 @@ impl IssuedDaemonCommandKind {
         Self::McpProbe,
         Self::ProxyConfigGet,
         Self::ProxyConfigSet,
-        Self::RotateToken,
         Self::RuntimeCatalog,
         Self::RuntimeClearSession,
         Self::RuntimeDeliver,
@@ -74,7 +72,6 @@ impl IssuedDaemonCommandKind {
             Self::McpProbe => "mcp_probe",
             Self::ProxyConfigGet => "host_proxy_config_get",
             Self::ProxyConfigSet => "host_proxy_config_set",
-            Self::RotateToken => "rotate_token",
             Self::RuntimeCatalog => "host_runtime_catalog",
             Self::RuntimeClearSession => "runtime_clear_session",
             Self::RuntimeDeliver => "runtime_deliver",
@@ -164,7 +161,6 @@ generic_command!(host_status, HostStatus);
 capability_command!(mcp_probe, McpProbe);
 generic_command!(proxy_config_get, ProxyConfigGet);
 generic_command!(proxy_config_set, ProxyConfigSet);
-generic_command!(rotate_token, RotateToken);
 generic_command!(runtime_catalog, RuntimeCatalog);
 generic_command!(runtime_clear_session, RuntimeClearSession);
 capability_command!(runtime_deliver, RuntimeDeliver);
@@ -223,7 +219,6 @@ mod tests {
                 IssuedDaemonCommandKind::ProxyConfigSet,
                 "host_proxy_config_set",
             ),
-            (IssuedDaemonCommandKind::RotateToken, "rotate_token"),
             (
                 IssuedDaemonCommandKind::RuntimeCatalog,
                 "host_runtime_catalog",

@@ -22,27 +22,9 @@ export const apiPaths = {
    *  websocket, then still authenticates the websocket with the same token. */
   hostConnectTokenResolve: '/api/hosts/connect-token/resolve',
   hostClaimOrCreate: '/api/hosts/claim-or-create',
-  /** Soft-delete a host the caller owns (Stage B.4). Sets
-   *  `hosts.revoked_at` and bulk-revokes every active row in
-   *  `host_credentials` for that host in one transaction. Idempotent:
-   *  re-revoking an already-revoked host still sweeps any straggler
-   *  credentials but does not move the original tombstone timestamp.
-   *  No row cascade — agents/conversations bound to the host are
-   *  preserved; runtime placement fails closed instead. Bearer must
-   *  be a user session bearer. */
-  hostRevoke: (id: string) => `/api/hosts/${id}/revoke`,
-  /** Rotate the long-lived credential for a host the caller owns
-   *  (Stage B.4). Server applies a 60-second grace to the prior
-   *  credential and mints a fresh long_lived row, returning the new
-   *  cleartext token. The token is consumed by Electron main only —
-   *  `assertApiProxyPath` blocks this route from the generic renderer
-   *  proxy, and the desktop IPC strips the token from any value that
-   *  crosses back to the renderer. */
-  hostRotateToken: (id: string) => `/api/hosts/${id}/rotate-token`,
   /** User-managed computer connect-token rotation. This is renderer-visible:
    *  the cleartext connect token is reveal-once in the response and must never
-   *  be recoverable later. Desktop app-managed hosts continue using
-   *  `hostRotateToken`, whose cleartext host_token belongs to Electron main. */
+   *  be recoverable later. */
   hostRotateConnectToken: (id: string) => `/api/hosts/${id}/connect-token/rotate`,
   /** Disconnect the currently live daemon connection for a user-managed
    *  computer without rotating or revoking its credential. The same
@@ -52,11 +34,11 @@ export const apiPaths = {
    *  `UpdateHostInput { display_label }`. Only `display_label` is
    *  mutable today; `name` is the stable identifier set at claim time. */
   host: (id: string) => `/api/hosts/${id}`,
-  /** Delete a user-managed computer together with everything rooted on it (its
-   *  agents and its `regular` workspaces). Body = `HostDeleteInput`
-   *  `{ cascade_dependents }`; without the flag a non-empty computer is refused
-   *  with `has_dependents`. Unfinalized Add-computer drafts are naturally empty
-   *  and use this same hard-delete path. */
+  /** Delete an owned computer (`user_invite` or `app_install`) together with
+   *  everything rooted on it (its agents and their home workspaces). Body =
+   *  `HostDeleteInput` `{ cascade_dependents }`; without the flag a non-empty
+   *  computer is refused with `has_dependents`. Unfinalized Add-computer
+   *  drafts are naturally empty and use this same hard-delete path. */
   hostDelete: (id: string) => `/api/hosts/${id}`,
   /** Legacy alias for the Add-computer modal cancel path. */
   hostCancelPending: (id: string) => `/api/hosts/${id}`,

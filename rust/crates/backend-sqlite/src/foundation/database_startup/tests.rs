@@ -1003,3 +1003,56 @@ async fn agent_env_vars_upgrade_adds_table_with_cascade_and_uniqueness() {
     assert_eq!(left, 0);
     db.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn purge_revoked_hosts_migration_removes_revoked_hosts_and_their_agents() {
+    let root = isolated();
+    let path = root.path().join("data/database.sqlite");
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    let mut previous = plan();
+    previous.steps.retain(|s| s.version <= 109);
+    let mut db = connect(&path).await;
+    prepare_connected(&mut db, &path, true, &previous)
+        .await
+        .unwrap();
+    db.execute(sqlx::raw_sql(
+        "INSERT INTO users(id,name,display_name,created_at,updated_at) VALUES('u1','u1','U1',1,1);
+         INSERT INTO hosts(id,name,kind,created_at,user_id,provisioning_source,revoked_at)
+         VALUES ('h-active','active','local',1,'u1','app_install',NULL),
+                ('h-revoked-empty','revoked-empty','local',2,'u1','app_install',100),
+                ('h-revoked-with-agent','revoked-agent','local',3,'u1','app_install',200);
+         INSERT INTO host_credentials(id,host_id,token_hash,kind,revoked_at)
+         VALUES ('cred-active','h-active','hash-a','long_lived',NULL),
+                ('cred-revoked','h-revoked-with-agent','hash-r','long_lived',200);
+         INSERT INTO agents(id,name,display_name,runtime,host_id,created_by_user_id,materialization_status,created_at,updated_at)
+         VALUES ('a-active','a-active','Active','claude','h-active','u1','active',1,1),
+                ('a-revoked','a-revoked','Revoked','claude','h-revoked-with-agent','u1','active',2,2);",
+    ))
+    .await
+    .unwrap();
+    db.close().await.unwrap();
+
+    let prep = prepare_database(&path, true).await.unwrap();
+    assert!(prep.applied_steps.contains(&110));
+
+    let mut db = connect(&path).await;
+    let remaining_hosts: Vec<String> = sqlx::query_scalar("SELECT id FROM hosts ORDER BY id")
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(remaining_hosts, vec!["h-active"]);
+
+    let remaining_agents: Vec<String> = sqlx::query_scalar("SELECT id FROM agents ORDER BY id")
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(remaining_agents, vec!["a-active"]);
+
+    let remaining_creds: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM host_credentials ORDER BY id")
+            .fetch_all(&mut db)
+            .await
+            .unwrap();
+    assert_eq!(remaining_creds, vec!["cred-active"]);
+    db.close().await.unwrap();
+}

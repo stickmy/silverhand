@@ -50,7 +50,6 @@ pub use crate::host_runtime::cascade_effects::{
 pub use crate::host_runtime::daemon_runtime_owner::{DaemonDeliveryError, ReapIdleRuntimesResult};
 pub use crate::host_runtime::detail::ConnectedHostNameView;
 pub use crate::host_runtime::host_control::management::disconnect::DaemonConnectionControlHandle;
-pub use crate::host_runtime::rotate_token::{DaemonRotationDeliveryError, DaemonTokenRotation};
 
 pub(crate) use crate::foundation::daemon_command as command;
 pub(crate) use crate::foundation::daemon_transport::{

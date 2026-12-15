@@ -4,11 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } fr
 import { join } from "node:path";
 import { HOST_DISPLAY_LABEL_MAX_LENGTH, apiPaths } from "@silverhand/shared";
 import {
-  applyRevokeSideEffects,
-  applyRotateSideEffects,
+  applyDeleteLocalHostSideEffects,
   assertApiProxyPath,
   buildHostClaimInput,
-  isHostRevokeApiPath,
+  isHostDeleteApiPath,
   loadOrCreateInstallationId,
   readDaemonHostConfig,
   removeDaemonHostConfig,
@@ -150,21 +149,21 @@ describe("desktop local host claim helpers", () => {
     expect(() => assertApiProxyPath("/foo")).toThrow(/only accepts \/api\/\*/);
   });
 
-  it("assertApiProxyPath refuses token-bearing main-managed routes including query/hash bypass attempts, while allowing host revoke", () => {
-    for (const route of [apiPaths.hostClaimOrCreate, apiPaths.hostRotateToken("h")]) {
-      for (const suffix of ["", "?x=1", "#frag", "?x=1#frag"]) {
-        expect(() => assertApiProxyPath(route + suffix)).toThrow(/main-managed host route/);
-      }
+  it("assertApiProxyPath refuses token-bearing main-managed routes including query/hash bypass attempts, while allowing host delete", () => {
+    for (const suffix of ["", "?x=1", "#frag", "?x=1#frag"]) {
+      expect(() => assertApiProxyPath(apiPaths.hostClaimOrCreate + suffix)).toThrow(
+        /main-managed host route/,
+      );
     }
 
-    // Revoke returns `{ host }` with no secret token bytes and is reconciled
-    // inside `proxyBackendRequest`, so the generic proxy must admit it.
+    // Delete returns `{ host_id, deleted: true }` with no secret token bytes and
+    // is reconciled inside `proxyBackendRequest`, so the generic proxy must admit it.
     for (const suffix of ["", "?x=1", "#frag", "?x=1#frag"]) {
-      expect(() => assertApiProxyPath(apiPaths.hostRevoke("h") + suffix)).not.toThrow();
-      expect(isHostRevokeApiPath(apiPaths.hostRevoke("h") + suffix)).toBe(true);
+      expect(() => assertApiProxyPath(apiPaths.host("h") + suffix)).not.toThrow();
+      expect(isHostDeleteApiPath(apiPaths.host("h") + suffix)).toBe(true);
     }
-    expect(isHostRevokeApiPath(apiPaths.hostRotateToken("h"))).toBe(false);
-    expect(isHostRevokeApiPath("/api/hosts/a/b/revoke")).toBe(false);
+    expect(isHostDeleteApiPath(apiPaths.hostStatus("h"))).toBe(false);
+    expect(isHostDeleteApiPath("/api/hosts/a/b")).toBe(false);
 
     // Non-sensitive `/api/*` routes pass cleanly.
     expect(() => assertApiProxyPath(apiPaths.hosts)).not.toThrow();
@@ -172,87 +171,7 @@ describe("desktop local host claim helpers", () => {
     expect(() => assertApiProxyPath("/api/workspaces")).not.toThrow();
   });
 
-  it("rotate side-effect persists the new token to daemon-config 0o600", () => {
-    const dir = tempDir();
-    // Pre-existing config with the old token.
-    writeDaemonHostConfig(daemonHostConfigPath(dir), {
-      server_url: "http://127.0.0.1:4321",
-      host_id: "host-local",
-      host_token: "old-token",
-    });
-
-    applyRotateSideEffects({
-      daemonConfigPath: daemonHostConfigPath(dir),
-      serverUrl: "http://127.0.0.1:4321",
-      hostId: "host-local",
-      hostToken: "new-token-cleartext",
-    });
-
-    expect(readDaemonHostConfig(daemonHostConfigPath(dir))).toEqual({
-      server_url: "http://127.0.0.1:4321",
-      host_id: "host-local",
-      host_token: "new-token-cleartext",
-    });
-    expect(JSON.parse(readFileSync(daemonHostConfigPath(dir), "utf8"))).not.toHaveProperty(
-      "profile_version",
-    );
-    expect(fileMode(daemonHostConfigPath(dir))).toBe(0o600);
-  });
-
-  // rotate must NOT silently drop `profile_version`. Rotate doesn't
-  // change the profile generation, so the new daemon-config reflects
-  // the same generation as before — otherwise the daemon's
-  // `<none>` ↔ value distinction would mis-attribute fingerprint
-  // changes to the rotate, not to the next legitimate profile commit.
-  it("rotate preserves profile_version when the existing config carries one", () => {
-    const dir = tempDir();
-    writeDaemonHostConfig(daemonHostConfigPath(dir), {
-      server_url: "http://127.0.0.1:4321",
-      host_id: "host-local",
-      host_token: "old-token",
-      profile_version: 7,
-    });
-
-    applyRotateSideEffects({
-      daemonConfigPath: daemonHostConfigPath(dir),
-      serverUrl: "http://127.0.0.1:4321",
-      hostId: "host-local",
-      hostToken: "new-token-cleartext",
-    });
-
-    expect(readDaemonHostConfig(daemonHostConfigPath(dir))).toEqual({
-      server_url: "http://127.0.0.1:4321",
-      host_id: "host-local",
-      host_token: "new-token-cleartext",
-      profile_version: 7,
-    });
-  });
-
-  it("rotate preserves allow_insecure_remote when the existing config carries it", () => {
-    const dir = tempDir();
-    writeDaemonHostConfig(daemonHostConfigPath(dir), {
-      server_url: "http://215.192.147.162:8080",
-      host_id: "host-local",
-      host_token: "old-token",
-      allow_insecure_remote: true,
-    });
-
-    applyRotateSideEffects({
-      daemonConfigPath: daemonHostConfigPath(dir),
-      serverUrl: "http://215.192.147.162:8080",
-      hostId: "host-local",
-      hostToken: "new-token-cleartext",
-    });
-
-    expect(readDaemonHostConfig(daemonHostConfigPath(dir))).toEqual({
-      server_url: "http://215.192.147.162:8080",
-      host_id: "host-local",
-      host_token: "new-token-cleartext",
-      allow_insecure_remote: true,
-    });
-  });
-
-  it("revoke side-effect clears daemon-config when revoked host is the current local one", () => {
+  it("delete side-effect clears daemon-config when deleted host is the current local one", () => {
     const dir = tempDir();
     writeDaemonHostConfig(daemonHostConfigPath(dir), {
       server_url: "http://127.0.0.1:4321",
@@ -261,12 +180,15 @@ describe("desktop local host claim helpers", () => {
     });
 
     expect(
-      applyRevokeSideEffects({ daemonConfigPath: daemonHostConfigPath(dir), hostId: "host-local" }),
+      applyDeleteLocalHostSideEffects({
+        daemonConfigPath: daemonHostConfigPath(dir),
+        hostId: "host-local",
+      }),
     ).toBe("cleared");
     expect(readDaemonHostConfig(daemonHostConfigPath(dir))).toBeNull();
   });
 
-  it("revoke side-effect leaves daemon-config alone for non-current owned hosts", () => {
+  it("delete side-effect leaves daemon-config alone for non-current owned hosts", () => {
     const dir = tempDir();
     writeDaemonHostConfig(daemonHostConfigPath(dir), {
       server_url: "http://127.0.0.1:4321",
@@ -275,7 +197,7 @@ describe("desktop local host claim helpers", () => {
     });
 
     expect(
-      applyRevokeSideEffects({
+      applyDeleteLocalHostSideEffects({
         daemonConfigPath: daemonHostConfigPath(dir),
         hostId: "some-other-host",
       }),
@@ -287,10 +209,13 @@ describe("desktop local host claim helpers", () => {
     });
   });
 
-  it("revoke side-effect is a no-op when no daemon-config exists", () => {
+  it("delete side-effect is a no-op when no daemon-config exists", () => {
     const dir = tempDir();
     expect(
-      applyRevokeSideEffects({ daemonConfigPath: daemonHostConfigPath(dir), hostId: "whatever" }),
+      applyDeleteLocalHostSideEffects({
+        daemonConfigPath: daemonHostConfigPath(dir),
+        hostId: "whatever",
+      }),
     ).toBe("unchanged");
   });
 

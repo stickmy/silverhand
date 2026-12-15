@@ -1,4 +1,4 @@
-import type { HostProxyConfig, HostDto } from "@silverhand/shared";
+import type { HostProxyConfig } from "@silverhand/shared";
 
 export type LocalHostWsAttachment =
   | { observable: true; attached_at: number | null }
@@ -17,7 +17,7 @@ export interface LocalHostInfo {
         server_protocol_version: null;
       };
   local_host_id: string | null;
-  local_host_status: "unclaimed" | "claimed" | "revoked" | "error" | "failed";
+  local_host_status: "unclaimed" | "claimed" | "error" | "failed";
 
   local_host_ws_attachment: LocalHostWsAttachment;
 
@@ -40,29 +40,6 @@ export type LocalHostProxyConfigResult =
         | "daemon_unavailable"
         | "daemon_error"
         | "invalid_input";
-      message?: string;
-    };
-
-export type LocalHostMutationResult =
-  | {
-      ok: true;
-      host: HostDto;
-      local_host_id: LocalHostInfo["local_host_id"];
-      local_host_status: LocalHostInfo["local_host_status"];
-      local_host_ws_attachment: LocalHostInfo["local_host_ws_attachment"];
-
-      local_host_server_url: LocalHostInfo["local_host_server_url"];
-    }
-  | {
-      ok: false;
-      code:
-        | "unauthorized"
-        | "not_current_host"
-        | "host_not_found"
-        | "host_revoked"
-        | "kind_not_supported"
-        | "invalid_response"
-        | "network_error";
       message?: string;
     };
 
@@ -158,7 +135,6 @@ export type LocalHostPartialApplyRetryResult =
 
 export interface LocalHostCapability {
   getSnapshot(): Promise<LocalHostInfo | null>;
-  rotateHostToken(input: { hostId: string }): Promise<LocalHostMutationResult>;
   getHostProxyConfig(input: { hostId: string }): Promise<LocalHostProxyConfigResult>;
   saveHostProxyConfig(input: {
     hostId: string;

@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ClientPlatform } from "@silverhand/client";
 import { configurePlatform, getPlatform, requireLocalHost } from "./platform";
-import {
-  fetchBackendInfo,
-  revokeComputer,
-  backendInfoRefetchIntervalMs,
-} from "./features/computers/hooks/hooks";
+import { fetchBackendInfo, backendInfoRefetchIntervalMs } from "./features/computers/hooks/hooks";
 import { api, getBackendInfo } from "./lib/api";
 import { mapAuthStateToViewer } from "./features/session/hooks";
 
@@ -72,26 +68,21 @@ describe("pure remote application", () => {
     });
   });
 
-  it("revokes a remote app computer with no native host capability", async () => {
-    const host = {
-      id: "remote-computer",
-      name: "remote",
-      kind: "local",
-      provisioning_source: "app_install",
-      created_at: 0,
-      revoked_at: 1,
-      last_seen_at: null,
-      display_label: null,
-    };
+  it("deletes a remote app computer with no native host capability", async () => {
     client.backendRequest.mockResolvedValueOnce({
       status: 200,
       statusText: "OK",
       headers: {},
-      bodyText: JSON.stringify({ host }),
+      bodyText: JSON.stringify({ host_id: "remote-computer", deleted: true }),
     });
-    await expect(revokeComputer(host.id)).resolves.toBeUndefined();
+    await expect(
+      api("/api/hosts/remote-computer", {
+        method: "DELETE",
+        body: JSON.stringify({ cascade_dependents: true }),
+      }),
+    ).resolves.toEqual({ host_id: "remote-computer", deleted: true });
     expect(client.backendRequest).toHaveBeenLastCalledWith(
-      expect.objectContaining({ path: "/api/hosts/remote-computer/revoke", method: "POST" }),
+      expect.objectContaining({ path: "/api/hosts/remote-computer", method: "DELETE" }),
     );
     expect(getPlatform().localHost).toBeUndefined();
   });

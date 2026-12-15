@@ -16,7 +16,6 @@ use silverhand_backend_core::{
         },
         invite::{HostInviteUnitOfWork, HostInviteWriteError, NewUserInviteHost},
         read::ComputerReadModel,
-        revoke::{RevokeComputerAttempt, RevokeComputerUnitOfWork, RevokedComputer},
     },
 };
 use sqlx::{Row, Sqlite, Transaction};
@@ -343,78 +342,6 @@ fn decode_credential_kind(kind: &str) -> Result<CredentialKind, sqlx::Error> {
 #[derive(Debug, Error)]
 #[error("persisted host credential kind is unsupported")]
 struct InvalidCredentialKind;
-
-impl RevokeComputerUnitOfWork for SqliteHostRuntimeStore {
-    async fn revoke_computer(
-        &self,
-        attempt: RevokeComputerAttempt,
-    ) -> Result<Option<RevokedComputer>, PersistenceFailure> {
-        let computer = attempt.computer().as_str().to_owned();
-        let at = attempt.at();
-        let mut tx = self
-            .begin_root_write()
-            .await
-            .map_err(PersistenceFailure::from_source)?;
-
-        // The tombstone moves once: only a still-live row takes the stamp, and how many
-        // rows that reached is whether THIS call ended custody.
-        let tombstone = crate::foundation::statement_metrics::statement(
-            "hosts.revoke",
-            "run",
-            sqlx::query("UPDATE hosts SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
-                .bind(at)
-                .bind(&computer)
-                .execute(&mut *tx),
-        )
-        .await
-        .map_err(PersistenceFailure::from_source)?;
-        let custody_ended_now = tombstone.rows_affected() > 0;
-
-        // Unconditional, on a repeat revoke too: every live credential dies at `at`. Only
-        // revoked_at is written — nothing here is superseded, so a consumed_at would
-        // describe a dead credential to the verifier as one inside a grace window.
-        crate::foundation::statement_metrics::statement(
-            "host_credentials.revoke_for_host",
-            "run",
-            sqlx::query(
-                "UPDATE host_credentials SET revoked_at = ? WHERE host_id = ? AND revoked_at IS NULL",
-            )
-            .bind(at)
-            .bind(&computer)
-            .execute(&mut *tx),
-        )
-        .await
-        .map_err(PersistenceFailure::from_source)?;
-
-        let row = crate::foundation::statement_metrics::statement(
-            "hosts.get_by_id",
-            "get",
-            sqlx::query(
-                "SELECT id, name, kind, created_at, user_id, installation_id, last_seen_at,
-                    revoked_at, display_label, activated_at, provisioning_source, finalized_at
-               FROM hosts
-              WHERE id = ?",
-            )
-            .bind(&computer)
-            .fetch_optional(&mut *tx),
-        )
-        .await
-        .map_err(PersistenceFailure::from_source)?;
-
-        let revoked = row
-            .as_ref()
-            .map(row_to_computer_record)
-            .transpose()
-            .map_err(PersistenceFailure::from_source)?
-            .map(|computer| RevokedComputer {
-                computer,
-                custody_ended_now,
-            });
-
-        tx.commit().await.map_err(PersistenceFailure::from_source)?;
-        Ok(revoked)
-    }
-}
 
 impl CredentialIssueUnitOfWork for SqliteHostRuntimeStore {
     async fn issue_credential(
@@ -764,8 +691,6 @@ mod tests {
         custody::{HostTokenRejection, VerifyHostTokenFact, mint_credential, verify_host_token},
         environment::{Clock, EntropySource, OsEntropy, SystemClock},
         invite::CreateHostInvite,
-        read::find_owned_computer,
-        revoke::AdmittedRevoke,
     };
     use sqlx::Connection;
     use std::{collections::VecDeque, convert::Infallible, sync::Mutex};
@@ -1404,31 +1329,6 @@ mod tests {
         (row.get("revoked_at"), row.get("consumed_at"))
     }
 
-    /// An admitted revoke for an app-managed computer — the only shape `admit` accepts,
-    /// carrying the id the write stamps and nothing a stale record could redirect.
-    fn revoke_attempt(id: &str, owner: &str, at: i64) -> RevokeComputerAttempt {
-        let owner_id = UserId::parse(owner).unwrap();
-        let record = ComputerRecord {
-            id: HostId::parse(id).unwrap(),
-            name: id.to_owned(),
-            kind: HostKind::Remote,
-            created_at: 1,
-            owner: Some(owner_id.clone()),
-            installation_id: Some("i1".to_owned()),
-            last_seen_at: Some(1),
-            activated_at: Some(1),
-            finalized_at: Some(1),
-            revoked_at: None,
-            provisioning_source: ProvisioningSource::AppInstall,
-            display_label: None,
-        };
-        let owned =
-            find_owned_computer(&owner_id, Some(record)).expect("the owner is admitted the row");
-        AdmittedRevoke::admit(owned)
-            .expect("an app-managed computer is revocable")
-            .stamp(at)
-    }
-
     /// Walks the source chain because the driver error is handed over as
     /// [`PersistenceFailure`]'s source (code 5 == SQLITE_BUSY).
     fn is_sqlite_busy(error: &(dyn std::error::Error + 'static)) -> bool {
@@ -1461,95 +1361,6 @@ mod tests {
                 .await
                 .unwrap();
         (directory, store)
-    }
-
-    #[tokio::test]
-    async fn revoke_stamps_the_tombstone_once_and_sweeps_credentials() {
-        let (_directory, store) = fixture().await;
-        insert_host(
-            &store,
-            "h1",
-            Some("user-1"),
-            1,
-            None,
-            Some(1),
-            "remote",
-            "app_install",
-        )
-        .await;
-        insert_credential(&store, "c1", "h1", "long_lived", None, None, None).await;
-
-        let revoked = store
-            .revoke_computer(revoke_attempt("h1", "user-1", 900))
-            .await
-            .unwrap()
-            .expect("the admitted row is under the lock");
-
-        assert!(revoked.custody_ended_now);
-        assert_eq!(revoked.computer.revoked_at, Some(900));
-        // revoked_at only: the sweep leaves consumed_at NULL so the verifier never reads
-        // a dead credential as one inside a grace window.
-        assert_eq!(credential_state(&store, "c1").await, (Some(900), None));
-    }
-
-    #[tokio::test]
-    async fn a_repeat_revoke_keeps_the_first_tombstone_but_still_sweeps() {
-        let (_directory, store) = fixture().await;
-        insert_host(
-            &store,
-            "h1",
-            Some("user-1"),
-            1,
-            Some(100),
-            Some(1),
-            "remote",
-            "app_install",
-        )
-        .await;
-        // A live credential on an already-revoked computer — the stray token the repeat
-        // revoke exists to reconcile.
-        insert_credential(&store, "stray", "h1", "long_lived", None, None, None).await;
-
-        let revoked = store
-            .revoke_computer(revoke_attempt("h1", "user-1", 900))
-            .await
-            .unwrap()
-            .expect("a repeat revoke is an answer, not an absence");
-
-        assert!(!revoked.custody_ended_now);
-        assert_eq!(revoked.computer.revoked_at, Some(100));
-        assert_eq!(credential_state(&store, "stray").await, (Some(900), None));
-    }
-
-    #[tokio::test]
-    async fn revoke_of_a_vanished_row_is_none() {
-        let (_directory, store) = fixture().await;
-        assert!(
-            store
-                .revoke_computer(revoke_attempt("ghost", "user-1", 900))
-                .await
-                .unwrap()
-                .is_none()
-        );
-    }
-
-    /// Falsifier: change `begin_root_write` to `BEGIN DEFERRED` and this turns RED — a
-    /// deferred begin takes no writer lock, so the contended revoke proceeds instead of
-    /// failing SQLITE_BUSY.
-    #[tokio::test]
-    async fn revoke_reserves_the_writer_before_it_touches_a_row() {
-        let (_directory, store) = empty_store_with_short_busy_timeout().await;
-        let held = store.begin_root_write().await.unwrap();
-
-        let contended = store
-            .revoke_computer(revoke_attempt("h1", "user-1", 900))
-            .await
-            .expect_err("a second writer cannot proceed while one is held");
-        assert!(
-            is_sqlite_busy(&contended),
-            "revoke did not reserve the writer before its first statement"
-        );
-        held.rollback().await.unwrap();
     }
 
     #[tokio::test]

@@ -2,17 +2,12 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
-import {
-  apiPaths,
-  AuthSessionResponseSchema,
-  HostRotateTokenEmbeddedResponseSchema,
-  HostRevokeResponseSchema,
-} from "@silverhand/shared";
+import { apiPaths, AuthSessionResponseSchema, HostDeleteResponseSchema } from "@silverhand/shared";
 import { SessionGeneration } from "@silverhand/client";
 import {
   apiProxyPathname,
   assertApiProxyPath,
-  isHostRevokeApiPath,
+  isHostDeleteApiPath,
 } from "../local-host/local-host-claim.js";
 
 // Run the real composition functions with network/filesystem boundaries supplied,
@@ -30,11 +25,10 @@ function harness() {
     "postAuthSession",
     "logoutUserSession",
     "clearUserSession",
-    "rotateHostToken",
     "getHostProxyConfig",
     "saveHostProxyConfig",
     "proxyBackendRequest",
-    "reconcileRevokedLocalHost",
+    "reconcileDeletedLocalHost",
   ];
   const code = names
     .map((name) => {
@@ -50,11 +44,10 @@ function harness() {
     URL,
     Headers,
     apiPaths,
-    HostRotateTokenEmbeddedResponseSchema,
-    HostRevokeResponseSchema,
+    HostDeleteResponseSchema,
     apiProxyPathname,
     assertApiProxyPath,
-    isHostRevokeApiPath,
+    isHostDeleteApiPath,
     proxyHeaders: () => new Headers(),
     marshalBackendResponse: async (res: Response) => ({
       status: res.status,
@@ -68,8 +61,7 @@ function harness() {
       host_token: "first-host-token",
       server_url: "https://first.example",
     })),
-    applyRotateSideEffects: vi.fn(),
-    applyRevokeSideEffects: vi.fn(() => "cleared"),
+    applyDeleteLocalHostSideEffects: vi.fn(() => "cleared"),
     snapshotLocalHostInfo: () => ({}),
     clearUserSessionAfterUnauthorized: vi.fn(),
     AuthSessionResponseSchema,
@@ -223,15 +215,9 @@ describe("remote server session isolation", () => {
   });
 });
 
-const revokedHost = {
-  id: "first-host",
-  name: "first",
-  kind: "local",
-  provisioning_source: "app_install",
-  created_at: 0,
-  revoked_at: 1,
-  last_seen_at: null,
-  display_label: null,
+const deletedHostResponse = {
+  host_id: "first-host",
+  deleted: true as const,
 };
 
 describe("credential failure and delayed host responses", () => {
@@ -252,7 +238,7 @@ describe("credential failure and delayed host responses", () => {
     },
   );
 
-  it.each(["rotate", "proxy-get", "proxy-save", "revoke"])(
+  it.each(["proxy-get", "proxy-save", "delete"])(
     "rejects a late %s 401 without clearing the new session",
     async (operation) => {
       const { context } = harness();
@@ -264,16 +250,14 @@ describe("credential failure and delayed host responses", () => {
           }),
       );
       const pending =
-        operation === "rotate"
-          ? context.rotateHostToken("first-host")
-          : operation === "proxy-get"
-            ? context.getHostProxyConfig("first-host")
-            : operation === "proxy-save"
-              ? context.saveHostProxyConfig({ hostId: "first-host", config: {} })
-              : context.proxyBackendRequest({
-                  method: "POST",
-                  path: apiPaths.hostRevoke("first-host"),
-                });
+        operation === "proxy-get"
+          ? context.getHostProxyConfig("first-host")
+          : operation === "proxy-save"
+            ? context.saveHostProxyConfig({ hostId: "first-host", config: {} })
+            : context.proxyBackendRequest({
+                method: "DELETE",
+                path: apiPaths.host("first-host"),
+              });
       await context.handleProfileSaveWithTest({ serverUrl: "https://second.example" });
       context.userSessionToken = "second-secret";
       finish(new Response("{}", { status: 401 }));
@@ -283,41 +267,21 @@ describe("credential failure and delayed host responses", () => {
     },
   );
 
-  it("does not persist a late successful rotate under another server", async () => {
+  it("cleans up the Desktop binding after a current-session server delete (including query/hash suffix)", async () => {
     const { context } = harness();
-    let finish!: (res: Response) => void;
-    context.backendFetch.mockImplementation(
-      () =>
-        new Promise<Response>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const pending = context.rotateHostToken("first-host");
-    await context.handleProfileSaveWithTest({ serverUrl: "https://second.example" });
-    finish(
-      new Response(
-        JSON.stringify({ host_id: "first-host", host_token: "A-secret", host: revokedHost }),
-      ),
-    );
-    expect(await pending).toMatchObject({ ok: false });
-    expect(context.applyRotateSideEffects).not.toHaveBeenCalled();
-  });
-
-  it("cleans up the Desktop binding after a current-session server revoke (including query/hash suffix)", async () => {
-    const { context } = harness();
-    context.backendFetch.mockResolvedValue(new Response(JSON.stringify({ host: revokedHost })));
+    context.backendFetch.mockResolvedValue(new Response(JSON.stringify(deletedHostResponse)));
     await context.proxyBackendRequest({
-      method: "POST",
-      path: `${apiPaths.hostRevoke("first-host")}?x=1#frag`,
+      method: "DELETE",
+      path: `${apiPaths.host("first-host")}?x=1#frag`,
     });
-    expect(context.applyRevokeSideEffects).toHaveBeenCalledWith({
+    expect(context.applyDeleteLocalHostSideEffects).toHaveBeenCalledWith({
       daemonConfigPath: "binding",
       hostId: "first-host",
     });
-    expect(context.localHostClaim).toEqual({ status: "revoked", hostId: "first-host" });
+    expect(context.localHostClaim).toEqual({ status: "unclaimed", hostId: null });
   });
 
-  it("does not clear a binding after a delayed revoke body crosses generations", async () => {
+  it("does not clear a binding after a delayed delete body crosses generations", async () => {
     const { context } = harness();
     let finish!: (body: string) => void;
     context.backendFetch.mockResolvedValue({
@@ -328,52 +292,14 @@ describe("credential failure and delayed host responses", () => {
         }),
     });
     const pending = context.proxyBackendRequest({
-      method: "POST",
-      path: apiPaths.hostRevoke("first-host"),
+      method: "DELETE",
+      path: apiPaths.host("first-host"),
     });
     await Promise.resolve();
     await context.handleProfileSaveWithTest({ serverUrl: "https://second.example" });
     context.userSessionToken = "first-secret"; // token equality alone cannot establish ownership
-    finish(JSON.stringify({ host: revokedHost }));
+    finish(JSON.stringify(deletedHostResponse));
     expect(await pending).toMatchObject({ status: 409 });
-    expect(context.applyRevokeSideEffects).not.toHaveBeenCalled();
-  });
-});
-
-describe("current host rotation", () => {
-  it("persists a valid current rotate against its captured origin", async () => {
-    const { context } = harness();
-    context.backendFetch.mockResolvedValue(
-      new Response(
-        JSON.stringify({ host_id: "first-host", host_token: "new-token", host: revokedHost }),
-      ),
-    );
-    expect(await context.rotateHostToken("first-host")).toMatchObject({ ok: true });
-    expect(context.applyRotateSideEffects).toHaveBeenCalledWith({
-      daemonConfigPath: "binding",
-      serverUrl: "https://first.example",
-      hostId: "first-host",
-      hostToken: "new-token",
-    });
-  });
-
-  it("does not restore a binding revoked while rotation was pending", async () => {
-    const { context } = harness();
-    let finish!: (res: Response) => void;
-    context.backendFetch.mockImplementation(
-      () =>
-        new Promise<Response>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const pending = context.rotateHostToken("first-host");
-    context.readDaemonHostConfig.mockReturnValue(null);
-    finish(
-      new Response(
-        JSON.stringify({ host_id: "first-host", host_token: "new-token", host: revokedHost }),
-      ),
-    );
-    expect(await pending).toMatchObject({ ok: false, code: "not_current_host" });
-    expect(context.applyRotateSideEffects).not.toHaveBeenCalled();
+    expect(context.applyDeleteLocalHostSideEffects).not.toHaveBeenCalled();
   });
 });

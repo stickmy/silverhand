@@ -50,7 +50,6 @@ export function createDesktopPlatform(
         const { url, mode, ...localHost } = info;
         return localHost;
       },
-      rotateHostToken: (input) => bridge.rotateHostToken(input),
       getHostProxyConfig: (input) => bridge.getHostProxyConfig(input),
       saveHostProxyConfig: (input) => bridge.saveHostProxyConfig(input),
       saveServerUrl: (input) => bridge.saveServerUrl(input),

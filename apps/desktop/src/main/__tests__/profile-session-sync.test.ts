@@ -2,7 +2,7 @@ import { SessionGeneration } from "@silverhand/client";
 import {
   apiProxyPathname,
   assertApiProxyPath,
-  isHostRevokeApiPath,
+  isHostDeleteApiPath,
 } from "../local-host/local-host-claim.js";
 import { describe, expect, it } from "vitest";
 import { apiPaths, serverFeatures, type UserDto } from "@silverhand/shared";
@@ -200,7 +200,7 @@ function mainSessionHarness() {
     Headers,
     apiProxyPathname,
     assertApiProxyPath,
-    isHostRevokeApiPath,
+    isHostDeleteApiPath,
     proxyHeaders: () => new Headers(),
     backendUrl: (path: string) => path,
     backendFetch: () =>

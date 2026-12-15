@@ -26,7 +26,6 @@ const InstallationIdSchema = z.string().uuid();
 export type LocalHostClaimStatus =
   | { status: "unclaimed"; hostId: null }
   | { status: "claimed"; hostId: string }
-  | { status: "revoked"; hostId: string | null }
   | { status: "error"; hostId: string | null }
   | { status: "failed"; hostId: string | null };
 
@@ -131,36 +130,28 @@ export function apiProxyPathname(rawPath: string): string {
   }
 }
 
-export function isHostRevokeApiPath(path: string): boolean {
-  return /^\/api\/hosts\/[^/]+\/revoke$/.test(apiProxyPathname(path));
+export function isHostDeleteApiPath(path: string): boolean {
+  return /^\/api\/hosts\/[^/]+$/.test(apiProxyPathname(path));
 }
 
 /** Routes that the desktop main process owns end-to-end and that
  *  must NEVER be reachable through the generic renderer proxy
  *  (`backend:request` / `backend:upload`):
  *
- *  - `claim-or-create` and `rotate-token` responses carry cleartext
- *    `host_token` bytes that belong in `computer-binding.json`, not in
- *    any value the renderer can read.
+ *  - `claim-or-create` responses carry cleartext `host_token` bytes
+ *    that belong in `computer-binding.json`, not in any value the
+ *    renderer can read.
  *
- *  `POST /api/hosts/:id/revoke` is intentionally allowed through the
- *  generic proxy: its response carries only `{ host: HostDto }` (no
- *  secret token bytes), and `proxyBackendRequest` reconciles local
- *  binding cleanup via `reconcileRevokedLocalHost` on success.
+ *  `DELETE /api/hosts/:id` is intentionally allowed through the
+ *  generic proxy: its response carries `{ host_id, deleted: true }`
+ *  (no secret token bytes), and `proxyBackendRequest` reconciles local
+ *  binding cleanup via `reconcileDeletedLocalHost` on success.
  *
  *  GET `/api/hosts` is likewise allowed — it is owner-filtered
- *  server-side and returns no token.
- *
- *  IMPORTANT: matching is done against the normalized pathname (no
- *  query, no fragment). A naive `endsWith('/rotate-token')` against
- *  the raw input would let `/api/hosts/<id>/rotate-token?x=1` slip
- *  past, and the renderer could then receive cleartext `host_token`
- *  bytes via the generic proxy. */
+ *  server-side and returns no token. */
 function isMainManagedHostPath(path: string): boolean {
   const pathname = apiProxyPathname(path);
-  if (pathname === apiPaths.hostClaimOrCreate) return true;
-  if (pathname.startsWith("/api/hosts/") && pathname.endsWith("/rotate-token")) return true;
-  return false;
+  return pathname === apiPaths.hostClaimOrCreate;
 }
 
 /** Gate applied to every renderer-issued `backend:request` /
@@ -190,37 +181,10 @@ export function assertApiProxyPath(path: string): void {
   }
 }
 
-export function applyRotateSideEffects(input: {
-  daemonConfigPath: string;
-  serverUrl: string;
-  hostId: string;
-  hostToken: string;
-}): void {
-  const existing = readDaemonHostConfig(input.daemonConfigPath);
-  writeDaemonHostConfig(input.daemonConfigPath, {
-    server_url: input.serverUrl,
-    host_id: input.hostId,
-    host_token: input.hostToken,
-    // Preserve when present; omit (-> undefined in JSON / absent in
-    // the on-disk file) when the current config doesn't have it. The
-    // 5b fingerprint encoding keeps `<none>` and explicit values in
-    // distinct buckets.
-    ...(existing?.profile_version !== undefined
-      ? { profile_version: existing.profile_version }
-      : {}),
-    // Preserve the local/package insecure-remote opt-in across token
-    // rotation. Rotate refreshes only the host token; dropping this
-    // field would make a daemon attached to an explicitly allowed
-    // http:// remote start rejecting the same config on the next
-    // reload/restart.
-    ...(existing?.allow_insecure_remote === true ? { allow_insecure_remote: true } : {}),
-  });
-}
-
-/** Reconcile local daemon-config when a host is revoked. Returns
- *  `'cleared'` when the revoked host id matches the desktop's current
+/** Reconcile local daemon-config when a host is deleted. Returns
+ *  `'cleared'` when the deleted host id matches the desktop's current
  *  local-host binding (config dropped), `'unchanged'` otherwise. */
-export function applyRevokeSideEffects(input: {
+export function applyDeleteLocalHostSideEffects(input: {
   daemonConfigPath: string;
   hostId: string;
 }): "cleared" | "unchanged" {

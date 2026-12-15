@@ -463,7 +463,7 @@ mod tests {
         ComputerTeardownFacts {
             id: host(COMPUTER),
             kind: HostKind::Local,
-            provisioning_source: ProvisioningSource::AppInstall,
+            provisioning_source: ProvisioningSource::System,
         }
     }
 

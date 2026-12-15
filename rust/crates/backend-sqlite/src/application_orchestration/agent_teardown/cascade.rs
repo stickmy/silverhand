@@ -42,8 +42,10 @@ use super::{
 /// being a user-managed remote this requester owns matches nothing here and the
 /// scope rolls back. The witness answers are the optimization; this `WHERE` is the
 /// guarantee.
-const DELETE_OWNED_USER_INVITE: &str = "DELETE FROM hosts \
-     WHERE id = ? AND user_id = ? AND kind = 'remote' AND provisioning_source = 'user_invite'";
+const DELETE_OWNED_DELETABLE_COMPUTER: &str = "DELETE FROM hosts \
+     WHERE id = ? AND user_id = ? \
+       AND ((kind = 'remote' AND provisioning_source = 'user_invite') \
+            OR provisioning_source = 'app_install')";
 
 pub(super) async fn cascade_computer(
     store: &SqliteHostAgentStore,
@@ -108,7 +110,7 @@ pub(super) async fn cascade_computer(
             .map_err(PersistenceFailure::from_source)?;
     }
 
-    let deleted = sqlx::query(DELETE_OWNED_USER_INVITE)
+    let deleted = sqlx::query(DELETE_OWNED_DELETABLE_COMPUTER)
         .bind(key.host_id.as_str())
         .bind(key.user_id.as_str())
         .execute(&mut *tx)
@@ -191,11 +193,13 @@ mod tests {
     /// The one deletable shape: a remote machine this user invited.
     const INVITED_REMOTE: &str = "INSERT INTO hosts (id, name, kind, created_at, user_id, provisioning_source) \
          VALUES ('h1', 'h1', 'remote', 1, 'u1', 'user_invite')";
-    /// Remote, but installed rather than invited — the provisioning-source axis alone
-    /// takes it out of the user-managed set.
-    const APP_INSTALL_REMOTE: &str = "INSERT INTO hosts (id, name, kind, created_at, user_id, provisioning_source) \
-         VALUES ('h1', 'h1', 'remote', 1, 'u1', 'app_install')";
-    /// Invited, but local — the kind axis alone takes it out of the user-managed set.
+    /// App-installed local computer — deletable under the unified lifecycle.
+    const APP_INSTALL_LOCAL: &str = "INSERT INTO hosts (id, name, kind, created_at, user_id, provisioning_source) \
+         VALUES ('h1', 'h1', 'local', 1, 'u1', 'app_install')";
+    /// Platform-owned system computer — refused.
+    const SYSTEM_LOCAL: &str = "INSERT INTO hosts (id, name, kind, created_at, user_id, provisioning_source) \
+         VALUES ('h1', 'h1', 'local', 1, 'u1', 'system')";
+    /// Invited, but local — invalid shape, refused.
     const LOCAL_USER_INVITE: &str = "INSERT INTO hosts (id, name, kind, created_at, user_id, provisioning_source) \
          VALUES ('h1', 'h1', 'local', 1, 'u1', 'user_invite')";
     /// A user-managed remote, but owned by someone other than the requester.
@@ -268,14 +272,35 @@ mod tests {
         );
     }
 
-    /// `kind` and `provisioning_source` are two columns the adapter decodes
-    /// independently, and the deletable computer is their conjunction. Moving either
-    /// axis alone off the user-managed value yields `ComputerGone` and writes nothing,
-    /// which a single pre-merged token could not distinguish.
     #[tokio::test]
-    async fn the_two_user_managed_axes_are_read_and_required_independently() {
+    async fn an_owned_app_install_local_computer_with_confirmed_consent_cascades() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = seed_schema(
+            &dir,
+            "cascade-app-install.db",
+            &[USER, APP_INSTALL_LOCAL, DEPENDENT],
+        )
+        .await;
+        let store = SqliteHostAgentStore::open(&path).await.unwrap();
+
+        let commit = cascade_computer(&store, key("h1", "u1"), CascadeConsent::Confirmed)
+            .await
+            .unwrap();
+        assert!(matches!(commit, ComputerCascadeCommit::Committed(_)));
+        assert_eq!(
+            count(&store, "SELECT count(*) FROM agents WHERE id = 'a1'").await,
+            0
+        );
+        assert_eq!(
+            count(&store, "SELECT count(*) FROM hosts WHERE id = 'h1'").await,
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn system_and_invalid_local_invite_computers_are_refused() {
         for (name, seed) in [
-            ("app-install.db", APP_INSTALL_REMOTE),
+            ("system-local.db", SYSTEM_LOCAL),
             ("local-invite.db", LOCAL_USER_INVITE),
         ] {
             let dir = tempfile::tempdir().unwrap();
@@ -287,7 +312,7 @@ mod tests {
                 .unwrap();
             assert!(
                 matches!(commit, ComputerCascadeCommit::ComputerGone),
-                "{name} should not be a user-managed computer"
+                "{name} should not be deletable"
             );
             assert_eq!(
                 count(&store, "SELECT count(*) FROM hosts WHERE id = 'h1'").await,

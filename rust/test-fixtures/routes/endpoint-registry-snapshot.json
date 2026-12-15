@@ -16,8 +16,6 @@
   "GET /api/hosts/:id/resources",
   "DELETE /api/hosts/:id",
   "POST /api/hosts/claim-or-create",
-  "POST /api/hosts/:id/revoke",
-  "POST /api/hosts/:id/rotate-token",
   "POST /api/hosts/:id/connect-token/rotate",
   "POST /api/hosts/:id/disconnect",
   "GET /api/hosts/:id/proxy-config",

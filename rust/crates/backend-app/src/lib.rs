@@ -24,8 +24,7 @@ use silverhand_backend_core::{
         claim::ClaimLocalComputer,
         environment::{OsEntropy, SystemClock},
         invite::CreateHostInvite,
-        revoke::RevokeComputer,
-        rotation::{RotateConnectToken, RotateHostToken, RotateHostTokenThroughDaemon},
+        rotation::RotateConnectToken,
     },
     identity_access::access::{EnrollmentClock, unix_millis},
     identity_access::auth::{

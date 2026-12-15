@@ -33,7 +33,7 @@ use crate::{
         facts::{AgentTeardownFacts, ComputerTeardownFacts},
     },
     foundation::identity::UserId,
-    host_runtime::computer::is_user_managed,
+    host_runtime::computer::is_deletable_computer,
     identity_access::capability::computer_access::ComputerAccessHeld,
 };
 
@@ -150,7 +150,7 @@ pub fn hold_computer_lifecycle(
     facts: ComputerTeardownFacts,
 ) -> Result<ComputerLifecycle, TeardownContractViolation> {
     same_computer(access.computer(), &facts.id)?;
-    if !is_user_managed(facts.kind, facts.provisioning_source) {
+    if !is_deletable_computer(facts.kind, facts.provisioning_source) {
         return Ok(ComputerLifecycle::NotUserManaged);
     }
     Ok(ComputerLifecycle::Held(ComputerLifecycleHeld {
@@ -520,12 +520,21 @@ mod tests {
     }
 
     #[test]
-    fn both_halves_of_user_managed_are_required() {
+    fn user_invite_and_app_install_are_deletable_while_system_is_refused() {
+        for facts in [
+            computer(HostKind::Remote, ProvisioningSource::UserInvite),
+            computer(HostKind::Local, ProvisioningSource::AppInstall),
+            computer(HostKind::Remote, ProvisioningSource::AppInstall),
+        ] {
+            assert!(matches!(
+                hold_computer_lifecycle(access("u1", "h1"), facts).expect("one computer"),
+                ComputerLifecycle::Held(_)
+            ));
+        }
         for facts in [
             computer(HostKind::Local, ProvisioningSource::UserInvite),
-            computer(HostKind::Remote, ProvisioningSource::AppInstall),
             computer(HostKind::Remote, ProvisioningSource::System),
-            computer(HostKind::Local, ProvisioningSource::AppInstall),
+            computer(HostKind::Local, ProvisioningSource::System),
         ] {
             assert_eq!(
                 hold_computer_lifecycle(access("u1", "h1"), facts).expect("one computer"),

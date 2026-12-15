@@ -71,7 +71,7 @@ describe("isDesktopServerReadyAfterSave — embedded terminal / pre-claim gates"
     // `revoked` / `error` / `failed` while `attachedAt` still holds the
     // last observed attach. The timestamp math (attachedAt >= savedAt)
     // would pass on its own — the status gate is what stops it.
-    for (const localHostStatus of ["revoked", "error", "failed"] as const) {
+    for (const localHostStatus of ["error", "failed"] as const) {
       expect(
         isDesktopServerReadyAfterSave({
           observation: observed({
@@ -288,7 +288,7 @@ describe("desktopServerConnectionStatus — persistent status pip", () => {
     // `localHostStatus` must not override an observed live renderer WS
     // either — in a remote deployment that row's lifecycle is not the
     // Desktop→Server authority.
-    for (const localHostStatus of ["unclaimed", "revoked", "error", "failed"] as const) {
+    for (const localHostStatus of ["unclaimed", "error", "failed"] as const) {
       expect(
         desktopServerConnectionStatus({
           observation: observed({
@@ -328,7 +328,7 @@ describe("desktopServerConnectionStatus — persistent status pip", () => {
   it("embedded: terminal state with stale attachedAt → offline (does NOT read as connected)", () => {
     // Regression guard — the earlier `attachedAt !== null` shortcut
     // would have called this Connected even after the row terminated.
-    for (const localHostStatus of ["revoked", "error", "failed"] as const) {
+    for (const localHostStatus of ["error", "failed"] as const) {
       expect(
         desktopServerConnectionStatus({
           observation: observed({

@@ -417,50 +417,12 @@ pub(super) async fn compose_after_audit(
         SystemClock,
     ));
     // rotate-token's arm is the deployment profile, exactly like the local-runtime-catalog
-    // router below.
-    // EMBEDDED mints in-process and reveals the secret in the HTTP body. REMOTE-ONLY
-    // delivers the replacement over the daemon's OWN websocket — the transport the
-    // `daemon_router` accepts in either profile — and returns no secret, matching the TS
-    // `standaloneMode` branch that drives `hostWsController.sendCommand(id,'rotate_token')`
-    // rather than refusing. So the coordinator is `Some`, bound to the live delivery
-    // registry via `host_token_rotation()`; a `transport_no_connection`/`503` is the
-    // coordinator's own answer when that daemon is offline, NOT a composition-time `None`
-    // stub (which would be a parity break — TS never categorically refuses here).
-    let host_rotate_token = match config.deployment_profile {
-        DeploymentProfile::Embedded => host_runtime::rotate_token::embedded_router(
-            host_store.clone(),
-            RotateHostToken::new(host_store.clone(), OsEntropy, SystemClock),
-        ),
-        DeploymentProfile::RemoteOnly => host_runtime::rotate_token::standalone_router(
-            host_store.clone(),
-            Some(RotateHostTokenThroughDaemon::new(
-                RotateHostToken::new(host_store.clone(), OsEntropy, SystemClock),
-                daemon_controller.host_token_rotation(),
-            )),
-        ),
-    };
-    // The four host residual routes whose effect authorities the convergence
-    // now supplies — detail, revoke, connect-token rotate, and delete — mounted behind the
-    // same human perimeter as their host siblings. Each reads the ONE
-    // `SqliteHostRuntimeStore` as its `ComputerReadModel`; their live-control and cascade
-    // effects all come from the ONE `daemon_controller` (self-reported connected name,
-    // generation-bound disconnect, exact-seat stop + host-local purge) and the ONE `hub`
-    // (per-viewer availability announce, agent-deletion `agent_changed`) — never a second
-    // registry, store, hub, or blob root.
+    // Host residual routes mounted behind the same human perimeter as their
+    // host siblings. Each reads the ONE `SqliteHostRuntimeStore` as its
+    // `ComputerReadModel`; their live-control and cascade effects come from the
+    // ONE `daemon_controller` and the ONE `hub`.
     let host_detail =
         host_runtime::detail::router(host_store.clone(), daemon_controller.connected_host_names());
-    let host_revoke = host_runtime::revoke::router(
-        host_store.clone(),
-        RevokeComputer::new(
-            host_store.clone(),
-            hub.agent_availability_announcer(
-                computer_agents_read.clone(),
-                agent_availability_cold_read.clone(),
-            ),
-            daemon_controller.connection_control(),
-            SystemClock,
-        ),
-    );
     // The host-management family's post-commit label-change effect. It reuses
     // the one computer-agents read authority and the one scope-event hub already in this
     // composition (both `.clone()`d — `hub` is moved into `foundation::scope_event_transport::router` below),
@@ -1315,15 +1277,7 @@ pub(super) async fn compose_after_audit(
             // remaining two carry their own distinct paths.
             .merge(host_list)
             .merge(host_claim)
-            .merge(host_rotate_token)
-            // #2223 CP5: the four host residual routes, behind this same human perimeter.
-            // `host_detail` GET and `host_delete` DELETE share the `/api/hosts/{id}` node —
-            // axum accumulates their disjoint methods into one method router, so neither
-            // shadows the other. `host_revoke` and `host_rotate_connect_token` carry their
-            // own distinct sub-paths. All four sit in the `{id}` param subtree, disjoint
-            // from the anonymous static `/api/hosts/connect-token/resolve` mounted below.
             .merge(host_detail)
-            .merge(host_revoke)
             .merge(host_rotate_connect_token)
             .merge(host_delete)
             // #2234 CP1: the remaining host-management family (6 method faces), behind this

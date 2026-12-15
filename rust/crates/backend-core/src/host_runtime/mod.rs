@@ -17,10 +17,7 @@
 //! - [`invite`] creates a user-managed computer and its first credential.
 //! - [`claim`] resolves the computer an installation runs on — reusing, adopting or
 //!   registering one — and decides whether its daemon needs a new token.
-//! - [`revoke`] ends a computer's custody, and is the only place that decides what
-//!   ending it does and does not reach.
-//! - [`rotation`] replaces a live credential with a fresh one, and owns the order the
-//!   replacement must happen in for no holder to be left with only a dead token.
+//! - [`rotation`] replaces a user-managed connect credential with a fresh one.
 //! - [`aftermath`] names what a change of custody owes the rest of the system once it
 //!   has committed, and nothing else here may decide those effects are optional.
 //! - [`agent_roster`] enumerates the agents a computer carries, the set the
@@ -42,7 +39,6 @@ pub mod environment;
 pub mod invite;
 pub mod lifecycle;
 pub mod read;
-pub mod revoke;
 pub mod rotation;
 pub mod status;
 pub mod update;

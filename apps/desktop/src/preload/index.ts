@@ -14,7 +14,6 @@ import type {
   BackendUploadRequest,
   LocalHostProxyConfig,
   LocalHostProxyConfigResult,
-  LocalHostMutationResult,
   LocalHostSaveServerUrlResult,
   ProfileSaveWithTestResult,
   LocalHostPartialApplyState,
@@ -94,8 +93,6 @@ const api: DesktopBridge = {
     ipcRenderer.invoke("backend:upload", input),
   recordEventWsDiagnostic: (input: EventWsDiagnostic): Promise<void> =>
     ipcRenderer.invoke("eventWs:diagnostic", input),
-  rotateHostToken: (input: { hostId: string }): Promise<LocalHostMutationResult> =>
-    ipcRenderer.invoke("hosts:rotate", input),
   getHostProxyConfig: (input: { hostId: string }): Promise<LocalHostProxyConfigResult> =>
     ipcRenderer.invoke("hosts:proxyConfig:get", input),
   saveHostProxyConfig: (input: {

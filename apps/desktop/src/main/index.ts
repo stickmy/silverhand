@@ -1,7 +1,6 @@
 import type {
   LocalHostProxyConfig as DesktopHostProxyConfig,
   LocalHostProxyConfigResult as DesktopHostProxyConfigResult,
-  LocalHostMutationResult as DesktopHostMutationResult,
   ProfileSaveWithTestResult,
   LocalHostPartialApplyRetryResult as PartialApplyRetryResult,
 } from "@silverhand/client";
@@ -42,10 +41,9 @@ import {
   EVENT_WS_SESSION_COOKIE,
   HOST_PROXY_CONFIG_OFFLINE_ERROR_CODE,
   HostClaimOrCreateResponseSchema,
+  HostDeleteResponseSchema,
   HostProxyConfigResponseSchema,
   HostProxyConfigSchema,
-  HostRevokeResponseSchema,
-  HostRotateTokenEmbeddedResponseSchema,
   X_SILVERHAND_LEGACY_USER_ID_HEADER,
   X_SILVERHAND_PRINCIPAL_HEADER,
   apiPaths,
@@ -126,10 +124,9 @@ import {
   loadOrCreateInstallationId,
   readDaemonHostConfig,
   removeDaemonHostConfig,
-  applyRotateSideEffects,
-  applyRevokeSideEffects,
+  applyDeleteLocalHostSideEffects,
   assertApiProxyPath,
-  isHostRevokeApiPath,
+  isHostDeleteApiPath,
   writeDaemonHostConfig,
   type LocalHostClaimStatus,
 } from "./local-host/local-host-claim.js";
@@ -978,10 +975,10 @@ async function claimLocalHostForUserSession(): Promise<void> {
     }
     if (res.status === 409) {
       localHostClaim = {
-        status: "revoked",
+        status: "error",
         hostId: existingConfig?.host_id ?? null,
       };
-      logger?.warn("local host claim failed: host revoked");
+      logger?.warn("local host claim failed: conflict");
       return;
     }
     if (!res.ok) {
@@ -1140,117 +1137,23 @@ async function triggerLocalHostOutboundAttach(input: {
   }
 }
 
-/** Rotate the long-lived credential for the desktop's CURRENT local
- *  host. Only allowed for `hostId === daemon-config.host_id` (the
- *  source-of-truth for what identity this desktop is currently using).
- *  Mid-flight token bytes never cross the renderer IPC boundary. */
-async function rotateHostToken(hostId: string): Promise<DesktopHostMutationResult> {
-  const token = userSessionToken;
-  const generationIsCurrent = clientSessionGeneration.capture();
-  const serverUrl = backend ? requireBackendUrl() : null;
-  const isCurrent = () =>
-    generationIsCurrent() &&
-    userSessionToken === token &&
-    backend !== null &&
-    requireBackendUrl() === serverUrl;
-  if (!token || !backend || switchingServer) {
-    return { ok: false, code: "unauthorized" };
-  }
-  if (!hostId) {
-    return { ok: false, code: "host_not_found", message: "missing host id" };
-  }
-  const daemonConfigPath = desktopAppPaths().desktop.computerBinding;
-  const existingConfig = readDaemonHostConfig(daemonConfigPath);
-
-  if (!existingConfig || existingConfig.host_id !== hostId) {
-    return {
-      ok: false,
-      code: "not_current_host",
-      message: "rotate is only supported for the host this desktop is currently bound to",
-    };
-  }
-
-  let res: Response;
-  try {
-    res = await backendFetch(backendUrl(apiPaths.hostRotateToken(hostId)), {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  } catch (err) {
-    logger?.warn({ err }, "host rotate-token request failed");
-    return { ok: false, code: "network_error" };
-  }
-  const text = await res.text();
-  const body = parseJson(text);
-  if (!isCurrent()) return { ok: false, code: "unauthorized", message: "Session changed" };
-  if (res.status === 401) {
-    await clearUserSessionAfterUnauthorized("host rotate");
-    return { ok: false, code: "unauthorized" };
-  }
-  if (res.status === 404) {
-    return { ok: false, code: "host_not_found" };
-  }
-  if (res.status === 409) {
-    const code =
-      typeof body === "object" && body !== null && "error_code" in body
-        ? String((body as { error_code: unknown }).error_code)
-        : "host_revoked";
-    return {
-      ok: false,
-      code: code === "kind_not_supported" ? "kind_not_supported" : "host_revoked",
-    };
-  }
-  if (!res.ok) {
-    return { ok: false, code: "network_error", message: `${res.status} ${res.statusText}` };
-  }
-
-  const parsed = HostRotateTokenEmbeddedResponseSchema.safeParse(body);
-  if (!parsed.success || parsed.data.host_id !== hostId) {
-    return { ok: false, code: "invalid_response" };
-  }
-
-  const currentConfig = readDaemonHostConfig(daemonConfigPath);
-  if (
-    !currentConfig ||
-    currentConfig.host_id !== existingConfig.host_id ||
-    currentConfig.host_token !== existingConfig.host_token ||
-    currentConfig.server_url !== existingConfig.server_url
-  ) {
-    return { ok: false, code: "not_current_host" };
-  }
-
-  // Token bytes land here and ONLY here. Persist to daemon-config
-  // before we return; the renderer reply below has no token.
-  applyRotateSideEffects({
-    daemonConfigPath,
-    serverUrl: serverUrl!,
-    hostId: parsed.data.host_id,
-    hostToken: parsed.data.host_token,
-  });
-  localHostClaim = { status: "claimed", hostId: parsed.data.host_id };
-  return {
-    ok: true,
-    host: parsed.data.host,
-    ...snapshotLocalHostInfo(),
-  };
-}
-
-/** Server revocation is a client operation; only local binding cleanup is native. */
-function reconcileRevokedLocalHost(
+/** Server deletion is a client operation; only local binding cleanup is native. */
+function reconcileDeletedLocalHost(
   input: BackendProxyRequest,
   response: BackendProxyResponse,
 ): void {
-  if (input.method !== "POST" || response.status < 200 || response.status >= 300) return;
-  const parsed = HostRevokeResponseSchema.safeParse(parseJson(response.bodyText ?? ""));
-  if (!parsed.success || apiProxyPathname(input.path) !== apiPaths.hostRevoke(parsed.data.host.id))
-    return;
-  const hostId = parsed.data.host.id;
-  const reconcile = applyRevokeSideEffects({
+  if (input.method !== "DELETE" || response.status < 200 || response.status >= 300) return;
+  const parsed = HostDeleteResponseSchema.safeParse(parseJson(response.bodyText ?? ""));
+  if (!parsed.success || !parsed.data.deleted) return;
+  const hostId = parsed.data.host_id;
+  if (apiProxyPathname(input.path) !== apiPaths.host(hostId)) return;
+  const reconcile = applyDeleteLocalHostSideEffects({
     daemonConfigPath: desktopAppPaths().desktop.computerBinding,
     hostId,
   });
   if (reconcile === "cleared") {
-    localHostClaim = { status: "revoked", hostId };
+    activeAttachWatchdog = null;
+    localHostClaim = { status: "unclaimed", hostId: null };
   }
 }
 
@@ -1561,8 +1464,8 @@ async function proxyBackendRequest(input: BackendProxyRequest): Promise<BackendP
     await clearUserSession(true);
     return response;
   }
-  if (input.method === "POST" && isHostRevokeApiPath(input.path)) {
-    reconcileRevokedLocalHost(input, response);
+  if (input.method === "DELETE" && isHostDeleteApiPath(input.path)) {
+    reconcileDeletedLocalHost(input, response);
   }
   runtimeUpgradeMonitor.onRestResponse(response.status, response.bodyText);
   reseatCachedUserSessionFromProxy(
@@ -1625,9 +1528,6 @@ async function proxyBackendUpload(input: BackendUploadRequest): Promise<BackendP
   if (res.status === 401) {
     await clearUserSessionAfterUnauthorized("backend request");
     return response;
-  }
-  if (isHostRevokeApiPath(input.path)) {
-    reconcileRevokedLocalHost({ method: "POST", path: input.path }, response);
   }
   runtimeUpgradeMonitor.onRestResponse(response.status, response.bodyText);
   reseatCachedUserSessionFromProxy(
@@ -2378,10 +2278,6 @@ guardedIpc.handle("backend:request", (_event, input: BackendProxyRequest) =>
 
 guardedIpc.handle("backend:upload", (_event, input: BackendUploadRequest) =>
   proxyBackendUpload(input),
-);
-
-guardedIpc.handle("hosts:rotate", (_event, input: { hostId: string }) =>
-  rotateHostToken(input?.hostId ?? ""),
 );
 
 guardedIpc.handle("hosts:proxyConfig:get", (_event, input: { hostId: string }) =>

@@ -121,6 +121,16 @@ pub fn is_user_managed(kind: HostKind, provisioning_source: ProvisioningSource) 
         && matches!(provisioning_source, ProvisioningSource::UserInvite)
 }
 
+/// May the owning user hard-delete this computer?
+///
+/// Both user-invited remote machines (`remote + user_invite`) and app-installed
+/// desktop machines (`app_install`) share one unified delete lifecycle; only
+/// platform-owned `system` placeholders are refused.
+pub fn is_deletable_computer(kind: HostKind, provisioning_source: ProvisioningSource) -> bool {
+    is_user_managed(kind, provisioning_source)
+        || matches!(provisioning_source, ProvisioningSource::AppInstall)
+}
+
 /// How long a display label may be, pinned to `HOST_DISPLAY_LABEL_MAX_LENGTH`
 /// (`packages/shared/src/api/host.ts`).
 ///

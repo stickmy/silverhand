@@ -17,7 +17,6 @@ import {
   HostProxyConfigResponseSchema,
   HostProxyConfigSchema,
   HostResourcesResponseSchema,
-  HostRevokeResponseSchema,
   HostRotateTokenUserManagedResponseSchema,
   HostStatusReadResponseSchema,
   HostStatusResponseSchema,
@@ -840,71 +839,6 @@ export function useDisconnectHostMutation(hostId: string) {
 }
 
 /**
- * App-managed credential rotation. Wraps the main-process
- * `requireLocalHost().rotateHostToken` IPC, which updates the local
- * daemon-config's host token in place. Token bytes NEVER enter the
- * renderer — the IPC returns `LocalHostMutationResult` with fresh
- * `BackendInfo` fields but no credential payload.
- *
- * This is the app-managed counterpart to `useRotateConnectTokenMutation`
- * (user-managed reveal-once command). Do not merge the two flows —
- * they target different daemon layers (local config vs. server-issued
- * connect-token) and their success/failure copy is different.
- *
- * The mutation surfaces the typed `ok:false` branch as an Error so
- * consumers can render one banner path without special-casing the
- * discriminant. Invalidates the host list + backend snapshot so the
- * detail view re-reads whatever changed (e.g. `local_host_status`).
- */
-export function useRotateHostTokenMutation(hostId: string) {
-  const qc = useQueryClient();
-  return useMutation<void, Error, void>({
-    mutationFn: async () => {
-      const result = await requireLocalHost().rotateHostToken({ hostId });
-      if (!result.ok) {
-        throw new Error(result.message ?? result.code);
-      }
-    },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: hostsKey });
-      void qc.invalidateQueries({ queryKey: backendInfoKey });
-      void qc.invalidateQueries({ queryKey: hostStatusKey(hostId) });
-    },
-  });
-}
-
-/**
- * App-managed soft revoke uses the server API, which
- * writes `revoked_at`, invalidates the credential, force-drops any
- * live WS, and preserves agents/workspaces (per doc §5.3). NOT a
- * lexical alias of Delete — Delete is the user-managed terminal verb
- * with dependency-check + cascade semantics.
- *
- * Revoking the current local computer does NOT log the user out —
- * user sessions are user-level, independent of Computer lifecycle.
- * The renderer's session stays valid; the detail view flips to a
- * revoked-terminal read-only shape via the invalidated host queries.
- */
-export async function revokeComputer(hostId: string): Promise<void> {
-  const raw = await api<unknown>(apiPaths.hostRevoke(hostId), { method: "POST" });
-  HostRevokeResponseSchema.parse(raw);
-}
-
-export function useRevokeComputerMutation(hostId: string) {
-  const qc = useQueryClient();
-  return useMutation<void, Error, void>({
-    mutationFn: async () => {
-      await revokeComputer(hostId);
-    },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: hostsKey });
-      void qc.invalidateQueries({ queryKey: backendInfoKey });
-      void qc.invalidateQueries({ queryKey: hostStatusKey(hostId) });
-    },
-  });
-}
-
-/**
  * #task:1618 — `GET /api/hosts/:id/resources`: the agents placed on a computer
  * and the `regular` workspaces whose files live there, each with the viewer's
  * `viewer_role`.
@@ -1007,6 +941,8 @@ export function useDeleteComputerMutation(hostId: string) {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: hostsKey });
+      void qc.invalidateQueries({ queryKey: backendInfoKey });
+      void qc.invalidateQueries({ queryKey: hostStatusKey(hostId) });
     },
   });
 }
