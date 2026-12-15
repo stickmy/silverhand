@@ -1609,7 +1609,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
             ext.isEmpty || base.lowercased().hasSuffix("." + ext.lowercased())
             ? base
             : base + "." + ext
-          let preview = Self.previewThumbnailDataUrl(at: staged.url, mime: mime)
+          // Read the preview from the picker's source URL rather than `staged.url`:
+          // `StagedUploadStore` stores staged bytes as `<uuid>.bin`, and `AVURLAsset`
+          // rejects `.bin` containers unless a media path extension or MIME override
+          // identifies the format.
+          let preview = Self.previewThumbnailDataUrl(at: url, mime: mime)
           continuation.resume(
             returning: .staged(
               ComposerFile(
@@ -1644,7 +1648,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
           do {
             let staged = try StagedUploadStore.shared.stage(
               copyingFrom: entry.url, maxBytes: maxBytes)
-            let preview = Self.previewThumbnailDataUrl(at: staged.url, mime: entry.type)
+            let preview = Self.previewThumbnailDataUrl(at: entry.url, mime: entry.type)
             return .staged(
               ComposerFile(
                 id: entry.id, name: entry.name, type: entry.type, size: staged.size,
@@ -1665,7 +1669,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       return imageThumbnailDataUrl(at: url)
     }
     if mime.hasPrefix("video/") {
-      return videoThumbnailDataUrl(at: url)
+      return videoThumbnailDataUrl(at: url, mime: mime)
     }
     return nil
   }
@@ -1687,13 +1691,13 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     return "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
   }
 
-  /// Extracts a compact first-frame JPEG poster for a staged local video file.
-  private nonisolated static func videoThumbnailDataUrl(at url: URL) -> String? {
-    let asset = AVURLAsset(url: url)
-    let generator = AVAssetImageGenerator(asset: asset)
-    generator.appliesPreferredTrackTransform = true
-    generator.maximumSize = CGSize(width: 192, height: 192)
-    guard let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) else {
+  /// Extracts a compact first-frame JPEG poster for a local video file.
+  private nonisolated static func videoThumbnailDataUrl(at url: URL, mime: String) -> String? {
+    var cgImage = copyVideoPosterImage(at: url, options: nil)
+    if cgImage == nil, #available(iOS 17.0, *), !mime.isEmpty {
+      cgImage = copyVideoPosterImage(at: url, options: [AVURLAssetOverrideMIMETypeKey: mime])
+    }
+    guard let cgImage else {
       return nil
     }
     let image = UIImage(cgImage: cgImage)
@@ -1701,6 +1705,17 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       return nil
     }
     return "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
+  }
+
+  private nonisolated static func copyVideoPosterImage(
+    at url: URL,
+    options: [String: Any]?
+  ) -> CGImage? {
+    let asset = AVURLAsset(url: url, options: options)
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: 192, height: 192)
+    return try? generator.copyCGImage(at: .zero, actualTime: nil)
   }
 
   private func sendFiles(_ files: [ComposerFile], key: String? = nil) {
