@@ -8,6 +8,7 @@ import {
   applyRotateSideEffects,
   assertApiProxyPath,
   buildHostClaimInput,
+  isHostRevokeApiPath,
   loadOrCreateInstallationId,
   readDaemonHostConfig,
   removeDaemonHostConfig,
@@ -149,16 +150,21 @@ describe("desktop local host claim helpers", () => {
     expect(() => assertApiProxyPath("/foo")).toThrow(/only accepts \/api\/\*/);
   });
 
-  it("assertApiProxyPath refuses main-managed routes including query/hash bypass attempts", () => {
-    for (const route of [
-      apiPaths.hostClaimOrCreate,
-      apiPaths.hostRotateToken("h"),
-      apiPaths.hostRevoke("h"),
-    ]) {
+  it("assertApiProxyPath refuses token-bearing main-managed routes including query/hash bypass attempts, while allowing host revoke", () => {
+    for (const route of [apiPaths.hostClaimOrCreate, apiPaths.hostRotateToken("h")]) {
       for (const suffix of ["", "?x=1", "#frag", "?x=1#frag"]) {
         expect(() => assertApiProxyPath(route + suffix)).toThrow(/main-managed host route/);
       }
     }
+
+    // Revoke returns `{ host }` with no secret token bytes and is reconciled
+    // inside `proxyBackendRequest`, so the generic proxy must admit it.
+    for (const suffix of ["", "?x=1", "#frag", "?x=1#frag"]) {
+      expect(() => assertApiProxyPath(apiPaths.hostRevoke("h") + suffix)).not.toThrow();
+      expect(isHostRevokeApiPath(apiPaths.hostRevoke("h") + suffix)).toBe(true);
+    }
+    expect(isHostRevokeApiPath(apiPaths.hostRotateToken("h"))).toBe(false);
+    expect(isHostRevokeApiPath("/api/hosts/a/b/revoke")).toBe(false);
 
     // Non-sensitive `/api/*` routes pass cleanly.
     expect(() => assertApiProxyPath(apiPaths.hosts)).not.toThrow();

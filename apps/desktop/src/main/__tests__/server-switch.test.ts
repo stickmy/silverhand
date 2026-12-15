@@ -9,6 +9,11 @@ import {
   HostRevokeResponseSchema,
 } from "@silverhand/shared";
 import { SessionGeneration } from "@silverhand/client";
+import {
+  apiProxyPathname,
+  assertApiProxyPath,
+  isHostRevokeApiPath,
+} from "../local-host/local-host-claim.js";
 
 // Run the real composition functions with network/filesystem boundaries supplied,
 // without loading Electron or touching the user's server/profile.
@@ -47,7 +52,9 @@ function harness() {
     apiPaths,
     HostRotateTokenEmbeddedResponseSchema,
     HostRevokeResponseSchema,
-    assertApiProxyPath: () => {},
+    apiProxyPathname,
+    assertApiProxyPath,
+    isHostRevokeApiPath,
     proxyHeaders: () => new Headers(),
     marshalBackendResponse: async (res: Response) => ({
       status: res.status,
@@ -296,10 +303,13 @@ describe("credential failure and delayed host responses", () => {
     expect(context.applyRotateSideEffects).not.toHaveBeenCalled();
   });
 
-  it("cleans up the Desktop binding after a current-session server revoke", async () => {
+  it("cleans up the Desktop binding after a current-session server revoke (including query/hash suffix)", async () => {
     const { context } = harness();
     context.backendFetch.mockResolvedValue(new Response(JSON.stringify({ host: revokedHost })));
-    await context.proxyBackendRequest({ method: "POST", path: apiPaths.hostRevoke("first-host") });
+    await context.proxyBackendRequest({
+      method: "POST",
+      path: `${apiPaths.hostRevoke("first-host")}?x=1#frag`,
+    });
     expect(context.applyRevokeSideEffects).toHaveBeenCalledWith({
       daemonConfigPath: "binding",
       hostId: "first-host",

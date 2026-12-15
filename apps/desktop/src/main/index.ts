@@ -121,6 +121,7 @@ import { waitForDaemonGeneration } from "./local-host/daemon-generation-attach.j
 import { applyFatalExitToClaim } from "./local-host/local-host-failure.js";
 import { executeHydrate, type HydrateOutcome } from "./client/auth-hydrate.js";
 import {
+  apiProxyPathname,
   buildHostClaimInput,
   loadOrCreateInstallationId,
   readDaemonHostConfig,
@@ -128,6 +129,7 @@ import {
   applyRotateSideEffects,
   applyRevokeSideEffects,
   assertApiProxyPath,
+  isHostRevokeApiPath,
   writeDaemonHostConfig,
   type LocalHostClaimStatus,
 } from "./local-host/local-host-claim.js";
@@ -1240,7 +1242,8 @@ function reconcileRevokedLocalHost(
 ): void {
   if (input.method !== "POST" || response.status < 200 || response.status >= 300) return;
   const parsed = HostRevokeResponseSchema.safeParse(parseJson(response.bodyText ?? ""));
-  if (!parsed.success || input.path !== apiPaths.hostRevoke(parsed.data.host.id)) return;
+  if (!parsed.success || apiProxyPathname(input.path) !== apiPaths.hostRevoke(parsed.data.host.id))
+    return;
   const hostId = parsed.data.host.id;
   const reconcile = applyRevokeSideEffects({
     daemonConfigPath: desktopAppPaths().desktop.computerBinding,
@@ -1558,7 +1561,7 @@ async function proxyBackendRequest(input: BackendProxyRequest): Promise<BackendP
     await clearUserSession(true);
     return response;
   }
-  if (input.method === "POST" && /^\/api\/hosts\/[^/]+\/revoke$/.test(input.path)) {
+  if (input.method === "POST" && isHostRevokeApiPath(input.path)) {
     reconcileRevokedLocalHost(input, response);
   }
   runtimeUpgradeMonitor.onRestResponse(response.status, response.bodyText);
@@ -1622,6 +1625,9 @@ async function proxyBackendUpload(input: BackendUploadRequest): Promise<BackendP
   if (res.status === 401) {
     await clearUserSessionAfterUnauthorized("backend request");
     return response;
+  }
+  if (isHostRevokeApiPath(input.path)) {
+    reconcileRevokedLocalHost({ method: "POST", path: input.path }, response);
   }
   runtimeUpgradeMonitor.onRestResponse(response.status, response.bodyText);
   reseatCachedUserSessionFromProxy(
