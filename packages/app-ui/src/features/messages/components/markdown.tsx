@@ -467,7 +467,7 @@ function MarkdownInner({
                     type="button"
                     data-local-file-link
                     title={decodeLocalFilePath(href)}
-                    className="cursor-pointer text-accent underline decoration-dashed underline-offset-2 hover:text-accent-hover"
+                    className="cursor-pointer text-accent underline underline-offset-2 hover:text-accent-hover"
                     onClick={() => void openLocalFileLink(href)}
                   >
                     {children}
