@@ -11,7 +11,6 @@ import {
   pendingAttachmentToUploadFile,
   type CachedPendingAttachment,
 } from "@/features/messages/composer-draft-cache";
-import { MAX_ATTACHMENTS } from "@/features/messages/model/oversize-paste";
 import { api, apiUploadParts } from "@/lib/api";
 import { isCurrentViewerScope, onWsFrame, subscribeViewerScope } from "@/lib/ws-client";
 
@@ -367,18 +366,6 @@ export function useDirectPairsSync(): void {
  * caller retains one client_message_id while retrying the unedited draft;
  * the server binds it to the authenticated human and admitted request.
  */
-/** Mirrors backend `FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES`: in-memory first-send
- *  multipart caps aggregate payload at 128 MiB unless a single configured file
- *  limit is larger, in which case one full-size file is always allowed. */
-export const FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES = 128 * 1024 * 1024;
-
-export function firstSendTotalPayloadCap(maxAttachmentBytes: number): number {
-  return Math.max(
-    maxAttachmentBytes,
-    Math.min(maxAttachmentBytes * MAX_ATTACHMENTS, FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES),
-  );
-}
-
 export function useInitiateDirectMessage(target: DirectMessageTarget) {
   const qc = useQueryClient();
   return useMutation<

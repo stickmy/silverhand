@@ -124,7 +124,11 @@ pub(super) fn total_too_large_response(limit: usize) -> Response {
     } else {
         format!("attachments exceed {limit} bytes")
     };
-    coded(StatusCode::PAYLOAD_TOO_LARGE, message, "too_large")
+    coded(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        message,
+        "attachments_too_large",
+    )
 }
 
 struct Inner<R, W, B, E, P> {

@@ -74,6 +74,12 @@ export const ServerInfoSchema = z.object({
    * unconditionally. Discovery only: upload endpoints remain authoritative.
    */
   max_attachment_bytes: z.number().int().positive().optional(),
+  /**
+   * Maximum aggregate attachment bytes accepted in a direct-pair first-send
+   * multipart request. Optional for compatibility with older servers; current
+   * servers derive and emit it unconditionally from the attachment config.
+   */
+  max_first_send_attachment_bytes: z.number().int().positive().optional(),
 });
 export type ServerInfo = z.infer<typeof ServerInfoSchema>;
 

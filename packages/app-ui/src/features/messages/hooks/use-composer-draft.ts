@@ -64,12 +64,6 @@ export function effectiveContentType(file: File): string {
   return mimeFromFilename(file.name) ?? "application/octet-stream";
 }
 
-type SubmittingSnapshot = {
-  snapshot: ComposerDraftSnapshot;
-  editGeneration: number;
-  sentAttachmentIds: string[];
-};
-
 export type ComposerSendPayload = {
   /** Trimmed draft text (may be empty when sending attachments only). */
   content: string;
@@ -77,27 +71,34 @@ export type ComposerSendPayload = {
   attachments: PendingAttachment[];
 };
 
-export type ComposerSendStrategy =
-  | {
-      /** Eagerly upload each attachment into an existing channel, then send by attachment id. */
-      mode: "channel";
-      conversationId: string;
-      threadRootId?: string;
-      mentionSource: ComposerMentionSource;
-      refetchMentionResolver: () => Promise<ShorthandResolver | null>;
-    }
-  | {
-      /** Keep validated attachments on-device until submit (e.g. direct-pair first-send multipart). */
-      mode: "deferred";
-      draftKey: string;
-      sending: boolean;
-      send: (payload: ComposerSendPayload) => void;
-      onEdit?: () => void;
-    };
+export type ComposerStageFileInput = {
+  draftKey: string;
+  item: PendingAttachment;
+  contentType: string;
+  previewUrl: string | undefined;
+  file?: File;
+  nativeFile?: NativeDraftFile;
+};
 
-interface ComposerDraftOptions {
-  strategy: ComposerSendStrategy;
-  disabled: boolean;
+export type ComposerSubmitContext = {
+  draftKey: string;
+  content: string;
+  pending: PendingAttachment[];
+  clearUi: () => void;
+  restoreUi: (snapshot: ComposerDraftSnapshot) => void;
+  isMounted: () => boolean;
+};
+
+/** Behavioral delivery contract injected into {@link useComposerDraft}. */
+export interface ComposerDraftStrategy {
+  draftKey: string;
+  sending: boolean;
+  onMountPending?: (pending: ReadonlyArray<PendingAttachment>) => void;
+  stageFile: (input: ComposerStageFileInput) => void;
+  submit: (context: ComposerSubmitContext) => void;
+  onEdit?: (draft: { text: string; caret: number }) => void;
+  getUnmountSnapshot?: () => ComposerDraftSnapshot | null;
+  onClear?: () => void;
 }
 
 export interface ComposerDraft {
@@ -122,24 +123,23 @@ export interface ComposerDraft {
 }
 
 /**
- * One composer's draft and its attachment lifecycle, shared across existing
- * conversations and pre-mint direct-message drafts.
+ * Shared composer draft and attachment lifecycle.
  *
- * The draft persists in `composer-draft-cache` and survives unmount. Attachment
- * validation, labels, previews, and iOS `nativeRef` cleanup live here once;
- * `strategy` only chooses whether attachments upload eagerly into a channel or
- * travel with a deferred first-send request.
+ * Persists in `composer-draft-cache` across unmount and owns attachment
+ * reservation, per-file size pre-check, labels, previews, and iOS `nativeRef`
+ * cleanup once. Delivery behavior (eager channel upload vs deferred first-send)
+ * is injected via `strategy`.
  */
-export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): ComposerDraft {
-  const channelId = strategy.mode === "channel" ? strategy.conversationId : null;
-  const threadRootId = strategy.mode === "channel" ? strategy.threadRootId : undefined;
-  // Network calls still target `channelId`; only the draft is keyed apart.
-  const draftKey =
-    strategy.mode === "channel"
-      ? threadRootId
-        ? threadDraftKey(strategy.conversationId, threadRootId)
-        : strategy.conversationId
-      : strategy.draftKey;
+export function useComposerDraft({
+  strategy,
+  disabled,
+}: {
+  strategy: ComposerDraftStrategy;
+  disabled: boolean;
+}): ComposerDraft {
+  const { draftKey } = strategy;
+  const strategyRef = useRef(strategy);
+  strategyRef.current = strategy;
   const pageLive = usePageLive();
   const [initialDraft] = useState(() => readComposerDraft(draftKey));
   const [draft, setDraftState] = useState(initialDraft?.text ?? "");
@@ -151,15 +151,10 @@ export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): 
   const draftRef = useRef(draft);
   const caretRef = useRef(caret);
   const pendingRef = useRef<PendingAttachment[]>(pending);
-  const retrySendRef = useRef<LogicalSend | undefined>(initialDraft?.sendAttempt);
   const pageLiveRef = useRef(pageLive);
   pageLiveRef.current = pageLive;
   const wasPageLiveRef = useRef(pageLive);
-  // Bumped by every edit, so a late failure never restores over a new message.
-  const editGenerationRef = useRef(0);
   const mountedRef = useRef(true);
-  const submittingSnapshotRef = useRef<SubmittingSnapshot | null>(null);
-  const send = useSendMessage(channelId, threadRootId);
   const maxAttachmentBytes = useMaxAttachmentBytes();
   const maxBytesRef = useRef(maxAttachmentBytes);
   maxBytesRef.current = maxAttachmentBytes;
@@ -170,32 +165,14 @@ export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): 
     };
   }, []);
 
-  // Resume uploads a previous mount left in flight (eager channel mode only).
   useEffect(() => {
-    if (!channelId) {
-      return;
-    }
-    for (const item of pendingRef.current) {
-      if (
-        item.state === "uploading" &&
-        item.file &&
-        !hasComposerDraftInFlightUpload(draftKey, item.key)
-      ) {
-        void startComposerDraftAttachmentUpload({
-          conversationId: draftKey,
-          uploadChannelId: channelId,
-          attachmentKey: item.key,
-          file: item.file,
-          previewUrl: item.previewUrl,
-        });
-      }
-    }
-  }, [draftKey, channelId]);
+    strategyRef.current.onMountPending?.(pendingRef.current);
+  }, [draftKey]);
 
   useEffect(() => {
     return subscribeComposerDraft(draftKey, (event) => {
       if (event.type === "clear") {
-        retrySendRef.current = undefined;
+        strategyRef.current.onClear?.();
         draftRef.current = "";
         caretRef.current = 0;
         pendingRef.current = [];
@@ -219,14 +196,13 @@ export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): 
   useEffect(() => {
     const becameLive = !wasPageLiveRef.current && pageLive;
     wasPageLiveRef.current = pageLive;
-    if (!becameLive || submittingSnapshotRef.current) {
+    if (!becameLive || strategyRef.current.getUnmountSnapshot?.()) {
       return;
     }
     const cached = readComposerDraft(draftKey);
     const nextText = cached?.text ?? "";
     const nextCaret = cached?.caret ?? 0;
     const nextPending = cached?.pending ?? [];
-    retrySendRef.current = cached?.sendAttempt;
     if (draftRef.current !== nextText) {
       draftRef.current = nextText;
       setDraftState(nextText);
@@ -239,27 +215,21 @@ export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): 
     setPendingState(nextPending);
   }, [pageLive, draftKey]);
 
-  // While a send is in flight and untouched, the submitted snapshot is the
-  // draft to keep: if it fails after unmount, the author still gets it back.
-  // A buried non-live stack frame without an in-flight send skips writing so
-  // simultaneous stack teardown never overwrites a newer foreground draft.
+  // A buried non-live stack frame without an active strategy override skips
+  // writing so simultaneous stack teardown never overwrites a foreground draft.
   useEffect(() => {
     return () => {
-      const submitting = submittingSnapshotRef.current;
-      if (!pageLiveRef.current && !submitting) {
+      const override = strategyRef.current.getUnmountSnapshot?.() ?? null;
+      if (!pageLiveRef.current && !override) {
         return;
       }
-      const snapshot =
-        submitting && editGenerationRef.current === submitting.editGeneration
-          ? submitting.snapshot
-          : {
-              conversationId: draftKey,
-              sendAttempt: retrySendRef.current,
-              text: draftRef.current,
-              caret: caretRef.current,
-              pending: pendingRef.current,
-              updatedAt: Date.now(),
-            };
+      const snapshot: ComposerDraftSnapshot = override ?? {
+        conversationId: draftKey,
+        text: draftRef.current,
+        caret: caretRef.current,
+        pending: pendingRef.current,
+        updatedAt: Date.now(),
+      };
       writeComposerDraft({
         ...snapshot,
         updatedAt: Date.now(),
@@ -275,16 +245,8 @@ export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): 
     setPendingState(value);
   }
 
-  function notifyEdit(): void {
-    detachSubmittingDraftForEdit();
-    editGenerationRef.current += 1;
-    if (strategy.mode === "deferred") {
-      strategy.onEdit?.();
-    }
-  }
-
   function updateDraft(nextDraft: string, nextCaret: number): void {
-    notifyEdit();
+    strategyRef.current.onEdit?.({ text: draftRef.current, caret: caretRef.current });
     draftRef.current = nextDraft;
     caretRef.current = nextCaret;
     setDraftState(nextDraft);
@@ -299,170 +261,51 @@ export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): 
   }
 
   function clear(): void {
-    submittingSnapshotRef.current = null;
-    retrySendRef.current = undefined;
+    strategyRef.current.onClear?.();
     clearComposerDraft(draftKey);
-  }
-
-  /** Editing starts the next message: the in-flight one no longer owns the
-   *  draft, and a stale retry identity must not be reused for new content. */
-  function detachSubmittingDraftForEdit(): void {
-    retrySendRef.current = undefined;
-    clearComposerSendAttempt(draftKey);
-    const submitting = submittingSnapshotRef.current;
-    if (!submitting) {
-      return;
-    }
-    dropSentAttachmentsFromDraft(
-      draftKey,
-      submitting.snapshot.pending.map((item) => item.key),
-    );
-    submittingSnapshotRef.current = null;
-    patchComposerDraftText(draftKey, draftRef.current, caretRef.current);
   }
 
   function submit(): void {
     // Refs, not state: a native composer sets the text it sends in the same
     // turn as the send.
     const content = draftRef.current.trim();
-    const pending = pendingRef.current;
-    if (disabled || pendingAttachmentsBlockSend(pending)) {
+    const currentPending = pendingRef.current;
+    if (disabled || pendingAttachmentsBlockSend(currentPending)) {
       return;
     }
-    if (strategy.mode === "deferred") {
-      const ready = pending.filter(
-        (item) =>
-          item.state === "done" && (item.file !== undefined || item.nativeRef !== undefined),
-      );
-      if (!content && ready.length === 0) {
-        return;
-      }
-      strategy.send({ content, attachments: ready });
-      return;
-    }
-    // The send carries each attachment's compose-time label, the reference
-    // its chip showed.
-    const ready = pending
-      .filter((p) => p.state === "done" && p.attachment)
-      .map((p) => ({ ...p.attachment!, label: p.label }));
-    if (!content && ready.length === 0) {
-      return;
-    }
-    const submittedPending = pending.filter((p) => p.state === "done" && p.attachment);
-    const sentAttachmentIds = ready.map((item) => item.id);
-    const logicalSend =
-      retrySendRef.current ?? createLogicalSend(strategy.conversationId, threadRootId ?? null);
-    retrySendRef.current = undefined;
-    // A failed send restores what the author typed (the shorthand), never the
-    // rewritten body.
-    const submittedSnapshot: ComposerDraftSnapshot = {
-      sendAttempt: logicalSend,
-      conversationId: draftKey,
-      text: content,
-      caret: content.length,
-      pending: submittedPending,
-      updatedAt: Date.now(),
-    };
-    const editGeneration = editGenerationRef.current;
-    submittingSnapshotRef.current = {
-      snapshot: submittedSnapshot,
-      editGeneration,
-      sentAttachmentIds,
-    };
-    draftRef.current = "";
-    caretRef.current = 0;
-    pendingRef.current = [];
-    setDraftState("");
-    setCaretState(0);
-    setPendingState([]);
-
-    /** No-op once the next message has started; idempotent, as it clears the
-     *  ref it tests. */
-    const restoreDraft = (error?: unknown): void => {
-      if (logicalSend.userId !== getCurrentUserId()) {
-        return;
-      }
-      const submitting = submittingSnapshotRef.current;
-      if (submitting?.editGeneration !== editGeneration) {
-        return;
-      }
-      submittingSnapshotRef.current = null;
-      retrySendRef.current = logicalSend;
-      const goneId = unavailableAttachmentId(error);
-      if (goneId) {
-        submittedSnapshot.pending = submittedSnapshot.pending.map((item) =>
-          item.attachment?.id === goneId
-            ? { ...item, state: "error", error: t("messages.attachmentUnavailable") }
-            : item,
-        );
-        toast.error(t("messages.attachmentUnavailable"));
-      }
-      if (mountedRef.current) {
-        draftRef.current = submittedSnapshot.text;
-        caretRef.current = submittedSnapshot.caret;
-        pendingRef.current = submittedSnapshot.pending;
-        setDraftState(submittedSnapshot.text);
-        setCaretState(submittedSnapshot.caret);
-        setPendingState(submittedSnapshot.pending);
-      }
-      patchComposerDraftText(draftKey, submittedSnapshot.text, submittedSnapshot.caret);
-      for (const item of submittedSnapshot.pending) {
-        upsertComposerDraftAttachment(draftKey, item);
-      }
-      writeComposerDraft(submittedSnapshot);
-    };
-    const dispatch = (storedContent: string): void => {
-      logicalSend.canonicalContent ??= storedContent;
-      void send
-        .mutateAsync({ content: logicalSend.canonicalContent, attachments: ready, logicalSend })
-        .then(() => {
-          if (logicalSend.userId !== getCurrentUserId()) {
-            return;
-          }
-          const submitting = submittingSnapshotRef.current;
-          if (submitting?.editGeneration !== editGeneration) {
-            return;
-          }
-          clearComposerDraft(draftKey, { sentAttachmentIds });
-          submittingSnapshotRef.current = null;
-        })
-        .catch((error: unknown) => restoreDraft(error));
-    };
-
-    // A retry ships the body its first attempt stored.
-    if (logicalSend.canonicalContent !== undefined) {
-      dispatch(logicalSend.canonicalContent);
-      return;
-    }
-    // The textarea keeps `@Alice`; the stored body spells every resolvable
-    // shorthand as `<silverhand://agent/Alice>`, the only form that addresses
-    // anyone. Code spans, quotes and link labels stay as written.
-    if (canResolveShorthandNow(content, strategy.mentionSource.sourceKnown)) {
-      dispatch(rewriteShorthandReferences(content, strategy.mentionSource.resolveShorthand));
-      return;
-    }
-    // The body names someone but the directory has not answered: settle it
-    // first. If it cannot answer, send as authored; an unconfirmed `@name`
-    // stays plain text and addresses nobody.
-    void strategy
-      .refetchMentionResolver()
-      .catch(() => null)
-      .then((resolver) => {
-        dispatch(resolver ? rewriteShorthandReferences(content, resolver) : content);
-      });
+    strategyRef.current.submit({
+      draftKey,
+      content,
+      pending: currentPending,
+      clearUi: () => {
+        draftRef.current = "";
+        caretRef.current = 0;
+        pendingRef.current = [];
+        setDraftState("");
+        setCaretState(0);
+        setPendingState([]);
+      },
+      restoreUi: (snapshot) => {
+        draftRef.current = snapshot.text;
+        caretRef.current = snapshot.caret;
+        pendingRef.current = snapshot.pending;
+        setDraftState(snapshot.text);
+        setCaretState(snapshot.caret);
+        setPendingState(snapshot.pending);
+      },
+      isMounted: () => mountedRef.current,
+    });
   }
 
   /** Holds a card for each file before its bytes arrive, so it shows at once;
-   *  `fillPending` then uploads or stages into it. Returns the cards' keys, fewer
-   *  than asked once the draft is full. */
+   *  `fillPending` then stages or uploads into it. Returns the cards' keys,
+   *  fewer than asked once the draft is full. */
   function reservePending(entries: { filename: string; contentType: string }[]): string[] {
     const slotsLeft = MAX_ATTACHMENTS - pendingRef.current.length;
     if (disabled || entries.length === 0 || slotsLeft <= 0) {
       return [];
     }
-    // Detach before assigning labels, so new files number from #1 rather than
-    // continuing the sent message's sequence.
-    notifyEdit();
+    strategyRef.current.onEdit?.({ text: draftRef.current, caret: caretRef.current });
     const items = entries.slice(0, slotsLeft).map((entry): PendingAttachment => {
       const contentType = effectiveNativeContentType(entry.contentType, entry.filename);
       return {
@@ -508,27 +351,13 @@ export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): 
         }
         return;
       }
-      if (strategy.mode === "channel") {
-        void startComposerDraftAttachmentUpload({
-          conversationId: draftKey,
-          uploadChannelId: strategy.conversationId,
-          attachmentKey: key,
-          file,
-          previewUrl,
-          label: item.label,
-        });
-      } else {
-        upsertComposerDraftAttachment(draftKey, {
-          ...item,
-          filename: file.name,
-          size: file.size,
-          contentType,
-          state: "done",
-          file,
-          previewUrl,
-          error: undefined,
-        });
-      }
+      strategyRef.current.stageFile({
+        draftKey,
+        item,
+        contentType,
+        previewUrl,
+        file,
+      });
     };
     if (!contentType.startsWith("image/")) {
       finish(undefined);
@@ -559,27 +388,13 @@ export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): 
       });
       return;
     }
-    if (strategy.mode === "channel") {
-      void startComposerDraftAttachmentUpload({
-        conversationId: draftKey,
-        uploadChannelId: strategy.conversationId,
-        attachmentKey: key,
-        nativeFile: { ...nativeFile, contentType },
-        previewUrl: nativeFile.previewDataUrl,
-        label: item.label,
-      });
-    } else {
-      upsertComposerDraftAttachment(draftKey, {
-        ...item,
-        filename: nativeFile.filename,
-        size: nativeFile.size,
-        contentType,
-        state: "done",
-        nativeRef: nativeFile.nativeRef,
-        previewUrl: nativeFile.previewDataUrl,
-        error: undefined,
-      });
-    }
+    strategyRef.current.stageFile({
+      draftKey,
+      item,
+      contentType,
+      previewUrl: nativeFile.previewDataUrl,
+      nativeFile: { ...nativeFile, contentType },
+    });
   }
 
   function failPending(key: string, reason?: "too_large"): void {
@@ -628,7 +443,7 @@ export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): 
     if (disabled) {
       return;
     }
-    notifyEdit();
+    strategyRef.current.onEdit?.({ text: draftRef.current, caret: caretRef.current });
     setPendingValue((curr) => curr.filter((p) => p.key !== key));
     removeComposerDraftAttachment(draftKey, key);
   }
@@ -638,7 +453,7 @@ export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): 
     draft,
     caret,
     pending,
-    sending: strategy.mode === "channel" ? send.isPending : strategy.sending,
+    sending: strategy.sending,
     current: () => ({
       text: draftRef.current,
       caret: caretRef.current,
@@ -656,6 +471,239 @@ export function useComposerDraft({ strategy, disabled }: ComposerDraftOptions): 
     failPending,
     removePending,
   };
+}
+
+type SubmittingSnapshot = {
+  snapshot: ComposerDraftSnapshot;
+  editGeneration: number;
+  sentAttachmentIds: string[];
+};
+
+interface ChannelComposerDraftOptions {
+  conversationId: string;
+  threadRootId?: string;
+  disabled: boolean;
+  mentionSource: ComposerMentionSource;
+  refetchMentionResolver: () => Promise<ShorthandResolver | null>;
+}
+
+/** Channel & thread composer strategy: eager per-file upload + optimistic send with retry. */
+export function useChannelComposerDraft({
+  conversationId,
+  threadRootId,
+  disabled,
+  mentionSource,
+  refetchMentionResolver,
+}: ChannelComposerDraftOptions): ComposerDraft {
+  const draftKey = threadRootId ? threadDraftKey(conversationId, threadRootId) : conversationId;
+  const pageLive = usePageLive();
+  const send = useSendMessage(conversationId, threadRootId);
+  const retrySendRef = useRef<LogicalSend | undefined>(readComposerDraft(draftKey)?.sendAttempt);
+  const editGenerationRef = useRef(0);
+  const submittingSnapshotRef = useRef<SubmittingSnapshot | null>(null);
+
+  useEffect(() => {
+    if (pageLive && !submittingSnapshotRef.current) {
+      retrySendRef.current = readComposerDraft(draftKey)?.sendAttempt;
+    }
+  }, [pageLive, draftKey]);
+
+  const strategy: ComposerDraftStrategy = {
+    draftKey,
+    sending: send.isPending,
+    onMountPending: (pending) => {
+      for (const item of pending) {
+        if (
+          item.state === "uploading" &&
+          item.file &&
+          !hasComposerDraftInFlightUpload(draftKey, item.key)
+        ) {
+          void startComposerDraftAttachmentUpload({
+            conversationId: draftKey,
+            uploadChannelId: conversationId,
+            attachmentKey: item.key,
+            file: item.file,
+            previewUrl: item.previewUrl,
+          });
+        }
+      }
+    },
+    stageFile: ({ item, previewUrl, file, nativeFile }) => {
+      void startComposerDraftAttachmentUpload({
+        conversationId: draftKey,
+        uploadChannelId: conversationId,
+        attachmentKey: item.key,
+        file,
+        nativeFile,
+        previewUrl,
+        label: item.label,
+      });
+    },
+    onEdit: ({ text, caret }) => {
+      retrySendRef.current = undefined;
+      clearComposerSendAttempt(draftKey);
+      const submitting = submittingSnapshotRef.current;
+      if (submitting) {
+        dropSentAttachmentsFromDraft(
+          draftKey,
+          submitting.snapshot.pending.map((item) => item.key),
+        );
+        submittingSnapshotRef.current = null;
+        patchComposerDraftText(draftKey, text, caret);
+      }
+      editGenerationRef.current += 1;
+    },
+    onClear: () => {
+      retrySendRef.current = undefined;
+      submittingSnapshotRef.current = null;
+    },
+    getUnmountSnapshot: () => {
+      const submitting = submittingSnapshotRef.current;
+      if (submitting && editGenerationRef.current === submitting.editGeneration) {
+        return submitting.snapshot;
+      }
+      return null;
+    },
+    submit: ({ content, pending, clearUi, restoreUi, isMounted }) => {
+      const ready = pending
+        .filter((p) => p.state === "done" && p.attachment)
+        .map((p) => ({ ...p.attachment!, label: p.label }));
+      if (!content && ready.length === 0) {
+        return;
+      }
+      const submittedPending = pending.filter((p) => p.state === "done" && p.attachment);
+      const sentAttachmentIds = ready.map((item) => item.id);
+      const logicalSend =
+        retrySendRef.current ?? createLogicalSend(conversationId, threadRootId ?? null);
+      retrySendRef.current = undefined;
+      const submittedSnapshot: ComposerDraftSnapshot = {
+        sendAttempt: logicalSend,
+        conversationId: draftKey,
+        text: content,
+        caret: content.length,
+        pending: submittedPending,
+        updatedAt: Date.now(),
+      };
+      const editGeneration = editGenerationRef.current;
+      submittingSnapshotRef.current = {
+        snapshot: submittedSnapshot,
+        editGeneration,
+        sentAttachmentIds,
+      };
+      clearUi();
+
+      const restoreDraft = (error?: unknown): void => {
+        if (logicalSend.userId !== getCurrentUserId()) {
+          return;
+        }
+        const submitting = submittingSnapshotRef.current;
+        if (submitting?.editGeneration !== editGeneration) {
+          return;
+        }
+        submittingSnapshotRef.current = null;
+        retrySendRef.current = logicalSend;
+        const goneId = unavailableAttachmentId(error);
+        if (goneId) {
+          submittedSnapshot.pending = submittedSnapshot.pending.map((item) =>
+            item.attachment?.id === goneId
+              ? { ...item, state: "error", error: t("messages.attachmentUnavailable") }
+              : item,
+          );
+          toast.error(t("messages.attachmentUnavailable"));
+        }
+        if (isMounted()) {
+          restoreUi(submittedSnapshot);
+        }
+        patchComposerDraftText(draftKey, submittedSnapshot.text, submittedSnapshot.caret);
+        for (const item of submittedSnapshot.pending) {
+          upsertComposerDraftAttachment(draftKey, item);
+        }
+        writeComposerDraft(submittedSnapshot);
+      };
+
+      const dispatch = (storedContent: string): void => {
+        logicalSend.canonicalContent ??= storedContent;
+        void send
+          .mutateAsync({ content: logicalSend.canonicalContent, attachments: ready, logicalSend })
+          .then(() => {
+            if (logicalSend.userId !== getCurrentUserId()) {
+              return;
+            }
+            const submitting = submittingSnapshotRef.current;
+            if (submitting?.editGeneration !== editGeneration) {
+              return;
+            }
+            clearComposerDraft(draftKey, { sentAttachmentIds });
+            submittingSnapshotRef.current = null;
+          })
+          .catch((error: unknown) => restoreDraft(error));
+      };
+
+      if (logicalSend.canonicalContent !== undefined) {
+        dispatch(logicalSend.canonicalContent);
+        return;
+      }
+      if (canResolveShorthandNow(content, mentionSource.sourceKnown)) {
+        dispatch(rewriteShorthandReferences(content, mentionSource.resolveShorthand));
+        return;
+      }
+      void refetchMentionResolver()
+        .catch(() => null)
+        .then((resolver) => {
+          dispatch(resolver ? rewriteShorthandReferences(content, resolver) : content);
+        });
+    },
+  };
+
+  return useComposerDraft({ strategy, disabled });
+}
+
+interface DeferredComposerDraftOptions {
+  draftKey: string;
+  disabled: boolean;
+  sending: boolean;
+  send: (payload: ComposerSendPayload) => void;
+  onEdit?: () => void;
+}
+
+/** Deferred-upload strategy (e.g. direct-pair first-send): keep validated files on-device until send. */
+export function useDeferredComposerDraft({
+  draftKey,
+  disabled,
+  sending,
+  send,
+  onEdit,
+}: DeferredComposerDraftOptions): ComposerDraft {
+  const strategy: ComposerDraftStrategy = {
+    draftKey,
+    sending,
+    stageFile: ({ item, contentType, previewUrl, file, nativeFile }) => {
+      upsertComposerDraftAttachment(draftKey, {
+        ...item,
+        filename: nativeFile?.filename ?? file?.name ?? item.filename,
+        size: nativeFile?.size ?? file?.size ?? item.size,
+        contentType,
+        state: "done",
+        file,
+        nativeRef: nativeFile?.nativeRef,
+        previewUrl,
+        error: undefined,
+      });
+    },
+    onEdit: () => onEdit?.(),
+    submit: ({ content, pending }) => {
+      const ready = pending.filter(
+        (item) =>
+          item.state === "done" && (item.file !== undefined || item.nativeRef !== undefined),
+      );
+      if (!content && ready.length === 0) {
+        return;
+      }
+      send({ content, attachments: ready });
+    },
+  };
+
+  return useComposerDraft({ strategy, disabled });
 }
 
 /** The attachment a send was refused for because it no longer exists (an

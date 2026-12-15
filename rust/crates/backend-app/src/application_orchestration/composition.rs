@@ -1453,6 +1453,9 @@ pub(super) async fn compose_after_audit(
             ),
         bind_address_scope: classify_bind_address_scope(&bound_listener_addr.ip().to_string()),
         max_attachment_bytes: config.max_attachment_bytes as u64,
+        max_first_send_attachment_bytes: attachment::first_send_payload_cap_bytes(
+            config.max_attachment_bytes,
+        ) as u64,
     });
     let health_router = process_health::router(server_mode, SystemProcessClock);
     let readyz_router = process_readiness::router(

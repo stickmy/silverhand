@@ -444,6 +444,11 @@ mod tests {
             .err()
             .expect("oversize declared content-length must be rejected");
         assert_eq!(rejected.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let body_bytes = axum::body::to_bytes(rejected.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body_json: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+        assert_eq!(body_json["code"], "attachments_too_large");
     }
 
     #[test]

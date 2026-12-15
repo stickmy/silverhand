@@ -17,10 +17,13 @@ import { AttachFileIcon } from "@/icons";
 import { COMPOSER_TOOL_CLASS, resizeTextarea } from "@/features/messages/components/composer";
 import {
   formatAttachmentLimit,
-  useComposerDraft,
+  useDeferredComposerDraft,
   type ComposerSendPayload,
 } from "@/features/messages/hooks/use-composer-draft";
-import { useMaxAttachmentBytes } from "@/features/session/server-environment";
+import {
+  useMaxAttachmentBytes,
+  useMaxFirstSendAttachmentBytes,
+} from "@/features/session/server-environment";
 import { Lightbox } from "@/features/messages/components/lightbox";
 import {
   AttachmentChip,
@@ -48,12 +51,7 @@ import { ApiError } from "@/lib/api";
 import type { DirectMessageTarget } from "./target";
 import { useDraftCounterpart } from "./use-draft-counterpart";
 
-import {
-  decideDraftHandoff,
-  firstSendTotalPayloadCap,
-  useDirectPairs,
-  useInitiateDirectMessage,
-} from "./hooks";
+import { decideDraftHandoff, useDirectPairs, useInitiateDirectMessage } from "./hooks";
 import { t } from "@/lib/i18n";
 
 interface DirectPairDraftPaneProps {
@@ -66,6 +64,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
   const counterpart = targetQuery.counterpart;
   const initiate = useInitiateDirectMessage(target);
   const maxAttachmentBytes = useMaxAttachmentBytes();
+  const maxFirstSendAttachmentBytes = useMaxFirstSendAttachmentBytes();
   const [totalLimitError, setTotalLimitError] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState<{
     url: string;
@@ -89,12 +88,13 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
   const sendFirstMessage = ({ content, attachments }: ComposerSendPayload): void => {
     const userId = getCurrentUserId();
     if (!userId) return;
-    if (maxAttachmentBytes !== null && attachments.length > 0) {
+    if (maxFirstSendAttachmentBytes !== null && attachments.length > 0) {
       const totalBytes = attachments.reduce((sum, item) => sum + item.size, 0);
-      const totalCap = firstSendTotalPayloadCap(maxAttachmentBytes);
-      if (totalBytes > totalCap) {
+      if (totalBytes > maxFirstSendAttachmentBytes) {
         setTotalLimitError(
-          t("directPairs.totalAttachmentsTooLarge", { limit: formatAttachmentLimit(totalCap) }),
+          t("directPairs.totalAttachmentsTooLarge", {
+            limit: formatAttachmentLimit(maxFirstSendAttachmentBytes),
+          }),
         );
         return;
       }
@@ -128,18 +128,15 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
       });
   };
 
-  const composer = useComposerDraft({
-    strategy: {
-      mode: "deferred",
-      draftKey: directDraftKey(target),
-      sending,
-      send: sendFirstMessage,
-      onEdit: () => {
-        attemptRef.current = undefined;
-        setTotalLimitError(null);
-      },
-    },
+  const composer = useDeferredComposerDraft({
+    draftKey: directDraftKey(target),
     disabled: sending,
+    sending,
+    send: sendFirstMessage,
+    onEdit: () => {
+      attemptRef.current = undefined;
+      setTotalLimitError(null);
+    },
   });
   const { draftKey, draft, caret, pending: files } = composer;
 
@@ -337,7 +334,13 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
   const errorBannerText =
     totalLimitError ??
     (initiate.isError
-      ? friendlyInitiateError(initiate.error, title, files.length > 0, maxAttachmentBytes)
+      ? friendlyInitiateError(
+          initiate.error,
+          title,
+          files.length > 0,
+          maxAttachmentBytes,
+          maxFirstSendAttachmentBytes,
+        )
       : null);
   const sendError = errorBannerText ? (
     <div className="mb-2 text-xs text-error" role="alert">
@@ -535,12 +538,22 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
 
 const NO_AVATARS = new Map<string, string | null>();
 
+function apiErrorCode(error: ApiError): string | null {
+  try {
+    const parsed = JSON.parse(error.body) as { code?: unknown };
+    return typeof parsed.code === "string" ? parsed.code : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Surface the server's admission result; a visible profile is not authorization. */
 function friendlyInitiateError(
   error: Error,
   target: string,
   hasFiles: boolean,
   maxAttachmentBytes: number | null,
+  maxFirstSendAttachmentBytes: number | null,
 ): string {
   if (error instanceof ApiError) {
     if (error.kind === "backend_unreachable") {
@@ -550,9 +563,9 @@ function friendlyInitiateError(
     if (error.status === 404) return t("directPairs.noLongerAvailable", { name: target });
     if (error.status === 413) {
       if (!hasFiles) return t("directPairs.thatMessageIsToo");
-      if (maxAttachmentBytes !== null && error.body.includes("attachments exceed")) {
+      if (maxFirstSendAttachmentBytes !== null && apiErrorCode(error) === "attachments_too_large") {
         return t("directPairs.totalAttachmentsTooLarge", {
-          limit: formatAttachmentLimit(firstSendTotalPayloadCap(maxAttachmentBytes)),
+          limit: formatAttachmentLimit(maxFirstSendAttachmentBytes),
         });
       }
       return maxAttachmentBytes !== null

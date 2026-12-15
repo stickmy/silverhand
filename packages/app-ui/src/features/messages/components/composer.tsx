@@ -19,7 +19,7 @@ import { draftRecipients } from "@/features/messages/model/composer-notify";
 import { useEventCallback } from "@/hooks/use-event-callback";
 import { usePageLive } from "@/navigation/page-stack";
 import { useComposerDirectory } from "../hooks/use-composer-directory";
-import { useComposerDraft } from "../hooks/use-composer-draft";
+import { useChannelComposerDraft } from "../hooks/use-composer-draft";
 import { useNativeComposer, useNativeComposerPlatform } from "../hooks/use-native-composer";
 import {
   detectTrigger,
@@ -87,15 +87,12 @@ export function Composer({
   const disabled = disabledProp || archived || readOnly;
   const pageLive = usePageLive();
   const sources = useComposerDirectory(directory, conversationId);
-  const composer = useComposerDraft({
-    strategy: {
-      mode: "channel",
-      conversationId,
-      threadRootId,
-      mentionSource: sources.mentionSource,
-      refetchMentionResolver: sources.refetchMentionResolver,
-    },
+  const composer = useChannelComposerDraft({
+    conversationId,
+    threadRootId,
     disabled,
+    mentionSource: sources.mentionSource,
+    refetchMentionResolver: sources.refetchMentionResolver,
   });
   const { draftKey, draft, caret, pending } = composer;
 

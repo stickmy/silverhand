@@ -45,6 +45,7 @@ pub struct ServerAdvertisement {
     pub account_deletion_enabled: bool,
     pub bind_address_scope: BindAddressScope,
     pub max_attachment_bytes: u64,
+    pub max_first_send_attachment_bytes: u64,
 }
 
 pub fn router(advertisement: ServerAdvertisement) -> Router {
@@ -68,6 +69,7 @@ async fn server_info(State(advertisement): State<ServerAdvertisement>) -> Respon
             minimum_client_epoch: MINIMUM_CLIENT_API_EPOCH,
         },
         max_attachment_bytes: advertisement.max_attachment_bytes,
+        max_first_send_attachment_bytes: advertisement.max_first_send_attachment_bytes,
     })
     .into_response()
 }
@@ -86,6 +88,7 @@ struct ServerInfoResponse {
     outbound_protocol_version: u32,
     desktop_api: DesktopApiAdvertisement,
     max_attachment_bytes: u64,
+    max_first_send_attachment_bytes: u64,
 }
 
 /// Capabilities a client may offer. Discovery only: every route still enforces its own.
@@ -134,6 +137,7 @@ mod tests {
             account_deletion_enabled: false,
             bind_address_scope: BindAddressScope::Loopback,
             max_attachment_bytes: 20 * 1024 * 1024,
+            max_first_send_attachment_bytes: 128 * 1024 * 1024,
         })
         .await;
         assert_eq!(status, StatusCode::OK);
@@ -152,7 +156,8 @@ mod tests {
                     "current_epoch": DESKTOP_SERVER_API_EPOCH,
                     "minimum_client_epoch": MINIMUM_CLIENT_API_EPOCH
                 },
-                "max_attachment_bytes": 20 * 1024 * 1024
+                "max_attachment_bytes": 20 * 1024 * 1024,
+                "max_first_send_attachment_bytes": 128 * 1024 * 1024
             })
         );
     }
@@ -168,6 +173,7 @@ mod tests {
             account_deletion_enabled: true,
             bind_address_scope: BindAddressScope::Public,
             max_attachment_bytes: 20 * 1024 * 1024,
+            max_first_send_attachment_bytes: 128 * 1024 * 1024,
         })
         .await;
         assert_eq!(body["signup_enabled"], true);
@@ -181,11 +187,13 @@ mod tests {
             account_deletion_enabled: false,
             bind_address_scope: BindAddressScope::Lan,
             max_attachment_bytes: 10 * 1024 * 1024,
+            max_first_send_attachment_bytes: 128 * 1024 * 1024,
         })
         .await;
         assert_eq!(closed["signup_enabled"], false);
         assert_eq!(closed["features"]["signup_enabled"], false);
         assert_eq!(closed["bind_address_scope"], "lan");
         assert_eq!(closed["max_attachment_bytes"], 10 * 1024 * 1024);
+        assert_eq!(closed["max_first_send_attachment_bytes"], 128 * 1024 * 1024);
     }
 }

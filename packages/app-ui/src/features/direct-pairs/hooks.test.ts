@@ -6,14 +6,12 @@ import type { DirectPairListItem } from "@silverhand/shared";
 import { api } from "@/lib/api";
 import {
   DIRECT_PAIRS_QUERY_POLICY,
-  FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES,
   decideDirectPairsInvalidation,
   decideDraftHandoff,
   directPairPaneProps,
   directPairsKey,
   directPairsQueryOptions,
   findAgentDirectPair,
-  firstSendTotalPayloadCap,
   projectDirectPairAssignee,
   projectDirectPairPane,
   type DirectPairListQueryFacts,
@@ -609,28 +607,6 @@ describe("the draft pane is per-agent, and defers to the pure handoff rule", () 
     // The shape the review rejected: an effect that navigates on the pair's
     // existence, gated only by whether a send is in flight.
     expect(paneSource).not.toContain("initiate.isPending) return");
-  });
-
-  it("shares the unified composer draft attachment model instead of keeping its own file state", () => {
-    const hooksSource = read("./hooks.ts");
-    expect(paneSource).toContain("useComposerDraft({");
-    expect(paneSource).toContain('mode: "deferred"');
-    expect(paneSource).not.toContain("useDraftFiles");
-    expect(paneSource).not.toContain("URL.createObjectURL");
-    expect(paneSource).not.toContain("releaseNativeDraftFiles");
-    expect(hooksSource).toContain("pendingAttachmentToUploadFile(");
-    expect(hooksSource).not.toContain("new Uint8Array(");
-  });
-
-  it("firstSendTotalPayloadCap covers a full single attachment above 128 MiB and caps multi-file totals", () => {
-    const MiB = 1024 * 1024;
-    // Small limit: capped by 20 × limit
-    expect(firstSendTotalPayloadCap(1 * MiB)).toBe(20 * MiB);
-    // Default 20 MiB: capped at 128 MiB (6 × 20 MiB fits)
-    expect(firstSendTotalPayloadCap(20 * MiB)).toBe(FIRST_SEND_TOTAL_PAYLOAD_CAP_BYTES);
-    // Limit above 128 MiB: allows one full-size file without multiplying by 20
-    expect(firstSendTotalPayloadCap(200 * MiB)).toBe(200 * MiB);
-    expect(firstSendTotalPayloadCap(512 * MiB)).toBe(512 * MiB);
   });
 });
 

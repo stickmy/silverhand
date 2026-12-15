@@ -10,6 +10,8 @@ export interface ServerEnvironment extends ConnectionInfo {
   features: Required<ServerFeatures> | null;
   /** Maximum byte size per attachment advertised by `/api/server/info`, or null when unknown. */
   maxAttachmentBytes: number | null;
+  /** Maximum aggregate attachment bytes for direct-pair first-send, or null when unknown. */
+  maxFirstSendAttachmentBytes: number | null;
 }
 
 export const serverEnvironmentKey = ["server-environment"] as const;
@@ -30,6 +32,7 @@ async function readServerEnvironment(): Promise<ServerEnvironment> {
     ...connection,
     features: info ? serverFeatures(info) : null,
     maxAttachmentBytes: info?.max_attachment_bytes ?? null,
+    maxFirstSendAttachmentBytes: info?.max_first_send_attachment_bytes ?? null,
   };
 }
 
@@ -55,6 +58,11 @@ export function useServerFeature(key: ServerFeatureKey): boolean {
 /** Server-advertised attachment byte limit, or null while unknown / older server. */
 export function useMaxAttachmentBytes(): number | null {
   return useServerEnvironment().data?.maxAttachmentBytes ?? null;
+}
+
+/** Server-advertised first-send aggregate attachment byte limit, or null while unknown. */
+export function useMaxFirstSendAttachmentBytes(): number | null {
+  return useServerEnvironment().data?.maxFirstSendAttachmentBytes ?? null;
 }
 
 export function refreshServerEnvironment(qc: QueryClient): Promise<void> {
