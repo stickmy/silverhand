@@ -47,9 +47,6 @@ export function UnlockScreen({
           <h1 className="mt-4 text-lg font-semibold tracking-[-0.02em] text-(--c-text)">
             Silverhand Console
           </h1>
-          <p className="mt-1 text-xs text-(--c-text-muted)">
-            Operator analytics &amp; system diagnostics
-          </p>
         </div>
 
         <form
@@ -95,12 +92,8 @@ export function UnlockScreen({
             disabled={submitting}
             className="mt-4 flex w-full items-center justify-center rounded-lg bg-(--c-accent) px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-(--c-accent-hover) disabled:opacity-50"
           >
-            {submitting ? 'Verifying...' : 'Unlock Console'}
+            {submitting ? 'Verifying...' : 'Unlock'}
           </button>
-
-          <p className="mt-4 text-center text-[11px] leading-relaxed text-(--c-text-muted)">
-            Token is kept in browser memory only and never persisted to Web Storage or cookies.
-          </p>
         </form>
       </div>
     </div>

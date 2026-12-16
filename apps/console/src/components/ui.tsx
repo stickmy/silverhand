@@ -19,12 +19,10 @@ export function Card({
 
 export function CardHeader({
   title,
-  subtitle,
   action,
   className,
 }: {
-  title: string;
-  subtitle?: string;
+  title: ReactNode;
   action?: ReactNode;
   className?: string;
 }): JSX.Element {
@@ -35,10 +33,9 @@ export function CardHeader({
         className,
       )}
     >
-      <div className="min-w-0">
-        <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-(--c-text)">{title}</h2>
-        {subtitle ? <p className="mt-0.5 text-xs text-(--c-text-muted)">{subtitle}</p> : null}
-      </div>
+      <h2 className="min-w-0 text-[13px] font-semibold tracking-[-0.01em] text-(--c-text)">
+        {title}
+      </h2>
       {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
     </div>
   );
@@ -47,12 +44,10 @@ export function CardHeader({
 export function StatCard({
   label,
   value,
-  sublabel,
   tone = 'neutral',
 }: {
   label: string;
   value: string | number;
-  sublabel?: string;
   tone?: 'neutral' | 'ok' | 'warn' | 'danger';
 }): JSX.Element {
   const toneClass =
@@ -70,9 +65,6 @@ export function StatCard({
       <div className={clsx('tabular mt-1.5 text-2xl font-semibold tracking-[-0.02em]', toneClass)}>
         {typeof value === 'number' ? formatCompact(value) : value}
       </div>
-      {sublabel ? (
-        <div className="mt-1 truncate text-[11px] text-(--c-text-muted)">{sublabel}</div>
-      ) : null}
     </div>
   );
 }
@@ -313,9 +305,7 @@ export function ActivityBarChart({
                 : ''}
               {active.meta ? ` · ${active.meta}` : ''}
             </span>
-          ) : (
-            <span className="text-(--c-text-muted)">Hover bars to inspect daily counts</span>
-          )}
+          ) : null}
         </div>
       </div>
 

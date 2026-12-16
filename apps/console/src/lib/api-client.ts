@@ -1,14 +1,12 @@
 import {
   ConsoleFleetDtoSchema,
   ConsoleOverviewDtoSchema,
-  ConsoleSystemDtoSchema,
   ConsoleUserDetailDtoSchema,
   ConsoleUsersDtoSchema,
   ConsoleWorkspacesDtoSchema,
   consolePaths,
   type ConsoleFleetDto,
   type ConsoleOverviewDto,
-  type ConsoleSystemDto,
   type ConsoleUserDetailDto,
   type ConsoleUsersDto,
   type ConsoleWorkspacesDto,
@@ -191,9 +189,5 @@ export class ConsoleApiClient {
 
   getFleet(days: ConsoleWindowDays, signal?: AbortSignal): Promise<ConsoleFleetDto> {
     return this.request('GET', consolePaths.fleet(days), ConsoleFleetDtoSchema, { signal });
-  }
-
-  getSystem(signal?: AbortSignal): Promise<ConsoleSystemDto> {
-    return this.request('GET', consolePaths.system(), ConsoleSystemDtoSchema, { signal });
   }
 }

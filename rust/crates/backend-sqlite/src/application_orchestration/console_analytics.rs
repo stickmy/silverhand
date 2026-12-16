@@ -1,5 +1,4 @@
 mod fleet;
-mod system;
 mod users;
 mod workspaces;
 
@@ -7,9 +6,9 @@ use crate::foundation::conversation_lifecycle_sql::{conversation_archived, conve
 use silverhand_backend_core::{
     application_orchestration::console_analytics::{
         ActivityWindow, CalendarWindow, CategoryCount, ConsoleAnalyticsRead,
-        ConsoleAnalyticsSnapshot, ConsoleFleetSnapshot, ConsoleSystemSnapshot, ConsoleTotals,
-        ConsoleUserDetail, ConsoleUsersQuery, ConsoleUsersSnapshot, ConsoleWorkspacesQuery,
-        ConsoleWorkspacesSnapshot, DailyActivity, TREND_DAYS,
+        ConsoleAnalyticsSnapshot, ConsoleFleetSnapshot, ConsoleTotals, ConsoleUserDetail,
+        ConsoleUsersQuery, ConsoleUsersSnapshot, ConsoleWorkspacesQuery, ConsoleWorkspacesSnapshot,
+        DailyActivity, TREND_DAYS,
     },
     foundation::persistence::PersistenceFailure,
 };
@@ -127,12 +126,6 @@ impl ConsoleAnalyticsRead for SqliteConsoleAnalyticsRead {
         now_ms: i64,
     ) -> Result<ConsoleFleetSnapshot, PersistenceFailure> {
         self.read_fleet_inner(days, now_ms)
-            .await
-            .map_err(PersistenceFailure::from_source)
-    }
-
-    async fn read_system(&self, now_ms: i64) -> Result<ConsoleSystemSnapshot, PersistenceFailure> {
-        self.read_system_inner(now_ms)
             .await
             .map_err(PersistenceFailure::from_source)
     }

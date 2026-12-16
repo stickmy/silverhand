@@ -58,7 +58,7 @@ describe('ConsoleApiClient', () => {
       fetchImpl: fetchMock,
     });
 
-    await expect(client.getSystem()).rejects.toMatchObject({
+    await expect(client.getFleet(7)).rejects.toMatchObject({
       name: 'ConsoleApiError',
       kind: 'unauthorized',
       status: 401,
@@ -74,6 +74,6 @@ describe('ConsoleApiClient', () => {
       fetchImpl: fetchMock,
     });
 
-    await expect(client.getSystem()).rejects.toBeInstanceOf(ConsoleApiError);
+    await expect(client.getFleet(7)).rejects.toBeInstanceOf(ConsoleApiError);
   });
 });

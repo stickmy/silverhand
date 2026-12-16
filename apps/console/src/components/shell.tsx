@@ -7,51 +7,23 @@ import {
   OverviewIcon,
   RefreshIcon,
   SunIcon,
-  SystemIcon,
   UsersIcon,
   WorkspacesIcon,
 } from './icons';
 
-export type ConsoleSectionId = 'overview' | 'users' | 'workspaces' | 'fleet' | 'system';
+export type ConsoleSectionId = 'overview' | 'users' | 'workspaces' | 'fleet';
 
 export interface ConsoleNavItem {
   id: ConsoleSectionId;
   label: string;
-  description: string;
   icon: (props: { className?: string }) => JSX.Element;
 }
 
 export const CONSOLE_NAV_ITEMS: readonly ConsoleNavItem[] = [
-  {
-    id: 'overview',
-    label: 'Overview',
-    description: 'Platform totals, activity trends, and runtime distribution',
-    icon: OverviewIcon,
-  },
-  {
-    id: 'users',
-    label: 'Users',
-    description: 'User activity ranking, search, and per-user drill-down',
-    icon: UsersIcon,
-  },
-  {
-    id: 'workspaces',
-    label: 'Workspaces',
-    description: 'Regular workspaces, channel counts, and window activity',
-    icon: WorkspacesIcon,
-  },
-  {
-    id: 'fleet',
-    label: 'Agents & Computers',
-    description: 'Registered hosts, daemon status, and agent runtimes',
-    icon: FleetIcon,
-  },
-  {
-    id: 'system',
-    label: 'System',
-    description: 'Protocol epochs, inbox delivery health, schedules, and storage',
-    icon: SystemIcon,
-  },
+  { id: 'overview', label: 'Overview', icon: OverviewIcon },
+  { id: 'users', label: 'Users', icon: UsersIcon },
+  { id: 'workspaces', label: 'Workspaces', icon: WorkspacesIcon },
+  { id: 'fleet', label: 'Agents & Computers', icon: FleetIcon },
 ];
 
 export function ConsoleShell({
@@ -79,21 +51,12 @@ export function ConsoleShell({
     <div className="flex min-h-screen flex-col bg-(--c-bg) md:flex-row">
       {/* Sidebar */}
       <aside className="flex shrink-0 flex-col border-b border-(--c-border) bg-(--c-surface) md:sticky md:top-0 md:h-screen md:w-58 md:border-r md:border-b-0">
-        <div className="flex items-center justify-between gap-2 border-b border-(--c-border) px-4 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-(--c-accent) text-xs font-bold tracking-tight text-white">
-              SH
-            </span>
-            <div className="leading-tight">
-              <div className="text-[13px] font-semibold tracking-[-0.01em] text-(--c-text)">
-                Silverhand
-              </div>
-              <div className="text-[11px] text-(--c-text-muted)">Operator Console</div>
-            </div>
-          </div>
-          <span className="inline-flex items-center gap-1 rounded-full bg-(--c-ok-soft) px-2 py-0.5 text-[10px] font-medium text-(--c-ok)">
-            <span className="size-1.5 rounded-full bg-(--c-ok)" />
-            Live
+        <div className="flex items-center gap-2.5 border-b border-(--c-border) px-4 py-3.5">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-(--c-accent) text-xs font-bold tracking-tight text-white">
+            SH
+          </span>
+          <span className="text-[13px] font-semibold tracking-[-0.01em] text-(--c-text)">
+            Silverhand Console
           </span>
         </div>
 
@@ -101,9 +64,6 @@ export function ConsoleShell({
           aria-label="Console sections"
           className="flex gap-1 overflow-x-auto px-2.5 py-2 md:flex-1 md:flex-col md:overflow-y-auto md:py-3"
         >
-          <div className="hidden px-2 pb-1.5 text-[10px] font-semibold tracking-wider text-(--c-text-muted) uppercase md:block">
-            Observability
-          </div>
           {CONSOLE_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = item.id === section;
@@ -154,12 +114,9 @@ export function ConsoleShell({
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-(--c-border) bg-(--c-bg)/90 px-5 py-3.5 backdrop-blur-md md:px-8">
-          <div className="min-w-0">
-            <h1 className="text-base font-semibold tracking-[-0.02em] text-(--c-text)">
-              {activeItem.label}
-            </h1>
-            <p className="text-xs text-(--c-text-muted)">{activeItem.description}</p>
-          </div>
+          <h1 className="min-w-0 text-base font-semibold tracking-[-0.02em] text-(--c-text)">
+            {activeItem.label}
+          </h1>
           <div className="flex items-center gap-2">
             <button
               type="button"

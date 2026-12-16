@@ -1,7 +1,6 @@
 //! Token-gated operator metrics and bounded read analytics API.
 
 mod fleet;
-mod system;
 mod users;
 mod workspaces;
 
@@ -60,7 +59,6 @@ where
         .route("/console/api/users/{user_id}", get(users::detail::<R>))
         .route("/console/api/workspaces", get(workspaces::list::<R>))
         .route("/console/api/fleet", get(fleet::summary::<R>))
-        .route("/console/api/system", get(system::summary::<R>))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             authorize::<R>,
@@ -317,41 +315,6 @@ mod tests {
                 agents: vec![],
             })
         }
-
-        async fn read_system(
-            &self,
-            now_ms: i64,
-        ) -> Result<
-            silverhand_backend_core::application_orchestration::console_analytics::ConsoleSystemSnapshot,
-            PersistenceFailure,
-        >{
-            self.0.fetch_add(1, Ordering::SeqCst);
-            Ok(silverhand_backend_core::application_orchestration::console_analytics::ConsoleSystemSnapshot {
-                generated_at_ms: now_ms,
-                inbox_health: silverhand_backend_core::application_orchestration::console_analytics::ConsoleInboxHealth {
-                    pending: 0,
-                    in_flight: 0,
-                    failed_24h: 0,
-                    failed_total: 0,
-                    recent_failure_reasons: vec![],
-                },
-                schedule_health: silverhand_backend_core::application_orchestration::console_analytics::ConsoleScheduleHealth {
-                    pending: 0,
-                    firing: 0,
-                    done: 0,
-                    cancelled: 0,
-                    failed: 0,
-                    overdue: 0,
-                },
-                storage_summary: silverhand_backend_core::application_orchestration::console_analytics::ConsoleStorageSummary {
-                    attachments_count: 0,
-                    attachments_bytes: 0,
-                    tasks_total: 0,
-                    tasks_open: 0,
-                    active_sessions_24h: 0,
-                },
-            })
-        }
     }
 
     #[tokio::test]
@@ -435,7 +398,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn workspaces_fleet_and_system_routes_enforce_auth_and_validation() {
+    async fn workspaces_and_fleet_routes_enforce_auth_and_validation() {
         let token = "01234567890123456789012345678901";
         let calls = Arc::new(AtomicUsize::new(0));
         let app = router(
@@ -443,11 +406,7 @@ mod tests {
             Sha256::digest(token.as_bytes()).into(),
         );
 
-        for path in [
-            "/console/api/workspaces",
-            "/console/api/fleet",
-            "/console/api/system",
-        ] {
+        for path in ["/console/api/workspaces", "/console/api/fleet"] {
             let unauth = app
                 .clone()
                 .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
@@ -480,7 +439,6 @@ mod tests {
         for valid in [
             "/console/api/workspaces?days=30&page=1",
             "/console/api/fleet?days=7",
-            "/console/api/system",
         ] {
             let ok = app
                 .clone()
@@ -496,7 +454,7 @@ mod tests {
             assert_eq!(ok.status(), StatusCode::OK, "{valid}");
             assert_eq!(ok.headers()[header::CACHE_CONTROL], "no-store, private");
         }
-        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]

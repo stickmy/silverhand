@@ -61,15 +61,7 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
         <StatCard label="Users" value={data.totals.users} />
         <StatCard label="Agents" value={data.totals.agents} />
         <StatCard label="Workspaces" value={data.totals.regular_workspaces} />
-        <StatCard
-          label="Active Channels"
-          value={data.totals.active_channels}
-          sublabel={
-            data.totals.archived_channels > 0
-              ? `${formatNumber(data.totals.archived_channels)} archived`
-              : 'No archived channels'
-          }
-        />
+        <StatCard label="Active Channels" value={data.totals.active_channels} />
         <StatCard label="Active Computers" value={data.totals.active_computers} />
         <StatCard label="Total Messages" value={data.totals.messages} />
       </div>
@@ -80,15 +72,7 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
           const totalMessages = window.human_messages + window.agent_messages;
           return (
             <Card key={window.days}>
-              <CardHeader
-                title={`Last ${window.days} Days`}
-                subtitle={`Calendar window in ${data.time_zone}`}
-                action={
-                  <Badge tone="accent" mono>
-                    {window.days}d
-                  </Badge>
-                }
-              />
+              <CardHeader title={`Last ${window.days} Days`} />
               <div className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
                 <div>
                   <div className="text-[11px] text-(--c-text-muted)">Signed-In Users</div>
@@ -130,10 +114,9 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
       <Card>
         <CardHeader
           title="30-Day Message Volume"
-          subtitle={`Daily human & agent messages (${data.time_zone}), cached ${data.cache_ttl_seconds}s`}
           action={
             <span className="font-mono-code text-[11px] text-(--c-text-muted)">
-              Updated {formatTimestamp(data.generated_at, data.time_zone)}
+              {formatTimestamp(data.generated_at, data.time_zone)} · {data.time_zone}
             </span>
           }
         />
@@ -147,13 +130,10 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
         </div>
       </Card>
 
-      {/* Bottom Split: Agent Runtimes + Server Contract */}
+      {/* Bottom Split: Agent Runtimes + Protocol Versions */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader
-            title="Agent Runtimes"
-            subtitle="Distribution of registered agents by runtime backend"
-          />
+          <CardHeader title="Agent Runtimes" />
           <div className="p-5">
             {data.agent_runtimes.length === 0 ? (
               <EmptyState title="No agents registered yet" />
@@ -186,13 +166,10 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
         </Card>
 
         <Card>
-          <CardHeader
-            title="Server Protocol Contract"
-            subtitle="Active wire compatibility boundaries enforced by this server"
-          />
+          <CardHeader title="Protocol Versions" />
           <dl className="divide-y divide-(--c-border) px-5">
             <div className="flex items-center justify-between py-3.5 text-xs">
-              <dt className="text-(--c-text-muted)">Current Desktop API Epoch</dt>
+              <dt className="text-(--c-text-muted)">Desktop API</dt>
               <dd>
                 <Badge tone="accent" mono>
                   v{data.server_contract.current_desktop_api_epoch}
@@ -200,19 +177,19 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
               </dd>
             </div>
             <div className="flex items-center justify-between py-3.5 text-xs">
-              <dt className="text-(--c-text-muted)">Minimum Client API Epoch</dt>
+              <dt className="text-(--c-text-muted)">Minimum Client API</dt>
               <dd>
                 <Badge mono>v{data.server_contract.minimum_client_api_epoch}</Badge>
               </dd>
             </div>
             <div className="flex items-center justify-between py-3.5 text-xs">
-              <dt className="text-(--c-text-muted)">Outbound Daemon Protocol</dt>
+              <dt className="text-(--c-text-muted)">Daemon Protocol</dt>
               <dd>
                 <Badge mono>v{data.server_contract.outbound_protocol_version}</Badge>
               </dd>
             </div>
             <div className="flex items-center justify-between py-3.5 text-xs">
-              <dt className="text-(--c-text-muted)">Analytics Time Zone</dt>
+              <dt className="text-(--c-text-muted)">Time Zone</dt>
               <dd className="font-mono-code text-(--c-text-secondary)">{data.time_zone}</dd>
             </div>
           </dl>

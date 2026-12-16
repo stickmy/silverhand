@@ -60,14 +60,6 @@ export function FleetIcon(props: IconProps): JSX.Element {
   );
 }
 
-export function SystemIcon(props: IconProps): JSX.Element {
-  return (
-    <Icon {...props}>
-      <path d="M3 12h4l3-7 4 14 3-7h4" />
-    </Icon>
-  );
-}
-
 export function RefreshIcon(props: IconProps): JSX.Element {
   return (
     <Icon {...props}>

@@ -40,7 +40,7 @@ export function WorkspacesPage({ api }: { api: ConsoleApiClient }): JSX.Element 
             setSearch(value);
             setPage(1);
           }}
-          placeholder="Search workspace name or ID..."
+          placeholder="Search workspaces..."
         />
         <SegmentedControl
           value={days}
@@ -64,11 +64,7 @@ export function WorkspacesPage({ api }: { api: ConsoleApiClient }): JSX.Element 
       <Card className="overflow-hidden">
         <CardHeader
           title="Workspaces"
-          subtitle={
-            query.data
-              ? `${formatNumber(query.data.total_matching)} regular workspaces (excluding agent home spaces)`
-              : 'Loading workspaces...'
-          }
+          action={query.data ? <Badge mono>{formatNumber(query.data.total_matching)}</Badge> : null}
         />
         {query.isPending ? (
           <div className="space-y-2.5 p-5">
@@ -118,13 +114,15 @@ export function WorkspacesPage({ api }: { api: ConsoleApiClient }): JSX.Element 
                       <td className="tabular px-4 py-3 text-right text-(--c-text-secondary)">
                         {formatNumber(ws.agent_count)}
                       </td>
-                      <td className="tabular px-4 py-3 text-right text-(--c-text-secondary)">
-                        <span>{formatNumber(ws.active_channels)}</span>
-                        {ws.archived_channels > 0 ? (
-                          <span className="ml-1 text-[11px] text-(--c-text-muted)">
-                            (+{ws.archived_channels} arch)
-                          </span>
-                        ) : null}
+                      <td
+                        className="tabular px-4 py-3 text-right text-(--c-text-secondary)"
+                        title={
+                          ws.archived_channels > 0
+                            ? `${formatNumber(ws.archived_channels)} archived`
+                            : undefined
+                        }
+                      >
+                        {formatNumber(ws.active_channels)}
                       </td>
                       <td className="tabular px-4 py-3 text-right font-medium text-(--c-text)">
                         {formatNumber(ws.message_count)}

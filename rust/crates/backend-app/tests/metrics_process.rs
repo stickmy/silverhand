@@ -517,7 +517,6 @@ fn executable_console_uses_product_listener_with_its_own_token_gate() {
         "/console/api/users/unknown",
         "/console/api/workspaces",
         "/console/api/fleet",
-        "/console/api/system",
     ] {
         assert_eq!(request(api, "GET", path, None, "").0, 401);
         assert_eq!(request(metrics, "GET", path, Some(token), "").0, 404);
@@ -526,7 +525,6 @@ fn executable_console_uses_product_listener_with_its_own_token_gate() {
         "/console/api/users",
         "/console/api/workspaces",
         "/console/api/fleet",
-        "/console/api/system",
     ] {
         assert_eq!(request(api, "GET", path, Some(token), "").0, 200, "{path}");
     }
@@ -583,7 +581,6 @@ fn console_is_opt_in_and_independent_of_metrics() {
         "/console/api/users/any",
         "/console/api/workspaces",
         "/console/api/fleet",
-        "/console/api/system",
     ] {
         assert_eq!(request(disabled_api, "GET", path, Some(token), "").0, 404);
     }

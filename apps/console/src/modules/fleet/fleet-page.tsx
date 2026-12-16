@@ -87,20 +87,12 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
   }
 
   const data = query.data;
-  const revokedComputers = Math.max(0, data.total_computers - data.active_computers);
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatCard label="Registered Agents" value={data.total_agents} />
-        <StatCard
-          label="Active Computers"
-          value={data.active_computers}
-          sublabel={
-            revokedComputers > 0 ? `${formatNumber(revokedComputers)} revoked` : 'None revoked'
-          }
-          tone="ok"
-        />
+        <StatCard label="Agents" value={data.total_agents} />
+        <StatCard label="Active Computers" value={data.active_computers} tone="ok" />
         <StatCard label="Total Computers" value={data.total_computers} />
       </div>
 
@@ -110,11 +102,7 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
           <SearchInput
             value={filter}
             onChange={setFilter}
-            placeholder={
-              tab === 'agents'
-                ? 'Filter by agent, runtime, model, host...'
-                : 'Filter by computer name, owner, host ID...'
-            }
+            placeholder={tab === 'agents' ? 'Filter agents...' : 'Filter computers...'}
           />
         </div>
         <SegmentedControl value={days} options={WINDOW_OPTIONS} onChange={setDays} />
@@ -124,7 +112,7 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
         <Card className="overflow-hidden">
           <CardHeader
             title="Agents"
-            subtitle={`Showing ${formatNumber(filteredAgents.length)} of ${formatNumber(data.total_agents)} agents (cap ${data.limit})`}
+            action={<Badge mono>{formatNumber(filteredAgents.length)}</Badge>}
           />
           {filteredAgents.length === 0 ? (
             <EmptyState title="No matching agents" />
@@ -197,8 +185,8 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
       ) : (
         <Card className="overflow-hidden">
           <CardHeader
-            title="Computers (Hosts)"
-            subtitle={`Showing ${formatNumber(filteredComputers.length)} of ${formatNumber(data.total_computers)} hosts (cap ${data.limit})`}
+            title="Computers"
+            action={<Badge mono>{formatNumber(filteredComputers.length)}</Badge>}
           />
           {filteredComputers.length === 0 ? (
             <EmptyState title="No matching computers" />

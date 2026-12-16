@@ -53,11 +53,7 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
     <div className="space-y-6">
       {/* Controls bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <SearchInput
-          value={search}
-          onChange={handleSearchChange}
-          placeholder="Search by handle, display name, or user ID..."
-        />
+        <SearchInput value={search} onChange={handleSearchChange} placeholder="Search users..." />
         <SegmentedControl value={days} options={WINDOW_OPTIONS} onChange={handleWindowChange} />
       </div>
 
@@ -73,10 +69,7 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
       {/* Top Contributors Strip */}
       {listQuery.data && listQuery.data.top_users.length > 0 ? (
         <Card>
-          <CardHeader
-            title={`Top Active Users (${days}d)`}
-            subtitle="Ranked by non-CC messages sent in the selected window"
-          />
+          <CardHeader title={`Top Active Users (${days}d)`} />
           <div className="grid grid-cols-2 gap-2.5 p-4 sm:grid-cols-3 lg:grid-cols-5">
             {listQuery.data.top_users.slice(0, 10).map((user, index) => {
               const selected = selectedUserId === user.user_id;
@@ -117,10 +110,10 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
         <Card className="overflow-hidden">
           <CardHeader
             title="All Users"
-            subtitle={
-              listQuery.data
-                ? `${formatNumber(listQuery.data.total_matching)} matching accounts`
-                : 'Loading directory...'
+            action={
+              listQuery.data ? (
+                <Badge mono>{formatNumber(listQuery.data.total_matching)}</Badge>
+              ) : null
             }
           />
           {listQuery.isPending ? (
@@ -215,11 +208,17 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
           <Card className="h-fit lg:sticky lg:top-20">
             <CardHeader
               title={
-                detailQuery.data
-                  ? detailQuery.data.user.display_name || detailQuery.data.user.name
-                  : 'User Detail'
+                detailQuery.data ? (
+                  <span className="flex flex-wrap items-baseline gap-1.5">
+                    <span>{detailQuery.data.user.display_name || detailQuery.data.user.name}</span>
+                    <span className="font-mono-code text-[11px] font-normal text-(--c-text-muted)">
+                      @{detailQuery.data.user.name}
+                    </span>
+                  </span>
+                ) : (
+                  'User Detail'
+                )
               }
-              subtitle={detailQuery.data ? `@${detailQuery.data.user.name}` : selectedUserId}
               action={
                 <button
                   type="button"

@@ -190,48 +190,6 @@ pub struct ConsoleFleetSnapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConsoleFailureReasonCount {
-    pub reason: String,
-    pub count: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConsoleInboxHealth {
-    pub pending: i64,
-    pub in_flight: i64,
-    pub failed_24h: i64,
-    pub failed_total: i64,
-    pub recent_failure_reasons: Vec<ConsoleFailureReasonCount>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConsoleScheduleHealth {
-    pub pending: i64,
-    pub firing: i64,
-    pub done: i64,
-    pub cancelled: i64,
-    pub failed: i64,
-    pub overdue: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConsoleStorageSummary {
-    pub attachments_count: i64,
-    pub attachments_bytes: i64,
-    pub tasks_total: i64,
-    pub tasks_open: i64,
-    pub active_sessions_24h: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConsoleSystemSnapshot {
-    pub generated_at_ms: i64,
-    pub inbox_health: ConsoleInboxHealth,
-    pub schedule_health: ConsoleScheduleHealth,
-    pub storage_summary: ConsoleStorageSummary,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CalendarWindow {
     pub dates: Vec<String>,
     pub bounds: Vec<(i64, i64)>,
@@ -304,11 +262,6 @@ pub trait ConsoleAnalyticsRead: Clone + Send + Sync + 'static {
         days: i64,
         now_ms: i64,
     ) -> impl Future<Output = Result<ConsoleFleetSnapshot, PersistenceFailure>> + Send;
-
-    fn read_system(
-        &self,
-        now_ms: i64,
-    ) -> impl Future<Output = Result<ConsoleSystemSnapshot, PersistenceFailure>> + Send;
 }
 
 #[cfg(test)]

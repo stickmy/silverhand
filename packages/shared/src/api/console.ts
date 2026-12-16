@@ -162,50 +162,6 @@ export const ConsoleFleetDtoSchema = z.object({
 });
 export type ConsoleFleetDto = z.infer<typeof ConsoleFleetDtoSchema>;
 
-export const ConsoleFailureReasonDtoSchema = z.object({
-  reason: z.string(),
-  count: z.number(),
-});
-export type ConsoleFailureReasonDto = z.infer<typeof ConsoleFailureReasonDtoSchema>;
-
-export const ConsoleInboxHealthDtoSchema = z.object({
-  pending: z.number(),
-  in_flight: z.number(),
-  failed_24h: z.number(),
-  failed_total: z.number(),
-  recent_failure_reasons: z.array(ConsoleFailureReasonDtoSchema),
-});
-export type ConsoleInboxHealthDto = z.infer<typeof ConsoleInboxHealthDtoSchema>;
-
-export const ConsoleScheduleHealthDtoSchema = z.object({
-  pending: z.number(),
-  firing: z.number(),
-  done: z.number(),
-  cancelled: z.number(),
-  failed: z.number(),
-  overdue: z.number(),
-});
-export type ConsoleScheduleHealthDto = z.infer<typeof ConsoleScheduleHealthDtoSchema>;
-
-export const ConsoleStorageSummaryDtoSchema = z.object({
-  attachments_count: z.number(),
-  attachments_bytes: z.number(),
-  tasks_total: z.number(),
-  tasks_open: z.number(),
-  active_sessions_24h: z.number(),
-});
-export type ConsoleStorageSummaryDto = z.infer<typeof ConsoleStorageSummaryDtoSchema>;
-
-export const ConsoleSystemDtoSchema = z.object({
-  generated_at: z.number(),
-  time_zone: z.string(),
-  server_contract: ConsoleServerContractDtoSchema,
-  inbox_health: ConsoleInboxHealthDtoSchema,
-  schedule_health: ConsoleScheduleHealthDtoSchema,
-  storage_summary: ConsoleStorageSummaryDtoSchema,
-});
-export type ConsoleSystemDto = z.infer<typeof ConsoleSystemDtoSchema>;
-
 export const consolePaths = {
   overview: () => '/console/api/overview',
   users: (params?: { days?: 7 | 30; q?: string; page?: number }) => {
@@ -227,5 +183,4 @@ export const consolePaths = {
     return qs ? `/console/api/workspaces?${qs}` : '/console/api/workspaces';
   },
   fleet: (days: 7 | 30 = 7) => `/console/api/fleet?days=${days}`,
-  system: () => '/console/api/system',
 } as const;
