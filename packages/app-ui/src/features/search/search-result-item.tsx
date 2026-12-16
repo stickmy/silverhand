@@ -12,6 +12,7 @@ import { cn } from "@/lib/cn";
 import { buildExcerpt, highlightText } from "@/features/search/highlight";
 import { MessageResultMeta } from "@/features/search/message-result-meta";
 import { t } from "@/lib/i18n";
+import { plainTextFromMarkdown } from "@/lib/plain-text-from-markdown";
 
 /** Shared search-result row for both the advanced Search page and the titlebar
  *  popover. Each host maps its own data to `SearchItem`. */
@@ -160,7 +161,7 @@ function SearchItemBody({
   userAvatarUrls: Map<string, string | null>;
 }): JSX.Element {
   if (item.kind === "message") {
-    const excerpt = buildExcerpt(item.result.message.content, query);
+    const excerpt = buildExcerpt(plainTextFromMarkdown(item.result.message.content), query);
     return (
       <>
         <MessageResultMeta

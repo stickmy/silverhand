@@ -1,5 +1,6 @@
 import type { AttachmentSnapshot, MessageDto, QuotedMessagePreviewDto } from "@silverhand/shared";
 import { t } from "@/lib/i18n";
+import { plainTextFromMarkdown } from "@/lib/plain-text-from-markdown";
 
 const QUOTE_REPLY_EVENT = "silverhand:quote-reply-to-composer";
 const QUOTE_EXCERPT_MAX_CHARS = 160;
@@ -53,8 +54,9 @@ export function formatQuotedPreviewText(quote: QuotedMessagePreviewDto): string 
   if (quote.unavailable) {
     return t("messages.quotedMessageUnavailable");
   }
-  if (quote.excerpt.trim().length > 0) {
-    return quote.excerpt;
+  const text = plainTextFromMarkdown(quote.excerpt).trim();
+  if (text.length > 0) {
+    return text;
   }
   if (quote.attachments) {
     const label =

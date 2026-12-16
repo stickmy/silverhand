@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MessageDto } from "@silverhand/shared";
-import { buildQuotedMessagePreview } from "./quote-reply-to-composer";
+import { buildQuotedMessagePreview, formatQuotedPreviewText } from "./quote-reply-to-composer";
 import {
   clearComposerDraft,
   patchComposerDraftQuoteReply,
@@ -96,5 +96,16 @@ describe("quote reply helpers", () => {
       reply_to_message_id: "root-1",
       quote_message_id: "msg-in-thread",
     });
+  });
+
+  it("formats quote preview excerpts through plainTextFromMarkdown", () => {
+    const preview = buildQuotedMessagePreview(
+      makeMessage({
+        content:
+          "<silverhand://human/shiki> shipped **`3c6c914fb`** in <silverhand://workspace/silverhand/UI%2FUX%20优化>",
+      }),
+    );
+
+    expect(formatQuotedPreviewText(preview)).toBe("@shiki shipped 3c6c914fb in #UI/UX 优化");
   });
 });
