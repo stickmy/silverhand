@@ -60,7 +60,7 @@ function ConsoleAppInner({ queryClient }: { queryClient: QueryClient }): JSX.Ele
     () =>
       new ConsoleApiClient({
         getToken: () => tokenRef.current,
-        onUnauthorized: () => lockConsole('Console token was rejected. Please sign in again.'),
+        onUnauthorized: () => lockConsole('控制台 Token 已失效，请重新解锁。'),
       }),
     [lockConsole],
   );

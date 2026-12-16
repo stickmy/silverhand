@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  formatBytes,
   formatCompact,
   formatNumber,
   formatPercent,
@@ -18,19 +17,12 @@ describe('console format helpers', () => {
     expect(formatPercent(0, 0)).toBe('0%');
   });
 
-  it('formats byte sizes across units', () => {
-    expect(formatBytes(0)).toBe('0 B');
-    expect(formatBytes(512)).toBe('512 B');
-    expect(formatBytes(1536)).toBe('1.50 KB');
-    expect(formatBytes(5 * 1024 * 1024)).toBe('5.00 MB');
-  });
-
   it('formats relative times and short calendar dates', () => {
     const now = 1_700_000_000_000;
-    expect(formatRelativeTime(null, now)).toBe('Never');
-    expect(formatRelativeTime(now - 30_000, now)).toBe('30s ago');
-    expect(formatRelativeTime(now - 10 * 60_000, now)).toBe('10m ago');
-    expect(formatRelativeTime(now - 5 * 3_600_000, now)).toBe('5h ago');
+    expect(formatRelativeTime(null, now)).toBe('从未');
+    expect(formatRelativeTime(now - 30_000, now)).toBe('30 秒前');
+    expect(formatRelativeTime(now - 10 * 60_000, now)).toBe('10 分钟前');
+    expect(formatRelativeTime(now - 5 * 3_600_000, now)).toBe('5 小时前');
     expect(formatShortDate('2026-12-17')).toBe('12/17');
   });
 });

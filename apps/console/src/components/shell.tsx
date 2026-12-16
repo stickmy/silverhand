@@ -61,7 +61,7 @@ export function ConsoleShell({
         </div>
 
         <nav
-          aria-label="Console sections"
+          aria-label="控制台导航"
           className="flex gap-1 overflow-x-auto px-2.5 py-2 md:flex-1 md:flex-col md:overflow-y-auto md:py-3"
         >
           {CONSOLE_NAV_ITEMS.map((item) => {
@@ -90,7 +90,7 @@ export function ConsoleShell({
           <button
             type="button"
             onClick={onToggleTheme}
-            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-(--c-text-secondary) hover:bg-(--c-hover) hover:text-(--c-text)"
           >
             {theme === 'dark' ? (
@@ -98,7 +98,7 @@ export function ConsoleShell({
             ) : (
               <MoonIcon className="size-3.5" />
             )}
-            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            <span>{theme === 'dark' ? '浅色' : '深色'}</span>
           </button>
           <button
             type="button"
@@ -106,7 +106,7 @@ export function ConsoleShell({
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-(--c-text-secondary) hover:bg-(--c-danger-soft) hover:text-(--c-danger)"
           >
             <LockIcon className="size-3.5" />
-            <span>Lock</span>
+            <span>锁定</span>
           </button>
         </div>
       </aside>
@@ -125,12 +125,12 @@ export function ConsoleShell({
               className="inline-flex items-center gap-1.5 rounded-lg border border-(--c-border) bg-(--c-surface) px-3 py-1.5 text-xs font-medium text-(--c-text-secondary) transition-colors hover:bg-(--c-hover) hover:text-(--c-text) disabled:opacity-50"
             >
               <RefreshIcon className={clsx('size-3.5', isRefreshing && 'animate-spin')} />
-              <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
+              <span>{isRefreshing ? '刷新中' : '刷新'}</span>
             </button>
             <button
               type="button"
               onClick={onToggleTheme}
-              aria-label="Toggle theme"
+              aria-label="切换主题"
               className="inline-flex items-center justify-center rounded-lg border border-(--c-border) bg-(--c-surface) p-1.5 text-(--c-text-secondary) hover:bg-(--c-hover) md:hidden"
             >
               {theme === 'dark' ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
@@ -138,7 +138,7 @@ export function ConsoleShell({
             <button
               type="button"
               onClick={onLock}
-              aria-label="Lock console"
+              aria-label="锁定控制台"
               className="inline-flex items-center justify-center rounded-lg border border-(--c-border) bg-(--c-surface) p-1.5 text-(--c-text-secondary) hover:bg-(--c-danger-soft) hover:text-(--c-danger) md:hidden"
             >
               <LockIcon className="size-4" />

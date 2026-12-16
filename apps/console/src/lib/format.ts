@@ -15,21 +15,6 @@ export function formatCompact(value: number): string {
   return COMPACT_FMT.format(value);
 }
 
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return '0 B';
-  }
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  const decimals = unitIndex === 0 ? 0 : value >= 100 ? 0 : value >= 10 ? 1 : 2;
-  return `${value.toFixed(decimals)} ${units[unitIndex]}`;
-}
-
 export function formatPercent(part: number, total: number): string {
   if (total <= 0) return '0%';
   const pct = (part / total) * 100;
@@ -38,7 +23,7 @@ export function formatPercent(part: number, total: number): string {
 
 export function formatTimestamp(ms: number | null, timeZone = 'Asia/Shanghai'): string {
   if (ms === null || !Number.isFinite(ms)) {
-    return 'Never';
+    return '从未';
   }
   try {
     return new Intl.DateTimeFormat('en-CA', {
@@ -57,17 +42,17 @@ export function formatTimestamp(ms: number | null, timeZone = 'Asia/Shanghai'): 
 
 export function formatRelativeTime(ms: number | null, nowMs = Date.now()): string {
   if (ms === null || !Number.isFinite(ms)) {
-    return 'Never';
+    return '从未';
   }
   const diffSec = Math.round((nowMs - ms) / 1000);
-  if (diffSec < 0) return 'Just now';
-  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 0) return '刚刚';
+  if (diffSec < 60) return `${diffSec} 秒前`;
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffMin < 60) return `${diffMin} 分钟前`;
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
+  if (diffHr < 24) return `${diffHr} 小时前`;
   const diffDay = Math.floor(diffHr / 24);
-  if (diffDay < 30) return `${diffDay}d ago`;
+  if (diffDay < 30) return `${diffDay} 天前`;
   return formatTimestamp(ms);
 }
 

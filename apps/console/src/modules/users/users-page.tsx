@@ -17,8 +17,8 @@ import { CloseIcon } from '@/components/icons';
 import { formatNumber, formatRelativeTime, formatTimestamp } from '@/lib/format';
 
 const WINDOW_OPTIONS = [
-  { value: 7 as const, label: '7 days' },
-  { value: 30 as const, label: '30 days' },
+  { value: 7 as const, label: '近 7 天' },
+  { value: 30 as const, label: '近 30 天' },
 ];
 
 export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
@@ -53,14 +53,14 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
     <div className="space-y-6">
       {/* Controls bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <SearchInput value={search} onChange={handleSearchChange} placeholder="Search users..." />
+        <SearchInput value={search} onChange={handleSearchChange} placeholder="搜索用户..." />
         <SegmentedControl value={days} options={WINDOW_OPTIONS} onChange={handleWindowChange} />
       </div>
 
       {listQuery.isError ? (
         <ErrorBanner
           message={
-            listQuery.error instanceof Error ? listQuery.error.message : 'Failed to load users.'
+            listQuery.error instanceof Error ? listQuery.error.message : '加载用户列表失败。'
           }
           onRetry={() => void listQuery.refetch()}
         />
@@ -69,7 +69,7 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
       {/* Top Contributors Strip */}
       {listQuery.data && listQuery.data.top_users.length > 0 ? (
         <Card>
-          <CardHeader title={`Top Active Users (${days}d)`} />
+          <CardHeader title={`活跃用户排行（近 ${days} 天）`} />
           <div className="grid grid-cols-2 gap-2.5 p-4 sm:grid-cols-3 lg:grid-cols-5">
             {listQuery.data.top_users.slice(0, 10).map((user, index) => {
               const selected = selectedUserId === user.user_id;
@@ -109,7 +109,7 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
       <div className={selectedUserId ? 'grid gap-5 lg:grid-cols-[1fr_380px]' : ''}>
         <Card className="overflow-hidden">
           <CardHeader
-            title="All Users"
+            title="全部用户"
             action={
               listQuery.data ? (
                 <Badge mono>{formatNumber(listQuery.data.total_matching)}</Badge>
@@ -124,10 +124,8 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
             </div>
           ) : listQuery.data && listQuery.data.users.length === 0 ? (
             <EmptyState
-              title="No users found"
-              description={
-                deferredSearch ? 'Try clearing or shortening your search query.' : undefined
-              }
+              title="未找到用户"
+              description={deferredSearch ? '请尝试调整搜索词。' : undefined}
             />
           ) : listQuery.data ? (
             <>
@@ -135,12 +133,12 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-(--c-border) bg-(--c-sunken)/60 text-[11px] font-medium text-(--c-text-muted)">
-                      <th className="px-5 py-2.5">User</th>
-                      <th className="px-4 py-2.5 text-right">Messages</th>
-                      <th className="px-4 py-2.5 text-right">Active Days</th>
-                      <th className="px-4 py-2.5 text-right">Channels</th>
-                      <th className="px-4 py-2.5 text-right">Last Message</th>
-                      <th className="px-5 py-2.5 text-right">Last Auth</th>
+                      <th className="px-5 py-2.5">用户</th>
+                      <th className="px-4 py-2.5 text-right">消息数</th>
+                      <th className="px-4 py-2.5 text-right">活跃天数</th>
+                      <th className="px-4 py-2.5 text-right">参与会话</th>
+                      <th className="px-4 py-2.5 text-right">最近发言</th>
+                      <th className="px-5 py-2.5 text-right">最近登录</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-(--c-border)">
@@ -216,14 +214,14 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                     </span>
                   </span>
                 ) : (
-                  'User Detail'
+                  '用户详情'
                 )
               }
               action={
                 <button
                   type="button"
                   onClick={() => setSelectedUserId(null)}
-                  aria-label="Close user detail"
+                  aria-label="关闭用户详情"
                   className="rounded-md p-1 text-(--c-text-muted) hover:bg-(--c-hover) hover:text-(--c-text)"
                 >
                   <CloseIcon className="size-4" />
@@ -241,7 +239,7 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                   message={
                     detailQuery.error instanceof Error
                       ? detailQuery.error.message
-                      : 'Failed to load user detail.'
+                      : '加载用户详情失败。'
                   }
                   onRetry={() => void detailQuery.refetch()}
                 />
@@ -249,19 +247,19 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                 <div className="space-y-5">
                   <div className="grid grid-cols-3 gap-2.5">
                     <div className="rounded-lg bg-(--c-sunken) p-2.5">
-                      <div className="text-[11px] text-(--c-text-muted)">Messages</div>
+                      <div className="text-[11px] text-(--c-text-muted)">消息数</div>
                       <div className="tabular mt-0.5 text-base font-semibold text-(--c-text)">
                         {formatNumber(detailQuery.data.user.message_count)}
                       </div>
                     </div>
                     <div className="rounded-lg bg-(--c-sunken) p-2.5">
-                      <div className="text-[11px] text-(--c-text-muted)">Active Days</div>
+                      <div className="text-[11px] text-(--c-text-muted)">活跃天数</div>
                       <div className="tabular mt-0.5 text-base font-semibold text-(--c-text)">
                         {detailQuery.data.user.active_days}
                       </div>
                     </div>
                     <div className="rounded-lg bg-(--c-sunken) p-2.5">
-                      <div className="text-[11px] text-(--c-text-muted)">Streams</div>
+                      <div className="text-[11px] text-(--c-text-muted)">参与会话</div>
                       <div className="tabular mt-0.5 text-base font-semibold text-(--c-text)">
                         {formatNumber(detailQuery.data.user.conversation_count)}
                       </div>
@@ -273,19 +271,19 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                       date: d.date,
                       primary: d.message_count,
                     }))}
-                    primaryLabel="Messages"
+                    primaryLabel="消息"
                     height={150}
                   />
 
                   <dl className="divide-y divide-(--c-border) border-t border-(--c-border) text-xs">
                     <div className="flex items-center justify-between py-2.5">
-                      <dt className="text-(--c-text-muted)">User ID</dt>
+                      <dt className="text-(--c-text-muted)">用户 ID</dt>
                       <dd className="font-mono-code text-[11px] text-(--c-text-secondary)">
                         {detailQuery.data.user.user_id}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between py-2.5">
-                      <dt className="text-(--c-text-muted)">Last Message</dt>
+                      <dt className="text-(--c-text-muted)">最近发言</dt>
                       <dd className="tabular text-(--c-text-secondary)">
                         {formatTimestamp(
                           detailQuery.data.user.last_message_at,
@@ -294,7 +292,7 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                       </dd>
                     </div>
                     <div className="flex items-center justify-between py-2.5">
-                      <dt className="text-(--c-text-muted)">Last Auth</dt>
+                      <dt className="text-(--c-text-muted)">最近登录</dt>
                       <dd className="tabular text-(--c-text-secondary)">
                         {formatTimestamp(
                           detailQuery.data.user.last_authenticated_at,

@@ -177,7 +177,7 @@ export function Pagination({
   return (
     <div className="flex items-center justify-between border-t border-(--c-border) px-5 py-3 text-xs text-(--c-text-muted)">
       <span className="tabular">
-        Showing {formatNumber(from)}–{formatNumber(to)} of {formatNumber(total)}
+        第 {formatNumber(from)}–{formatNumber(to)} 条，共 {formatNumber(total)} 条
       </span>
       <div className="flex items-center gap-1.5">
         <button
@@ -187,7 +187,7 @@ export function Pagination({
           className="inline-flex items-center gap-1 rounded-md border border-(--c-border) bg-(--c-surface) px-2 py-1 text-xs font-medium text-(--c-text-secondary) hover:bg-(--c-hover) disabled:opacity-40"
         >
           <ChevronLeftIcon className="size-3.5" />
-          Prev
+          上一页
         </button>
         <span className="tabular px-1.5 text-xs">
           {page} / {totalPages}
@@ -198,7 +198,7 @@ export function Pagination({
           onClick={() => onPageChange(page + 1)}
           className="inline-flex items-center gap-1 rounded-md border border-(--c-border) bg-(--c-surface) px-2 py-1 text-xs font-medium text-(--c-text-secondary) hover:bg-(--c-hover) disabled:opacity-40"
         >
-          Next
+          下一页
           <ChevronRightIcon className="size-3.5" />
         </button>
       </div>
@@ -225,7 +225,7 @@ export function ErrorBanner({
           onClick={onRetry}
           className="rounded-md bg-(--c-surface) px-2.5 py-1 text-xs font-medium text-(--c-text) shadow-xs hover:bg-(--c-hover)"
         >
-          Retry
+          重试
         </button>
       ) : null}
     </div>
@@ -273,7 +273,7 @@ export function ActivityBarChart({
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   if (data.length === 0) {
-    return <EmptyState title="No activity data" />;
+    return <EmptyState title="暂无活跃数据" />;
   }
 
   const maxTotal = Math.max(1, ...data.map((d) => d.primary + (d.secondary ?? 0)));

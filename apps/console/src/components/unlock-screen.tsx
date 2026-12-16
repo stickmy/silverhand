@@ -18,7 +18,7 @@ export function UnlockScreen({
     event.preventDefault();
     const trimmed = token.trim();
     if (!trimmed) {
-      setError('Enter the operator console token.');
+      setError('请输入控制台 Token。');
       return;
     }
     setSubmitting(true);
@@ -30,7 +30,7 @@ export function UnlockScreen({
       if (err instanceof ConsoleApiError) {
         setError(err.message);
       } else {
-        setError('Failed to verify token.');
+        setError('Token 验证失败。');
       }
     } finally {
       setSubmitting(false);
@@ -65,7 +65,7 @@ export function UnlockScreen({
                 autoCapitalize="off"
                 spellCheck={false}
                 autoFocus
-                placeholder="SILVERHAND_CONSOLE_TOKEN"
+                placeholder="请输入 SILVERHAND_CONSOLE_TOKEN"
                 className="font-mono-code w-full rounded-lg border border-(--c-border-strong) bg-(--c-bg) py-2 pr-14 pl-3 text-xs text-(--c-text) placeholder:text-(--c-text-muted) focus:border-(--c-accent) focus:outline-none"
               />
               <button
@@ -73,7 +73,7 @@ export function UnlockScreen({
                 onClick={() => setShowToken((prev) => !prev)}
                 className="absolute top-1/2 right-2 -translate-y-1/2 rounded px-2 py-0.5 text-[11px] font-medium text-(--c-text-muted) hover:bg-(--c-hover) hover:text-(--c-text)"
               >
-                {showToken ? 'Hide' : 'Show'}
+                {showToken ? '隐藏' : '显示'}
               </button>
             </div>
           </label>
@@ -92,7 +92,7 @@ export function UnlockScreen({
             disabled={submitting}
             className="mt-4 flex w-full items-center justify-center rounded-lg bg-(--c-accent) px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-(--c-accent-hover) disabled:opacity-50"
           >
-            {submitting ? 'Verifying...' : 'Unlock'}
+            {submitting ? '验证中...' : '解锁'}
           </button>
         </form>
       </div>

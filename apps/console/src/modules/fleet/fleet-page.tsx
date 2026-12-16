@@ -22,8 +22,8 @@ const TAB_OPTIONS = [
 ];
 
 const WINDOW_OPTIONS = [
-  { value: 7 as const, label: '7 days' },
-  { value: 30 as const, label: '30 days' },
+  { value: 7 as const, label: '近 7 天' },
+  { value: 30 as const, label: '近 30 天' },
 ];
 
 export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
@@ -80,7 +80,9 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
   if (query.isError) {
     return (
       <ErrorBanner
-        message={query.error instanceof Error ? query.error.message : 'Failed to load fleet.'}
+        message={
+          query.error instanceof Error ? query.error.message : '加载 Agent 与 Computer 列表失败。'
+        }
         onRetry={() => void query.refetch()}
       />
     );
@@ -91,9 +93,9 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatCard label="Agents" value={data.total_agents} />
-        <StatCard label="Active Computers" value={data.active_computers} tone="ok" />
-        <StatCard label="Total Computers" value={data.total_computers} />
+        <StatCard label="Agent 总数" value={data.total_agents} />
+        <StatCard label="活跃 Computer" value={data.active_computers} tone="ok" />
+        <StatCard label="Computer 总数" value={data.total_computers} />
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -102,7 +104,7 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
           <SearchInput
             value={filter}
             onChange={setFilter}
-            placeholder={tab === 'agents' ? 'Filter agents...' : 'Filter computers...'}
+            placeholder={tab === 'agents' ? '筛选 Agent...' : '筛选 Computer...'}
           />
         </div>
         <SegmentedControl value={days} options={WINDOW_OPTIONS} onChange={setDays} />
@@ -115,7 +117,7 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
             action={<Badge mono>{formatNumber(filteredAgents.length)}</Badge>}
           />
           {filteredAgents.length === 0 ? (
-            <EmptyState title="No matching agents" />
+            <EmptyState title="没有匹配的 Agent" />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
@@ -123,11 +125,11 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                   <tr className="border-b border-(--c-border) bg-(--c-sunken)/60 text-[11px] font-medium text-(--c-text-muted)">
                     <th className="px-5 py-2.5">Agent</th>
                     <th className="px-4 py-2.5">Runtime / Model</th>
-                    <th className="px-4 py-2.5">Scope</th>
-                    <th className="px-4 py-2.5">Host</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5 text-right">Messages ({days}d)</th>
-                    <th className="px-5 py-2.5 text-right">Last Active</th>
+                    <th className="px-4 py-2.5">会话范围</th>
+                    <th className="px-4 py-2.5">所属 Computer</th>
+                    <th className="px-4 py-2.5">状态</th>
+                    <th className="px-4 py-2.5 text-right">消息（近 {days} 天）</th>
+                    <th className="px-5 py-2.5 text-right">最近活跃</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-(--c-border)">
@@ -138,7 +140,7 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                           {agent.display_name || agent.name}
                         </div>
                         <div className="font-mono-code text-[11px] text-(--c-text-muted)">
-                          @{agent.name} · by @{agent.owner_name}
+                          @{agent.name} · 归属 @{agent.owner_name}
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -159,9 +161,9 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                       <td className="px-4 py-3 text-(--c-text-secondary)">{agent.host_name}</td>
                       <td className="px-4 py-3">
                         {agent.materialization_status === 'active' ? (
-                          <Badge tone="ok">active</Badge>
+                          <Badge tone="ok">正常</Badge>
                         ) : agent.materialization_status === 'failed' ? (
-                          <Badge tone="danger">failed</Badge>
+                          <Badge tone="danger">异常</Badge>
                         ) : (
                           <Badge tone="warn">{agent.materialization_status}</Badge>
                         )}
@@ -189,18 +191,18 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
             action={<Badge mono>{formatNumber(filteredComputers.length)}</Badge>}
           />
           {filteredComputers.length === 0 ? (
-            <EmptyState title="No matching computers" />
+            <EmptyState title="没有匹配的 Computer" />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-(--c-border) bg-(--c-sunken)/60 text-[11px] font-medium text-(--c-text-muted)">
                     <th className="px-5 py-2.5">Computer</th>
-                    <th className="px-4 py-2.5">Owner</th>
-                    <th className="px-4 py-2.5">Provisioning</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5 text-right">Agents</th>
-                    <th className="px-5 py-2.5 text-right">Last Seen</th>
+                    <th className="px-4 py-2.5">归属</th>
+                    <th className="px-4 py-2.5">注册来源</th>
+                    <th className="px-4 py-2.5">状态</th>
+                    <th className="px-4 py-2.5 text-right">Agent 数</th>
+                    <th className="px-5 py-2.5 text-right">最近在线</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-(--c-border)">
@@ -215,18 +217,18 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                         </div>
                       </td>
                       <td className="font-mono-code px-4 py-3 text-(--c-text-secondary)">
-                        {host.owner_name ? `@${host.owner_name}` : 'system'}
+                        {host.owner_name ? `@${host.owner_name}` : '系统'}
                       </td>
                       <td className="px-4 py-3">
                         <Badge mono>{host.provisioning_source}</Badge>
                       </td>
                       <td className="px-4 py-3">
                         {host.revoked_at !== null ? (
-                          <Badge tone="danger">revoked</Badge>
+                          <Badge tone="danger">已吊销</Badge>
                         ) : host.activated_at !== null ? (
-                          <Badge tone="ok">active</Badge>
+                          <Badge tone="ok">正常</Badge>
                         ) : (
-                          <Badge tone="warn">pending</Badge>
+                          <Badge tone="warn">待激活</Badge>
                         )}
                       </td>
                       <td className="tabular px-4 py-3 text-right font-medium text-(--c-text)">

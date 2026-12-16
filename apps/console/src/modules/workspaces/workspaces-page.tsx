@@ -15,8 +15,8 @@ import {
 import { formatNumber, formatRelativeTime, formatTimestamp } from '@/lib/format';
 
 const WINDOW_OPTIONS = [
-  { value: 7 as const, label: '7 days' },
-  { value: 30 as const, label: '30 days' },
+  { value: 7 as const, label: '近 7 天' },
+  { value: 30 as const, label: '近 30 天' },
 ];
 
 export function WorkspacesPage({ api }: { api: ConsoleApiClient }): JSX.Element {
@@ -40,7 +40,7 @@ export function WorkspacesPage({ api }: { api: ConsoleApiClient }): JSX.Element 
             setSearch(value);
             setPage(1);
           }}
-          placeholder="Search workspaces..."
+          placeholder="搜索 Workspace..."
         />
         <SegmentedControl
           value={days}
@@ -54,9 +54,7 @@ export function WorkspacesPage({ api }: { api: ConsoleApiClient }): JSX.Element 
 
       {query.isError ? (
         <ErrorBanner
-          message={
-            query.error instanceof Error ? query.error.message : 'Failed to load workspaces.'
-          }
+          message={query.error instanceof Error ? query.error.message : '加载 Workspace 列表失败。'}
           onRetry={() => void query.refetch()}
         />
       ) : null}
@@ -74,8 +72,8 @@ export function WorkspacesPage({ api }: { api: ConsoleApiClient }): JSX.Element 
           </div>
         ) : query.data && query.data.workspaces.length === 0 ? (
           <EmptyState
-            title="No workspaces found"
-            description={deferredSearch ? 'Try adjusting your search filter.' : undefined}
+            title="未找到 Workspace"
+            description={deferredSearch ? '请尝试调整搜索词。' : undefined}
           />
         ) : query.data ? (
           <>
@@ -84,12 +82,12 @@ export function WorkspacesPage({ api }: { api: ConsoleApiClient }): JSX.Element 
                 <thead>
                   <tr className="border-b border-(--c-border) bg-(--c-sunken)/60 text-[11px] font-medium text-(--c-text-muted)">
                     <th className="px-5 py-2.5">Workspace</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5 text-right">Members</th>
-                    <th className="px-4 py-2.5 text-right">Agents</th>
-                    <th className="px-4 py-2.5 text-right">Channels</th>
-                    <th className="px-4 py-2.5 text-right">Messages ({days}d)</th>
-                    <th className="px-5 py-2.5 text-right">Last Activity</th>
+                    <th className="px-4 py-2.5">状态</th>
+                    <th className="px-4 py-2.5 text-right">成员</th>
+                    <th className="px-4 py-2.5 text-right">Agent</th>
+                    <th className="px-4 py-2.5 text-right">频道</th>
+                    <th className="px-4 py-2.5 text-right">消息（近 {days} 天）</th>
+                    <th className="px-5 py-2.5 text-right">最近活跃</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-(--c-border)">
@@ -103,9 +101,9 @@ export function WorkspacesPage({ api }: { api: ConsoleApiClient }): JSX.Element 
                       </td>
                       <td className="px-4 py-3">
                         {ws.archived_at !== null ? (
-                          <Badge tone="warn">Archived</Badge>
+                          <Badge tone="warn">已归档</Badge>
                         ) : (
-                          <Badge tone="ok">Active</Badge>
+                          <Badge tone="ok">正常</Badge>
                         )}
                       </td>
                       <td className="tabular px-4 py-3 text-right text-(--c-text-secondary)">
@@ -118,7 +116,7 @@ export function WorkspacesPage({ api }: { api: ConsoleApiClient }): JSX.Element 
                         className="tabular px-4 py-3 text-right text-(--c-text-secondary)"
                         title={
                           ws.archived_channels > 0
-                            ? `${formatNumber(ws.archived_channels)} archived`
+                            ? `另有 ${formatNumber(ws.archived_channels)} 个已归档频道`
                             : undefined
                         }
                       >

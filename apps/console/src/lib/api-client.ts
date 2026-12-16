@@ -72,7 +72,7 @@ export class ConsoleApiClient {
   ): Promise<T> {
     const token = options?.tokenOverride ?? this.getToken();
     if (!token) {
-      throw new ConsoleApiError('unauthorized', 'Console is locked.', 401);
+      throw new ConsoleApiError('unauthorized', '控制台已锁定，请重新输入 Token。', 401);
     }
 
     const headers: Record<string, string> = {
@@ -99,32 +99,28 @@ export class ConsoleApiClient {
       if (error instanceof DOMException && error.name === 'AbortError') {
         throw error;
       }
-      throw new ConsoleApiError('network', 'Unable to reach the Silverhand server.');
+      throw new ConsoleApiError('network', '无法连接到 Silverhand 服务。');
     }
 
     if (response.status === 401) {
       if (!options?.suppressUnauthorizedHook) {
         this.onUnauthorized?.();
       }
-      throw new ConsoleApiError('unauthorized', 'Invalid or expired console token.', 401);
+      throw new ConsoleApiError('unauthorized', '控制台 Token 无效或已失效。', 401);
     }
     if (response.status === 400) {
-      throw new ConsoleApiError('bad_request', 'Invalid query parameters.', 400);
+      throw new ConsoleApiError('bad_request', '请求参数无效。', 400);
     }
     if (response.status === 404) {
-      throw new ConsoleApiError('not_found', 'Requested resource was not found.', 404);
+      throw new ConsoleApiError('not_found', '未找到请求的资源。', 404);
     }
     if (response.status === 503) {
-      throw new ConsoleApiError(
-        'busy',
-        'Server is busy or the analytics query timed out. Retry in a moment.',
-        503,
-      );
+      throw new ConsoleApiError('busy', '服务繁忙或统计查询超时，请稍后重试。', 503);
     }
     if (!response.ok) {
       throw new ConsoleApiError(
         'server',
-        `Server returned HTTP ${response.status}.`,
+        `服务返回异常状态码 HTTP ${response.status}。`,
         response.status,
       );
     }
@@ -133,18 +129,14 @@ export class ConsoleApiClient {
     try {
       json = await response.json();
     } catch {
-      throw new ConsoleApiError(
-        'invalid_response',
-        'Server returned malformed JSON.',
-        response.status,
-      );
+      throw new ConsoleApiError('invalid_response', '服务返回的数据格式无效。', response.status);
     }
 
     const parsed = schema.safeParse(json);
     if (!parsed.success) {
       throw new ConsoleApiError(
         'invalid_response',
-        'Server response did not match the console contract.',
+        '服务返回数据结构与控制台契约不匹配。',
         response.status,
       );
     }

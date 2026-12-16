@@ -39,7 +39,7 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
   if (query.isError) {
     return (
       <ErrorBanner
-        message={query.error instanceof Error ? query.error.message : 'Failed to load overview.'}
+        message={query.error instanceof Error ? query.error.message : '加载总览数据失败。'}
         onRetry={() => void query.refetch()}
       />
     );
@@ -51,19 +51,19 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
     date: day.date,
     primary: day.human_messages,
     secondary: day.agent_messages,
-    meta: `${formatNumber(day.speaking_users)} active speakers`,
+    meta: `${formatNumber(day.speaking_users)} 位活跃用户`,
   }));
 
   return (
     <div className="space-y-6">
       {/* Primary Totals Bento */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <StatCard label="Users" value={data.totals.users} />
-        <StatCard label="Agents" value={data.totals.agents} />
-        <StatCard label="Workspaces" value={data.totals.regular_workspaces} />
-        <StatCard label="Active Channels" value={data.totals.active_channels} />
-        <StatCard label="Active Computers" value={data.totals.active_computers} />
-        <StatCard label="Total Messages" value={data.totals.messages} />
+        <StatCard label="用户数" value={data.totals.users} />
+        <StatCard label="Agent 数" value={data.totals.agents} />
+        <StatCard label="Workspace 数" value={data.totals.regular_workspaces} />
+        <StatCard label="活跃频道" value={data.totals.active_channels} />
+        <StatCard label="活跃 Computer" value={data.totals.active_computers} />
+        <StatCard label="消息总数" value={data.totals.messages} />
       </div>
 
       {/* 7d / 30d Activity Windows */}
@@ -72,22 +72,22 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
           const totalMessages = window.human_messages + window.agent_messages;
           return (
             <Card key={window.days}>
-              <CardHeader title={`Last ${window.days} Days`} />
+              <CardHeader title={`近 ${window.days} 天`} />
               <div className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
                 <div>
-                  <div className="text-[11px] text-(--c-text-muted)">Signed-In Users</div>
+                  <div className="text-[11px] text-(--c-text-muted)">登录用户</div>
                   <div className="tabular mt-1 text-lg font-semibold text-(--c-text)">
                     {formatNumber(window.authenticated_users)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-(--c-text-muted)">Speaking Users</div>
+                  <div className="text-[11px] text-(--c-text-muted)">发言用户</div>
                   <div className="tabular mt-1 text-lg font-semibold text-(--c-text)">
                     {formatNumber(window.speaking_users)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-(--c-text-muted)">Human Messages</div>
+                  <div className="text-[11px] text-(--c-text-muted)">人类消息</div>
                   <div className="tabular mt-1 text-lg font-semibold text-(--c-text)">
                     {formatNumber(window.human_messages)}
                   </div>
@@ -96,7 +96,7 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-(--c-text-muted)">Agent Messages</div>
+                  <div className="text-[11px] text-(--c-text-muted)">Agent 消息</div>
                   <div className="tabular mt-1 text-lg font-semibold text-(--c-text)">
                     {formatNumber(window.agent_messages)}
                   </div>
@@ -113,7 +113,7 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
       {/* 30-Day Activity Trend */}
       <Card>
         <CardHeader
-          title="30-Day Message Volume"
+          title="近 30 天消息趋势"
           action={
             <span className="font-mono-code text-[11px] text-(--c-text-muted)">
               {formatTimestamp(data.generated_at, data.time_zone)} · {data.time_zone}
@@ -121,22 +121,17 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
           }
         />
         <div className="p-5">
-          <ActivityBarChart
-            data={series}
-            primaryLabel="Human"
-            secondaryLabel="Agent"
-            height={210}
-          />
+          <ActivityBarChart data={series} primaryLabel="人类" secondaryLabel="Agent" height={210} />
         </div>
       </Card>
 
       {/* Bottom Split: Agent Runtimes + Protocol Versions */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Agent Runtimes" />
+          <CardHeader title="Agent Runtime 分布" />
           <div className="p-5">
             {data.agent_runtimes.length === 0 ? (
-              <EmptyState title="No agents registered yet" />
+              <EmptyState title="暂无已注册 Agent" />
             ) : (
               <div className="space-y-3">
                 {data.agent_runtimes.map((item) => {
@@ -166,7 +161,7 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
         </Card>
 
         <Card>
-          <CardHeader title="Protocol Versions" />
+          <CardHeader title="协议版本" />
           <dl className="divide-y divide-(--c-border) px-5">
             <div className="flex items-center justify-between py-3.5 text-xs">
               <dt className="text-(--c-text-muted)">Desktop API</dt>
@@ -177,19 +172,19 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
               </dd>
             </div>
             <div className="flex items-center justify-between py-3.5 text-xs">
-              <dt className="text-(--c-text-muted)">Minimum Client API</dt>
+              <dt className="text-(--c-text-muted)">最低客户端 API</dt>
               <dd>
                 <Badge mono>v{data.server_contract.minimum_client_api_epoch}</Badge>
               </dd>
             </div>
             <div className="flex items-center justify-between py-3.5 text-xs">
-              <dt className="text-(--c-text-muted)">Daemon Protocol</dt>
+              <dt className="text-(--c-text-muted)">Daemon 协议</dt>
               <dd>
                 <Badge mono>v{data.server_contract.outbound_protocol_version}</Badge>
               </dd>
             </div>
             <div className="flex items-center justify-between py-3.5 text-xs">
-              <dt className="text-(--c-text-muted)">Time Zone</dt>
+              <dt className="text-(--c-text-muted)">统计时区</dt>
               <dd className="font-mono-code text-(--c-text-secondary)">{data.time_zone}</dd>
             </div>
           </dl>
