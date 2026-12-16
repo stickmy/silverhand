@@ -4513,6 +4513,31 @@ export const migrations: Migration[] = [
        WHERE revoked_at IS NOT NULL;
     `,
   },
+  {
+    version: 111,
+    name: 'direct_pair_hidden',
+    // Per-viewer DM list visibility (#task:3301): lets a user close/hide a
+    // direct_pair from their own sidebar list (synced across devices) without
+    // deleting the conversation or affecting the counterpart. Any new message
+    // inserted into the conversation clears hidden rows for all endpoints so
+    // incoming or sent activity automatically reopens the DM.
+    up: `
+      CREATE TABLE direct_pair_hidden (
+        user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        hidden_at       INTEGER NOT NULL,
+        PRIMARY KEY (user_id, conversation_id)
+      );
+      CREATE INDEX idx_direct_pair_hidden_conversation
+        ON direct_pair_hidden(conversation_id);
+      CREATE TRIGGER messages_unhide_direct_pair
+        AFTER INSERT ON messages
+        BEGIN
+          DELETE FROM direct_pair_hidden
+           WHERE conversation_id = NEW.conversation_id;
+        END;
+    `,
+  },
 ];
 
 /**

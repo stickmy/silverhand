@@ -468,6 +468,8 @@ export interface ChatListRow {
   avatar?: ChatListAvatar;
   /** A quiet word after the title (a deleted counterpart). */
   marker?: string;
+  /** Trailing swipe-to-dismiss label when the row supports closing (e.g., DM rows). */
+  dismissLabel?: string;
 }
 
 export interface ChatListAction {
@@ -589,6 +591,7 @@ export type ChatListEvent =
   | { kind: "sectionMenu"; key: string; id: string; x: number; y: number }
   | { kind: "sectionAction"; key: string; section: string; id: string }
   | { kind: "footerAction"; key: string; id: string }
+  | { kind: "dismiss"; key: string; id: string }
   | { kind: "resize"; key: string; width: number };
 
 export interface ChatListCapability {

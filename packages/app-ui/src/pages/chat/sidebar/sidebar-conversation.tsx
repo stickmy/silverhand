@@ -31,6 +31,8 @@ export interface SidebarConversation {
   tooltip?: string;
   /** False for a row that is not a conversation yet (a DM draft): no menu. */
   openable?: boolean;
+  /** Optional hover-revealed trailing control rendered beside the row button. */
+  trailingAction?: ReactNode;
   open: () => void;
   menu: ReactNode;
 }
@@ -96,6 +98,7 @@ export function SidebarConversationRow({
       draggable={draggable}
       title={conversation.tooltip}
       onSelect={conversation.open}
+      trailingAction={conversation.trailingAction}
     >
       <div className="flex size-5.5 shrink-0 items-center justify-center">{face.glyph}</div>
       <span className={cn("min-w-0 truncate", selected && "font-medium")}>{face.title}</span>
@@ -108,7 +111,15 @@ export function SidebarConversationRow({
         </span>
       ) : null}
       {face.badge ? (
-        <UnreadBadge count={face.badge.count} tier={face.badge.tier} className="ml-auto" />
+        <UnreadBadge
+          count={face.badge.count}
+          tier={face.badge.tier}
+          className={cn(
+            "ml-auto",
+            conversation.trailingAction &&
+              "[@media(hover:hover)]:group-hover/convrow:hidden [@media(hover:hover)]:group-focus-within/convrow:hidden",
+          )}
+        />
       ) : null}
     </ConversationRowLayout>
   );

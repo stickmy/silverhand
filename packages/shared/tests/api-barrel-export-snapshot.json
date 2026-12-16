@@ -342,6 +342,8 @@
   "ServerFeaturesSchema",
   "ServerInfoSchema",
   "SetChannelAttentionPreferenceInputSchema",
+  "SetDirectPairVisibilityRequestSchema",
+  "SetDirectPairVisibilityResponseSchema",
   "SetSortModeInputSchema",
   "SetWorkspaceAttentionPreferenceInputSchema",
   "SidebarSortResponseSchema",

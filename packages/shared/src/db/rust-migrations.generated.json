@@ -19,7 +19,7 @@
     {
       "epoch": 71,
       "firstStep": 100,
-      "lastStep": 110,
+      "lastStep": 111,
       "released": false
     }
   ],
@@ -29,8 +29,8 @@
     "packages/shared/src/conversation-title.ts": "5b8f0b3766618373619ea589e632d566e9a43e469d821de4298da76f1bb3b680",
     "packages/shared/src/db/baseline-schema.ts": "7e5b7e9a0aca9b79fa433dca341d68ef4f761c5a545069c6005a4519851130e6",
     "packages/shared/src/db/migration-contracts/task-title-v96.ts": "98b0881301cb959962489178aefca16aa4228c786f03b0b849a654d58504d583",
-    "packages/shared/src/db/migrations.ts": "40ca98e8bcc86bbd74d99c40d2b7c077c58e8f1c814e0ec1f9ebe1cdfd314cd0",
-    "packages/shared/src/db/schema-epochs.ts": "671e3f997f024588423fbd09f44b8b6055babfcb2814b4f9d7329eda2b1f18d3",
+    "packages/shared/src/db/migrations.ts": "b1779ac585ce6b8a18c87055cf512d326bf8fe2a3c1a75a600deb81d3e8ead49",
+    "packages/shared/src/db/schema-epochs.ts": "3f91442eda294370fe60e34b421868ab132d2083874f678aaa3211e989d410a8",
     "packages/shared/src/display-name-charset.ts": "9d5b574480b3956f37d53bba816b7bff6d3e3edfc861e58c32b896a919f2f8ba",
     "packages/shared/src/unicode-case-fold.ts": "b5cb75d46582dc93b640434ad78fe8f0a741e5e1aa183adbb27368ce2aceb120",
     "packages/shared/src/unicode-name-charset.ts": "bbcda81d89d738fdfe6a9ff0dd4dad633a79a84cd8f82e203753910196967879",
@@ -504,6 +504,13 @@
       "version": 110,
       "name": "purge_revoked_hosts",
       "up": "\n      DELETE FROM agents\n       WHERE host_id IN (SELECT id FROM hosts WHERE revoked_at IS NOT NULL);\n      DELETE FROM hosts\n       WHERE revoked_at IS NOT NULL;\n    ",
+      "foreignKeyEscape": false,
+      "precondition": false
+    },
+    {
+      "version": 111,
+      "name": "direct_pair_hidden",
+      "up": "\n      CREATE TABLE direct_pair_hidden (\n        user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,\n        hidden_at       INTEGER NOT NULL,\n        PRIMARY KEY (user_id, conversation_id)\n      );\n      CREATE INDEX idx_direct_pair_hidden_conversation\n        ON direct_pair_hidden(conversation_id);\n      CREATE TRIGGER messages_unhide_direct_pair\n        AFTER INSERT ON messages\n        BEGIN\n          DELETE FROM direct_pair_hidden\n           WHERE conversation_id = NEW.conversation_id;\n        END;\n    ",
       "foreignKeyEscape": false,
       "precondition": false
     }

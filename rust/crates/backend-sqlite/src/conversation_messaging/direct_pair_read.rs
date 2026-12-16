@@ -6,12 +6,14 @@ use std::{collections::HashMap, path::Path, time::Duration};
 use silverhand_backend_core::{
     conversation_messaging::direct_pair_read::{
         DirectPairCounterpart, DirectPairList, DirectPairListItem, DirectPairReadModel,
-        DirectPairUnreadCount,
+        DirectPairUnreadCount, DirectPairVisibilityOutcome, DirectPairVisibilityPort,
+        DirectPairVisibilityRefusal,
     },
     conversation_messaging::messaging::{AvatarRevision, PrincipalIdentity},
     foundation::identity::{AgentId, ConversationId, UserId},
     foundation::persistence::PersistenceFailure,
     identity_access::agents::runtime::RuntimeKind,
+    viewer_read_model::viewer_sort_state::favorite_key,
 };
 use sqlx::{Row, Sqlite, Transaction};
 use thiserror::Error;
@@ -19,10 +21,12 @@ use thiserror::Error;
 use crate::viewer_read_model::unread_read::{UnreadReadModelError, conversation_unread_counts};
 
 const DEFERRED_READ_BEGIN: &str = "BEGIN DEFERRED";
+const IMMEDIATE_WRITE_BEGIN: &str = "BEGIN IMMEDIATE";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 const SELECT_PAIRS: &str = "SELECT c.id, c.endpoint_a_kind, c.endpoint_a_id, c.endpoint_a_deleted_at, \
-     c.endpoint_b_kind, c.endpoint_b_id, c.endpoint_b_deleted_at, c.created_at \
+     c.endpoint_b_kind, c.endpoint_b_id, c.endpoint_b_deleted_at, c.created_at, \
+     EXISTS(SELECT 1 FROM direct_pair_hidden h WHERE h.user_id = ? AND h.conversation_id = c.id) AS is_hidden \
      FROM conversations c WHERE c.placement_kind = 'direct_pair' AND \
      ((c.endpoint_a_kind = 'human' AND c.endpoint_a_id = ?) OR \
       (c.endpoint_b_kind = 'human' AND c.endpoint_b_id = ?)) \
@@ -91,14 +95,18 @@ impl SqliteDirectPairReadModel {
             let rows = sqlx::query(SELECT_PAIRS)
                 .bind(viewer.as_str())
                 .bind(viewer.as_str())
+                .bind(viewer.as_str())
                 .fetch_all(&mut *tx)
                 .observe(silverhand_backend_observability::operation_span!(
                     "db.direct_pairs.rows"
                 ))
                 .await?;
             let mut evidence = Vec::with_capacity(rows.len());
+            let mut hidden_flags = Vec::with_capacity(rows.len());
             for row in rows {
+                let is_hidden = row.try_get::<i64, _>("is_hidden")? != 0;
                 evidence.push(PairEvidence::decode(&row)?);
+                hidden_flags.push(is_hidden);
             }
 
             let principals = LivePrincipals::load(&mut tx, &evidence).await?;
@@ -111,7 +119,7 @@ impl SqliteDirectPairReadModel {
                 .map_err(DirectPairReadError::Unread)?;
 
             let mut items = Vec::with_capacity(evidence.len());
-            for pair in evidence {
+            for (pair, hidden) in evidence.into_iter().zip(hidden_flags) {
                 let counterpart = pair.counterpart(viewer)?;
                 let counterpart_value = principals.counterpart(&counterpart)?;
                 let read_only = pair.endpoints().iter().any(|endpoint| {
@@ -128,6 +136,7 @@ impl SqliteDirectPairReadModel {
                     unread_count,
                     read_only,
                     pair.created_at_ms,
+                    hidden,
                 ));
             }
             tx.commit().await?;
@@ -137,6 +146,167 @@ impl SqliteDirectPairReadModel {
         observation.finish(&result);
         result
     }
+
+    async fn set_hidden_transaction(
+        &self,
+        viewer: &UserId,
+        conversation: &ConversationId,
+        hidden: bool,
+    ) -> Result<Result<DirectPairVisibilityOutcome, DirectPairVisibilityRefusal>, DirectPairReadError>
+    {
+        let mut tx = self.pool.begin_with(IMMEDIATE_WRITE_BEGIN).await?;
+        let Some(row) = sqlx::query(
+            "SELECT placement_kind, endpoint_a_kind, endpoint_a_id, endpoint_b_kind, endpoint_b_id \
+             FROM conversations WHERE id = ?",
+        )
+        .bind(conversation.as_str())
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            tx.rollback().await?;
+            return Ok(Err(DirectPairVisibilityRefusal::NotFound));
+        };
+        let placement: String = row.try_get("placement_kind")?;
+        if placement != "direct_pair" {
+            tx.rollback().await?;
+            return Ok(Err(DirectPairVisibilityRefusal::NotFound));
+        }
+        let a_kind: Option<String> = row.try_get("endpoint_a_kind")?;
+        let a_id: Option<String> = row.try_get("endpoint_a_id")?;
+        let b_kind: Option<String> = row.try_get("endpoint_b_kind")?;
+        let b_id: Option<String> = row.try_get("endpoint_b_id")?;
+        let is_endpoint = (a_kind.as_deref() == Some("human")
+            && a_id.as_deref() == Some(viewer.as_str()))
+            || (b_kind.as_deref() == Some("human") && b_id.as_deref() == Some(viewer.as_str()));
+        if !is_endpoint {
+            tx.rollback().await?;
+            return Ok(Err(DirectPairVisibilityRefusal::Forbidden));
+        }
+
+        let mut unread_cleared = false;
+        let mut unstarred = false;
+        let changed = if hidden {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+                .unwrap_or(0);
+            let inserted = sqlx::query(
+                "INSERT INTO direct_pair_hidden (user_id, conversation_id, hidden_at) \
+                 VALUES (?, ?, ?) ON CONFLICT(user_id, conversation_id) DO NOTHING",
+            )
+            .bind(viewer.as_str())
+            .bind(conversation.as_str())
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+
+            // Invariant 2 (no ghost unread): advance every stream cursor of this DM to head
+            // and clear unread notifications for this viewer in the same write transaction.
+            let heads = sqlx::query(
+                "SELECT thread_root_id, latest_seq FROM conversation_stream_heads WHERE conversation_id = ?",
+            )
+            .bind(conversation.as_str())
+            .fetch_all(&mut *tx)
+            .await?;
+            for head in heads {
+                let thread_root_id: Option<String> = head.try_get("thread_root_id")?;
+                let latest_seq: i64 = head.try_get("latest_seq")?;
+                let current = sqlx::query_scalar::<_, i64>(
+                    "SELECT last_read_seq FROM conversation_reads \
+                     WHERE user_id = ? AND conversation_id = ? AND thread_root_id IS ?",
+                )
+                .bind(viewer.as_str())
+                .bind(conversation.as_str())
+                .bind(thread_root_id.as_deref())
+                .fetch_optional(&mut *tx)
+                .await?
+                .unwrap_or(0);
+                if latest_seq > current {
+                    if thread_root_id.is_none() {
+                        sqlx::query(
+                            "INSERT INTO conversation_reads(user_id,conversation_id,thread_root_id,last_read_seq,read_at) \
+                             VALUES(?,?,NULL,?,?) \
+                             ON CONFLICT(user_id,conversation_id) WHERE thread_root_id IS NULL DO UPDATE SET \
+                             last_read_seq=max(conversation_reads.last_read_seq,excluded.last_read_seq),read_at=excluded.read_at",
+                        )
+                        .bind(viewer.as_str())
+                        .bind(conversation.as_str())
+                        .bind(latest_seq)
+                        .bind(now)
+                        .execute(&mut *tx)
+                        .await?;
+                    } else {
+                        sqlx::query(
+                            "INSERT INTO conversation_reads(user_id,conversation_id,thread_root_id,last_read_seq,read_at) \
+                             VALUES(?,?,?,?,?) \
+                             ON CONFLICT(user_id,conversation_id,thread_root_id) WHERE thread_root_id IS NOT NULL DO UPDATE SET \
+                             last_read_seq=max(conversation_reads.last_read_seq,excluded.last_read_seq),read_at=excluded.read_at",
+                        )
+                        .bind(viewer.as_str())
+                        .bind(conversation.as_str())
+                        .bind(thread_root_id.as_deref())
+                        .bind(latest_seq)
+                        .bind(now)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                    unread_cleared = true;
+                }
+            }
+            let cleared_notifs = sqlx::query(
+                "UPDATE notifications SET read_at = ? \
+                 WHERE user_id = ? AND conversation_id = ? AND read_at IS NULL",
+            )
+            .bind(now)
+            .bind(viewer.as_str())
+            .bind(conversation.as_str())
+            .execute(&mut *tx)
+            .await?;
+            if cleared_notifs.rows_affected() > 0 {
+                unread_cleared = true;
+            }
+
+            // Invariant 3 (mutual exclusion with Star): hiding a DM clears its star and favorites rank.
+            let unstar_res = sqlx::query(
+                "UPDATE user_sort_entry SET starred_at = NULL \
+                 WHERE user_id = ? AND list_key = 'direct_pairs' AND entity_id = ? AND starred_at IS NOT NULL",
+            )
+            .bind(viewer.as_str())
+            .bind(conversation.as_str())
+            .execute(&mut *tx)
+            .await?;
+            if unstar_res.rows_affected() > 0 {
+                unstarred = true;
+                sqlx::query(
+                    "DELETE FROM user_sort_entry \
+                     WHERE user_id = ? AND list_key = 'favorites' AND entity_id = ?",
+                )
+                .bind(viewer.as_str())
+                .bind(favorite_key(conversation.as_str()))
+                .execute(&mut *tx)
+                .await?;
+            }
+
+            inserted.rows_affected() > 0
+        } else {
+            let deleted = sqlx::query(
+                "DELETE FROM direct_pair_hidden WHERE user_id = ? AND conversation_id = ?",
+            )
+            .bind(viewer.as_str())
+            .bind(conversation.as_str())
+            .execute(&mut *tx)
+            .await?;
+            deleted.rows_affected() > 0
+        };
+
+        tx.commit().await?;
+        Ok(Ok(DirectPairVisibilityOutcome {
+            hidden,
+            changed,
+            unread_cleared,
+            unstarred,
+        }))
+    }
 }
 
 impl DirectPairReadModel for SqliteDirectPairReadModel {
@@ -145,6 +315,20 @@ impl DirectPairReadModel for SqliteDirectPairReadModel {
         viewer: &UserId,
     ) -> Result<DirectPairList, PersistenceFailure> {
         self.list_transaction(viewer)
+            .await
+            .map_err(PersistenceFailure::from_source)
+    }
+}
+
+impl DirectPairVisibilityPort for SqliteDirectPairReadModel {
+    async fn set_direct_pair_hidden(
+        &self,
+        viewer: &UserId,
+        conversation: &ConversationId,
+        hidden: bool,
+    ) -> Result<Result<DirectPairVisibilityOutcome, DirectPairVisibilityRefusal>, PersistenceFailure>
+    {
+        self.set_hidden_transaction(viewer, conversation, hidden)
             .await
             .map_err(PersistenceFailure::from_source)
     }

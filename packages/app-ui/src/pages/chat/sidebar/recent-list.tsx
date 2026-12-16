@@ -2,7 +2,7 @@ import {
   forwardRef,
   useMemo,
   useState,
-  type ButtonHTMLAttributes,
+  type HTMLAttributes,
   type MouseEvent,
   type ReactElement,
   type ReactNode,
@@ -22,8 +22,10 @@ import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
 import { AuthorAvatarView } from "@/features/messages/components/author-avatar-view";
 import { ChannelAvatar } from "@/features/conversations/components/channel-avatar";
 import { useArchiveChannel, useStarChannel } from "@/features/workspaces/hooks";
+import { useSetDirectPairHidden } from "@/features/direct-pairs/hooks";
 import { AppContextMenu } from "@/components/menus/app-context-menu";
-import { DirectPairStarMenuItem } from "./direct-messages-panel";
+import { DirectPairCloseButton, DirectPairStarMenuItem } from "./direct-messages-panel";
+import { useNav } from "@/router";
 import { ChannelRowMenuItems } from "./channel-row-menu-items";
 import { ProjectFilterStrip } from "./project-filter-strip";
 import { UnreadEmptyState } from "./unread-empty-state";
@@ -60,6 +62,8 @@ export function RecentList(props: {
   ownerAgentAvatarUrls: ReadonlyMap<string, string | null>;
 }): JSX.Element {
   const [workspaceFilter, setWorkspaceFilter] = useState<string | null>(null);
+  const nav = useNav();
+  const setDirectPairHidden = useSetDirectPairHidden();
 
   const liveWorkspaces = useMemo(
     () => props.workspaces.filter((w) => !w.archived),
@@ -128,40 +132,51 @@ export function RecentList(props: {
       {loading ? <SidebarRowsSkeleton label={t("chat.loadingConversations")} /> : null}
 
       <ul className="flex flex-col">
-        {displayed.map((row, index) => (
-          <li key={row.id}>
-            <RecentRowMenu row={row}>
-              <RecentRow
-                row={row}
-                selected={row.id === props.selectedConversationId}
-                divider={
-                  index < displayed.length - 1 &&
-                  row.id !== props.selectedConversationId &&
-                  displayed[index + 1]!.id !== props.selectedConversationId
+        {displayed.map((row, index) => {
+          const isSelected = row.id === props.selectedConversationId;
+          const handleCloseDirect =
+            row.kind === "direct"
+              ? () => {
+                  if (isSelected) nav.toChat();
+                  setDirectPairHidden.mutate({ conversationId: row.id, hidden: true });
                 }
-                agentAvatarUrls={agentAvatarUrls}
-                humanAvatarUrls={humanAvatarUrls}
-                onSelect={() => {
-                  const workspaceId = row.kind === "channel" ? row.workspaceId : null;
-                  if (row.thread) {
-                    props.onOpenThread({
-                      workspaceId,
-                      conversationId: row.id,
-                      threadRootId: row.thread.rootId,
-                      messageId: row.thread.messageId,
-                    });
-                    return;
+              : undefined;
+          return (
+            <li key={row.id}>
+              <RecentRowMenu row={row} onCloseDirect={handleCloseDirect}>
+                <RecentRow
+                  row={row}
+                  selected={isSelected}
+                  divider={
+                    index < displayed.length - 1 &&
+                    !isSelected &&
+                    displayed[index + 1]!.id !== props.selectedConversationId
                   }
-                  if (row.kind === "channel") {
-                    props.onSelectChannel(row.id, row.workspaceId);
-                  } else {
-                    props.onSelectDirectPair(row.id);
-                  }
-                }}
-              />
-            </RecentRowMenu>
-          </li>
-        ))}
+                  agentAvatarUrls={agentAvatarUrls}
+                  humanAvatarUrls={humanAvatarUrls}
+                  onCloseDirect={handleCloseDirect}
+                  onSelect={() => {
+                    const workspaceId = row.kind === "channel" ? row.workspaceId : null;
+                    if (row.thread) {
+                      props.onOpenThread({
+                        workspaceId,
+                        conversationId: row.id,
+                        threadRootId: row.thread.rootId,
+                        messageId: row.thread.messageId,
+                      });
+                      return;
+                    }
+                    if (row.kind === "channel") {
+                      props.onSelectChannel(row.id, row.workspaceId);
+                    } else {
+                      props.onSelectDirectPair(row.id);
+                    }
+                  }}
+                />
+              </RecentRowMenu>
+            </li>
+          );
+        })}
       </ul>
 
       {unreadOnly && !loading && !hasLoudUnread && props.onShowAll ? (
@@ -237,7 +252,7 @@ function ProjectBarButton(props: {
   );
 }
 
-interface RecentRowProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onSelect"> {
+interface RecentRowProps extends Omit<HTMLAttributes<HTMLDivElement>, "onSelect"> {
   row: RecentRow;
   selected: boolean;
   /** A hairline under the text column, as in a native chat list; dropped next to
@@ -245,13 +260,14 @@ interface RecentRowProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "
   divider: boolean;
   agentAvatarUrls: ReadonlyMap<string, string | null>;
   humanAvatarUrls: ReadonlyMap<string, string | null>;
+  onCloseDirect?: () => void;
   onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
-// Forwards the ref and the menu trigger's handlers to the button, which the
-// context menu needs as its `asChild` trigger.
-const RecentRow = forwardRef<HTMLButtonElement, RecentRowProps>(function RecentRow(
-  { row, selected, divider, agentAvatarUrls, humanAvatarUrls, onSelect, ...rest },
+// Forwards the ref and the menu trigger's handlers to the outer container,
+// which keeps the hover close button a valid sibling (never nested buttons).
+const RecentRow = forwardRef<HTMLDivElement, RecentRowProps>(function RecentRow(
+  { row, selected, divider, agentAvatarUrls, humanAvatarUrls, onCloseDirect, onSelect, ...rest },
   ref,
 ) {
   // A touch list takes iOS list proportions, wide or not: a larger picture and
@@ -263,130 +279,154 @@ const RecentRow = forwardRef<HTMLButtonElement, RecentRowProps>(function RecentR
   const title = row.title;
 
   return (
-    <button
+    <div
       {...rest}
       ref={ref}
-      type="button"
-      onClick={onSelect}
       data-row-selected={selected || undefined}
       className={cn(
-        "sidebar-row-border flex w-full items-center border px-2 text-left",
-        compact ? "h-[72px] gap-3" : "h-14 gap-2.5",
+        "group/recentrow sidebar-row-border relative flex w-full items-stretch border",
+        compact ? "h-[72px]" : "h-14",
         selected
           ? "navigation-row border-transparent bg-bg-selected text-text-selected"
           : "navigation-row border-transparent text-text-secondary hover:bg-bg-nav-hover hover:text-text-primary",
       )}
     >
-      <span
-        data-recent-avatar
-        className={cn("flex shrink-0 items-center justify-center", compact ? "size-12" : "size-9")}
-      >
-        {counterpart ? (
-          <AuthorAvatarView
-            avatar={counterpart.avatar}
-            size={compact ? AVATAR_PX["2xl"] : AVATAR_PX.lg}
-            label={counterpart.label}
-            agentAvatarUrls={agentAvatarUrls}
-            humanAvatarUrls={humanAvatarUrls}
-          />
-        ) : (
-          <ChannelAvatar
-            id={row.id}
-            title={title}
-            size={compact ? AVATAR_PX["2xl"] : AVATAR_PX.lg}
-          />
-        )}
-      </span>
-
-      <span
+      <button
+        type="button"
+        onClick={onSelect}
         className={cn(
-          "flex min-w-0 flex-1 flex-col justify-center gap-0.5 self-stretch border-b",
-          divider && !compact ? "border-border-subtle" : "border-transparent",
+          "flex min-w-0 flex-1 items-center px-2 text-left",
+          compact ? "gap-3" : "gap-2.5",
         )}
       >
-        <span className="flex min-w-0 items-baseline gap-1.5">
-          <span
-            className={cn(
-              "min-w-0 truncate text-text-primary",
-              compact ? "text-base leading-5" : "text-[13px] leading-4",
-              selected || unread ? "font-semibold" : compact ? "font-normal" : "font-medium",
-              selected && "text-text-selected",
-            )}
-          >
-            {title}
-          </span>
-          {!compact && row.kind === "channel" && row.visibility === "private" ? (
-            <LockIcon
-              role="img"
-              aria-label={t("chat.private")}
-              className="-mx-0.5 size-3 shrink-0 self-center text-text-muted"
+        <span
+          data-recent-avatar
+          className={cn(
+            "flex shrink-0 items-center justify-center",
+            compact ? "size-12" : "size-9",
+          )}
+        >
+          {counterpart ? (
+            <AuthorAvatarView
+              avatar={counterpart.avatar}
+              size={compact ? AVATAR_PX["2xl"] : AVATAR_PX.lg}
+              label={counterpart.label}
+              agentAvatarUrls={agentAvatarUrls}
+              humanAvatarUrls={humanAvatarUrls}
             />
-          ) : null}
-          {row.kind === "channel" ? (
-            <span className="min-w-0 shrink-[999] truncate text-(length:--text-meta) text-text-muted">
-              {row.workspaceName}
-            </span>
-          ) : null}
-          {row.pinned ? (
-            <StarIcon
-              role="img"
-              aria-label={t("chat.starred2")}
-              className="ml-auto size-3 shrink-0 self-center fill-current text-text-muted opacity-60"
+          ) : (
+            <ChannelAvatar
+              id={row.id}
+              title={title}
+              size={compact ? AVATAR_PX["2xl"] : AVATAR_PX.lg}
             />
-          ) : null}
-          <span
-            className={cn(
-              "shrink-0 text-(length:--text-meta) tabular-nums text-text-muted",
-              !row.pinned && "ml-auto",
-            )}
-          >
-            {row.timeLabel}
-          </span>
+          )}
         </span>
 
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span
-            className={cn(
-              "min-w-0 flex-1 truncate",
-              compact ? "text-sm leading-5" : "text-xs leading-4",
-              compact && unread ? "text-text-primary" : "text-text-muted",
-            )}
-          >
-            {row.thread ? (
-              <ThreadIcon
+        <span
+          className={cn(
+            "flex min-w-0 flex-1 flex-col justify-center gap-0.5 self-stretch border-b",
+            divider && !compact ? "border-border-subtle" : "border-transparent",
+          )}
+        >
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span
+              className={cn(
+                "min-w-0 truncate text-text-primary",
+                compact ? "text-base leading-5" : "text-[13px] leading-4",
+                selected || unread ? "font-semibold" : compact ? "font-normal" : "font-medium",
+                selected && "text-text-selected",
+              )}
+            >
+              {title}
+            </span>
+            {!compact && row.kind === "channel" && row.visibility === "private" ? (
+              <LockIcon
                 role="img"
-                aria-label={t("chat.inAThread")}
-                className="mr-1 inline size-3 align-[-2px]"
+                aria-label={t("chat.private")}
+                className="-mx-0.5 size-3 shrink-0 self-center text-text-muted"
               />
             ) : null}
-            {row.senderLabel ? `${row.senderLabel}: ` : null}
-            {row.preview}
-          </span>
-          {row.kind === "channel" && row.muted ? <MutedMarker /> : null}
-          {row.badge && compact && row.badge.tier === "quiet" ? (
+            {row.kind === "channel" ? (
+              <span className="min-w-0 shrink-[999] truncate text-(length:--text-meta) text-text-muted">
+                {row.workspaceName}
+              </span>
+            ) : null}
+            {row.pinned ? (
+              <StarIcon
+                role="img"
+                aria-label={t("chat.starred2")}
+                className="ml-auto size-3 shrink-0 self-center fill-current text-text-muted opacity-60"
+              />
+            ) : null}
             <span
-              role="img"
-              aria-label={t("ui.unread")}
-              className="size-2 shrink-0 rounded-full bg-(--unread)"
-            />
-          ) : row.badge ? (
-            <UnreadBadge count={row.badge.count} tier={row.badge.tier} inverted={selected} />
-          ) : null}
+              className={cn(
+                "shrink-0 text-(length:--text-meta) tabular-nums text-text-muted",
+                !row.pinned && "ml-auto",
+              )}
+            >
+              {row.timeLabel}
+            </span>
+          </span>
+
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate",
+                compact ? "text-sm leading-5" : "text-xs leading-4",
+                compact && unread ? "text-text-primary" : "text-text-muted",
+              )}
+            >
+              {row.thread ? (
+                <ThreadIcon
+                  role="img"
+                  aria-label={t("chat.inAThread")}
+                  className="mr-1 inline size-3 align-[-2px]"
+                />
+              ) : null}
+              {row.senderLabel ? `${row.senderLabel}: ` : null}
+              {row.preview}
+            </span>
+            {row.kind === "channel" && row.muted ? <MutedMarker /> : null}
+            {row.badge && compact && row.badge.tier === "quiet" ? (
+              <span
+                role="img"
+                aria-label={t("ui.unread")}
+                className="size-2 shrink-0 rounded-full bg-(--unread)"
+              />
+            ) : row.badge ? (
+              <UnreadBadge count={row.badge.count} tier={row.badge.tier} inverted={selected} />
+            ) : null}
+          </span>
         </span>
-      </span>
-    </button>
+      </button>
+      {onCloseDirect && !compact ? (
+        <DirectPairCloseButton
+          onClose={onCloseDirect}
+          className="absolute top-1.5 right-1.5 hidden size-5 items-center justify-center rounded-(--control-radius) bg-bg-floating/90 text-text-muted shadow-xs transition-colors hover:bg-bg-elevated hover:text-text-primary focus-visible:inline-flex focus-outline [@media(hover:hover)]:group-hover/recentrow:inline-flex [@media(hover:hover)]:group-focus-within/recentrow:inline-flex"
+        />
+      ) : null}
+    </div>
   );
 });
 
 /** The tree's row menu on the same conversation here: the channel menu, or a
- *  direct pair's Star item. */
-function RecentRowMenu(props: { row: RecentRow; children: ReactElement }): JSX.Element {
+ *  direct pair's Star / Close items. */
+function RecentRowMenu(props: {
+  row: RecentRow;
+  onCloseDirect?: () => void;
+  children: ReactElement;
+}): JSX.Element {
   return (
     <AppContextMenu trigger={props.children}>
       {props.row.kind === "channel" ? (
         <RecentChannelMenuItems row={props.row} />
       ) : (
-        <DirectPairStarMenuItem conversationId={props.row.id} starred={props.row.pinned} />
+        <DirectPairStarMenuItem
+          conversationId={props.row.id}
+          starred={props.row.pinned}
+          onClose={props.onCloseDirect}
+        />
       )}
     </AppContextMenu>
   );

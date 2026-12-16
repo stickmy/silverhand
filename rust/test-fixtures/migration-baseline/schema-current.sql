@@ -1481,3 +1481,18 @@ WHEN OLD.content IS NOT NEW.content OR OLD.id IS NOT NEW.id BEGIN
     SELECT docid, hex(lower(NEW.content)) FROM message_search_keys WHERE message_id=NEW.id;
 END;
 CREATE INDEX idx_messages_search_recency ON messages(created_at DESC, seq DESC, id DESC);
+
+CREATE TABLE direct_pair_hidden (
+        user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        hidden_at       INTEGER NOT NULL,
+        PRIMARY KEY (user_id, conversation_id)
+      );
+CREATE INDEX idx_direct_pair_hidden_conversation
+        ON direct_pair_hidden(conversation_id);
+CREATE TRIGGER messages_unhide_direct_pair
+        AFTER INSERT ON messages
+        BEGIN
+          DELETE FROM direct_pair_hidden
+           WHERE conversation_id = NEW.conversation_id;
+        END;

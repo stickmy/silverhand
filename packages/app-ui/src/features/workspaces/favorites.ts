@@ -137,8 +137,11 @@ export function useStarDirectPair() {
         method: starred ? "POST" : "DELETE",
       });
     },
-    onSettled: () => {
+    onSettled: (_data, _err, { starred }) => {
       void qc.invalidateQueries({ queryKey: favoritesKey });
+      if (starred) {
+        void qc.invalidateQueries({ queryKey: ["direct-pairs"] });
+      }
     },
     onError: (_e, { starred }) => {
       toast.error(t(starred ? "chat.starFailed" : "chat.unstarFailed"));

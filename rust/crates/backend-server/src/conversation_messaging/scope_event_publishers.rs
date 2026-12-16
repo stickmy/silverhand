@@ -803,6 +803,18 @@ impl crate::application_orchestration::agent_create::DirectPairsChanged for HubD
     }
 }
 
+impl DirectLineInvalidation for HubDirectPairsChanged {
+    async fn direct_lines_changed(
+        &self,
+        viewer: &UserId,
+        line: &ConversationId,
+    ) -> Result<(), EffectFailure> {
+        self.hub
+            .publish_direct_pairs_changed(viewer, line)
+            .map_err(EffectFailure::from_source)
+    }
+}
+
 /// Thread-follow aftermath composed with the same unread publisher used by message
 /// aftermath. The committed read model recomputes the full audience and counts; this
 /// adapter does not trust or project a stale counter from the follow fact.

@@ -77,4 +77,12 @@ export const chat = {
   starFailed: "Couldn't star. Try again.",
   unstarFailed: "Couldn't unstar. Try again.",
   sortSaveFailed: "Couldn't save the sidebar order.",
+  closeDirectMessage: "Close conversation",
+  closeDirectMessageFailed: "Couldn't close conversation. Try again.",
+  newDirectMessage: "New direct message",
+  searchDirectMessageTargets: "Search people or agents…",
+  noDirectMessageTargets: "No matching people or agents",
+  directMessagePeople: "People",
+  directMessageAgents: "Agents",
+  directMessageHiddenBadge: "Closed",
 } as const;

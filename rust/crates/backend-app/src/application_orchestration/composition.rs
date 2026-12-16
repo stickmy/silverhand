@@ -931,7 +931,11 @@ pub(super) async fn compose_after_audit(
             // inside `human_writes`, bound to the aftermath by the seam above. Its
             // method/path is distinct from the direct-pair read door merged next, so
             // neither shadows the other.
-            .merge(direct_pairs::router(direct_pair_read_model))
+            .merge(direct_pairs::router(direct_pair_read_model.clone()))
+            .merge(direct_pairs::visibility_router(
+                direct_pair_read_model,
+                hub.direct_pairs_changed_sink(),
+            ))
             .merge(workspaces::router(workspace_cold_read))
             // #2223 CP3: the three authenticated workspace-metadata routes, behind this
             // same human perimeter. `workspace_detail` GET and `workspace_metadata_write`

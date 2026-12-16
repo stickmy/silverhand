@@ -26,13 +26,14 @@ export type DirectLineRow =
   | (DirectLineRowBase & { kind: "draft"; target: DirectMessageTarget });
 
 /**
- * Whether a pair is shown in the sidebar DIRECT MESSAGES list. A `deleted`
- * counterpart is hidden (agent and human alike, #task:2094); every `active`
- * counterpart is shown. Behaviour decides the branch, so it is a named predicate
- * with its own test rather than an inline `!== 'deleted'`.
+ * Whether a pair is shown in the sidebar DIRECT MESSAGES / Recent list. A
+ * `deleted` counterpart (#task:2094) or a pair this viewer explicitly closed
+ * (`hidden === true`, #task:3301) is excluded from the sidebar while staying on
+ * the complete `/api/direct-pairs` identity directory so deep links, search,
+ * Saved, and profile popovers can still open and restore it.
  */
 export function directLinePairVisibleInSidebar(pair: DirectPairListItem): boolean {
-  return pair.counterpart.status !== "deleted";
+  return pair.counterpart.status !== "deleted" && pair.hidden !== true;
 }
 
 /**

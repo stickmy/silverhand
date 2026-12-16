@@ -2,19 +2,22 @@
 
 use axum::{
     Json, Router,
-    extract::Extension,
+    extract::{Extension, Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, put},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use silverhand_backend_core::{
     conversation_messaging::direct_pair_read::{
         DirectPairCounterpart, DirectPairList, DirectPairListItem, DirectPairReadModel,
+        DirectPairVisibilityPort, DirectPairVisibilityRefusal,
     },
-    conversation_messaging::messaging::{ActiveAuthor, PrincipalIdentity, PrincipalKind},
-    foundation::identity::UserId,
+    conversation_messaging::messaging::{
+        ActiveAuthor, PrincipalIdentity, PrincipalKind, post_commit::DirectLineInvalidation,
+    },
+    foundation::identity::{ConversationId, UserId},
 };
 
 use crate::{
@@ -22,6 +25,7 @@ use crate::{
 };
 
 pub const DIRECT_PAIRS_PATH: &str = "/api/direct-pairs";
+pub const DIRECT_PAIR_VISIBILITY_PATH: &str = "/api/direct-pairs/{id}/visibility";
 
 pub fn router<R>(read_model: R) -> Router
 where
@@ -30,6 +34,109 @@ where
     Router::new()
         .route(DIRECT_PAIRS_PATH, get(list::<R>))
         .with_state(read_model)
+}
+
+#[derive(Clone)]
+struct VisibilityRouterState<W, I> {
+    store: W,
+    invalidation: I,
+}
+
+pub fn visibility_router<W, I>(store: W, invalidation: I) -> Router
+where
+    W: DirectPairVisibilityPort + Clone + Send + Sync + 'static,
+    I: DirectLineInvalidation + Clone + Send + Sync + 'static,
+{
+    Router::new()
+        .route(DIRECT_PAIR_VISIBILITY_PATH, put(set_visibility::<W, I>))
+        .with_state(VisibilityRouterState {
+            store,
+            invalidation,
+        })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetDirectPairVisibilityBody {
+    hidden: bool,
+}
+
+#[derive(Serialize)]
+struct SetDirectPairVisibilityResponse {
+    conversation_id: String,
+    hidden: bool,
+    unstarred: bool,
+    unread_cleared: bool,
+}
+
+async fn set_visibility<W, I>(
+    State(state): State<VisibilityRouterState<W, I>>,
+    Path(conversation_id): Path<String>,
+    principal: Option<Extension<UserId>>,
+    Json(body): Json<SetDirectPairVisibilityBody>,
+) -> Response
+where
+    W: DirectPairVisibilityPort,
+    I: DirectLineInvalidation,
+{
+    let Some(Extension(viewer)) = principal else {
+        tracing::error!("direct-pair visibility route reached without its human principal fact");
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response();
+    };
+    let Ok(conversation) = ConversationId::parse(conversation_id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Direct conversation not found" })),
+        )
+            .into_response();
+    };
+    match state
+        .store
+        .set_direct_pair_hidden(&viewer, &conversation, body.hidden)
+        .await
+    {
+        Ok(Ok(outcome)) => {
+            if outcome.any_effect()
+                && let Err(cause) = state
+                    .invalidation
+                    .direct_lines_changed(&viewer, &conversation)
+                    .await
+            {
+                tracing::warn!(
+                    error_chain = crate::foundation::safe_log_field::safe_display(&(error::describe(&cause))),
+                    "direct-pair visibility invalidation failed"
+                );
+            }
+            (
+                StatusCode::OK,
+                Json(SetDirectPairVisibilityResponse {
+                    conversation_id: conversation.into_inner(),
+                    hidden: outcome.hidden,
+                    unstarred: outcome.unstarred,
+                    unread_cleared: outcome.unread_cleared,
+                }),
+            )
+                .into_response()
+        }
+        Ok(Err(DirectPairVisibilityRefusal::NotFound)) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Direct conversation not found" })),
+        )
+            .into_response(),
+        Ok(Err(DirectPairVisibilityRefusal::Forbidden)) => (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "Forbidden" })),
+        )
+            .into_response(),
+        Err(cause) => {
+            tracing::error!(
+                error_chain =
+                    crate::foundation::safe_log_field::safe_display(&(error::describe(&cause))),
+                "direct-pair visibility write failed"
+            );
+            (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+        }
+    }
 }
 
 async fn list<R>(
@@ -80,6 +187,7 @@ struct DirectPairListItemDto {
     unread_count: i64,
     read_only: bool,
     created_at: i64,
+    hidden: bool,
 }
 
 impl From<&DirectPairListItem> for DirectPairListItemDto {
@@ -90,6 +198,7 @@ impl From<&DirectPairListItem> for DirectPairListItemDto {
             unread_count: item.unread_count().get(),
             read_only: item.is_read_only(),
             created_at: item.created_at_ms(),
+            hidden: item.is_hidden(),
         }
     }
 }
@@ -187,6 +296,7 @@ mod tests {
             DirectPairUnreadCount::try_from(unread_count).unwrap(),
             read_only,
             created_at,
+            false,
         )
     }
 
@@ -262,5 +372,139 @@ mod tests {
             )
             .collect::<Vec<_>>();
         assert_eq!(actual, expected);
+    }
+
+    #[tokio::test]
+    async fn visibility_router_maps_ok_forbidden_not_found_and_emits_invalidation_only_on_effect() {
+        use std::sync::{Arc, Mutex};
+        use axum::{body::Body, extract::Extension, http::Request};
+        use silverhand_backend_core::{
+            conversation_messaging::direct_pair_read::{
+                DirectPairVisibilityOutcome, DirectPairVisibilityPort, DirectPairVisibilityRefusal,
+            },
+            conversation_messaging::messaging::post_commit::{
+                DirectLineInvalidation, EffectFailure,
+            },
+            foundation::persistence::PersistenceFailure,
+        };
+        use tower::ServiceExt;
+
+        #[derive(Clone)]
+        struct StubStore {
+            response: Result<DirectPairVisibilityOutcome, DirectPairVisibilityRefusal>,
+        }
+        impl DirectPairVisibilityPort for StubStore {
+            async fn set_direct_pair_hidden(
+                &self,
+                _viewer: &UserId,
+                _conversation: &ConversationId,
+                _hidden: bool,
+            ) -> Result<
+                Result<DirectPairVisibilityOutcome, DirectPairVisibilityRefusal>,
+                PersistenceFailure,
+            > {
+                Ok(self.response)
+            }
+        }
+
+        #[derive(Clone, Default)]
+        struct SpyInvalidation {
+            calls: Arc<Mutex<Vec<(String, String)>>>,
+        }
+        impl DirectLineInvalidation for SpyInvalidation {
+            async fn direct_lines_changed(
+                &self,
+                viewer: &UserId,
+                line: &ConversationId,
+            ) -> Result<(), EffectFailure> {
+                self.calls
+                    .lock()
+                    .unwrap()
+                    .push((viewer.as_str().to_owned(), line.as_str().to_owned()));
+                Ok(())
+            }
+        }
+
+        async fn put_json(router: axum::Router, id: &str, body: &str) -> (axum::http::StatusCode, Value) {
+            let req = Request::builder()
+                .method("PUT")
+                .uri(format!("/api/direct-pairs/{id}/visibility"))
+                .header("content-type", "application/json")
+                .extension(UserId::parse("user-1").unwrap())
+                .body(Body::from(body.to_owned()))
+                .unwrap();
+            let resp = router.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+        }
+
+        // Changed hide -> 200 and emits direct_pairs_changed.
+        let spy = SpyInvalidation::default();
+        let app = super::visibility_router(
+            StubStore {
+                response: Ok(DirectPairVisibilityOutcome {
+                    hidden: true,
+                    changed: true,
+                    unread_cleared: true,
+                    unstarred: false,
+                }),
+            },
+            spy.clone(),
+        )
+        .layer(Extension(UserId::parse("user-1").unwrap()));
+        let (status, json) = put_json(app, "pair-1", r#"{"hidden":true}"#).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["hidden"], true);
+        assert_eq!(json["unread_cleared"], true);
+        assert_eq!(
+            *spy.calls.lock().unwrap(),
+            vec![("user-1".to_owned(), "pair-1".to_owned())]
+        );
+
+        // No-op idempotent hide -> 200 and emits NO invalidation.
+        let spy_noop = SpyInvalidation::default();
+        let app_noop = super::visibility_router(
+            StubStore {
+                response: Ok(DirectPairVisibilityOutcome {
+                    hidden: true,
+                    changed: false,
+                    unread_cleared: false,
+                    unstarred: false,
+                }),
+            },
+            spy_noop.clone(),
+        )
+        .layer(Extension(UserId::parse("user-1").unwrap()));
+        let (status, _) = put_json(app_noop, "pair-1", r#"{"hidden":true}"#).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert!(spy_noop.calls.lock().unwrap().is_empty());
+
+        // Forbidden -> 403, NotFound -> 404.
+        let app_forb = super::visibility_router(
+            StubStore {
+                response: Err(DirectPairVisibilityRefusal::Forbidden),
+            },
+            SpyInvalidation::default(),
+        )
+        .layer(Extension(UserId::parse("user-1").unwrap()));
+        assert_eq!(
+            put_json(app_forb, "pair-1", r#"{"hidden":true}"#).await.0,
+            axum::http::StatusCode::FORBIDDEN
+        );
+
+        let app_nf = super::visibility_router(
+            StubStore {
+                response: Err(DirectPairVisibilityRefusal::NotFound),
+            },
+            SpyInvalidation::default(),
+        )
+        .layer(Extension(UserId::parse("user-1").unwrap()));
+        assert_eq!(
+            put_json(app_nf, "pair-1", r#"{"hidden":false}"#).await.0,
+            axum::http::StatusCode::NOT_FOUND
+        );
     }
 }

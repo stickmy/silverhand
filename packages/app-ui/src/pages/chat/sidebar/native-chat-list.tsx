@@ -34,7 +34,7 @@ import {
 import { messageUnreadByConversationQuery } from "@/features/channels/message-unread";
 import { deriveChannelMembership, type MembershipState } from "@/features/channels/membership";
 import { channelInitial, channelTone } from "@/features/conversations/components/channel-avatar";
-import { useDirectPairsList } from "@/features/direct-pairs/hooks";
+import { useDirectPairsList, useSetDirectPairHidden } from "@/features/direct-pairs/hooks";
 import { useFavorites, useStarDirectPair } from "@/features/workspaces/favorites";
 import { partitionRailWorkspaces } from "@/features/workspaces/home-grouping";
 import {
@@ -55,6 +55,7 @@ import { sortModeOf } from "@/lib/viewer-sort";
 import { useStreamCovered } from "@/lib/stream-cover-scope";
 import { usePageOverlayKey } from "@/navigation/page-instance";
 import { usePageLive } from "@/navigation/page-stack";
+import { useNav } from "@/router";
 import { getPlatform } from "@/platform";
 import { sidebarBranches } from "../model/sidebar-branches";
 import {
@@ -94,6 +95,7 @@ interface NativeChatListProps {
   onSelectChannel: (channelId: string, workspaceId: string) => void;
   onSelectConversation: (workspaceId: string, conversationId: string) => void;
   onSelectDirectPair: (conversationId: string) => void;
+  onNewDirectMessage?: () => void;
   onOpenThread: (target: {
     workspaceId: string | null;
     conversationId: string;
@@ -157,6 +159,8 @@ type RowMenuTarget =
   | { kind: "direct"; id: string; starred: boolean };
 
 function NativeTree(props: NativeChatListProps): JSX.Element {
+  const nav = useNav();
+  const setDirectPairHidden = useSetDirectPairHidden();
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const verticalBar = useVerticalBar();
@@ -229,6 +233,7 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
       section,
       props.agentsById,
       props.docked ? (props.selectedConversationId ?? null) : null,
+      props.onNewDirectMessage !== undefined,
     ),
   );
 
@@ -292,6 +297,16 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
         if (workspace) {
           setMenu({ kind: "project", workspace, x: event.x, y: event.y });
         }
+      } else if (event.kind === "sectionAction" && event.id === "new-dm") {
+        props.onNewDirectMessage?.();
+      } else if (event.kind === "dismiss") {
+        const found = lineOf(event.id);
+        if (found && found.line.workspaceId === null) {
+          if (props.selectedConversationId === found.line.id) {
+            nav.toChat();
+          }
+          setDirectPairHidden.mutate({ conversationId: found.line.id, hidden: true });
+        }
       }
     },
   });
@@ -300,6 +315,8 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
 }
 
 function NativeRecent(props: NativeChatListProps): JSX.Element {
+  const nav = useNav();
+  const setDirectPairHidden = useSetDirectPairHidden();
   const [filter, setFilter] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const verticalBar = useVerticalBar();
@@ -406,6 +423,14 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
           props.onCreateChannel(focused.id);
         } else if (event.id === "settings") {
           props.onOpenWorkspaceSettings(focused.id);
+        }
+      } else if (event.kind === "dismiss") {
+        const row = rows.find((candidate) => candidate.id === event.id);
+        if (row && row.kind === "direct") {
+          if (props.selectedConversationId === row.id) {
+            nav.toChat();
+          }
+          setDirectPairHidden.mutate({ conversationId: row.id, hidden: true });
         }
       }
     },
@@ -677,6 +702,7 @@ function treeSectionState(
   section: TreeSection,
   agentsById: ReadonlyMap<string, AgentDto> | undefined,
   selectedConversationId: string | null,
+  allowNewDirectMessage: boolean,
 ): ChatListSection {
   return {
     id: section.id,
@@ -692,7 +718,10 @@ function treeSectionState(
       active: section.header?.active ?? false,
       muted: section.header?.muted ?? false,
       menu: section.workspace !== null,
-      actions: [],
+      actions:
+        section.kind === "direct-messages" && allowNewDirectMessage
+          ? [{ id: "new-dm", label: t("chat.newDirectMessage"), icon: iconMarkup(PlusIcon) }]
+          : [],
     },
     rows: section.lines.map((line) => treeRowState(line, selectedConversationId)),
     placeholder:
@@ -730,6 +759,7 @@ function treeRowState(line: TreeLine, selectedConversationId: string | null): Ch
       : {
           avatar: personAvatar(line.face.counterpart.label, line.face.avatarUrl),
           marker: line.face.counterpart.isDeleted ? t("messages.deleted") : undefined,
+          dismissLabel: t("chat.closeDirectMessage"),
         }),
   };
 }
@@ -749,6 +779,7 @@ function recentRowState(row: RecentRow, selectedConversationId: string | null): 
     ...(selectedConversationId !== null && row.id === selectedConversationId
       ? { selected: true }
       : {}),
+    ...(row.kind === "direct" ? { dismissLabel: t("chat.closeDirectMessage") } : {}),
     avatar:
       row.kind === "channel"
         ? { initial: channelInitial(row.title), tone: channelTone(row.id), shape: "rounded" }
@@ -852,6 +883,7 @@ function ChatListMenu(
     <DirectMenu
       key={`${target.row.id}:${target.x}:${target.y}`}
       row={target.row}
+      selectedConversationId={props.selectedConversationId ?? null}
       point={point}
       onDone={props.onDone}
     />
@@ -943,12 +975,22 @@ function ChannelMenu(props: {
 
 function DirectMenu(props: {
   row: Extract<RowMenuTarget, { kind: "direct" }>;
+  selectedConversationId: string | null;
   point: { x: number; y: number };
   onDone: () => void;
 }): null {
+  const nav = useNav();
   const star = useStarDirectPair();
-  const sections = directPairMenuSections(props.row.starred, () =>
-    star.mutate({ conversationId: props.row.id, starred: !props.row.starred }),
+  const setHidden = useSetDirectPairHidden();
+  const sections = directPairMenuSections(
+    props.row.starred,
+    () => star.mutate({ conversationId: props.row.id, starred: !props.row.starred }),
+    () => {
+      if (props.selectedConversationId === props.row.id) {
+        nav.toChat();
+      }
+      setHidden.mutate({ conversationId: props.row.id, hidden: true });
+    },
   );
 
   useShowMenu(sections, true, props.point, props.onDone);

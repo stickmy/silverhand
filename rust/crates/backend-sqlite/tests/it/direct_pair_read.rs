@@ -419,3 +419,152 @@ async fn conversation_scoped_pair_keeps_history_and_counterpart_but_is_read_only
     ));
     assert!(!list.items()[1].is_read_only());
 }
+
+#[tokio::test]
+async fn hide_direct_pair_is_per_viewer_clears_unread_and_star_and_reopens_on_message_or_unhide() {
+    use silverhand_backend_core::conversation_messaging::direct_pair_read::{
+        DirectPairVisibilityPort, DirectPairVisibilityRefusal,
+    };
+    use silverhand_backend_core::foundation::identity::ConversationId;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("direct-pair-visibility.sqlite");
+    seeded(&path).await;
+
+    // Seed a star + unread stream + unread notification on pair-a-human for user-1.
+    let mut db = sqlx::SqliteConnection::connect(&format!("sqlite:{}", path.display()))
+        .await
+        .unwrap();
+    for statement in [
+        "INSERT INTO messages(id,conversation_id,from_kind,from_user_id,content,seq,created_at) VALUES ('mh1','pair-a-human','user','user-2','ping',1,201)",
+        "INSERT INTO conversation_stream_heads(conversation_id,thread_root_id,latest_seq) VALUES ('pair-a-human',NULL,1)",
+        "INSERT INTO notifications(id,user_id,kind,conversation_id,message_id,created_at) VALUES ('n1','user-1','mention_self','pair-a-human','mh1',201)",
+        "INSERT INTO user_sort_entry(user_id,list_key,entity_id,rank,last_accessed_at,starred_at) VALUES ('user-1','direct_pairs','pair-a-human',NULL,NULL,205)",
+        "INSERT INTO user_sort_entry(user_id,list_key,entity_id,rank,last_accessed_at,starred_at) VALUES ('user-1','favorites','conversation:pair-a-human',1,NULL,NULL)",
+    ] {
+        sqlx::query(statement).execute(&mut db).await.unwrap();
+    }
+    db.close().await.unwrap();
+
+    let model = SqliteDirectPairReadModel::open(&path).await.unwrap();
+    let pair_human = ConversationId::parse("pair-a-human").unwrap();
+    let user_2 = UserId::parse("user-2").unwrap();
+    let stranger = UserId::parse("stranger").unwrap();
+
+    // Non-endpoint is forbidden; unknown/workspace conversation is not found.
+    assert_eq!(
+        model
+            .set_direct_pair_hidden(&stranger, &pair_human, true)
+            .await
+            .unwrap(),
+        Err(DirectPairVisibilityRefusal::Forbidden)
+    );
+    assert_eq!(
+        model
+            .set_direct_pair_hidden(&viewer(), &ConversationId::parse("missing").unwrap(), true)
+            .await
+            .unwrap(),
+        Err(DirectPairVisibilityRefusal::NotFound)
+    );
+
+    // Hide pair-a-human for user-1: clears unread + star, sets hidden=true for user-1 only.
+    let outcome = model
+        .set_direct_pair_hidden(&viewer(), &pair_human, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(outcome.hidden);
+    assert!(outcome.changed);
+    assert!(outcome.unread_cleared);
+    assert!(outcome.unstarred);
+
+    let list_u1 = model.list_direct_pairs(&viewer()).await.unwrap();
+    let row_u1 = list_u1
+        .items()
+        .iter()
+        .find(|p| p.conversation().as_str() == "pair-a-human")
+        .unwrap();
+    assert!(row_u1.is_hidden());
+    assert_eq!(row_u1.unread_count().get(), 0);
+
+    // Counterpart user-2 is unaffected.
+    let list_u2 = model.list_direct_pairs(&user_2).await.unwrap();
+    let row_u2 = list_u2
+        .items()
+        .iter()
+        .find(|p| p.conversation().as_str() == "pair-a-human")
+        .unwrap();
+    assert!(!row_u2.is_hidden());
+
+    // Idempotent second hide reports no change.
+    let repeat = model
+        .set_direct_pair_hidden(&viewer(), &pair_human, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(repeat.hidden);
+    assert!(!repeat.changed);
+    assert!(!repeat.unread_cleared);
+    assert!(!repeat.unstarred);
+
+    // Star + favorites rank + notification were cleared.
+    let mut db = sqlx::SqliteConnection::connect(&format!("sqlite:{}", path.display()))
+        .await
+        .unwrap();
+    let starred_at: Option<i64> = sqlx::query_scalar(
+        "SELECT starred_at FROM user_sort_entry WHERE user_id='user-1' AND list_key='direct_pairs' AND entity_id='pair-a-human'",
+    )
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(starred_at, None);
+    let fav_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM user_sort_entry WHERE user_id='user-1' AND list_key='favorites' AND entity_id='conversation:pair-a-human'",
+    )
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(fav_count, 0);
+    let notif_read_at: Option<i64> =
+        sqlx::query_scalar("SELECT read_at FROM notifications WHERE id='n1'")
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+    assert!(notif_read_at.is_some());
+
+    // Any new message inserted into the DM automatically clears direct_pair_hidden via trigger.
+    sqlx::query("INSERT INTO messages(id,conversation_id,from_kind,from_user_id,content,seq,created_at) VALUES ('mh2','pair-a-human','user','user-2','new ping',2,210)")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    db.close().await.unwrap();
+
+    let list_after_msg = model.list_direct_pairs(&viewer()).await.unwrap();
+    let row_after_msg = list_after_msg
+        .items()
+        .iter()
+        .find(|p| p.conversation().as_str() == "pair-a-human")
+        .unwrap();
+    assert!(!row_after_msg.is_hidden());
+
+    // Hide again, then explicit unhide reopens without a new message.
+    model
+        .set_direct_pair_hidden(&viewer(), &pair_human, true)
+        .await
+        .unwrap()
+        .unwrap();
+    let reopen = model
+        .set_direct_pair_hidden(&viewer(), &pair_human, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!reopen.hidden);
+    assert!(reopen.changed);
+    let list_reopened = model.list_direct_pairs(&viewer()).await.unwrap();
+    let row_reopened = list_reopened
+        .items()
+        .iter()
+        .find(|p| p.conversation().as_str() == "pair-a-human")
+        .unwrap();
+    assert!(!row_reopened.is_hidden());
+}

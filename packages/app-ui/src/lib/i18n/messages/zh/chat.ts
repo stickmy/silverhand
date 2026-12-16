@@ -80,4 +80,12 @@ export const chat: Translation<typeof en> = {
   starFailed: "无法添加星标，请重试。",
   unstarFailed: "无法取消星标，请重试。",
   sortSaveFailed: "无法保存侧栏排序。",
+  closeDirectMessage: "关闭会话",
+  closeDirectMessageFailed: "无法关闭会话，请重试。",
+  newDirectMessage: "发起私信",
+  searchDirectMessageTargets: "搜索成员或 Agent…",
+  noDirectMessageTargets: "没有匹配的成员或 Agent",
+  directMessagePeople: "成员",
+  directMessageAgents: "Agent",
+  directMessageHiddenBadge: "已关闭",
 };

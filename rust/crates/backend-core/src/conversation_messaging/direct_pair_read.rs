@@ -41,6 +41,7 @@ pub struct DirectPairListItem {
     unread_count: DirectPairUnreadCount,
     read_only: bool,
     created_at_ms: i64,
+    hidden: bool,
 }
 
 impl DirectPairListItem {
@@ -50,6 +51,7 @@ impl DirectPairListItem {
         unread_count: DirectPairUnreadCount,
         read_only: bool,
         created_at_ms: i64,
+        hidden: bool,
     ) -> Self {
         Self {
             conversation,
@@ -57,6 +59,7 @@ impl DirectPairListItem {
             unread_count,
             read_only,
             created_at_ms,
+            hidden,
         }
     }
 
@@ -78,6 +81,10 @@ impl DirectPairListItem {
 
     pub fn created_at_ms(&self) -> i64 {
         self.created_at_ms
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.hidden
     }
 }
 
@@ -156,4 +163,38 @@ pub trait DirectPairReadModel {
         &self,
         viewer: &UserId,
     ) -> impl Future<Output = Result<DirectPairList, PersistenceFailure>> + Send;
+}
+
+/// Committed outcome of toggling a viewer's sidebar visibility for one direct pair.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectPairVisibilityOutcome {
+    pub hidden: bool,
+    pub changed: bool,
+    pub unread_cleared: bool,
+    pub unstarred: bool,
+}
+
+impl DirectPairVisibilityOutcome {
+    pub fn any_effect(self) -> bool {
+        self.changed || self.unread_cleared || self.unstarred
+    }
+}
+
+/// Refusal when toggling a direct pair's sidebar visibility.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DirectPairVisibilityRefusal {
+    NotFound,
+    Forbidden,
+}
+
+/// Persists per-viewer hide/show state for one direct pair inside a write-locked UoW.
+pub trait DirectPairVisibilityPort {
+    fn set_direct_pair_hidden(
+        &self,
+        viewer: &UserId,
+        conversation: &ConversationId,
+        hidden: bool,
+    ) -> impl Future<
+        Output = Result<Result<DirectPairVisibilityOutcome, DirectPairVisibilityRefusal>, PersistenceFailure>,
+    > + Send;
 }

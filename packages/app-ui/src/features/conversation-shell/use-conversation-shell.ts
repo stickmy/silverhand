@@ -5,7 +5,7 @@ import { singlePane } from "@/navigation/panes";
 import { useAgents } from "@/features/agents/hooks/hooks";
 import { useLayoutKeyboardShortcuts } from "@/features/app-shell/effects";
 import { useChatRouteRecovery } from "@/features/app-shell/use-chat-route-recovery";
-import { findAgentDirectPair } from "@/features/direct-pairs/hooks";
+import { findAgentDirectPair, useAutoUnhideDirectPair } from "@/features/direct-pairs/hooks";
 import { useNotificationToasts } from "@/features/attention/notifications";
 import { requestOpenSearch, type SearchScope } from "@/features/search/search-scope";
 import { useLayoutSettings } from "@/features/conversation-shell/use-layout-settings";
@@ -55,6 +55,7 @@ export function useConversationShell({
   const agentPanelId = singlePane(routePanes, "agent")?.id ?? null;
 
   const read = useConversationReadModel();
+  useAutoUnhideDirectPair(selectedChannelId);
 
   const workspaceSidebarPane = layout.workspaceSidebar;
 

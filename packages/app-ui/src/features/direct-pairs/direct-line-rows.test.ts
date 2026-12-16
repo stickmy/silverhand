@@ -228,6 +228,17 @@ describe("directLinePairVisibleInSidebar — a gone principal leaves the sidebar
     expect(directLinePairVisibleInSidebar(human)).toBe(true);
   });
 
+  it("hides a pair this viewer explicitly closed (#task:3301)", () => {
+    expect(directLinePairVisibleInSidebar({ ...pair("c-1", "a-1"), hidden: true })).toBe(false);
+    expect(directLinePairVisibleInSidebar({ ...pair("c-1", "a-1"), hidden: false })).toBe(true);
+    const merged = mergeDirectLineRows({
+      pairs: [pair("c-visible", "a-1"), { ...pair("c-closed", "a-2"), hidden: true }],
+      draft: null,
+      selectedConversationId: null,
+    });
+    expect(merged.map((r) => r.key)).toEqual(["c-visible"]);
+  });
+
   it("mergeDirectLineRows drops deleted pairs, keeping the active ones in server order", () => {
     const rows = mergeDirectLineRows({
       pairs: [

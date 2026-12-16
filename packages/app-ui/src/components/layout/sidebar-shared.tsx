@@ -525,11 +525,14 @@ interface ConversationRowLayoutProps extends Omit<
   /** What rides ON the row, inside the name button: identity glyph, title,
    *  markers, trailing badge. */
   children: ReactNode;
+  /** Optional sibling control rendered after the main row button (e.g., hover
+   *  close button on a DM row) so interactive controls never nest buttons. */
+  trailingAction?: ReactNode;
 }
 
 export const ConversationRowLayout = forwardRef<HTMLDivElement, ConversationRowLayoutProps>(
   function ConversationRowLayout(
-    { selected, column, draggable, title, onSelect, children, ...rest },
+    { selected, column, draggable, title, onSelect, children, trailingAction, ...rest },
     ref,
   ): JSX.Element {
     return (
@@ -540,7 +543,7 @@ export const ConversationRowLayout = forwardRef<HTMLDivElement, ConversationRowL
         {...rest}
         data-row-selected={selected || undefined}
         className={cn(
-          "sidebar-row-border flex h-8 w-full items-stretch border pr-2",
+          "group/convrow sidebar-row-border flex h-8 w-full items-stretch border pr-2",
           column === "nested" ? NESTED_GLYPH_INSET : OUTER_GLYPH_INSET,
           sidebarRowStateClass(selected),
           draggable && "cursor-grab select-none active:cursor-grabbing",
@@ -554,6 +557,9 @@ export const ConversationRowLayout = forwardRef<HTMLDivElement, ConversationRowL
         >
           {children}
         </button>
+        {trailingAction ? (
+          <span className="flex shrink-0 items-center">{trailingAction}</span>
+        ) : null}
       </div>
     );
   },

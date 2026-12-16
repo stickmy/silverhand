@@ -370,6 +370,8 @@ export const apiPaths = {
    *  viewer-scoped `direct_pairs_changed` signal, which is what makes a FIRST DM
    *  from a stranger appear without a reload. Read-only. */
   directPairs: '/api/direct-pairs',
+  directPairVisibility: (conversationId: string) =>
+    `/api/direct-pairs/${encodeURIComponent(conversationId)}/visibility`,
   /** The single Attention eliminate primitive:
    *  every read-cleared Activity item collapses into one `observe(source_ref[])`
    *  use case that delegates the write back to the source aggregate (per-stream

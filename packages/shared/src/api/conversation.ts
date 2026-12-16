@@ -575,8 +575,23 @@ export const DirectPairListItemSchema = z.object({
   unread_count: z.number().int().nonnegative(),
   read_only: z.boolean(),
   created_at: z.number().int(),
+  /** Per-viewer sidebar visibility (#task:3301). Absent on older servers (= false). */
+  hidden: z.boolean().optional(),
 });
 export type DirectPairListItem = z.infer<typeof DirectPairListItemSchema>;
+
+export const SetDirectPairVisibilityRequestSchema = z.object({
+  hidden: z.boolean(),
+});
+export type SetDirectPairVisibilityRequest = z.infer<typeof SetDirectPairVisibilityRequestSchema>;
+
+export const SetDirectPairVisibilityResponseSchema = z.object({
+  conversation_id: z.string(),
+  hidden: z.boolean(),
+  unstarred: z.boolean(),
+  unread_cleared: z.boolean(),
+});
+export type SetDirectPairVisibilityResponse = z.infer<typeof SetDirectPairVisibilityResponseSchema>;
 
 /** Response for `GET /api/direct-pairs`: every EXISTING pair the viewer is an
  *  endpoint of, oldest first.

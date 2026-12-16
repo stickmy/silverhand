@@ -59,6 +59,7 @@ struct ChatListRow: Decodable, Hashable {
   let glyph: String?
   let avatar: ChatListAvatar?
   let marker: String?
+  let dismissLabel: String?
 
   var isSelectedRow: Bool { selected == true }
   var allowsMenu: Bool { menu ?? true }
@@ -765,25 +766,42 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   // MARK: - Layout
 
   private func makeLayout() -> UICollectionViewCompositionalLayout {
-    UICollectionViewCompositionalLayout { [weak self] index, _ in
-      self?.layoutSection(at: index)
+    UICollectionViewCompositionalLayout { [weak self] index, environment in
+      self?.layoutSection(at: index, environment: environment)
     }
   }
 
-  private func layoutSection(at index: Int) -> NSCollectionLayoutSection? {
+  private func layoutSection(
+    at index: Int,
+    environment: NSCollectionLayoutEnvironment
+  ) -> NSCollectionLayoutSection? {
     let snapshot = dataSource.snapshot()
     let order = snapshot.sectionIdentifiers
     guard index < order.count else {
       return nil
     }
     let recent = state?.recent ?? false
-    let framed = state?.framed ?? false
-    let rowHeight: CGFloat = recent ? (framed ? 68 : 72) : (framed ? 40 : 44)
-    let size = NSCollectionLayoutSize(
-      widthDimension: .fractionalWidth(1), heightDimension: .absolute(rowHeight))
-    let group = NSCollectionLayoutGroup.vertical(
-      layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
-    let section = NSCollectionLayoutSection(group: group)
+    var config = UICollectionLayoutListConfiguration(appearance: .plain)
+    config.showsSeparators = false
+    config.backgroundColor = .clear
+    config.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath in
+      guard let self,
+        let item = self.dataSource.itemIdentifier(for: indexPath),
+        case .row(_, let id) = item,
+        let label = self.rows[item]?.dismissLabel
+      else {
+        return nil
+      }
+      let action = UIContextualAction(style: .normal, title: label) { [weak self] _, _, completion in
+        self?.emit(["kind": "dismiss", "id": id])
+        completion(true)
+      }
+      action.backgroundColor = .systemGray
+      let swipe = UISwipeActionsConfiguration(actions: [action])
+      swipe.performsFirstActionWithFullSwipe = true
+      return swipe
+    }
+    let section = NSCollectionLayoutSection.list(using: config, layoutEnvironment: environment)
     if sections[order[index]]?.header != nil {
       let previousCollapsed = index > 0 && snapshot.numberOfItems(inSection: order[index - 1]) == 0
       let height = ChatListHeaderView.height(
@@ -1161,11 +1179,12 @@ private func selectionPillView() -> UIView {
 }
 
 /// A Tree row: one line, a glyph or a small picture before the name.
-final class ChatListTreeCell: UICollectionViewCell {
+final class ChatListTreeCell: UICollectionViewListCell {
   static let reuseId = "ChatListTreeCell"
 
   private let highlightView = ChatListHighlightBackground()
   private let selectionPill = selectionPillView()
+  private var rowHeight: NSLayoutConstraint!
   private var pillLeading: NSLayoutConstraint!
   private var pillTrailing: NSLayoutConstraint!
   private var rowLeading: NSLayoutConstraint!
@@ -1179,7 +1198,12 @@ final class ChatListTreeCell: UICollectionViewCell {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
+    automaticallyUpdatesBackgroundConfiguration = false
+    backgroundConfiguration = .clear()
     selectedBackgroundView = highlightView
+    rowHeight = contentView.heightAnchor.constraint(equalToConstant: 44)
+    rowHeight.priority = .defaultHigh
+    rowHeight.isActive = true
 
     contentView.addSubview(selectionPill)
     pillLeading = selectionPill.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 8)
@@ -1239,6 +1263,7 @@ final class ChatListTreeCell: UICollectionViewCell {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   func configure(_ row: ChatListRow, copy: ChatListCopy, framed: Bool, frameInset: CGFloat = 0) {
+    rowHeight.constant = framed ? 40 : 44
     // Framed lists span the sidebar width edge-to-edge so the scrollbar hugs
     // the divider; `frameInset` carries `--sidebar-inset` (12px open Duo, 6px
     // iPad) and content steps in another 8pt to match web's `px-2`.
@@ -1278,11 +1303,12 @@ final class ChatListTreeCell: UICollectionViewCell {
 
 /// A Recent row: a picture, the name with its project, star and time, and the
 /// latest line with what it signals.
-final class ChatListRecentCell: UICollectionViewCell {
+final class ChatListRecentCell: UICollectionViewListCell {
   static let reuseId = "ChatListRecentCell"
 
   private let highlightView = ChatListHighlightBackground()
   private let selectionPill = selectionPillView()
+  private var rowHeight: NSLayoutConstraint!
   private var pillLeading: NSLayoutConstraint!
   private var pillTrailing: NSLayoutConstraint!
   private var rowLeading: NSLayoutConstraint!
@@ -1297,7 +1323,12 @@ final class ChatListRecentCell: UICollectionViewCell {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
+    automaticallyUpdatesBackgroundConfiguration = false
+    backgroundConfiguration = .clear()
     selectedBackgroundView = highlightView
+    rowHeight = contentView.heightAnchor.constraint(equalToConstant: 72)
+    rowHeight.priority = .defaultHigh
+    rowHeight.isActive = true
 
     contentView.addSubview(selectionPill)
     pillLeading = selectionPill.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 8)
@@ -1366,6 +1397,7 @@ final class ChatListRecentCell: UICollectionViewCell {
 
   func configure(_ row: ChatListRow, copy: ChatListCopy, framed: Bool, frameInset: CGFloat = 0) {
     shown = (row, copy, framed, frameInset)
+    rowHeight.constant = framed ? 68 : 72
     let inset: CGFloat = framed ? frameInset + 8 : 16
     let pillInset: CGFloat = framed ? frameInset : 8
     rowLeading.constant = inset
@@ -1449,18 +1481,24 @@ final class ChatListRecentCell: UICollectionViewCell {
 }
 
 /// Grey bars in a row's shape while the list loads.
-final class ChatListSkeletonCell: UICollectionViewCell {
+final class ChatListSkeletonCell: UICollectionViewListCell {
   static let reuseId = "ChatListSkeletonCell"
 
   private let disc = UIView()
   private let bar = UIView()
   private let line = UIView()
+  private var rowHeight: NSLayoutConstraint!
   private var discLeading: NSLayoutConstraint!
   private var discSize: NSLayoutConstraint!
   private var barWidth: NSLayoutConstraint!
 
   override init(frame: CGRect) {
     super.init(frame: frame)
+    automaticallyUpdatesBackgroundConfiguration = false
+    backgroundConfiguration = .clear()
+    rowHeight = contentView.heightAnchor.constraint(equalToConstant: 44)
+    rowHeight.priority = .defaultHigh
+    rowHeight.isActive = true
     for view in [disc, bar, line] {
       view.backgroundColor = .quaternarySystemFill
       view.translatesAutoresizingMaskIntoConstraints = false
@@ -1492,6 +1530,7 @@ final class ChatListSkeletonCell: UICollectionViewCell {
   func configure(
     recent: Bool, framed: Bool, frameInset: CGFloat = 0, index: Int, label: String
   ) {
+    rowHeight.constant = recent ? (framed ? 68 : 72) : (framed ? 40 : 44)
     discLeading.constant = framed ? frameInset + 8 : 16
     discSize.constant = recent ? 48 : 24
     disc.layer.cornerRadius = discSize.constant / 2
@@ -1515,15 +1554,21 @@ final class ChatListSkeletonCell: UICollectionViewCell {
 }
 
 /// A line standing in for an empty section's rows.
-final class ChatListNoteCell: UICollectionViewCell {
+final class ChatListNoteCell: UICollectionViewListCell {
   static let reuseId = "ChatListNoteCell"
 
   private let label = UILabel()
+  private var rowHeight: NSLayoutConstraint!
   private var labelLeading: NSLayoutConstraint!
   private var labelTrailing: NSLayoutConstraint!
 
   override init(frame: CGRect) {
     super.init(frame: frame)
+    automaticallyUpdatesBackgroundConfiguration = false
+    backgroundConfiguration = .clear()
+    rowHeight = contentView.heightAnchor.constraint(equalToConstant: 44)
+    rowHeight.priority = .defaultHigh
+    rowHeight.isActive = true
     label.font = .systemFont(ofSize: 15)
     label.textColor = .secondaryLabel
     label.translatesAutoresizingMaskIntoConstraints = false
@@ -1541,6 +1586,7 @@ final class ChatListNoteCell: UICollectionViewCell {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   func configure(_ text: String, framed: Bool, frameInset: CGFloat = 0) {
+    rowHeight.constant = framed ? 40 : 44
     let inset: CGFloat = framed ? frameInset + 8 : 16
     labelLeading.constant = inset
     labelTrailing.constant = -inset

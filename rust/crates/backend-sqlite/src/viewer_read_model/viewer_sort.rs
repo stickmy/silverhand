@@ -603,6 +603,17 @@ impl ViewerSortMutationWriter for SqliteViewerSort {
                     .execute(&mut *tx)
                     .await
                     .map_err(ViewerSortStoreError::from)?;
+                    // Starring a hidden DM reopens it so STARRED and hidden never conflict (#task:3301).
+                    if matches!(list_key, SortListKey::DirectPairs) {
+                        sqlx::query(
+                            "DELETE FROM direct_pair_hidden WHERE user_id = ? AND conversation_id = ?",
+                        )
+                        .bind(viewer.as_str())
+                        .bind(entity_id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(ViewerSortStoreError::from)?;
+                    }
                 } else {
                     sqlx::query(
                         "UPDATE user_sort_entry SET starred_at = NULL \

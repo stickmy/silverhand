@@ -1,17 +1,23 @@
 import type { DirectMessageTarget } from "./target";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   DirectPairListItem,
   DirectPairListResponse,
+  ListFavoritesDto,
   MessageSendAck,
+  SetDirectPairVisibilityResponse,
 } from "@silverhand/shared";
 import { apiPaths } from "@silverhand/shared";
+import { attentionBadgesKey } from "@/features/attention/hooks";
+import { favoritesKey } from "@/features/workspaces/favorites";
 import {
   pendingAttachmentToUploadFile,
   type CachedPendingAttachment,
 } from "@/features/messages/composer-draft-cache";
 import { api, apiUploadParts } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import { toast } from "@/lib/toast";
 import { isCurrentViewerScope, onWsFrame, subscribeViewerScope } from "@/lib/ws-client";
 
 /** Query key for the viewer's direct-pair list. ONE cache entry: the list is
@@ -337,6 +343,10 @@ export function useDirectPairsSync(): void {
       }
       if (decideDirectPairsInvalidation(frame)) {
         void qc.invalidateQueries({ queryKey: directPairsKey });
+        const favs = qc.getQueryData<ListFavoritesDto>(favoritesKey);
+        if (favs?.direct_pairs && favs.direct_pairs.length > 0) {
+          void qc.invalidateQueries({ queryKey: favoritesKey });
+        }
       }
     });
     return () => {
@@ -413,4 +423,112 @@ export function useInitiateDirectMessage(target: DirectMessageTarget) {
       void qc.invalidateQueries({ queryKey: directPairsKey });
     },
   });
+}
+
+/** Tracks direct pairs currently mid-close so an in-flight route departure never
+ *  races with auto-unhide on the same render frame. */
+const closingDirectPairIds = new Set<string>();
+
+/** Pure cache patch applied optimistically when hiding/unhiding a direct pair. */
+export function patchDirectPairVisibilityCache(
+  prev: DirectPairListResponse | undefined,
+  conversationId: string,
+  hidden: boolean,
+): DirectPairListResponse | undefined {
+  if (!prev) return prev;
+  let changed = false;
+  const direct_pairs = prev.direct_pairs.map((pair) => {
+    if (pair.conversation_id !== conversationId) return pair;
+    const nextUnread = hidden ? 0 : pair.unread_count;
+    if (pair.hidden === hidden && pair.unread_count === nextUnread) return pair;
+    changed = true;
+    return { ...pair, hidden, unread_count: nextUnread };
+  });
+  return changed ? { ...prev, direct_pairs } : prev;
+}
+
+/** Hide/close or reopen a direct pair for the current viewer (#task:3301). */
+export function useSetDirectPairHidden() {
+  const qc = useQueryClient();
+  return useMutation<
+    SetDirectPairVisibilityResponse,
+    Error,
+    { conversationId: string; hidden: boolean },
+    { prevPairs: DirectPairListResponse | undefined; prevFavorites: ListFavoritesDto | undefined }
+  >({
+    mutationFn: ({ conversationId, hidden }) =>
+      api<SetDirectPairVisibilityResponse>(apiPaths.directPairVisibility(conversationId), {
+        method: "PUT",
+        body: JSON.stringify({ hidden }),
+      }),
+    onMutate: async ({ conversationId, hidden }) => {
+      if (hidden) closingDirectPairIds.add(conversationId);
+      await qc.cancelQueries({ queryKey: directPairsKey });
+      const prevPairs = qc.getQueryData<DirectPairListResponse>(directPairsKey);
+      const prevFavorites = qc.getQueryData<ListFavoritesDto>(favoritesKey);
+      const nextPairs = patchDirectPairVisibilityCache(prevPairs, conversationId, hidden);
+      if (nextPairs !== prevPairs) {
+        qc.setQueryData<DirectPairListResponse>(directPairsKey, nextPairs);
+      }
+      if (hidden && prevFavorites?.direct_pairs) {
+        const nextFavPairs = prevFavorites.direct_pairs.filter(
+          (pair) => pair.conversation_id !== conversationId,
+        );
+        if (nextFavPairs.length !== prevFavorites.direct_pairs.length) {
+          qc.setQueryData<ListFavoritesDto>(favoritesKey, {
+            ...prevFavorites,
+            direct_pairs: nextFavPairs,
+          });
+        }
+      }
+      return { prevPairs, prevFavorites };
+    },
+    onError: (_err, { hidden }, context) => {
+      if (context?.prevPairs) {
+        qc.setQueryData(directPairsKey, context.prevPairs);
+      }
+      if (context?.prevFavorites) {
+        qc.setQueryData(favoritesKey, context.prevFavorites);
+      }
+      if (hidden) {
+        toast.error(t("chat.closeDirectMessageFailed"));
+      }
+    },
+    onSettled: (_data, _err, { conversationId, hidden }) => {
+      if (hidden) closingDirectPairIds.delete(conversationId);
+      void qc.invalidateQueries({ queryKey: directPairsKey });
+      void qc.invalidateQueries({ queryKey: favoritesKey });
+      void qc.invalidateQueries({ queryKey: attentionBadgesKey() });
+    },
+  });
+}
+
+/** Slack-style auto-reopen (#task:3301): opening a hidden DM from search,
+ *  Saved, Activity, profile popover, or deep link restores it in the sidebar. */
+export function useAutoUnhideDirectPair(selectedConversationId: string | null): void {
+  const pairs = useDirectPairs();
+  const setHidden = useSetDirectPairHidden();
+  const attemptedRef = useRef<string | null>(null);
+
+  const openHiddenPair =
+    selectedConversationId !== null
+      ? pairs.find(
+          (pair) => pair.conversation_id === selectedConversationId && pair.hidden === true,
+        )
+      : undefined;
+
+  useEffect(() => {
+    if (!openHiddenPair) {
+      if (selectedConversationId !== attemptedRef.current) {
+        attemptedRef.current = null;
+      }
+      return;
+    }
+    const id = openHiddenPair.conversation_id;
+    if (closingDirectPairIds.has(id) || attemptedRef.current === id) {
+      return;
+    }
+    attemptedRef.current = id;
+    setHidden.mutate({ conversationId: id, hidden: false });
+  }, [openHiddenPair, selectedConversationId, setHidden]);
 }

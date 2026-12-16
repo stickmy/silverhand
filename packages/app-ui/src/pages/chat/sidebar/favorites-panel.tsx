@@ -36,6 +36,8 @@ import { SidebarSection, SidebarEmptyRow } from "../../../components/layout/side
 import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
 import { collectCounterpartAvatarSources } from "@/features/direct-pairs/counterpart-presentation";
+import { useSetDirectPairHidden } from "@/features/direct-pairs/hooks";
+import { useNav } from "@/router";
 import { directConversation } from "./direct-messages-panel";
 import {
   lineConversation,
@@ -75,8 +77,10 @@ export function FavoritesGroup(props: {
     agentAvatarUrls: useAgentAvatarObjectUrls(avatarSources.agents),
     humanAvatarUrls: useUserAvatarObjectUrls(avatarSources.users),
   };
+  const nav = useNav();
   const viewerSort = data?.viewer_sort;
   const unstar = useUnstarFavorite();
+  const setDirectPairHidden = useSetDirectPairHidden();
   const setSortMode = useSetSortMode();
 
   // Tier authority for the rows that HAVE a tier. Only open-roster parents
@@ -111,8 +115,18 @@ export function FavoritesGroup(props: {
 
   const sidebarOf = (row: StarredRow, line: TreeLine): SidebarConversation => {
     if (row.kind === "direct") {
-      return directConversation(line, urls, true, () =>
-        props.onSelectDirectPair(row.pair.conversation_id),
+      const pairId = row.pair.conversation_id;
+      const isSelected =
+        conversationSelectionTier(conversationOf(row), props.selectedChannelId) === "primary";
+      return directConversation(
+        line,
+        urls,
+        true,
+        () => props.onSelectDirectPair(pairId),
+        () => {
+          if (isSelected) nav.toChat();
+          setDirectPairHidden.mutate({ conversationId: pairId, hidden: true });
+        },
       );
     }
     const { item } = row;

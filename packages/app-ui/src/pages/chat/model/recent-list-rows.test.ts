@@ -134,4 +134,21 @@ describe("recent rows", () => {
 
     expect(row?.thread).toEqual({ rootId: "root", messageId: "m-a" });
   });
+
+  it("omits direct pairs the viewer closed (#task:3301)", () => {
+    const result = recentRowsOf({
+      workspaces: [],
+      channelLists: [],
+      unreadLists: [],
+      attentionByChannel: new Map(),
+      mutedByWorkspace: new Map(),
+      pairs: [pair, { ...pair, conversation_id: "dm-hidden", hidden: true }],
+      latest: new Map(),
+      pinned: new Set(),
+      filter: null,
+      viewerId: "me",
+      now: 100,
+    });
+    expect(result.map((row) => row.id)).toEqual(["dm"]);
+  });
 });
