@@ -1210,12 +1210,20 @@ final class ReplyPreviewChipView: UIControl {
     targetMessageId = layout.targetMessageId
     self.onTapLocate = onTapLocate
     isEnabled = !layout.unavailable
-    backgroundColor = theme.otherSurface.uiColor
+    backgroundColor = (
+      theme.dark
+        ? StreamColor.white.withAlpha(0.08)
+        : StreamColor.black.withAlpha(0.045)
+    ).uiColor
 
     if let af = layout.avatarFrame {
       avatarView.isHidden = false
       avatarView.frame = af
-      avatarView.backgroundColor = theme.elevated.uiColor
+      avatarView.backgroundColor = (
+        theme.dark
+          ? StreamColor.white.withAlpha(0.12)
+          : StreamColor.black.withAlpha(0.08)
+      ).uiColor
       if let initText = layout.avatarInitial {
         avatarInitial.frame = CGRect(
           x: (af.width - initText.size.width) / 2,

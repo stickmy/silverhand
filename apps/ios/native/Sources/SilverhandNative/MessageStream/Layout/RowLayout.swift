@@ -722,7 +722,7 @@ public struct ReplyPreviewLayout: @unchecked Sendable {
       let maxAuthorW = min(maxInner * 0.42, max(24, maxInner - (cursorX - padX)))
       let a = TextLayout.singleLine(
         InlineTextBuilder.plain(
-          preview.authorName, font: env.fonts.font(12, .medium), color: theme.textSecondary),
+          preview.authorName, font: env.fonts.font(12, .medium), color: theme.textPrimary),
         width: maxAuthorW)
       authorLayout = a
       authorFrame = CGRect(
@@ -736,7 +736,8 @@ public struct ReplyPreviewLayout: @unchecked Sendable {
     if !preview.excerpt.isEmpty && remaining > 12 {
       let e = TextLayout.singleLine(
         InlineTextBuilder.plain(
-          preview.excerpt, font: env.fonts.font(12), color: theme.textMuted),
+          preview.excerpt, font: env.fonts.font(12),
+          color: unavailable ? theme.textMuted : theme.textSecondary),
         width: remaining)
       excerptLayout = e
       excerptFrame = CGRect(
