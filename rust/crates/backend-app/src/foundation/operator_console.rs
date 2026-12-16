@@ -32,11 +32,7 @@ pub(crate) async fn router(config: &AppConfig) -> Result<Option<Router>, Startup
             name: "operator console analytics",
             source: Box::new(source),
         })?;
-    let router = silverhand_backend_server::foundation::operator_console::router(
-        read,
-        token_hash,
-        include_str!("operator-console.html"),
-    );
+    let router = silverhand_backend_server::foundation::operator_console::router(read, token_hash);
 
     Ok(Some(router))
 }

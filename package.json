@@ -22,7 +22,7 @@
     "clean": "pnpm -r exec rm -rf dist node_modules/.cache",
     "lint": "eslint --cache --cache-strategy content --cache-location .cache/eslint packages/*/src apps/*/src",
     "lint:fix": "eslint --fix packages/*/src apps/*/src",
-    "lint:frontend": "eslint --cache --cache-strategy content --cache-location .cache/eslint-frontend packages/app-ui/src apps/desktop/src/renderer apps/ios/src",
+    "lint:frontend": "eslint --cache --cache-strategy content --cache-location .cache/eslint-frontend packages/app-ui/src apps/desktop/src/renderer apps/ios/src apps/console/src",
     "perf:client": "node scripts/client-performance/run.mjs",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check"

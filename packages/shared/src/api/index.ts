@@ -28,3 +28,4 @@ export * from './principal-header.js';
 export * from './wire-number.js';
 
 export * from './profile-message-counts.js';
+export * from './console.js';

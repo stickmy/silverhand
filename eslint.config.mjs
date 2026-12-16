@@ -38,6 +38,7 @@ export default [
       'packages/app-ui/src/**/*.{ts,tsx}',
       'apps/desktop/src/renderer/**/*.{ts,tsx}',
       'apps/ios/src/**/*.{ts,tsx}',
+      'apps/console/src/**/*.{ts,tsx}',
     ],
     languageOptions: { parser },
     linterOptions: { reportUnusedDisableDirectives: 'off' },

@@ -730,17 +730,48 @@ fn prometheus_metrics_use_literal_names_and_bounded_label_keys() {
 }
 
 #[test]
-fn operator_console_html_persists_no_token_to_web_storage() {
-    let html_path = rust_root().join("crates/backend-app/src/foundation/operator-console.html");
-    let html = read(&html_path);
-    for forbidden in [
-        "localStorage.setItem",
-        "sessionStorage.setItem",
-        "document.cookie",
-    ] {
-        assert!(
-            !html.contains(forbidden),
-            "operator-console.html must keep tokens in memory only, found {forbidden}"
-        );
+fn operator_console_frontend_persists_no_token_to_web_storage() {
+    let embedded_html = rust_root().join("crates/backend-app/src/foundation/operator-console.html");
+    assert!(
+        !embedded_html.exists(),
+        "operator-console.html must remain removed from Rust backend"
+    );
+    let console_src = rust_root().parent().unwrap().join("apps/console/src");
+    assert!(
+        console_src.is_dir(),
+        "apps/console/src must exist as the standalone Console frontend"
+    );
+    let mut files = Vec::new();
+    let mut stack = vec![console_src];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if matches!(
+                path.extension().and_then(|ext| ext.to_str()),
+                Some("ts" | "tsx" | "js" | "jsx" | "html")
+            ) {
+                files.push(path);
+            }
+        }
+    }
+    assert!(
+        !files.is_empty(),
+        "apps/console/src must contain source files"
+    );
+    for path in files {
+        let source = read(&path);
+        for forbidden in [
+            "localStorage.setItem",
+            "sessionStorage.setItem",
+            "document.cookie",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "{} must keep console tokens in memory only, found {forbidden}",
+                path.display()
+            );
+        }
     }
 }

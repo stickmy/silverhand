@@ -1,11 +1,15 @@
+mod fleet;
+mod system;
 mod users;
+mod workspaces;
 
 use crate::foundation::conversation_lifecycle_sql::{conversation_archived, conversation_open};
 use silverhand_backend_core::{
     application_orchestration::console_analytics::{
         ActivityWindow, CalendarWindow, CategoryCount, ConsoleAnalyticsRead,
-        ConsoleAnalyticsSnapshot, ConsoleTotals, ConsoleUserDetail, ConsoleUsersQuery,
-        ConsoleUsersSnapshot, DailyActivity, TREND_DAYS,
+        ConsoleAnalyticsSnapshot, ConsoleFleetSnapshot, ConsoleSystemSnapshot, ConsoleTotals,
+        ConsoleUserDetail, ConsoleUsersQuery, ConsoleUsersSnapshot, ConsoleWorkspacesQuery,
+        ConsoleWorkspacesSnapshot, DailyActivity, TREND_DAYS,
     },
     foundation::persistence::PersistenceFailure,
 };
@@ -103,6 +107,32 @@ impl ConsoleAnalyticsRead for SqliteConsoleAnalyticsRead {
         now_ms: i64,
     ) -> Result<ConsoleAnalyticsSnapshot, PersistenceFailure> {
         self.read_snapshot_inner(now_ms)
+            .await
+            .map_err(PersistenceFailure::from_source)
+    }
+
+    async fn read_workspaces(
+        &self,
+        query: ConsoleWorkspacesQuery,
+        now_ms: i64,
+    ) -> Result<ConsoleWorkspacesSnapshot, PersistenceFailure> {
+        self.read_workspaces_inner(query, now_ms)
+            .await
+            .map_err(PersistenceFailure::from_source)
+    }
+
+    async fn read_fleet(
+        &self,
+        days: i64,
+        now_ms: i64,
+    ) -> Result<ConsoleFleetSnapshot, PersistenceFailure> {
+        self.read_fleet_inner(days, now_ms)
+            .await
+            .map_err(PersistenceFailure::from_source)
+    }
+
+    async fn read_system(&self, now_ms: i64) -> Result<ConsoleSystemSnapshot, PersistenceFailure> {
+        self.read_system_inner(now_ms)
             .await
             .map_err(PersistenceFailure::from_source)
     }

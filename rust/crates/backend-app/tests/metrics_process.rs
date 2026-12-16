@@ -477,7 +477,7 @@ fn executable_console_uses_product_listener_with_its_own_token_gate() {
     let mut process = Process(console_command(root.path(), api, metrics).spawn().unwrap());
     wait_ready(&mut process, api);
 
-    assert_eq!(request(api, "GET", "/console", None, "").0, 200);
+    assert_eq!(request(api, "GET", "/console", None, "").0, 404);
     assert_eq!(request(metrics, "GET", "/console", None, "").0, 404);
     assert_eq!(
         request(api, "GET", "/console/api/overview", None, "").0,
@@ -512,14 +512,24 @@ fn executable_console_uses_product_listener_with_its_own_token_gate() {
     }
     assert_eq!(request(metrics, "GET", "/metrics", None, "").0, 200);
     assert_eq!(request(api, "GET", "/metrics", Some(token), "").0, 403);
-    for path in ["/console/api/users", "/console/api/users/unknown"] {
+    for path in [
+        "/console/api/users",
+        "/console/api/users/unknown",
+        "/console/api/workspaces",
+        "/console/api/fleet",
+        "/console/api/system",
+    ] {
         assert_eq!(request(api, "GET", path, None, "").0, 401);
         assert_eq!(request(metrics, "GET", path, Some(token), "").0, 404);
     }
-    assert_eq!(
-        request(api, "GET", "/console/api/users", Some(token), "").0,
-        200
-    );
+    for path in [
+        "/console/api/users",
+        "/console/api/workspaces",
+        "/console/api/fleet",
+        "/console/api/system",
+    ] {
+        assert_eq!(request(api, "GET", path, Some(token), "").0, 200, "{path}");
+    }
     assert_eq!(
         request(api, "GET", "/console/api/users/unknown", Some(token), "").0,
         404
@@ -555,7 +565,7 @@ fn console_is_opt_in_and_independent_of_metrics() {
             .unwrap(),
     );
     wait_ready(&mut process, api);
-    assert_eq!(request(api, "GET", "/console", None, "").0, 200);
+    assert_eq!(request(api, "GET", "/console", None, "").0, 404);
     assert_eq!(
         request(api, "GET", "/console/api/overview", Some(token), "").0,
         200
@@ -571,6 +581,9 @@ fn console_is_opt_in_and_independent_of_metrics() {
         "/console/api/overview",
         "/console/api/users",
         "/console/api/users/any",
+        "/console/api/workspaces",
+        "/console/api/fleet",
+        "/console/api/system",
     ] {
         assert_eq!(request(disabled_api, "GET", path, Some(token), "").0, 404);
     }
