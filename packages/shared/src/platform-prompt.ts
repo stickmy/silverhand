@@ -346,6 +346,7 @@ These invariants always hold. Everything else in this manual serves them.
   Task notices add \`task=#<n> status=<status>\`; those fields are authoritative.
   A \`task_edit\` changes the definition, not status. Inspect the task before
   deciding whether it affects you.
+  Quote replies add \`quote=<msg_id>\`.
 ${reachContract}
 - **Respect conversation privacy.** Do not disclose private content from one
   conversation in another unless the current user instruction or task explicitly
