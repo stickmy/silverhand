@@ -129,15 +129,23 @@ export function useCreateChannel(workspaceId: string | null) {
 export function useStarChannel(workspaceId: string | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ channelId, starred }: { channelId: string; starred: boolean }) => {
+    mutationFn: async ({
+      channelId,
+      starred,
+    }: {
+      channelId: string;
+      starred: boolean;
+      workspaceId?: string;
+    }) => {
       const res = await api<{ viewer_sort: ViewerSortStateDto }>(apiPaths.channelStar(channelId), {
         method: starred ? "POST" : "DELETE",
       });
       return res.viewer_sort;
     },
-    onMutate: async ({ channelId, starred }) => {
-      if (!workspaceId) return { prev: undefined };
-      const key = channelsKey(workspaceId);
+    onMutate: async ({ channelId, starred, workspaceId: workspaceIdOverride }) => {
+      const targetWorkspaceId = workspaceIdOverride ?? workspaceId;
+      if (!targetWorkspaceId) return { targetWorkspaceId: null, prev: undefined };
+      const key = channelsKey(targetWorkspaceId);
       await qc.cancelQueries({ queryKey: key });
       const prev = qc.getQueryData<ChannelListPayload>(key);
       if (prev) {
@@ -148,19 +156,22 @@ export function useStarChannel(workspaceId: string | null) {
           viewerSort: setChannelStarredOptimistic(prev.viewerSort, channelId, starred),
         });
       }
-      return { prev };
+      return { targetWorkspaceId, prev };
     },
     onError: (_e, _v, ctx) => {
-      if (workspaceId && ctx?.prev) qc.setQueryData(channelsKey(workspaceId), ctx.prev);
+      if (ctx?.targetWorkspaceId && ctx.prev) {
+        qc.setQueryData(channelsKey(ctx.targetWorkspaceId), ctx.prev);
+      }
     },
-    onSuccess: (viewerSort) => {
+    onSuccess: (viewerSort, vars) => {
       // The moved-to / moved-from surface. Membership of the global list is a
       // projection of `starred_at`, so it can only be refetched — there is no local
       // row to synthesize (the favorites row carries server-resolved parent identity
       // and a server-scored unread this cache doesn't have).
       void qc.invalidateQueries({ queryKey: favoritesKey });
-      if (!workspaceId) return;
-      qc.setQueryData<ChannelListPayload>(channelsKey(workspaceId), (prev) =>
+      const targetWorkspaceId = vars.workspaceId ?? workspaceId;
+      if (!targetWorkspaceId) return;
+      qc.setQueryData<ChannelListPayload>(channelsKey(targetWorkspaceId), (prev) =>
         prev ? { ...prev, viewerSort } : prev,
       );
     },

@@ -468,7 +468,11 @@ export interface ChatListRow {
   avatar?: ChatListAvatar;
   /** A quiet word after the title (a deleted counterpart). */
   marker?: string;
-  /** Trailing swipe-to-dismiss label when the row supports closing (e.g., DM rows). */
+  /** Trailing swipe-to-star / unstar accessibility label when the row supports starring. */
+  starLabel?: string;
+  /** Whether the row is currently starred (drives `star.fill` vs `star.slash.fill` on swipe). */
+  starred?: boolean;
+  /** Trailing swipe-to-dismiss accessibility label when the row supports closing (e.g., DM rows). */
   dismissLabel?: string;
 }
 
@@ -591,6 +595,7 @@ export type ChatListEvent =
   | { kind: "sectionMenu"; key: string; id: string; x: number; y: number }
   | { kind: "sectionAction"; key: string; section: string; id: string }
   | { kind: "footerAction"; key: string; id: string }
+  | { kind: "star"; key: string; id: string }
   | { kind: "dismiss"; key: string; id: string }
   | { kind: "resize"; key: string; width: number };
 

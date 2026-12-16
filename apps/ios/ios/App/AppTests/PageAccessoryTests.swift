@@ -1928,4 +1928,99 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertFalse(sideComposer.isHidden)
     nav.removeComposer(key: nil)
   }
+
+  func testChatListTrailingSwipeActionsForDirectAndChannelRows() throws {
+    let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let list = ChatListView(key: "swipe-test")
+    list.install(in: host, aboveView: nil)
+
+    var events: [[String: Any]] = []
+    list.onEvent = { events.append($0) }
+
+    let json = """
+    {
+      "key": "swipe-test",
+      "visible": true,
+      "style": "tree",
+      "filters": [],
+      "sections": [
+        {
+          "id": "direct-messages",
+          "rows": [
+            {
+              "id": "dm-1",
+              "title": "Real Miaomi",
+              "muted": false,
+              "pinned": false,
+              "starred": false,
+              "starLabel": "Star",
+              "dismissLabel": "Close conversation"
+            }
+          ]
+        },
+        {
+          "id": "workspace-1",
+          "rows": [
+            {
+              "id": "ch-1",
+              "title": "general",
+              "muted": false,
+              "pinned": false,
+              "starred": true,
+              "starLabel": "Unstar"
+            }
+          ]
+        }
+      ],
+      "loading": false,
+      "copy": {
+        "unread": "Unread",
+        "muted": "Muted",
+        "starred": "Starred",
+        "thread": "In a thread",
+        "loading": "Loading"
+      }
+    }
+    """
+    let state = try JSONDecoder().decode(ChatListState.self, from: Data(json.utf8))
+    list.apply(state)
+    host.layoutIfNeeded()
+
+    // DM row: 2 icon-only circular Liquid Glass actions (dismiss rightmost, star beside it).
+    let dmConfig = try XCTUnwrap(list.trailingSwipeActionsConfiguration(for: IndexPath(item: 0, section: 0)))
+    XCTAssertFalse(dmConfig.performsFirstActionWithFullSwipe)
+    XCTAssertEqual(dmConfig.actions.count, 2)
+    XCTAssertNil(dmConfig.actions[0].title)
+    XCTAssertNotNil(dmConfig.actions[0].image)
+    XCTAssertEqual(dmConfig.actions[0].accessibilityLabel, "Close conversation")
+    XCTAssertNil(dmConfig.actions[1].title)
+    XCTAssertNotNil(dmConfig.actions[1].image)
+    XCTAssertEqual(dmConfig.actions[1].accessibilityLabel, "Star")
+
+    var completed = false
+    dmConfig.actions[0].handler(dmConfig.actions[0], host) { completed = $0 }
+    XCTAssertTrue(completed)
+    XCTAssertEqual(events.last?["kind"] as? String, "dismiss")
+    XCTAssertEqual(events.last?["id"] as? String, "dm-1")
+
+    completed = false
+    dmConfig.actions[1].handler(dmConfig.actions[1], host) { completed = $0 }
+    XCTAssertTrue(completed)
+    XCTAssertEqual(events.last?["kind"] as? String, "star")
+    XCTAssertEqual(events.last?["id"] as? String, "dm-1")
+
+    // Channel row: single icon-only circular star/unstar action.
+    let channelConfig = try XCTUnwrap(list.trailingSwipeActionsConfiguration(for: IndexPath(item: 0, section: 1)))
+    XCTAssertFalse(channelConfig.performsFirstActionWithFullSwipe)
+    XCTAssertEqual(channelConfig.actions.count, 1)
+    XCTAssertNil(channelConfig.actions[0].title)
+    XCTAssertNotNil(channelConfig.actions[0].image)
+    XCTAssertEqual(channelConfig.actions[0].accessibilityLabel, "Unstar")
+
+    completed = false
+    channelConfig.actions[0].handler(channelConfig.actions[0], host) { completed = $0 }
+    XCTAssertTrue(completed)
+    XCTAssertEqual(events.last?["kind"] as? String, "star")
+    XCTAssertEqual(events.last?["id"] as? String, "ch-1")
+  }
 }

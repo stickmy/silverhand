@@ -59,10 +59,13 @@ struct ChatListRow: Decodable, Hashable {
   let glyph: String?
   let avatar: ChatListAvatar?
   let marker: String?
+  let starLabel: String?
+  let starred: Bool?
   let dismissLabel: String?
 
   var isSelectedRow: Bool { selected == true }
   var allowsMenu: Bool { menu ?? true }
+  var isStarred: Bool { starred == true }
 }
 
 struct ChatListAction: Decodable, Hashable {
@@ -763,6 +766,53 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     onEvent?(event)
   }
 
+  private static func swipeSymbol(_ name: String) -> UIImage? {
+    let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+    return UIImage(systemName: name, withConfiguration: config)
+  }
+
+  private static let dismissSwipeColor = UIColor { traits in
+    traits.userInterfaceStyle == .dark
+      ? UIColor(white: 0.32, alpha: 1)
+      : UIColor(white: 0.16, alpha: 1)
+  }
+
+  func trailingSwipeActionsConfiguration(for indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+    guard let item = dataSource.itemIdentifier(for: indexPath),
+      case .row(_, let id) = item,
+      let row = rows[item]
+    else {
+      return nil
+    }
+    var actions: [UIContextualAction] = []
+    if let dismissLabel = row.dismissLabel {
+      let dismiss = UIContextualAction(style: .normal, title: nil) { [weak self] _, _, completion in
+        self?.emit(["kind": "dismiss", "id": id])
+        completion(true)
+      }
+      dismiss.image = Self.swipeSymbol("eye.slash")
+      dismiss.accessibilityLabel = dismissLabel
+      dismiss.backgroundColor = Self.dismissSwipeColor
+      actions.append(dismiss)
+    }
+    if let starLabel = row.starLabel {
+      let star = UIContextualAction(style: .normal, title: nil) { [weak self] _, _, completion in
+        self?.emit(["kind": "star", "id": id])
+        completion(true)
+      }
+      star.image = Self.swipeSymbol(row.isStarred ? "star.slash.fill" : "star.fill")
+      star.accessibilityLabel = starLabel
+      star.backgroundColor = .systemOrange
+      actions.append(star)
+    }
+    guard !actions.isEmpty else {
+      return nil
+    }
+    let swipe = UISwipeActionsConfiguration(actions: actions)
+    swipe.performsFirstActionWithFullSwipe = false
+    return swipe
+  }
+
   // MARK: - Layout
 
   private func makeLayout() -> UICollectionViewCompositionalLayout {
@@ -785,21 +835,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     config.showsSeparators = false
     config.backgroundColor = .clear
     config.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath in
-      guard let self,
-        let item = self.dataSource.itemIdentifier(for: indexPath),
-        case .row(_, let id) = item,
-        let label = self.rows[item]?.dismissLabel
-      else {
-        return nil
-      }
-      let action = UIContextualAction(style: .normal, title: label) { [weak self] _, _, completion in
-        self?.emit(["kind": "dismiss", "id": id])
-        completion(true)
-      }
-      action.backgroundColor = .systemGray
-      let swipe = UISwipeActionsConfiguration(actions: [action])
-      swipe.performsFirstActionWithFullSwipe = true
-      return swipe
+      self?.trailingSwipeActionsConfiguration(for: indexPath)
     }
     let section = NSCollectionLayoutSection.list(using: config, layoutEnvironment: environment)
     if sections[order[index]]?.header != nil {

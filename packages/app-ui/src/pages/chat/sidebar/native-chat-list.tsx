@@ -161,6 +161,8 @@ type RowMenuTarget =
 function NativeTree(props: NativeChatListProps): JSX.Element {
   const nav = useNav();
   const setDirectPairHidden = useSetDirectPairHidden();
+  const starChannel = useStarChannel(null);
+  const starDirectPair = useStarDirectPair();
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const verticalBar = useVerticalBar();
@@ -299,6 +301,21 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
         }
       } else if (event.kind === "sectionAction" && event.id === "new-dm") {
         props.onNewDirectMessage?.();
+      } else if (event.kind === "star") {
+        const found = lineOf(event.id);
+        if (!found) {
+          return;
+        }
+        const nextStarred = found.section.kind !== "starred";
+        if (found.line.workspaceId === null) {
+          starDirectPair.mutate({ conversationId: found.line.id, starred: nextStarred });
+        } else {
+          starChannel.mutate({
+            channelId: found.line.id,
+            starred: nextStarred,
+            workspaceId: found.line.workspaceId,
+          });
+        }
       } else if (event.kind === "dismiss") {
         const found = lineOf(event.id);
         if (found && found.line.workspaceId === null) {
@@ -317,6 +334,8 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
 function NativeRecent(props: NativeChatListProps): JSX.Element {
   const nav = useNav();
   const setDirectPairHidden = useSetDirectPairHidden();
+  const starChannel = useStarChannel(null);
+  const starDirectPair = useStarDirectPair();
   const [filter, setFilter] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const verticalBar = useVerticalBar();
@@ -423,6 +442,21 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
           props.onCreateChannel(focused.id);
         } else if (event.id === "settings") {
           props.onOpenWorkspaceSettings(focused.id);
+        }
+      } else if (event.kind === "star") {
+        const row = rows.find((candidate) => candidate.id === event.id);
+        if (!row) {
+          return;
+        }
+        const nextStarred = !row.pinned;
+        if (row.kind === "direct") {
+          starDirectPair.mutate({ conversationId: row.id, starred: nextStarred });
+        } else {
+          starChannel.mutate({
+            channelId: row.id,
+            starred: nextStarred,
+            workspaceId: row.workspaceId,
+          });
         }
       } else if (event.kind === "dismiss") {
         const row = rows.find((candidate) => candidate.id === event.id);
@@ -723,7 +757,9 @@ function treeSectionState(
           ? [{ id: "new-dm", label: t("chat.newDirectMessage"), icon: iconMarkup(PlusIcon) }]
           : [],
     },
-    rows: section.lines.map((line) => treeRowState(line, selectedConversationId)),
+    rows: section.lines.map((line) =>
+      treeRowState(line, section.kind === "starred", selectedConversationId),
+    ),
     placeholder:
       section.placeholder === "loading"
         ? { loading: true }
@@ -744,13 +780,19 @@ function emptyText(kind: TreeSection["kind"]): string {
   return t("chat.noChannels");
 }
 
-function treeRowState(line: TreeLine, selectedConversationId: string | null): ChatListRow {
+function treeRowState(
+  line: TreeLine,
+  starred: boolean,
+  selectedConversationId: string | null,
+): ChatListRow {
   return {
     id: line.id,
     title: line.title,
     badge: badgeState(line.badge),
     muted: line.muted,
     pinned: false,
+    starred,
+    starLabel: starred ? t("chat.unstar") : t("chat.star"),
     ...(selectedConversationId !== null && line.id === selectedConversationId
       ? { selected: true }
       : {}),
@@ -776,6 +818,8 @@ function recentRowState(row: RecentRow, selectedConversationId: string | null): 
     badge: badgeState(row.badge),
     muted: row.kind === "channel" && row.muted,
     pinned: row.pinned,
+    starred: row.pinned,
+    starLabel: row.pinned ? t("chat.unstar") : t("chat.star"),
     ...(selectedConversationId !== null && row.id === selectedConversationId
       ? { selected: true }
       : {}),
