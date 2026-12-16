@@ -20,6 +20,7 @@ import { authorStateLabel, presentAuthor } from "../model/author-presentation";
 import { continuesAuthorGroup } from "../model/author-grouping";
 import { Markdown } from "./markdown";
 import { MessageRowContent } from "./message-row-content";
+import { MessageQuotePreview } from "./quote-reply-preview";
 import { ReactionChipRow } from "./reaction-chip-row";
 import type { ChannelReference } from "./channel-ref";
 import type { WorkspaceChannelReference } from "./conversation-ref";
@@ -336,6 +337,16 @@ function ScreenshotRow({
           )
         }
         taskTag={null}
+        quotePreview={
+          message.quoted_message ? (
+            <MessageQuotePreview
+              quote={message.quoted_message}
+              alignRight={false}
+              agentAvatarUrls={authorAgentAvatarUrls}
+              humanAvatarUrls={authorUserAvatarUrls}
+            />
+          ) : null
+        }
         body={
           /* Reuse Markdown renderer but omit every interaction callback.
              Inline @-mention / #-channel pills still resolve via the explicit

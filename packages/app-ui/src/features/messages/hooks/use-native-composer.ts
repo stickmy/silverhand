@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { attachmentMediaKind } from "@silverhand/shared";
+import { attachmentMediaKind, type QuotedMessagePreviewDto } from "@silverhand/shared";
 import type {
   ComposerAttachment,
   ComposerEvent,
   ComposerMenuItem,
   ComposerPicker,
   ComposerPickerIcon,
+  ComposerQuotePreview,
   ComposerState,
 } from "@silverhand/client";
+import { presentAuthor } from "../model/author-presentation";
+import { formatQuotedPreviewText } from "../quote-reply-to-composer";
 import {
   AttachFileIcon,
   BotIcon,
@@ -153,6 +156,8 @@ interface NativeComposerOptions {
   activityAgentIds: readonly string[] | null | undefined;
   /** Draft attachments rendered natively above the composer. */
   attachments?: readonly PendingAttachment[];
+  /** Active quote-reply preview rendered natively above the composer. */
+  quoteReply?: QuotedMessagePreviewDto | null;
   /** Keeps attachment removal disabled while a send is in flight. */
   removeAttachmentsDisabled?: boolean;
   draft: string;
@@ -170,6 +175,25 @@ interface NativeComposerOptions {
   onRemoveAttachment?: (key: string) => void;
   onPreviewAttachment?: (key: string) => void;
   onInsertAttachmentLabel?: (key: string) => void;
+  onCancelQuoteReply?: () => void;
+}
+
+function nativeQuoteOf(quote: QuotedMessagePreviewDto): ComposerQuotePreview {
+  const presentation = quote.author ? presentAuthor(quote.author) : null;
+  const authorName = presentation?.label ?? "";
+  const authorAvatarPath =
+    quote.author && quote.author.status === "active"
+      ? (quote.author.avatar_url ?? undefined)
+      : undefined;
+  const authorInitial = Array.from(authorName.trim())[0]?.toUpperCase() ?? "?";
+  return {
+    messageId: quote.id,
+    authorName,
+    authorAvatarPath,
+    authorInitial,
+    excerpt: formatQuotedPreviewText(quote),
+    cancelLabel: t("messages.cancelQuoteReply"),
+  };
 }
 
 function addMenu(offersMentions: boolean, offersChannels: boolean): ComposerMenuItem[] {
@@ -285,6 +309,7 @@ export function useNativeComposer(options: NativeComposerOptions): {
       options.attachments && options.attachments.length > 0
         ? nativeAttachmentsOf(options.attachments, Boolean(options.removeAttachmentsDisabled))
         : undefined,
+    quote: options.quoteReply ? nativeQuoteOf(options.quoteReply) : undefined,
     frame: frame ?? undefined,
     maxAttachmentBytes: maxAttachmentBytes ?? undefined,
   };
@@ -328,6 +353,8 @@ export function useNativeComposer(options: NativeComposerOptions): {
         latest.current.onPreviewAttachment?.(event.id);
       } else if (event.kind === "attachmentInsertLabel") {
         latest.current.onInsertAttachmentLabel?.(event.id);
+      } else if (event.kind === "quoteCancel") {
+        latest.current.onCancelQuoteReply?.();
       } else if (event.kind === "add") {
         if (event.id === "mention" || event.id === "channel") {
           latest.current.onTrigger(event.id === "mention" ? "@" : "#");

@@ -632,6 +632,10 @@ export interface MessageRow {
    * See docs/thread-reply-cluster-v1.md.
    */
   thread_root_id: string | null;
+  /** Structured quote-reply reference (v112, #task:3303). Orthogonal to
+   *  `thread_root_id`: points to a same-stream message without moving this
+   *  message into a thread. */
+  quote_message_id?: string | null;
 }
 
 /**

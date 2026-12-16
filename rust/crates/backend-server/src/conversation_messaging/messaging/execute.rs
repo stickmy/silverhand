@@ -98,7 +98,8 @@ where
     let command = SendMessage::prepare(draft, positions, authority)
         .await?
         .with_client_message_id(payload.client_message_id)
-        .with_options(payload.options);
+        .with_options(payload.options)
+        .with_quote_message_id(payload.quote_message_id);
     let outcome = unit_of_work.send_message(command).await?;
     if !outcome.is_replay() {
         aftermath.announce(&outcome).await;
@@ -268,6 +269,8 @@ mod tests {
             created_at_ms: 1,
             thread_root_id: None,
             options: None,
+            quote_message_id: None,
+            quoted_message: None,
         };
         SendMessageOutcome::committed_send(
             MessageCreatedFact::committed(

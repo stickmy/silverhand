@@ -1584,3 +1584,190 @@ async fn client_message_id_admission_and_normalization_reach_the_real_write() {
         "12345678-1234-4234-8234-123456789abc"
     );
 }
+
+#[tokio::test]
+async fn quote_reply_enforces_same_stream_invariant_and_projects_live_and_deleted_targets() {
+    use silverhand_backend_core::conversation_messaging::messaging::collaboration::agent_read_history::{
+        AgentReadHistoryRead, AgentViewMessageRefusal,
+    };
+    use silverhand_backend_core::conversation_messaging::messaging::collaboration::conversation_message_window::{
+        ConversationMessageWindowReadPort, ConversationMessageWindowRequest, MessageWindowAnchor,
+        MessageWindowStreamRequest,
+    };
+
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("quote-reply.sqlite");
+    let store = opened(&path).await;
+    let window_read = store.conversation_message_window();
+    let history_read = store.agent_read_history();
+    let app = routes(store, false);
+
+    // 1. Mainline message M1 + mainline quote M2 -> M1 (succeeds).
+    let (status, m1_ack) = answered(app.clone(), human_send("first mainline message")).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let m1_id = m1_ack["message"]["id"].as_str().unwrap().to_owned();
+
+    let (status, m2_ack) = answered(
+        app.clone(),
+        authenticated_human(serde_json::json!({
+            "content": "quoting mainline",
+            "quote_message_id": m1_id,
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{m2_ack}");
+    assert_eq!(m2_ack["message"]["quote_message_id"], m1_id);
+    assert_eq!(m2_ack["message"]["quoted_message"]["id"], m1_id);
+    assert_eq!(
+        m2_ack["message"]["quoted_message"]["excerpt"],
+        "first mainline message"
+    );
+    assert_eq!(m2_ack["message"]["thread_root_id"], Value::Null);
+
+    // 2. Thread reply R1 under M1 quoting root M1 (succeeds).
+    let (status, r1_ack) = answered(
+        app.clone(),
+        authenticated_human(serde_json::json!({
+            "content": "thread reply quoting root",
+            "reply_to_message_id": m1_id,
+            "quote_message_id": m1_id,
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{r1_ack}");
+    let r1_id = r1_ack["message"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(r1_ack["message"]["thread_root_id"], m1_id);
+    assert_eq!(r1_ack["message"]["quote_message_id"], m1_id);
+
+    // 3. Thread reply R2 under M1 quoting sibling R1 (succeeds).
+    let (status, r2_ack) = answered(
+        app.clone(),
+        authenticated_human(serde_json::json!({
+            "content": "thread reply quoting sibling",
+            "reply_to_message_id": m1_id,
+            "quote_message_id": r1_id,
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{r2_ack}");
+    assert_eq!(r2_ack["message"]["quote_message_id"], r1_id);
+
+    // 4. Cross-stream violation: mainline quoting thread reply R1 -> 400 quote_target_invalid.
+    let (status, err) = answered(
+        app.clone(),
+        authenticated_human(serde_json::json!({
+            "content": "illegal cross-stream quote",
+            "quote_message_id": r1_id,
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert_eq!(err["code"], "quote_target_invalid");
+
+    // 5. Cross-stream violation: thread reply under M1 quoting unrelated mainline M2 -> 400.
+    let m2_id = m2_ack["message"]["id"].as_str().unwrap().to_owned();
+    let (status, err) = answered(
+        app.clone(),
+        authenticated_human(serde_json::json!({
+            "content": "illegal thread quoting other mainline",
+            "reply_to_message_id": m1_id,
+            "quote_message_id": m2_id,
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert_eq!(err["code"], "quote_target_invalid");
+
+    // 6. Agent view_message enforces read_messages capability, then returns full message + quoted_message.
+    let agent = AgentId::parse(AGENT_ID).unwrap();
+    assert_eq!(
+        history_read
+            .view_message(&agent, &m2_id, None)
+            .await
+            .unwrap()
+            .unwrap_err(),
+        AgentViewMessageRefusal::CapabilityDenied
+    );
+
+    let mut db = SqliteConnection::connect(&format!("sqlite://{}", path.display()))
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO workspace_agent_capabilities (workspace_id, agent_id, capability) VALUES (?, ?, 'read_messages')",
+    )
+    .bind(WORKSPACE_ID)
+    .bind(AGENT_ID)
+    .execute(&mut db)
+    .await
+    .unwrap();
+
+    let viewed = history_read
+        .view_message(&agent, &m2_id, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(viewed.message.content, "quoting mainline");
+    assert_eq!(
+        viewed.message.quote_message_id.as_deref(),
+        Some(m1_id.as_str())
+    );
+    assert_eq!(
+        viewed.message.quoted_message.as_ref().unwrap().excerpt,
+        "first mainline message"
+    );
+    // Out-of-scope conversation-scoped session returns NotFound (no existence leak).
+    let other_conv = ConversationId::parse("conv-other").unwrap();
+    assert_eq!(
+        history_read
+            .view_message(&agent, &m2_id, Some(&other_conv))
+            .await
+            .unwrap()
+            .unwrap_err(),
+        AgentViewMessageRefusal::NotFound
+    );
+    let missing = history_read
+        .view_message(&agent, "does-not-exist", None)
+        .await
+        .unwrap();
+    assert_eq!(missing.unwrap_err(), AgentViewMessageRefusal::NotFound);
+
+    // 7. Deleting M1 turns M2's window projection into unavailable: true (preserving quote_message_id).
+    sqlx::query("PRAGMA foreign_keys = OFF")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM messages WHERE id = ?")
+        .bind(&m1_id)
+        .execute(&mut db)
+        .await
+        .unwrap();
+
+    let viewer = UserId::parse(USER_ID).unwrap();
+    let conv = ConversationId::parse(CHANNEL_ID).unwrap();
+    let req = ConversationMessageWindowRequest::new(
+        MessageWindowStreamRequest::Mainline,
+        50,
+        MessageWindowAnchor::Latest,
+    )
+    .unwrap();
+    let window = window_read
+        .read(&viewer, &conv, req.clone())
+        .await
+        .unwrap()
+        .unwrap()
+        .bind(&viewer, &conv, &req)
+        .unwrap();
+    let m2_proj = window
+        .messages()
+        .iter()
+        .find(|m| m.projection().id.as_str() == m2_id)
+        .unwrap()
+        .projection();
+    assert_eq!(
+        m2_proj.quote_message_id.as_ref().map(|id| id.as_str()),
+        Some(m1_id.as_str())
+    );
+    let q = m2_proj.quoted_message.as_ref().unwrap();
+    assert!(q.unavailable);
+    assert_eq!(q.id.as_str(), m1_id);
+}

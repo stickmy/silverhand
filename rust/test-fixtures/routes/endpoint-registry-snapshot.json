@@ -161,6 +161,7 @@
   "POST /internal/agents/:aid/send-message",
   "POST /internal/agents/:aid/stale-message-resolution",
   "POST /internal/agents/:aid/read-history",
+  "GET /internal/agents/:aid/messages/:id",
   "POST /internal/agents/:aid/search-messages",
   "POST /internal/agents/:aid/react-message",
   "DELETE /internal/agents/:aid/react-message",

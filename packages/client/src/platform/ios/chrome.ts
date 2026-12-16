@@ -35,6 +35,8 @@ export interface ComposerState {
   activity?: ComposerActivity;
   /** Draft attachments floating above the composer; absent while none are attached. */
   attachments?: ComposerAttachment[];
+  /** Active quote-reply preview floating above the composer; absent when not quoting. */
+  quote?: ComposerQuotePreview;
   /** When present, the capsule shows a primary Join button in place of text
    *  editing (for a resolved non-member browsing a public channel); tapping
    *  comes back as a `join` event. */
@@ -93,6 +95,14 @@ export interface ComposerAttachment {
   previewLabel?: string;
   insertLabel?: string;
 }
+export interface ComposerQuotePreview {
+  messageId: string;
+  authorName: string;
+  authorAvatarPath?: string;
+  authorInitial: string;
+  excerpt: string;
+  cancelLabel: string;
+}
 /** A candidate's face: a picture drawn as it is, or a compiled glyph identifier
  * native tints, on a square ground when `ground`. */
 export type ComposerPickerIcon = { image: string } | { glyph: string; ground?: boolean };
@@ -123,6 +133,7 @@ export type ComposerEvent =
   | { kind: "attachmentRemove"; key: string; id: string }
   | { kind: "attachmentPreview"; key: string; id: string }
   | { kind: "attachmentInsertLabel"; key: string; id: string }
+  | { kind: "quoteCancel"; key: string }
   | { kind: "join"; key: string }
   /** Files the user chose, announced before staging finishes so their cards show
    * at once; each later arrives in `files` under its `id`, or in `filesFailed`. */

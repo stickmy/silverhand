@@ -73,6 +73,7 @@ describe('command catalogue', () => {
       'file upload', // <abs_path> (alias of --path)
       'file view', // <attachment_id> (alias of --attachment-id)
       'message search', // free-text query
+      'message view', // <message_id> (alias of --id)
       'task assign', // <task_number> (exactly-one)
       'task claim', // <task_number> ... (one-or-more)
       'task detail', // <task_number> (exactly-one)

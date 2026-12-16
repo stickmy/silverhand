@@ -25,6 +25,7 @@ import {
   type AgentProfileDto,
   type AgentReadHistoryDto,
   type AgentReadHistoryInput,
+  type AgentViewMessageDto,
   type AgentSearchMessagesDto,
   type AgentSearchMessagesInput,
   type AgentSendStaleResolutionReason,
@@ -112,6 +113,7 @@ export class BackendClient {
     stale_resolution_reason?: AgentSendStaleResolutionReason;
     freshness_bypass?: boolean;
     options?: MessageOptions;
+    quote_message_id?: string;
     attachment_ids?: string[];
   }): Promise<{
     message_id: string;
@@ -207,6 +209,10 @@ export class BackendClient {
 
   readHistory(input: AgentReadHistoryInput): Promise<AgentReadHistoryDto> {
     return this.request('POST', internalPaths.agentReadHistory(this.env.agentId), input);
+  }
+
+  viewMessage(messageId: string): Promise<AgentViewMessageDto> {
+    return this.request('GET', internalPaths.agentViewMessage(this.env.agentId, messageId));
   }
 
   listWorkspaces(): Promise<AgentListWorkspacesDto> {

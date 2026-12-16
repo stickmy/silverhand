@@ -41,6 +41,7 @@ import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import type { CachedMessage } from "@/features/channels/pending-message";
 import { isPendingMessage } from "@/features/channels/pending-message";
+import { formatQuotedPreviewText } from "@/features/messages/quote-reply-to-composer";
 import {
   resolveLocatorTarget,
   resolveLocatorWorkspaceId,
@@ -1164,6 +1165,28 @@ function projectSingleMessage(
     };
   }
 
+  const replyPreview = msg.quoted_message
+    ? (() => {
+        const quoted = msg.quoted_message;
+        const unavailable = quoted.unavailable === true;
+        const quotedPresentation =
+          !unavailable && quoted.author ? presentAuthor(quoted.author) : null;
+        const authorName = quotedPresentation?.label ?? "";
+        const authorAvatarPath =
+          !unavailable && quoted.author && quoted.author.status === "active"
+            ? (quoted.author.avatar_url ?? undefined)
+            : undefined;
+        return {
+          authorName,
+          authorAvatarPath,
+          authorInitial: Array.from(authorName.trim())[0]?.toUpperCase() ?? "?",
+          excerpt: formatQuotedPreviewText(quoted),
+          targetMessageId: quoted.id,
+          ...(unavailable ? { unavailable: true } : {}),
+        };
+      })()
+    : undefined;
+
   const data: StreamMessageData = {
     messageId: msg.id,
     clientId: isPendingMessage(msg) ? msg.id : undefined,
@@ -1197,6 +1220,7 @@ function projectSingleMessage(
     linkedTask,
     options,
     threadSummary,
+    replyPreview,
   };
 
   return {

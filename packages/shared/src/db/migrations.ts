@@ -4538,6 +4538,21 @@ export const migrations: Migration[] = [
         END;
     `,
   },
+  {
+    version: 112,
+    name: 'message_quote_reply',
+    // Structured quote-reply reference (#task:3303): orthogonal to
+    // `thread_root_id` (reply-cluster container). Deliberately carries NO
+    // `ON DELETE SET NULL` foreign key so a deleted target message still
+    // projects as `{ id, unavailable: true }` instead of erasing the fact
+    // that the message quoted something.
+    up: `
+      ALTER TABLE messages ADD COLUMN quote_message_id TEXT;
+      CREATE INDEX idx_messages_quote_message_id
+        ON messages(quote_message_id)
+        WHERE quote_message_id IS NOT NULL;
+    `,
+  },
 ];
 
 /**

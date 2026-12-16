@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import type { ComposerDirectory } from "@/features/conversations/pane-mode";
 import { pendingAttachmentsBlockSend } from "@/features/messages/composer-draft-cache";
 import { onQuoteToComposer, spliceQuoteIntoDraft } from "@/features/messages/quote-to-composer";
+import { onQuoteReplyInComposer } from "@/features/messages/quote-reply-to-composer";
+import { ComposerQuoteBar } from "./quote-reply-preview";
 import { onMentionInComposer } from "@/features/messages/mention-to-composer";
 import { draftRecipients } from "@/features/messages/model/composer-notify";
 import { useEventCallback } from "@/hooks/use-event-callback";
@@ -171,6 +173,7 @@ export function Composer({
     humanAvatarUrls: sources.humanAvatarUrls,
     activityAgentIds,
     attachments: pending,
+    quoteReply: composer.quoteReply,
     draft,
     caret,
     onChange: (text, nextCaret, nextComposing) => {
@@ -209,6 +212,7 @@ export function Composer({
         insertLabel(item.label);
       }
     },
+    onCancelQuoteReply: () => composer.setQuoteReply(null),
   });
 
   useEffect(() => {
@@ -256,6 +260,22 @@ export function Composer({
     }
     return onMentionInComposer(draftKey, insertMention);
   }, [draftKey, disabled, pageLive, insertMention]);
+
+  const applyQuoteReply = useEventCallback((preview: NonNullable<typeof composer.quoteReply>) => {
+    composer.setQuoteReply(preview);
+    if (native) {
+      const { text: current, caret: currentCaret } = composer.current();
+      nativeComposer.focusText(current, currentCaret);
+    } else {
+      requestAnimationFrame(() => ref.current?.focus());
+    }
+  });
+  useEffect(() => {
+    if (disabled || !pageLive) {
+      return;
+    }
+    return onQuoteReplyInComposer(draftKey, applyQuoteReply);
+  }, [draftKey, disabled, pageLive, applyQuoteReply]);
 
   /** Applies an edit made outside typing, then puts focus and the caret back
    *  after React writes the value (a selection set before that is lost). */
@@ -391,6 +411,12 @@ export function Composer({
       }
     }
 
+    if (e.key === "Escape" && composer.quoteReply) {
+      e.preventDefault();
+      composer.setQuoteReply(null);
+      return;
+    }
+
     if (e.key !== "Enter" || e.shiftKey) {
       return;
     }
@@ -497,6 +523,12 @@ export function Composer({
             data-composer-shell
             className="flex flex-col overflow-hidden rounded-(--control-radius) border border-border-subtle bg-bg-floating focus-within:border-border-focus"
           >
+            {composer.quoteReply ? (
+              <ComposerQuoteBar
+                quote={composer.quoteReply}
+                onCancel={() => composer.setQuoteReply(null)}
+              />
+            ) : null}
             <div data-composer-editor>
               <textarea
                 ref={ref}

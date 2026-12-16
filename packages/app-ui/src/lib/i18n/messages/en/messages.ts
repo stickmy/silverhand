@@ -224,4 +224,7 @@ export const messages = {
     closed: "Closed",
   },
   shareFailed: "Couldn't share: {reason}",
+  quoteReply: "Quote reply",
+  quotedMessageUnavailable: "Original message unavailable",
+  cancelQuoteReply: "Cancel quote",
 } as const;

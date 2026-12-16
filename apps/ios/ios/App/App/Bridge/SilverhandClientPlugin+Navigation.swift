@@ -462,6 +462,19 @@ extension SilverhandClientPlugin {
           insertLabel: item["insertLabel"] as? String
         )
       },
+      quote: (state["quote"] as? JSObject).flatMap { quote in
+        guard let messageId = quote["messageId"] as? String else {
+          return nil
+        }
+        return ComposerQuotePreview(
+          messageId: messageId,
+          authorName: quote["authorName"] as? String ?? "",
+          authorAvatarPath: quote["authorAvatarPath"] as? String,
+          authorInitial: quote["authorInitial"] as? String ?? "?",
+          excerpt: quote["excerpt"] as? String ?? "",
+          cancelLabel: quote["cancelLabel"] as? String ?? ""
+        )
+      },
       join: (state["join"] as? JSObject).flatMap { join in
         guard let label = join["label"] as? String else {
           return nil

@@ -255,8 +255,27 @@ public struct StreamThreadSummary: Codable, Equatable, Sendable {
 
 public struct StreamReplyPreview: Codable, Equatable, Sendable {
   public let authorName: String
+  public let authorAvatarPath: String?
+  public let authorInitial: String?
   public let excerpt: String
   public let targetMessageId: String
+  public let unavailable: Bool?
+
+  public init(
+    authorName: String,
+    authorAvatarPath: String? = nil,
+    authorInitial: String? = nil,
+    excerpt: String,
+    targetMessageId: String,
+    unavailable: Bool? = nil
+  ) {
+    self.authorName = authorName
+    self.authorAvatarPath = authorAvatarPath
+    self.authorInitial = authorInitial
+    self.excerpt = excerpt
+    self.targetMessageId = targetMessageId
+    self.unavailable = unavailable
+  }
 }
 
 public struct StreamMessageData: Codable, Equatable, Sendable {

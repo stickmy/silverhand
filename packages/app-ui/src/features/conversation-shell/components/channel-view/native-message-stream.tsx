@@ -54,6 +54,11 @@ import { useDirectPairs } from "@/features/direct-pairs/hooks";
 import type { ChannelReference } from "@/features/messages/components/channel-ref";
 import type { WorkspaceChannelReference } from "@/features/messages/components/conversation-ref";
 import { menuSections } from "@/features/messages/components/message-context-menu";
+import { useComposerTarget } from "@/features/messages/mention-to-composer";
+import {
+  buildQuotedMessagePreview,
+  requestQuoteReplyInComposer,
+} from "@/features/messages/quote-reply-to-composer";
 import { isDarkTheme } from "@/features/messages/components/mermaid-diagram";
 import { QUICK_REACTIONS } from "@/features/messages/components/reaction-picker";
 import type { StaticTaskRefSummary } from "@/features/messages/components/task-ref";
@@ -238,6 +243,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   const overlayMode = usePaneOverlayMode();
   const ownsPageStack = Boolean(getPlatform().navigation?.ownsPageStack);
   const overlayKey = usePageOverlayKey(streamKey);
+  const composerTarget = useComposerTarget();
   const covered = useStreamCovered();
   const { appearance } = useAppearance();
   const layoutMode = useMessageLayoutMode();
@@ -623,6 +629,10 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
       }
       const rowActions = actions.rowActionProps(msg);
       const sections = menuSections({
+        quoteReply:
+          canParticipate && composerTarget
+            ? () => requestQuoteReplyInComposer(composerTarget, buildQuotedMessagePreview(msg))
+            : undefined,
         replyInThread: onOpenThread && !leadingMessage ? () => onOpenThread(msg.id) : undefined,
         selectText:
           msg.content.trim() && stream.presentTextSelection
@@ -682,7 +692,17 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
         .find((action) => action.id === choice.id)
         ?.run();
     },
-    [messagesById, actions, onOpenThread, leadingMessage, stream, canReact, toggleReaction],
+    [
+      messagesById,
+      actions,
+      onOpenThread,
+      leadingMessage,
+      stream,
+      canReact,
+      canParticipate,
+      composerTarget,
+      toggleReaction,
+    ],
   );
 
   // Route events coming back from native UICollectionView.

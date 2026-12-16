@@ -1,6 +1,6 @@
 import type { LogicalSend } from "@/features/channels/logical-send";
 import type { BackendUploadFile } from "@silverhand/client";
-import type { AttachmentDto } from "@silverhand/shared";
+import type { AttachmentDto, QuotedMessagePreviewDto } from "@silverhand/shared";
 import {
   apiPaths,
   attachmentLabelKind,
@@ -111,6 +111,8 @@ export type ComposerDraftSnapshot = {
    *  unchanged; {@link writeComposerDraft} reconciles it with the live entry so
    *  it never regresses. */
   labelSeq?: ComposerLabelSeq;
+  /** Structured quote-reply target bound to this stream's draft (#task:3303). */
+  quoteReply?: QuotedMessagePreviewDto | null;
   updatedAt: number;
 };
 
@@ -121,6 +123,7 @@ export type ComposerDraftEvent =
       patch: Partial<CachedPendingAttachment>;
     }
   | { type: "attachment-remove"; attachmentKey: string }
+  | { type: "quote-patch"; quoteReply: QuotedMessagePreviewDto | null }
   | { type: "clear" };
 
 type ComposerDraftEntry = ComposerDraftSnapshot;
@@ -134,6 +137,38 @@ const listeners = new Map<string, Set<DraftListener>>();
 export function clearComposerSendAttempt(conversationId: string): void {
   const entry = drafts.get(conversationId);
   if (entry) delete entry.sendAttempt;
+}
+
+export function patchComposerDraftQuoteReply(
+  conversationId: string,
+  quoteReply: QuotedMessagePreviewDto | null,
+): void {
+  const existing = drafts.get(conversationId);
+  if (!existing) {
+    if (!quoteReply) return;
+    writeComposerDraft({
+      conversationId,
+      text: "",
+      caret: 0,
+      pending: [],
+      quoteReply,
+      updatedAt: Date.now(),
+    });
+    emit(conversationId, { type: "quote-patch", quoteReply });
+    return;
+  }
+  const next: ComposerDraftEntry = {
+    ...existing,
+    quoteReply,
+    updatedAt: Date.now(),
+  };
+  if (isEmptySnapshot(next)) {
+    cleanupEntry(conversationId);
+    emit(conversationId, { type: "clear" });
+    return;
+  }
+  drafts.set(conversationId, next);
+  emit(conversationId, { type: "quote-patch", quoteReply });
 }
 
 export function readComposerDraft(conversationId: string): ComposerDraftSnapshot | null {
@@ -620,7 +655,7 @@ function evictIfNeeded(): void {
 }
 
 function isEmptySnapshot(snapshot: ComposerDraftSnapshot): boolean {
-  return snapshot.text.trim().length === 0 && snapshot.pending.length === 0;
+  return snapshot.text.trim().length === 0 && snapshot.pending.length === 0 && !snapshot.quoteReply;
 }
 
 function hasAttachment(conversationId: string, attachmentKey: string): boolean {
@@ -673,6 +708,7 @@ function cloneSnapshot(snapshot: ComposerDraftSnapshot): ComposerDraftSnapshot {
     // entry's state through the returned snapshot (keeps the cache read boundary
     // clean — Cindy's #1324 nit).
     labelSeq: snapshot.labelSeq ? { ...snapshot.labelSeq } : undefined,
+    quoteReply: snapshot.quoteReply ? { ...snapshot.quoteReply } : snapshot.quoteReply,
   };
 }
 

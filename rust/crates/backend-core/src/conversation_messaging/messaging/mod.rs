@@ -91,8 +91,9 @@ pub use author::{
 };
 pub use authority::{
     ActorRefusal, ConversationEndpoint, ConversationFacts, ConversationRefusal,
-    DirectPairEndpoints, EndpointPrincipalReads, PostAuthorityReads, ReplyTargetRefusal,
-    ThreadRootRefusal, assert_post_authority, direct_pair_is_read_only_for_survivor,
+    DirectPairEndpoints, EndpointPrincipalReads, PostAuthorityReads, QuoteTargetRefusal,
+    ReplyTargetRefusal, ThreadRootRefusal, assert_post_authority,
+    direct_pair_is_read_only_for_survivor,
 };
 pub use command::{
     ClientMessageId, ContentTooLong, DirectLineAuthority, DirectLineGrants,
@@ -106,9 +107,11 @@ pub use direct_pair::{
 };
 pub use environment::{EnvironmentUnavailable, SendClock, SendEntropy};
 pub use fact::{
-    CommittedMessageView, CreatedMessage, FromKind, MainCommittedSend, MessageCreatedFact,
-    ReplyCommittedSend, SendMessageOutcome, THREAD_PREVIEW_MAX_UTF16, ThreadFollowerSource,
-    ThreadListEntry, ThreadReplyFact, thread_root_preview,
+    CommittedMessageView, CreatedMessage, DELIVERY_QUOTE_EXCERPT_MAX_UTF16, FromKind,
+    MainCommittedSend, MessageCreatedFact, QUOTE_EXCERPT_MAX_UTF16, QuotedAttachmentSummary,
+    QuotedMessageProjection, ReplyCommittedSend, SendMessageOutcome, THREAD_PREVIEW_MAX_UTF16,
+    ThreadFollowerSource, ThreadListEntry, ThreadReplyFact, quote_excerpt,
+    quoted_attachment_summary, thread_root_preview,
 };
 pub use freshness::StaleRefusal;
 pub use identity::{

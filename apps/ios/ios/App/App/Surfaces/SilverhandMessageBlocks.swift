@@ -21,6 +21,7 @@ struct MessageCellCallbacks {
   var onOptionsDraftChange: (MessageOptionsDraft?) -> Void = { _ in }
   var onToggleOptionsOther: (Bool) -> Void = { _ in }
   var onTapThreadSummary: (String, String?) -> Void = { _, _ in }
+  var onTapLocateMessage: (String) -> Void = { _ in }
   var onCopyCode: (String) -> Void = { _ in }
   var onPreviewMermaidImage: (CGImage, String) -> Void = { _, _ in }
   var onToggleMermaidSource: (Int, Bool) -> Void = { _, _ in }
@@ -1164,6 +1165,109 @@ final class ThreadSummaryView: UIControl {
 
   @objc private func tapped() {
     onTapSummary(rootMessageId, firstUnreadMessageId)
+  }
+}
+
+/// Compact quote-reply preview chip above a message body/bubble:
+/// Avatar + Author + single-line truncated excerpt (no vertical bar).
+@MainActor
+final class ReplyPreviewChipView: UIControl {
+  private let canvas = StreamCanvasView()
+  private let avatarView = UIImageView()
+  private let avatarInitial = StreamCanvasView()
+  private var avatarTask: Task<Void, Never>?
+  private var targetMessageId = ""
+  private var onTapLocate: (String) -> Void = { _ in }
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    layer.cornerRadius = 9
+    layer.cornerCurve = .continuous
+    clipsToBounds = true
+    avatarView.contentMode = .scaleAspectFill
+    avatarView.clipsToBounds = true
+    avatarView.layer.cornerRadius = 8
+    avatarView.isUserInteractionEnabled = false
+    avatarInitial.isUserInteractionEnabled = false
+    avatarView.addSubview(avatarInitial)
+    canvas.isUserInteractionEnabled = false
+    addSubview(avatarView)
+    addSubview(canvas)
+    addTarget(self, action: #selector(tapped), for: .touchUpInside)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  deinit { avatarTask?.cancel() }
+
+  func apply(
+    _ layout: ReplyPreviewLayout,
+    theme: StreamTheme,
+    onTapLocate: @escaping (String) -> Void
+  ) {
+    avatarTask?.cancel()
+    avatarTask = nil
+    targetMessageId = layout.targetMessageId
+    self.onTapLocate = onTapLocate
+    isEnabled = !layout.unavailable
+    backgroundColor = theme.otherSurface.uiColor
+
+    if let af = layout.avatarFrame {
+      avatarView.isHidden = false
+      avatarView.frame = af
+      avatarView.backgroundColor = theme.elevated.uiColor
+      if let initText = layout.avatarInitial {
+        avatarInitial.frame = CGRect(
+          x: (af.width - initText.size.width) / 2,
+          y: (af.height - initText.size.height) / 2,
+          width: initText.size.width,
+          height: initText.size.height
+        )
+        avatarInitial.items = [.text(initText, .zero)]
+      } else {
+        avatarInitial.items = []
+      }
+      if let path = layout.avatarPath, !path.isEmpty {
+        if let cached = SilverhandMediaCache.shared.cachedImage(for: path) {
+          avatarView.image = cached
+          avatarInitial.isHidden = true
+        } else {
+          avatarView.image = nil
+          avatarInitial.isHidden = false
+          avatarTask = Task { [weak self] in
+            if let loaded = await SilverhandMediaCache.shared.loadImage(path: path),
+              !Task.isCancelled
+            {
+              self?.avatarView.image = loaded
+              self?.avatarInitial.isHidden = true
+            }
+          }
+        }
+      } else {
+        avatarView.image = nil
+        avatarInitial.isHidden = false
+      }
+    } else {
+      avatarView.isHidden = true
+      avatarView.image = nil
+    }
+
+    canvas.frame = CGRect(origin: .zero, size: layout.frame.size)
+    var items: [StreamCanvasView.Item] = []
+    if let author = layout.author {
+      items.append(.text(author, layout.authorFrame.origin))
+    }
+    if let excerpt = layout.excerpt {
+      items.append(.text(excerpt, layout.excerptFrame.origin))
+    }
+    canvas.items = items
+  }
+
+  @objc private func tapped() {
+    guard isEnabled, !targetMessageId.isEmpty else {
+      return
+    }
+    onTapLocate(targetMessageId)
   }
 }
 

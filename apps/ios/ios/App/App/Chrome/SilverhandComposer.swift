@@ -16,6 +16,15 @@ struct ComposerJoinState: Equatable {
   let busy: Bool
 }
 
+struct ComposerQuotePreview: Equatable {
+  let messageId: String
+  let authorName: String
+  let authorAvatarPath: String?
+  let authorInitial: String
+  let excerpt: String
+  let cancelLabel: String
+}
+
 struct ComposerState: Equatable {
   let key, placeholder: String
   let enabled, canSend: Bool
@@ -26,6 +35,7 @@ struct ComposerState: Equatable {
   let picker: ComposerPicker?
   let activity: ComposerActivity?
   let attachments: [ComposerAttachment]
+  let quote: ComposerQuotePreview?
   /// When non-nil, the capsule renders a primary Join button in place of text editing.
   let join: ComposerJoinState?
   /// The pane it belongs to, in the host's points; nil spans the screen.
@@ -45,6 +55,7 @@ struct ComposerState: Equatable {
     picker: ComposerPicker?,
     activity: ComposerActivity?,
     attachments: [ComposerAttachment] = [],
+    quote: ComposerQuotePreview? = nil,
     join: ComposerJoinState?,
     frame: ComposerFrame?,
     maxAttachmentBytes: Int? = nil
@@ -60,6 +71,7 @@ struct ComposerState: Equatable {
     self.picker = picker
     self.activity = activity
     self.attachments = attachments
+    self.quote = quote
     self.join = join
     self.frame = frame
     self.maxAttachmentBytes = maxAttachmentBytes
@@ -122,10 +134,13 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private let picker = ComposerPickerView()
   private let activity = ComposerActivityView()
   private let attachmentsTray = ComposerAttachmentTrayView()
+  private let quoteBar = ComposerQuoteBarView()
   private var pickerHeight: NSLayoutConstraint?
   private var pickerBottom: NSLayoutConstraint?
   private var activityBottom: NSLayoutConstraint?
   private var attachmentsHeight: NSLayoutConstraint?
+  private var attachmentsBottom: NSLayoutConstraint?
+  private var quoteHeight: NSLayoutConstraint?
   private let textView = ComposerTextView()
   private let placeholder = UILabel()
   private let grabber = UIView()
@@ -254,6 +269,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       guard let key = self?.state?.key else { return }
       self?.onEvent?(["kind": "attachmentInsertLabel", "key": key, "id": id])
     }
+    quoteBar.alpha = 0
+    quoteBar.onCancel = { [weak self] in
+      guard let key = self?.state?.key else { return }
+      self?.onEvent?(["kind": "quoteCancel", "key": key])
+    }
 
     // A tap on the capsule anywhere starts editing, as on its text.
     let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
@@ -274,6 +294,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       picker.removeFromSuperview()
       activity.removeFromSuperview()
       attachmentsTray.removeFromSuperview()
+      quoteBar.removeFromSuperview()
       removeFromSuperview()
     }
     host.addSubview(self)
@@ -325,20 +346,37 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     placeSides()
     placeBottom()
 
+    host.addSubview(quoteBar)
+    quoteBar.translatesAutoresizingMaskIntoConstraints = false
+    quoteHeight?.isActive = false
+    let qHeight = quoteBar.heightAnchor.constraint(
+      equalToConstant: quoteShown ? ComposerQuoteBarView.height : 0)
+    quoteHeight = qHeight
+    NSLayoutConstraint.activate([
+      quoteBar.leadingAnchor.constraint(equalTo: leadingAnchor),
+      quoteBar.trailingAnchor.constraint(equalTo: trailingAnchor),
+      quoteBar.bottomAnchor.constraint(equalTo: topAnchor, constant: -Self.padding),
+      qHeight,
+    ])
+
     host.addSubview(attachmentsTray)
     attachmentsTray.translatesAutoresizingMaskIntoConstraints = false
     attachmentsHeight?.isActive = false
+    attachmentsBottom?.isActive = false
     let trayHeight = attachmentsTray.heightAnchor.constraint(
       equalToConstant: attachmentsShown ? ComposerAttachmentTrayView.height : 0)
+    let trayBottom = attachmentsTray.bottomAnchor.constraint(
+      equalTo: topAnchor, constant: -(Self.padding + quoteSpace))
     attachmentsHeight = trayHeight
+    attachmentsBottom = trayBottom
     NSLayoutConstraint.activate([
       attachmentsTray.leadingAnchor.constraint(equalTo: leadingAnchor),
       attachmentsTray.trailingAnchor.constraint(equalTo: trailingAnchor),
-      attachmentsTray.bottomAnchor.constraint(equalTo: topAnchor, constant: -Self.padding),
+      trayBottom,
       trayHeight,
     ])
 
-    let upperOffset = -(Self.padding + attachmentsSpace)
+    let upperOffset = -(Self.padding + quoteSpace + attachmentsSpace)
 
     host.addSubview(picker)
     picker.translatesAutoresizingMaskIntoConstraints = false
@@ -372,6 +410,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       return
     }
     host.bringSubviewToFront(self)
+    host.bringSubviewToFront(quoteBar)
     host.bringSubviewToFront(attachmentsTray)
     host.bringSubviewToFront(activity)
     host.bringSubviewToFront(picker)
@@ -781,6 +820,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       placeSides(animateHorizontalChange: !switchedMode && previousFrame != nil)
     }
     configureComposeControls(for: next)
+    showQuote(next.quote)
     showAttachments(next.attachments)
     showPicker(next.picker)
     showActivity(activeActivity)
@@ -803,6 +843,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
     placeSides()
     heightConstraint?.constant = heights().drawn
+    showQuote(inJoinMode ? nil : state?.quote)
     showAttachments(attachments)
     showPicker(picker)
     showActivity(activity)
@@ -856,22 +897,61 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     publishMetrics()
   }
 
-  private func showAttachments(_ next: [ComposerAttachment]) {
-    let shown = !next.isEmpty
-    let visibilityChanged = shown != attachmentsShown
-    attachmentsTray.apply(next)
-    attachmentsShown = shown
-    let height: CGFloat = shown ? ComposerAttachmentTrayView.height : 0
-    let upperOffset = -(Self.padding + attachmentsSpace)
-    if attachmentsHeight?.constant != height {
-      attachmentsHeight?.constant = height
+  private func showQuote(_ next: ComposerQuotePreview?) {
+    let shown = next != nil
+    let visibilityChanged = shown != quoteShown
+    if let next {
+      quoteBar.apply(next)
     }
+    quoteShown = shown
+    let height: CGFloat = shown ? ComposerQuoteBarView.height : 0
+    if quoteHeight?.constant != height {
+      quoteHeight?.constant = height
+    }
+    updateFloatingOffsets()
+    if visibilityChanged && window != nil && !UIAccessibility.isReduceMotionEnabled {
+      UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState]) {
+        self.quoteBar.alpha = shown ? 1 : 0
+        self.superview?.layoutIfNeeded()
+      } completion: { _ in
+        if !shown, self.quoteShown == false {
+          self.quoteBar.apply(nil)
+        }
+      }
+    } else {
+      quoteBar.alpha = shown ? 1 : 0
+      if !shown {
+        quoteBar.apply(nil)
+      }
+      superview?.setNeedsLayout()
+    }
+    publishMetrics()
+  }
+
+  private func updateFloatingOffsets() {
+    let trayOffset = -(Self.padding + quoteSpace)
+    if attachmentsBottom?.constant != trayOffset {
+      attachmentsBottom?.constant = trayOffset
+    }
+    let upperOffset = -(Self.padding + quoteSpace + attachmentsSpace)
     if pickerBottom?.constant != upperOffset {
       pickerBottom?.constant = upperOffset
     }
     if activityBottom?.constant != upperOffset {
       activityBottom?.constant = upperOffset
     }
+  }
+
+  private func showAttachments(_ next: [ComposerAttachment]) {
+    let shown = !next.isEmpty
+    let visibilityChanged = shown != attachmentsShown
+    attachmentsTray.apply(next)
+    attachmentsShown = shown
+    let height: CGFloat = shown ? ComposerAttachmentTrayView.height : 0
+    if attachmentsHeight?.constant != height {
+      attachmentsHeight?.constant = height
+    }
+    updateFloatingOffsets()
     if visibilityChanged && window != nil && !UIAccessibility.isReduceMotionEnabled {
       UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState]) {
         self.attachmentsTray.alpha = shown ? 1 : 0
@@ -886,6 +966,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
 
   private var activityShown = false
   private var attachmentsShown = false
+  private var quoteShown = false
 
   /// Replaces the text the page holds for draft `key`.
   func setText(key: String, text: String, caret: Int, focus: Bool) {
@@ -955,6 +1036,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     picker.isHidden = hidden
     activity.isHidden = hidden
     attachmentsTray.isHidden = hidden
+    quoteBar.isHidden = hidden
   }
 
   /// Takes the composer off screen and forgets its draft.
@@ -996,6 +1078,12 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     attachmentsShown = false
     attachmentsHeight?.constant = 0
     attachmentsTray.removeFromSuperview()
+    quoteBar.transform = .identity
+    quoteBar.alpha = 0
+    quoteBar.apply(nil)
+    quoteShown = false
+    quoteHeight?.constant = 0
+    quoteBar.removeFromSuperview()
     clearHostConstraints()
     removeFromSuperview()
     published = nil
@@ -1140,7 +1228,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     // the message stream clears both; the `@`/`#` picker is transient and floats
     // over messages instead.
     let lastingActivity = activityShown && state?.picker == nil ? ComposerActivityView.height + Self.padding : 0
-    let lasting = attachmentsSpace + lastingActivity
+    let lasting = quoteSpace + attachmentsSpace + lastingActivity
     let next = [rest, bottom + heights().reserve + lasting, bottom + frame.height, listSpace]
     guard published != next else { return }
     published = next
@@ -1150,11 +1238,15 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     ])
   }
 
+  private var quoteSpace: CGFloat {
+    quoteShown ? ComposerQuoteBarView.height + Self.padding : 0
+  }
+
   private var attachmentsSpace: CGFloat {
     attachmentsShown ? ComposerAttachmentTrayView.height + Self.padding : 0
   }
 
-  /// The room attachments plus the picker or activity line take over the composer.
+  /// The room quote bar, attachments, plus the picker or activity line take over the composer.
   private var listSpace: CGFloat {
     let upper: CGFloat
     if state?.picker != nil {
@@ -1162,7 +1254,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     } else {
       upper = activityShown ? ComposerActivityView.height + Self.padding : 0
     }
-    return attachmentsSpace + upper
+    return quoteSpace + attachmentsSpace + upper
   }
 
   // MARK: Editing
@@ -1784,5 +1876,149 @@ final class ComposerTextView: UITextView {
     if !images.isEmpty {
       onPasteImages?(images)
     }
+  }
+}
+
+/// Compact floating quote-reply bar above the native composer capsule:
+/// Avatar + Author + truncated excerpt + dismiss button (no vertical bar).
+@MainActor
+private final class ComposerQuoteBarView: UIView {
+  static let height: CGFloat = 34
+
+  var onCancel: (() -> Void)?
+
+  private let surface = UIVisualEffectView()
+  private let avatarView = UIImageView()
+  private let initialLabel = UILabel()
+  private let authorLabel = UILabel()
+  private let excerptLabel = UILabel()
+  private let cancelButton = UIButton(type: .system)
+  private var avatarTask: Task<Void, Never>?
+  private var currentAvatarPath: String?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    if #available(iOS 26.0, *) {
+      let glass = UIGlassEffect(style: .regular)
+      glass.isInteractive = true
+      surface.effect = glass
+    } else {
+      surface.effect = UIBlurEffect(style: .systemChromeMaterial)
+    }
+    surface.layer.cornerRadius = Self.height / 2
+    surface.layer.cornerCurve = .continuous
+    surface.clipsToBounds = true
+    surface.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(surface)
+    NSLayoutConstraint.activate([
+      surface.leadingAnchor.constraint(equalTo: leadingAnchor),
+      surface.trailingAnchor.constraint(equalTo: trailingAnchor),
+      surface.topAnchor.constraint(equalTo: topAnchor),
+      surface.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+
+    avatarView.contentMode = .scaleAspectFill
+    avatarView.clipsToBounds = true
+    avatarView.layer.cornerRadius = 9
+    avatarView.backgroundColor = .secondarySystemFill
+    avatarView.translatesAutoresizingMaskIntoConstraints = false
+
+    initialLabel.font = .systemFont(ofSize: 10, weight: .semibold)
+    initialLabel.textColor = .secondaryLabel
+    initialLabel.textAlignment = .center
+    initialLabel.translatesAutoresizingMaskIntoConstraints = false
+    avatarView.addSubview(initialLabel)
+    NSLayoutConstraint.activate([
+      initialLabel.centerXAnchor.constraint(equalTo: avatarView.centerXAnchor),
+      initialLabel.centerYAnchor.constraint(equalTo: avatarView.centerYAnchor),
+    ])
+
+    authorLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+    authorLabel.textColor = .secondaryLabel
+    authorLabel.setContentHuggingPriority(.required, for: .horizontal)
+    authorLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+
+    excerptLabel.font = .systemFont(ofSize: 12.5, weight: .regular)
+    excerptLabel.textColor = .tertiaryLabel
+    excerptLabel.lineBreakMode = .byTruncatingTail
+    excerptLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    excerptLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    let symbolConfig = UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+    cancelButton.setImage(UIImage(systemName: "xmark", withConfiguration: symbolConfig), for: .normal)
+    cancelButton.tintColor = .secondaryLabel
+    cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
+    cancelButton.translatesAutoresizingMaskIntoConstraints = false
+
+    let stack = UIStackView(arrangedSubviews: [avatarView, authorLabel, excerptLabel, cancelButton])
+    stack.axis = .horizontal
+    stack.alignment = .center
+    stack.spacing = 6
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    surface.contentView.addSubview(stack)
+    NSLayoutConstraint.activate([
+      avatarView.widthAnchor.constraint(equalToConstant: 18),
+      avatarView.heightAnchor.constraint(equalToConstant: 18),
+      cancelButton.widthAnchor.constraint(equalToConstant: 24),
+      cancelButton.heightAnchor.constraint(equalToConstant: 24),
+      stack.leadingAnchor.constraint(equalTo: surface.contentView.leadingAnchor, constant: 10),
+      stack.trailingAnchor.constraint(equalTo: surface.contentView.trailingAnchor, constant: -6),
+      stack.centerYAnchor.constraint(equalTo: surface.contentView.centerYAnchor),
+    ])
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  deinit { avatarTask?.cancel() }
+
+  func apply(_ quote: ComposerQuotePreview?) {
+    guard let quote else {
+      avatarTask?.cancel()
+      avatarTask = nil
+      currentAvatarPath = nil
+      avatarView.image = nil
+      authorLabel.text = nil
+      excerptLabel.text = nil
+      return
+    }
+    let hasAuthor = !quote.authorName.isEmpty
+    avatarView.isHidden = !hasAuthor
+    authorLabel.isHidden = !hasAuthor
+    authorLabel.text = quote.authorName
+    initialLabel.text = quote.authorInitial
+    excerptLabel.text = quote.excerpt
+    excerptLabel.isHidden = quote.excerpt.isEmpty
+    cancelButton.accessibilityLabel = quote.cancelLabel
+
+    let path = quote.authorAvatarPath
+    if path != currentAvatarPath {
+      avatarTask?.cancel()
+      avatarTask = nil
+      currentAvatarPath = path
+      if let path, !path.isEmpty {
+        if let cached = SilverhandMediaCache.shared.cachedImage(for: path) {
+          avatarView.image = cached
+          initialLabel.isHidden = true
+        } else {
+          avatarView.image = nil
+          initialLabel.isHidden = false
+          avatarTask = Task { [weak self] in
+            if let loaded = await SilverhandMediaCache.shared.loadImage(path: path),
+              !Task.isCancelled
+            {
+              self?.avatarView.image = loaded
+              self?.initialLabel.isHidden = true
+            }
+          }
+        }
+      } else {
+        avatarView.image = nil
+        initialLabel.isHidden = false
+      }
+    }
+  }
+
+  @objc private func cancelTapped() {
+    onCancel?()
   }
 }

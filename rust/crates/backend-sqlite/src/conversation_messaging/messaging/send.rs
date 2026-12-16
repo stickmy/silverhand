@@ -226,6 +226,13 @@ impl<E: SendEntropy + Send + Sync> TxScope<'_, '_, E> {
         let thread_root = self
             .resolve_thread_root(&facts.id, command.destination())
             .await?;
+        let quoted_message = match command.quote_message_id() {
+            None => None,
+            Some(target_id) => Some(
+                self.resolve_quote_target(&facts.id, thread_root.as_ref(), target_id)
+                    .await?,
+            ),
+        };
         let snapshots = self
             .resolve_attachments(&facts.id, command.attachment_refs())
             .await?;
@@ -243,6 +250,7 @@ impl<E: SendEntropy + Send + Sync> TxScope<'_, '_, E> {
                 seq,
                 author,
                 snapshots,
+                quoted_message,
             )
             .await?;
         if let Some(id) = command.client_message_id() {
@@ -375,6 +383,23 @@ impl<E: SendEntropy + Send + Sync> TxScope<'_, '_, E> {
             collaboration::conversation_message_window::decode_attachments(metadata.as_deref())
                 .map_err(|e| SendMessageError::Persistence(PersistenceFailure::from_source(e)))?;
         let root: Option<String> = row.try_get("thread_root_id").map_err(driver)?;
+        let quote_raw: Option<String> = row.try_get("quote_message_id").map_err(driver)?;
+        let quote_message_id = quote_raw
+            .map(MessageId::parse)
+            .transpose()
+            .map_err(|_| SendMessageError::ClientMessageConflict)?;
+        let quoted_message = match quote_message_id.as_ref() {
+            None => None,
+            Some(qid) => {
+                let mut map = collaboration::conversation_message_window::load_quoted_messages(
+                    &mut self.tx,
+                    std::slice::from_ref(qid),
+                )
+                .await
+                .map_err(|e| SendMessageError::Persistence(PersistenceFailure::from_source(e)))?;
+                map.remove(qid)
+            }
+        };
         let message = CreatedMessage {
             client_message_id: Some(token.as_str().to_owned()),
             id: MessageId::parse(row.try_get::<String, _>("id").map_err(driver)?)
@@ -395,6 +420,8 @@ impl<E: SendEntropy + Send + Sync> TxScope<'_, '_, E> {
                 .transpose()
                 .map_err(|_| SendMessageError::ClientMessageConflict)?,
             options: None,
+            quote_message_id,
+            quoted_message,
         };
         Ok(Some(
             SendMessageOutcome::committed_send(
@@ -695,6 +722,75 @@ impl<E: SendEntropy + Send + Sync> TxScope<'_, '_, E> {
         Ok(resolved.pop().flatten())
     }
 
+    async fn resolve_quote_target(
+        &mut self,
+        conversation: &ConversationId,
+        thread_root: Option<&ThreadRootId>,
+        target_id: &MessageId,
+    ) -> Result<messaging::QuotedMessageProjection, SendMessageError> {
+        let Some(row) = sqlx::query(
+            "SELECT id, thread_root_id, from_kind, from_agent_id, from_user_id, \
+                    author_id, author_name, author_display_name, content, metadata \
+               FROM messages \
+              WHERE conversation_id = ? AND id = ?",
+        )
+        .bind(conversation.as_str())
+        .bind(target_id.as_str())
+        .fetch_optional(&mut *self.tx)
+        .await
+        .map_err(driver)?
+        else {
+            return Err(messaging::QuoteTargetRefusal.into());
+        };
+
+        let target_thread_root: Option<String> = row.try_get("thread_root_id").map_err(driver)?;
+        let same_stream = match thread_root {
+            None => target_thread_root.is_none(),
+            Some(root) => {
+                target_thread_root.as_deref() == Some(root.as_str())
+                    || target_id.as_str() == root.as_str()
+            }
+        };
+        if !same_stream {
+            return Err(messaging::QuoteTargetRefusal.into());
+        }
+
+        let from_kind = match row
+            .try_get::<String, _>("from_kind")
+            .map_err(driver)?
+            .as_str()
+        {
+            "user" => FromKind::User,
+            "agent" => FromKind::Agent,
+            "system" => FromKind::System,
+            _ => return Err(messaging::QuoteTargetRefusal.into()),
+        };
+        let evidence = AuthorEvidence {
+            from_kind,
+            from_agent_id: row.try_get("from_agent_id").map_err(driver)?,
+            from_user_id: row.try_get("from_user_id").map_err(driver)?,
+            author_id: row.try_get("author_id").map_err(driver)?,
+            author_name: row.try_get("author_name").map_err(driver)?,
+            author_display_name: row.try_get("author_display_name").map_err(driver)?,
+        };
+        let mut resolved = resolve_authors(&mut self.tx, std::slice::from_ref(&evidence))
+            .await
+            .map_err(SendMessageError::from)?;
+        let author = resolved.pop().flatten();
+        let content: String = row.try_get("content").map_err(driver)?;
+        let metadata: Option<String> = row.try_get("metadata").map_err(driver)?;
+        let attachments =
+            collaboration::conversation_message_window::decode_attachments(metadata.as_deref())
+                .map_err(|e| SendMessageError::Persistence(PersistenceFailure::from_source(e)))?;
+        Ok(messaging::QuotedMessageProjection {
+            id: target_id.clone(),
+            author,
+            excerpt: messaging::quote_excerpt(&content, messaging::QUOTE_EXCERPT_MAX_UTF16),
+            attachments: messaging::quoted_attachment_summary(&attachments),
+            unavailable: false,
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn insert_message(
         &mut self,
@@ -706,6 +802,7 @@ impl<E: SendEntropy + Send + Sync> TxScope<'_, '_, E> {
         seq: MessageSeq,
         author: Option<MessageAuthor>,
         attachments: Vec<AttachmentSnapshot>,
+        quoted_message: Option<messaging::QuotedMessageProjection>,
     ) -> Result<CreatedMessage, SendMessageError> {
         let metadata = metadata_json(&attachments)?;
         let (from_kind, agent_id, user_id) = match command.actor() {
@@ -715,24 +812,30 @@ impl<E: SendEntropy + Send + Sync> TxScope<'_, '_, E> {
         let (author_id, author_name, author_display_name) =
             author_snapshot_columns(author.as_ref());
 
-        sqlx::query(INSERT_MESSAGE)
-            .bind(id.as_str())
-            .bind(conversation.as_str())
-            .bind(from_kind)
-            .bind(agent_id)
-            .bind(user_id)
-            .bind(command.content().as_str())
-            .bind(metadata)
-            .bind(seq.get())
-            .bind(created_at_ms)
-            .bind(thread_root.as_ref().map(ThreadRootId::as_str))
-            .bind(author_id)
-            .bind(author_name)
-            .bind(author_display_name)
-            .bind(None::<&str>)
-            .execute(&mut *self.tx)
-            .await
-            .map_err(driver)?;
+        sqlx::query(
+            "INSERT INTO messages (id, conversation_id, from_kind, from_agent_id, \
+             from_user_id, content, metadata, seq, created_at, thread_root_id, author_id, \
+             author_name, author_display_name, cc_source_message_id, quote_message_id) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id.as_str())
+        .bind(conversation.as_str())
+        .bind(from_kind)
+        .bind(agent_id)
+        .bind(user_id)
+        .bind(command.content().as_str())
+        .bind(metadata)
+        .bind(seq.get())
+        .bind(created_at_ms)
+        .bind(thread_root.as_ref().map(ThreadRootId::as_str))
+        .bind(author_id)
+        .bind(author_name)
+        .bind(author_display_name)
+        .bind(None::<&str>)
+        .bind(command.quote_message_id().map(MessageId::as_str))
+        .execute(&mut *self.tx)
+        .await
+        .map_err(driver)?;
         if let Some(options) = command.options() {
             collaboration::message_options::insert_options(&mut self.tx, &id, options)
                 .await
@@ -774,6 +877,8 @@ impl<E: SendEntropy + Send + Sync> TxScope<'_, '_, E> {
             created_at_ms,
             thread_root_id: thread_root,
             options: command.options().cloned(),
+            quote_message_id: command.quote_message_id().cloned(),
+            quoted_message,
         })
     }
 
@@ -1806,7 +1911,28 @@ fn client_request_json(command: &SendMessage) -> String {
         SendDestination::Reply(id) => serde_json::json!(["reply", id.as_str()]),
         SendDestination::Thread(id) => serde_json::json!(["thread", id.as_str()]),
     };
-    serde_json::json!({"conversation": command.target_conversation().as_str(),
-        "destination": destination, "content": command.content().as_str(),
-        "attachments": command.attachment_refs().iter().map(|a| serde_json::json!([a.id.as_str(), a.label])).collect::<Vec<_>>()}).to_string()
+    let mut obj = serde_json::Map::new();
+    obj.insert(
+        "conversation".into(),
+        serde_json::json!(command.target_conversation().as_str()),
+    );
+    obj.insert("destination".into(), destination);
+    obj.insert(
+        "content".into(),
+        serde_json::json!(command.content().as_str()),
+    );
+    obj.insert(
+        "attachments".into(),
+        serde_json::json!(
+            command
+                .attachment_refs()
+                .iter()
+                .map(|a| serde_json::json!([a.id.as_str(), a.label]))
+                .collect::<Vec<_>>()
+        ),
+    );
+    if let Some(quote) = command.quote_message_id() {
+        obj.insert("quote".into(), serde_json::json!(quote.as_str()));
+    }
+    serde_json::Value::Object(obj).to_string()
 }

@@ -13,8 +13,9 @@ use silverhand_backend_core::{
     conversation_messaging::messaging::FromKind,
     conversation_messaging::messaging::MessageId,
     conversation_messaging::messaging::collaboration::agent_read_history::{
-        AgentReadHistoryRead, ReadHistoryAnchor, ReadHistoryMessage, ReadHistoryRefusal,
-        ReadHistoryWindow, around_before_count, snippet_for,
+        AgentReadHistoryRead, AgentViewMessage, AgentViewMessageRefusal, ReadHistoryAnchor,
+        ReadHistoryMessage, ReadHistoryRefusal, ReadHistoryWindow, around_before_count,
+        snippet_for,
     },
     conversation_messaging::messaging::collaboration::message_target_coordinates::{
         ConversationPlacementKind, ConversationRosterPolicy, MessageTargetCoordinates,
@@ -82,13 +83,15 @@ struct RawRow {
     seq: i64,
     created_at: i64,
     thread_root_id: Option<String>,
+    quote_message_id: Option<String>,
     evidence: AuthorEvidence,
 }
 
 const COLUMNS: &str = "\
     m.id AS id, m.conversation_id AS conversation_id, m.content AS content, \
     m.metadata AS metadata, m.seq AS seq, m.created_at AS created_at, \
-    m.thread_root_id AS thread_root_id, m.from_kind AS from_kind, \
+    m.thread_root_id AS thread_root_id, m.quote_message_id AS quote_message_id, \
+    m.from_kind AS from_kind, \
     m.from_agent_id AS from_agent_id, m.from_user_id AS from_user_id, \
     m.author_id AS author_id, m.author_name AS author_name, \
     m.author_display_name AS author_display_name";
@@ -244,6 +247,15 @@ impl AgentReadHistoryRead for SqliteAgentReadHistory {
         let mut options = super::message_options::load_states(&mut tx, &message_ids)
             .await
             .map_err(PersistenceFailure::from_source)?;
+        let quote_ids: Vec<MessageId> = rows
+            .iter()
+            .filter_map(|row| row.quote_message_id.as_deref())
+            .filter_map(|id| MessageId::parse(id).ok())
+            .collect();
+        let quoted_map =
+            super::conversation_message_window::load_quoted_messages(&mut tx, &quote_ids)
+                .await
+                .map_err(PersistenceFailure::from)?;
         // All database facts are owned now. DTO/metadata work needs no connection.
         tx.commit()
             .await
@@ -273,8 +285,15 @@ impl AgentReadHistoryRead for SqliteAgentReadHistory {
             let row_options = MessageId::parse(row.id.clone())
                 .ok()
                 .and_then(|id| options.remove(&id));
+            let row_quoted = row
+                .quote_message_id
+                .as_deref()
+                .and_then(|qid| MessageId::parse(qid).ok())
+                .and_then(|qid| quoted_map.get(&qid).cloned());
             messages.push(ReadHistoryMessage {
                 options: row_options,
+                quote_message_id: row.quote_message_id,
+                quoted_message: row_quoted,
                 snippet: snippet_for(&row.content),
                 content: if include_content {
                     row.content.clone()
@@ -296,6 +315,124 @@ impl AgentReadHistoryRead for SqliteAgentReadHistory {
             messages,
             has_more_before,
             has_more_after,
+            target: coords,
+        }))
+    }
+
+    async fn view_message(
+        &self,
+        agent: &AgentId,
+        message_id: &str,
+        scope_conversation: Option<&ConversationId>,
+    ) -> Result<Result<AgentViewMessage, AgentViewMessageRefusal>, PersistenceFailure> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN DEFERRED")
+            .await
+            .map_err(AgentReadHistoryStoreError::from)?;
+
+        let sql = format!("SELECT {COLUMNS} FROM messages m WHERE m.id = ?");
+        let raw_opt = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(message_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(AgentReadHistoryStoreError::from)?;
+        let Some(sql_row) = raw_opt else {
+            tx.commit()
+                .await
+                .map_err(AgentReadHistoryStoreError::from)?;
+            return Ok(Err(AgentViewMessageRefusal::NotFound));
+        };
+        let mut decoded = decode_rows(vec![sql_row])?;
+        let row = decoded.remove(0);
+
+        let conversation = ConversationId::parse(row.conversation_id.clone()).map_err(|_| {
+            PersistenceFailure::from_source(AgentReadHistoryStoreError::MalformedIdentity)
+        })?;
+        if let Some(scoped) = scope_conversation
+            && scoped != &conversation
+        {
+            tx.commit()
+                .await
+                .map_err(AgentReadHistoryStoreError::from)?;
+            return Ok(Err(AgentViewMessageRefusal::NotFound));
+        }
+
+        let coords = match authorize_read_target(&mut tx, agent, &conversation).await? {
+            Ok(coords) => coords,
+            Err(ReadHistoryRefusal::CapabilityDenied) => {
+                tx.commit()
+                    .await
+                    .map_err(AgentReadHistoryStoreError::from)?;
+                return Ok(Err(AgentViewMessageRefusal::CapabilityDenied));
+            }
+            Err(_) => {
+                tx.commit()
+                    .await
+                    .map_err(AgentReadHistoryStoreError::from)?;
+                return Ok(Err(AgentViewMessageRefusal::NotFound));
+            }
+        };
+
+        let mut authors = resolve_authors(&mut tx, std::slice::from_ref(&row.evidence)).await?;
+        let author = authors.pop().flatten();
+        let parsed_id = MessageId::parse(row.id.clone()).map_err(|_| {
+            PersistenceFailure::from_source(AgentReadHistoryStoreError::CorruptRow("messages.id"))
+        })?;
+        let reactions_map =
+            reaction_aggregates_for(&mut tx, agent, std::slice::from_ref(&parsed_id)).await?;
+        let mut options =
+            super::message_options::load_states(&mut tx, std::slice::from_ref(&parsed_id))
+                .await
+                .map_err(PersistenceFailure::from_source)?;
+        let quoted_message = match row
+            .quote_message_id
+            .as_deref()
+            .and_then(|qid| MessageId::parse(qid).ok())
+        {
+            None => None,
+            Some(qid) => {
+                let mut map = super::conversation_message_window::load_quoted_messages(
+                    &mut tx,
+                    std::slice::from_ref(&qid),
+                )
+                .await
+                .map_err(PersistenceFailure::from)?;
+                map.remove(&qid)
+            }
+        };
+        tx.commit()
+            .await
+            .map_err(AgentReadHistoryStoreError::from)?;
+
+        let reactions = reactions_map
+            .get(&row.id)
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        let metadata =
+            decode_metadata(row.metadata_json.as_deref())?.unwrap_or(serde_json::Value::Null);
+        let attachments = attachment_snapshots(match &metadata {
+            serde_json::Value::Null => None,
+            other => Some(other),
+        });
+        let row_options = options.remove(&parsed_id);
+        Ok(Ok(AgentViewMessage {
+            message: ReadHistoryMessage {
+                options: row_options,
+                quote_message_id: row.quote_message_id,
+                quoted_message,
+                snippet: snippet_for(&row.content),
+                content: row.content,
+                message_id: row.id,
+                conversation_id: row.conversation_id,
+                seq: row.seq,
+                created_at: row.created_at,
+                thread_root_id: row.thread_root_id,
+                author,
+                metadata,
+                attachments,
+                reactions,
+            },
             target: coords,
         }))
     }
@@ -732,6 +869,9 @@ fn decode_rows(rows: Vec<sqlx::sqlite::SqliteRow>) -> Result<Vec<RawRow>, Persis
             )?,
             thread_root_id: row
                 .try_get("thread_root_id")
+                .map_err(AgentReadHistoryStoreError::from)?,
+            quote_message_id: row
+                .try_get("quote_message_id")
                 .map_err(AgentReadHistoryStoreError::from)?,
             evidence: AuthorEvidence {
                 from_kind,

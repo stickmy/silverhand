@@ -22,6 +22,22 @@ export const ClientMessageIdSchema = z
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
   .transform((id) => id.toLowerCase());
 
+export const QuotedAttachmentSummaryDtoSchema = z.object({
+  count: z.number().int().positive(),
+  first_kind: z.enum(['image', 'video', 'audio', 'file']),
+  first_filename: z.string(),
+});
+export type QuotedAttachmentSummaryDto = z.infer<typeof QuotedAttachmentSummaryDtoSchema>;
+
+export const QuotedMessagePreviewDtoSchema = z.object({
+  id: z.string(),
+  author: MessageAuthorDtoSchema.nullable(),
+  excerpt: z.string(),
+  attachments: QuotedAttachmentSummaryDtoSchema.nullable().optional(),
+  unavailable: z.boolean().optional(),
+});
+export type QuotedMessagePreviewDto = z.infer<typeof QuotedMessagePreviewDtoSchema>;
+
 export const MessageDtoSchema = z.object({
   client_message_id: ClientMessageIdSchema.optional(),
   id: z.string(),
@@ -63,6 +79,10 @@ export const MessageDtoSchema = z.object({
   options: MessageOptionsSchema.nullable().optional(),
   /** The current answer to `options`, or null while unanswered. */
   answer: MessageAnswerDtoSchema.nullable().optional(),
+  /** Structured quote-reply target message id (#task:3303); orthogonal to `thread_root_id`. */
+  quote_message_id: z.string().nullable().optional(),
+  /** Live projection of the quoted target message (or `{ id, unavailable: true }` when deleted). */
+  quoted_message: QuotedMessagePreviewDtoSchema.nullable().optional(),
 });
 export type MessageDto = z.infer<typeof MessageDtoSchema>;
 
@@ -333,6 +353,8 @@ export const SendMessageInputSchema = z
     /** Reply-cluster target message id. A main-line target opens a cluster;
      *  replying to an existing reply joins that reply's root. */
     reply_to_message_id: z.string().min(1).optional(),
+    /** Structured quote-reply target message id in the same stream (#task:3303). */
+    quote_message_id: z.string().min(1).optional(),
   })
   .refine(hasMessagePayload, {
     message: 'message must include text or at least one attachment',

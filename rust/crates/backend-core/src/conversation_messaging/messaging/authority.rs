@@ -80,6 +80,13 @@ pub struct ReplyTargetRefusal;
 #[error("no reply cluster of this conversation is named by that root")]
 pub struct ThreadRootRefusal;
 
+/// The quoted message does not exist in the target stream (wrong conversation,
+/// wrong thread/mainline stream, or nonexistent). All cases map to one refusal
+/// so a sender cannot probe existence across streams.
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("quoted message not found in target stream")]
+pub struct QuoteTargetRefusal;
+
 /// Endpoint existence and DM eligibility, read inside the write transaction.
 /// Participation and historical visibility remain separate from write eligibility.
 pub trait EndpointPrincipalReads {

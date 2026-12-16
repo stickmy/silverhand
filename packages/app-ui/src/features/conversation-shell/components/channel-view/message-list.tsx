@@ -323,9 +323,15 @@ export function MessageList({
   // byline from `viewerAvatarObjectUrl`, so they need not enter this batch.
   const bylineAuthors = useMemo(() => {
     const authors: (MessageAuthorDto | null)[] = [];
-    if (leadingMessage && isCommittedMessage(leadingMessage)) authors.push(leadingMessage.author);
+    if (leadingMessage && isCommittedMessage(leadingMessage)) {
+      authors.push(leadingMessage.author);
+      if (leadingMessage.quoted_message?.author) {
+        authors.push(leadingMessage.quoted_message.author);
+      }
+    }
     for (const m of messages) {
       if (isCommittedMessage(m)) authors.push(m.author);
+      if (m.quoted_message?.author) authors.push(m.quoted_message.author);
     }
     if (replySummariesByRoot) {
       for (const summary of Object.values(replySummariesByRoot)) {
@@ -636,6 +642,7 @@ export function MessageList({
           onOpenConversationRef={rowOpenConversationRef}
           onOpenAttachment={rowOpenAttachment}
           onExpandAttachment={rowExpandAttachment}
+          onLocateMessage={rowLocateMessage}
           {...actions.rowActionProps(m)}
           onStartThread={rowStartThread}
           threadReplyCount={

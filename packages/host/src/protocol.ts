@@ -406,6 +406,7 @@ export const AgentMessageSendParamsSchema = z.object({
   target: z.string().min(1),
   attachment_ids: z.array(z.string().min(1)).optional(),
   options: MessageOptionsSchema.optional(),
+  quote_message_id: z.string().min(1).optional(),
   stale_resolution_reason: AgentSendStaleResolutionReasonSchema.optional(),
   freshness_bypass: z.boolean().optional(),
 });

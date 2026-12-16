@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use silverhand_backend_core::{
     conversation_messaging::messaging::{
         AttachmentId, FromKind, MessageAuthor, MessageId, MessageSeq, PrincipalIdentity,
-        ThreadRootId,
+        QUOTE_EXCERPT_MAX_UTF16, QuotedMessageProjection, ThreadRootId,
         attachments::{AttachmentLabel, AttachmentLabelKind, AttachmentSnapshot},
         collaboration::{
             channel_directory::{ChannelVisibility, DirectoryRoster},
@@ -23,6 +23,7 @@ use silverhand_backend_core::{
             },
             reaction::Reactor,
         },
+        quote_excerpt, quoted_attachment_summary,
         task::{TaskId, TaskNumber, TaskStatus, TaskTitle},
     },
     foundation::identity::{AgentId, ConversationId, UserId},
@@ -48,7 +49,7 @@ use silverhand_backend_core::conversation_messaging::messaging::collaboration::m
 // filter) but decodes them through the same [`RawMessage::decode`].
 pub(crate) const MESSAGE_COLUMNS: &str = "m.client_message_id,m.id AS message_id,m.conversation_id AS message_conversation_id,\
      m.from_kind,m.from_agent_id,m.from_user_id,m.author_id,m.author_name,\
-     m.author_display_name,m.content,m.metadata,m.seq,m.created_at,m.thread_root_id,\
+     m.author_display_name,m.content,m.metadata,m.seq,m.created_at,m.thread_root_id,m.quote_message_id,\
      lt.id AS task_id,lt.conversation_id AS task_conversation_id,lt.task_number,\
      lt.title AS task_title,lt.status AS task_status,\
      lt.assignee_agent_id,lt.assignee_user_id,lta.display_name AS assignee_agent_name,\
@@ -229,6 +230,11 @@ impl SqliteConversationMessageWindowRead {
             let mut options = load_states(&mut tx, &message_ids).await.map_err(|error| {
                 ConversationMessageWindowStoreError::Options(PersistenceFailure::from_source(error))
             })?;
+            let quote_ids = raw_messages
+                .iter()
+                .filter_map(|row| row.quote_message_id.clone())
+                .collect::<Vec<_>>();
+            let quoted_map = load_quoted_messages(&mut tx, &quote_ids).await?;
             let mut messages = Vec::with_capacity(raw_messages.len());
             for (raw, author) in raw_messages
                 .into_iter()
@@ -236,7 +242,11 @@ impl SqliteConversationMessageWindowRead {
             {
                 let row_reactions = reactions.remove(&raw.id).unwrap_or_default();
                 let row_options = options.remove(&raw.id);
-                messages.push(raw.seal(author, row_reactions, row_options)?);
+                let row_quoted = raw
+                    .quote_message_id
+                    .as_ref()
+                    .and_then(|qid| quoted_map.get(qid).cloned());
+                messages.push(raw.seal(author, row_reactions, row_options, row_quoted)?);
             }
             if !reactions.is_empty() {
                 return Err(ConversationMessageWindowStoreError::Coordinate);
@@ -660,12 +670,18 @@ pub(crate) struct RawMessage {
     pub(crate) seq: MessageSeq,
     created_at: i64,
     thread_root: Option<ThreadRootId>,
+    pub(crate) quote_message_id: Option<MessageId>,
     linked_task: Option<WindowLinkedTask>,
 }
 
 impl RawMessage {
     pub(crate) fn decode(row: &SqliteRow) -> Result<Self, ConversationMessageWindowStoreError> {
         let metadata_json: Option<String> = row.try_get("metadata")?;
+        let quote_raw: Option<String> = row.try_get("quote_message_id")?;
+        let quote_message_id = quote_raw
+            .map(MessageId::parse)
+            .transpose()
+            .map_err(|_| identity("messages.quote_message_id"))?;
         Ok(Self {
             client_message_id: row.try_get("client_message_id")?,
             id: message_id(row, "message_id")?,
@@ -677,6 +693,7 @@ impl RawMessage {
             seq: message_seq(row, "seq")?,
             created_at: row.try_get("created_at")?,
             thread_root: optional_root(row, "thread_root_id")?,
+            quote_message_id,
             linked_task: decode_linked_task(row)?,
         })
     }
@@ -686,6 +703,7 @@ impl RawMessage {
         resolved: Option<MessageAuthor>,
         reactions: Vec<WindowReaction>,
         options: Option<MessageOptionsState>,
+        quoted_message: Option<QuotedMessageProjection>,
     ) -> Result<SelectedWindowMessage, ConversationMessageWindowStoreError> {
         let author = author_fact(&self.author, resolved)?;
         SelectedWindowMessage::seal(WindowMessageProjection {
@@ -701,9 +719,90 @@ impl RawMessage {
             linked_task: self.linked_task,
             reactions,
             options,
+            quote_message_id: self.quote_message_id,
+            quoted_message,
         })
         .map_err(ConversationMessageWindowStoreError::Projection)
     }
+}
+
+/// Batch-project quoted target messages inside the caller's read/write snapshot.
+/// Missing targets (e.g. deleted messages) project as `unavailable: true`.
+pub(crate) async fn load_quoted_messages(
+    conn: &mut sqlx::SqliteConnection,
+    quote_ids: &[MessageId],
+) -> Result<HashMap<MessageId, QuotedMessageProjection>, ConversationMessageWindowStoreError> {
+    if quote_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut unique: Vec<MessageId> = Vec::with_capacity(quote_ids.len());
+    let mut seen = HashSet::with_capacity(quote_ids.len());
+    for id in quote_ids {
+        if seen.insert(id.clone()) {
+            unique.push(id.clone());
+        }
+    }
+    let ids_json = serde_json::to_string(&unique.iter().map(MessageId::as_str).collect::<Vec<_>>())
+        .expect("string array serializes");
+
+    let rows = sqlx::query(
+        "SELECT m.id, m.from_kind, m.from_agent_id, m.from_user_id,
+                m.author_id, m.author_name, m.author_display_name,
+                m.content, m.metadata
+           FROM messages m
+          WHERE m.id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(ids_json)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    struct RawQuoted {
+        id: MessageId,
+        evidence: AuthorEvidence,
+        content: String,
+        attachments: Vec<AttachmentSnapshot>,
+    }
+
+    let mut raw_quoted = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let metadata_json: Option<String> = row.try_get("metadata")?;
+        raw_quoted.push(RawQuoted {
+            id: message_id(row, "id")?,
+            evidence: author_evidence(row, "")?,
+            content: row.try_get("content")?,
+            attachments: decode_attachments(metadata_json.as_deref())?,
+        });
+    }
+
+    let evidence = raw_quoted
+        .iter()
+        .map(|row| row.evidence.clone())
+        .collect::<Vec<_>>();
+    let resolved_authors = resolve_authors(conn, &evidence)
+        .await
+        .map_err(ConversationMessageWindowStoreError::Author)?;
+
+    let mut result = HashMap::with_capacity(unique.len());
+    for (row, author) in raw_quoted.into_iter().zip(resolved_authors) {
+        let excerpt = quote_excerpt(&row.content, QUOTE_EXCERPT_MAX_UTF16);
+        let attachments = quoted_attachment_summary(&row.attachments);
+        result.insert(
+            row.id.clone(),
+            QuotedMessageProjection {
+                id: row.id,
+                author,
+                excerpt,
+                attachments,
+                unavailable: false,
+            },
+        );
+    }
+    for id in unique {
+        result
+            .entry(id.clone())
+            .or_insert_with(|| QuotedMessageProjection::unavailable(id));
+    }
+    Ok(result)
 }
 
 struct RawReplySidecars {

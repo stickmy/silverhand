@@ -674,6 +674,95 @@ public enum MessageExtra: @unchecked Sendable {
 
 // MARK: - Rows
 
+public struct ReplyPreviewLayout: @unchecked Sendable {
+  public let frame: CGRect
+  public let avatarPath: String?
+  public let avatarInitial: TextLayout?
+  public let avatarFrame: CGRect?
+  public let author: TextLayout?
+  public let authorFrame: CGRect
+  public let excerpt: TextLayout?
+  public let excerptFrame: CGRect
+  public let targetMessageId: String
+  public let unavailable: Bool
+
+  static func make(
+    preview: StreamReplyPreview,
+    maxWidth: CGFloat,
+    originX: CGFloat,
+    y: CGFloat,
+    alignRight: Bool,
+    env: StreamLayoutEnvironment
+  ) -> ReplyPreviewLayout {
+    let theme = env.theme
+    let unavailable = preview.unavailable == true
+    let padX: CGFloat = 10
+    let height: CGFloat = 26
+    let avatarSize: CGFloat = 16
+    let gap: CGFloat = 6
+    let maxInner = max(20, maxWidth - padX * 2)
+
+    var cursorX = padX
+    var avatarFrame: CGRect?
+    var avatarInitial: TextLayout?
+    var authorLayout: TextLayout?
+    var authorFrame = CGRect.zero
+    if !unavailable && !preview.authorName.isEmpty {
+      avatarFrame = CGRect(
+        x: cursorX, y: (height - avatarSize) / 2, width: avatarSize, height: avatarSize)
+      let initialText =
+        preview.authorInitial.flatMap { $0.isEmpty ? nil : $0 }
+        ?? String(preview.authorName.prefix(1)).uppercased()
+      avatarInitial = TextLayout.singleLine(
+        InlineTextBuilder.plain(
+          initialText, font: env.fonts.font(9.5, .semibold), color: theme.textSecondary),
+        width: avatarSize)
+      cursorX += avatarSize + gap
+
+      let maxAuthorW = min(maxInner * 0.42, max(24, maxInner - (cursorX - padX)))
+      let a = TextLayout.singleLine(
+        InlineTextBuilder.plain(
+          preview.authorName, font: env.fonts.font(12, .medium), color: theme.textSecondary),
+        width: maxAuthorW)
+      authorLayout = a
+      authorFrame = CGRect(
+        x: cursorX, y: (height - a.size.height) / 2, width: a.size.width, height: a.size.height)
+      cursorX += a.size.width + gap
+    }
+
+    var excerptLayout: TextLayout?
+    var excerptFrame = CGRect.zero
+    let remaining = max(0, padX + maxInner - cursorX)
+    if !preview.excerpt.isEmpty && remaining > 12 {
+      let e = TextLayout.singleLine(
+        InlineTextBuilder.plain(
+          preview.excerpt, font: env.fonts.font(12), color: theme.textMuted),
+        width: remaining)
+      excerptLayout = e
+      excerptFrame = CGRect(
+        x: cursorX, y: (height - e.size.height) / 2, width: e.size.width, height: e.size.height)
+      cursorX += e.size.width
+    } else if authorLayout != nil {
+      cursorX -= gap
+    }
+
+    let chipW = min(maxWidth, max(padX * 2 + 12, ceil(cursorX + padX)))
+    let x = alignRight ? (originX + maxWidth - chipW) : originX
+    return ReplyPreviewLayout(
+      frame: CGRect(x: x, y: y, width: chipW, height: height),
+      avatarPath: unavailable ? nil : preview.authorAvatarPath,
+      avatarInitial: avatarInitial,
+      avatarFrame: avatarFrame,
+      author: authorLayout,
+      authorFrame: authorFrame,
+      excerpt: excerptLayout,
+      excerptFrame: excerptFrame,
+      targetMessageId: preview.targetMessageId,
+      unavailable: unavailable
+    )
+  }
+}
+
 public struct MessageRowLayout: @unchecked Sendable {
   public let message: StreamMessageData
   public let selectionDot: CGRect?
@@ -684,6 +773,8 @@ public struct MessageRowLayout: @unchecked Sendable {
   public let nameFrame: CGRect
   public let time: TextLayout?
   public let timeFrame: CGRect
+  /// Structured quote-reply preview chip above the body/bubble (nil when not quoting).
+  public let replyPreview: ReplyPreviewLayout?
   /// Filled own-message bubble; nil for left-aligned messages or no body.
   public let bubbleFrame: CGRect?
   public let body: BodyLayout
@@ -910,6 +1001,23 @@ public enum RowLayoutBuilder {
       y += n.size.height
     }
 
+    var replyPreview: ReplyPreviewLayout?
+    if let preview = msg.replyPreview {
+      gap(4)
+      let previewMaxW = msg.isOwn ? max(40, contentW - 44) : contentW
+      let previewOriginX = msg.isOwn ? (contentX + 44) : contentX
+      let layout = ReplyPreviewLayout.make(
+        preview: preview,
+        maxWidth: previewMaxW,
+        originX: previewOriginX,
+        y: y,
+        alignRight: msg.isOwn,
+        env: env
+      )
+      replyPreview = layout
+      y = layout.frame.maxY
+    }
+
     var body = BodyLayout.empty
     var bodyOrigin = CGPoint(x: contentX, y: y)
     var bubbleFrame: CGRect?
@@ -999,6 +1107,7 @@ public enum RowLayoutBuilder {
       avatarInitial: initial,
       name: name, nameFrame: nameFrame,
       time: time, timeFrame: timeFrame,
+      replyPreview: replyPreview,
       bubbleFrame: bubbleFrame,
       body: body, bodyOrigin: bodyOrigin,
       extras: extras

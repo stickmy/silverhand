@@ -318,6 +318,9 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
       }
       self?.emit(payload)
     }
+    c.onTapLocateMessage = { [weak self] targetId in
+      self?.emit(["kind": "tapLocateMessage", "messageId": targetId])
+    }
     c.onCopyCode = { [weak self] text in
       UIPasteboard.general.string = text
       UIImpactFeedbackGenerator(style: .light).impactOccurred()

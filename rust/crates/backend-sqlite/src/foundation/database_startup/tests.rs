@@ -58,7 +58,10 @@ async fn snapshot(
             // maps fast_mode onto service_tier, checked likewise.
             .filter(|c| {
                 (table != "messages"
-                    || !matches!(c.as_str(), "client_message_id" | "client_request_json"))
+                    || !matches!(
+                        c.as_str(),
+                        "client_message_id" | "client_request_json" | "quote_message_id"
+                    ))
                     && (table != "users" || c.as_str() != "embedded_profile_pending")
                     && (table != "conversations"
                         || !matches!(c.as_str(), "status" | "closed_at" | "close_summary"))

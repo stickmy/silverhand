@@ -1,5 +1,5 @@
 import { type FocusEvent, useCallback, useState } from "react";
-import { AddReactionIcon, BookmarkIcon, ThreadIcon } from "@/icons";
+import { AddReactionIcon, BookmarkIcon, QuoteIcon, ThreadIcon } from "@/icons";
 import { t } from "@/lib/i18n";
 import { ReactionPicker } from "./reaction-picker";
 
@@ -17,6 +17,7 @@ export function MessageHoverToolbar({
   shown,
   onPickerOpenChange,
   onReact,
+  onQuoteReply,
   onStartThread,
   saved,
   onSave,
@@ -24,6 +25,7 @@ export function MessageHoverToolbar({
   shown: boolean;
   onPickerOpenChange: (open: boolean) => void;
   onReact?: (emoji: string) => void;
+  onQuoteReply?: () => void;
   onStartThread?: () => void;
   saved: boolean;
   onSave?: () => void;
@@ -74,6 +76,13 @@ export function MessageHoverToolbar({
                   <AddReactionIcon className="size-3.5" />
                 </button>
               }
+            />
+          ) : null}
+          {onQuoteReply ? (
+            <ActionButton
+              icon={<QuoteIcon className="size-3.5" />}
+              label={t("messages.quoteReply")}
+              onClick={onQuoteReply}
             />
           ) : null}
           {onStartThread ? (

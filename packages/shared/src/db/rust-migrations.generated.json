@@ -19,7 +19,7 @@
     {
       "epoch": 71,
       "firstStep": 100,
-      "lastStep": 111,
+      "lastStep": 112,
       "released": false
     }
   ],
@@ -29,8 +29,8 @@
     "packages/shared/src/conversation-title.ts": "5b8f0b3766618373619ea589e632d566e9a43e469d821de4298da76f1bb3b680",
     "packages/shared/src/db/baseline-schema.ts": "7e5b7e9a0aca9b79fa433dca341d68ef4f761c5a545069c6005a4519851130e6",
     "packages/shared/src/db/migration-contracts/task-title-v96.ts": "98b0881301cb959962489178aefca16aa4228c786f03b0b849a654d58504d583",
-    "packages/shared/src/db/migrations.ts": "b1779ac585ce6b8a18c87055cf512d326bf8fe2a3c1a75a600deb81d3e8ead49",
-    "packages/shared/src/db/schema-epochs.ts": "3f91442eda294370fe60e34b421868ab132d2083874f678aaa3211e989d410a8",
+    "packages/shared/src/db/migrations.ts": "4815851078354c3ec589285d354494145a28f9df42ab6637f326293e82e4d586",
+    "packages/shared/src/db/schema-epochs.ts": "db1804fab7f519d971e37206a0e2c5dc076017124d915c94056776ccbe98c4f9",
     "packages/shared/src/display-name-charset.ts": "9d5b574480b3956f37d53bba816b7bff6d3e3edfc861e58c32b896a919f2f8ba",
     "packages/shared/src/unicode-case-fold.ts": "b5cb75d46582dc93b640434ad78fe8f0a741e5e1aa183adbb27368ce2aceb120",
     "packages/shared/src/unicode-name-charset.ts": "bbcda81d89d738fdfe6a9ff0dd4dad633a79a84cd8f82e203753910196967879",
@@ -511,6 +511,13 @@
       "version": 111,
       "name": "direct_pair_hidden",
       "up": "\n      CREATE TABLE direct_pair_hidden (\n        user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,\n        hidden_at       INTEGER NOT NULL,\n        PRIMARY KEY (user_id, conversation_id)\n      );\n      CREATE INDEX idx_direct_pair_hidden_conversation\n        ON direct_pair_hidden(conversation_id);\n      CREATE TRIGGER messages_unhide_direct_pair\n        AFTER INSERT ON messages\n        BEGIN\n          DELETE FROM direct_pair_hidden\n           WHERE conversation_id = NEW.conversation_id;\n        END;\n    ",
+      "foreignKeyEscape": false,
+      "precondition": false
+    },
+    {
+      "version": 112,
+      "name": "message_quote_reply",
+      "up": "\n      ALTER TABLE messages ADD COLUMN quote_message_id TEXT;\n      CREATE INDEX idx_messages_quote_message_id\n        ON messages(quote_message_id)\n        WHERE quote_message_id IS NOT NULL;\n    ",
       "foreignKeyEscape": false,
       "precondition": false
     }

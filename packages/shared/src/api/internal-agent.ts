@@ -11,6 +11,7 @@ import { ChannelTitleSchema } from './conversation.js';
 import { UnresolvedReferencesSchema } from './message-reference.js';
 import { MessageAttachmentIdsInputSchema, hasMessagePayload } from './_zod-helpers.js';
 import { AttachmentSnapshotSchema } from './attachment.js';
+import { QuotedMessagePreviewDtoSchema } from './message.js';
 import { MessageAnswerDtoSchema, MessageOptionsSchema } from './message-options.js';
 import type { MessageAuthorDto } from './message-author.js';
 import { ReactionAggregateDtoSchema } from './reactions.js';
@@ -75,6 +76,8 @@ export const AgentSendMessageInputSchema = z
     attachment_ids: MessageAttachmentIdsInputSchema,
     /** Answer options readers can pick from (#task:3143). Requires text. */
     options: MessageOptionsSchema.optional(),
+    /** Structured quote-reply target message id in the same stream (#task:3303). */
+    quote_message_id: z.string().min(1).optional(),
   })
   .refine((input) => input.options === undefined || input.content.trim().length > 0, {
     message: 'a message with options must include text',
@@ -397,8 +400,16 @@ export const ReadHistoryMessageSchema = z.object({
   /** Present only on a message that carries answer options. */
   options: MessageOptionsSchema.optional(),
   answer: MessageAnswerDtoSchema.nullable().optional(),
+  quote_message_id: z.string().nullable().optional(),
+  quoted_message: QuotedMessagePreviewDtoSchema.nullable().optional(),
 });
 export type ReadHistoryMessage = z.infer<typeof ReadHistoryMessageSchema>;
+
+export const AgentViewMessageDtoSchema = z.object({
+  target: ReadHistoryTargetRefSchema,
+  message: ReadHistoryMessageSchema,
+});
+export type AgentViewMessageDto = z.infer<typeof AgentViewMessageDtoSchema>;
 
 export const ReadHistoryAnchorSchema = z.union([
   z.object({ type: z.literal('head') }),

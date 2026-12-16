@@ -11,6 +11,7 @@ final class MessageRowCell: UICollectionViewCell {
   private let avatarView = UIImageView()
   private let avatarInitial = StreamCanvasView()
   private let header = StreamCanvasView()
+  private let replyPreviewView = ReplyPreviewChipView()
   private let bubbleView = UIView()
   private let bodyView = BodyView()
   private var extraViews: [UIView] = []
@@ -43,7 +44,8 @@ final class MessageRowCell: UICollectionViewCell {
     avatarView.addSubview(avatarInitial)
     bubbleView.layer.cornerRadius = 16
     bubbleView.layer.cornerCurve = .continuous
-    [selectionDot, avatarView, header, bubbleView, bodyView].forEach(contentView.addSubview)
+    [selectionDot, avatarView, header, replyPreviewView, bubbleView, bodyView].forEach(
+      contentView.addSubview)
 
     let longPress = UILongPressGestureRecognizer(
       target: self, action: #selector(handleLongPress(_:)))
@@ -169,6 +171,15 @@ final class MessageRowCell: UICollectionViewCell {
       header.isHidden = true
     }
 
+    // Reply preview chip
+    if let reply = m.replyPreview {
+      replyPreviewView.isHidden = false
+      replyPreviewView.frame = reply.frame
+      replyPreviewView.apply(reply, theme: theme, onTapLocate: callbacks.onTapLocateMessage)
+    } else {
+      replyPreviewView.isHidden = true
+    }
+
     // Body
     if let bubble = m.bubbleFrame {
       bubbleView.isHidden = false
@@ -226,10 +237,16 @@ final class MessageRowCell: UICollectionViewCell {
     }
     let rawDelta = bounds.width - layout.width
     let minOriginX = min(
-      m.bubbleFrame?.minX ?? .greatestFiniteMagnitude,
+      min(
+        m.replyPreview?.frame.minX ?? .greatestFiniteMagnitude,
+        m.bubbleFrame?.minX ?? .greatestFiniteMagnitude
+      ),
       m.extras.map(\.frame.minX).min() ?? .greatestFiniteMagnitude
     )
     let dx = minOriginX < .greatestFiniteMagnitude ? max(14 - minOriginX, rawDelta) : rawDelta
+    if let reply = m.replyPreview {
+      replyPreviewView.frame = reply.frame.offsetBy(dx: dx, dy: 0)
+    }
     if let bubble = m.bubbleFrame {
       bubbleView.frame = bubble.offsetBy(dx: dx, dy: 0)
     }

@@ -91,6 +91,63 @@ impl MessageCreatedFact {
     }
 }
 
+pub const QUOTE_EXCERPT_MAX_UTF16: usize = 160;
+pub const DELIVERY_QUOTE_EXCERPT_MAX_UTF16: usize = 50;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct QuotedAttachmentSummary {
+    pub count: usize,
+    pub first_kind: String,
+    pub first_filename: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct QuotedMessageProjection {
+    pub id: MessageId,
+    pub author: Option<MessageAuthor>,
+    pub excerpt: String,
+    pub attachments: Option<QuotedAttachmentSummary>,
+    pub unavailable: bool,
+}
+
+impl QuotedMessageProjection {
+    pub fn unavailable(id: MessageId) -> Self {
+        Self {
+            id,
+            author: None,
+            excerpt: String::new(),
+            attachments: None,
+            unavailable: true,
+        }
+    }
+}
+
+/// Collapse whitespace and truncate on a scalar-safe UTF-16 boundary for quote previews.
+pub fn quote_excerpt(content: &str, max_utf16: usize) -> String {
+    let compact = crate::foundation::name_canonicalization::collapse_ecmascript_whitespace(content);
+    crate::foundation::name_canonicalization::truncate_utf16_scalar_safe(&compact, max_utf16)
+}
+
+pub fn quoted_attachment_summary(
+    attachments: &[attachments::AttachmentSnapshot],
+) -> Option<QuotedAttachmentSummary> {
+    let first = attachments.first()?;
+    let first_kind = if first.content_type.starts_with("image/") {
+        "image"
+    } else if first.content_type.starts_with("video/") {
+        "video"
+    } else if first.content_type.starts_with("audio/") {
+        "audio"
+    } else {
+        "file"
+    };
+    Some(QuotedAttachmentSummary {
+        count: attachments.len(),
+        first_kind: first_kind.to_owned(),
+        first_filename: first.filename.clone(),
+    })
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CreatedMessage {
     pub client_message_id: Option<String>,
@@ -107,6 +164,10 @@ pub struct CreatedMessage {
     pub thread_root_id: Option<ThreadRootId>,
     /// Answer options the author attached; a fresh message is always unanswered.
     pub options: Option<super::collaboration::message_options::MessageOptions>,
+    /// Structured quote-reply target id (same-stream, orthogonal to `thread_root_id`).
+    pub quote_message_id: Option<MessageId>,
+    /// Live projection of the quoted message, resolved inside the send transaction.
+    pub quoted_message: Option<QuotedMessageProjection>,
 }
 
 /// One send's whole answer: what was committed, and what only its sender is told.

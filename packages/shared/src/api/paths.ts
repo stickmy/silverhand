@@ -555,6 +555,9 @@ export const internalPaths = {
   agentCreateChannel: (aid: string) => `/internal/agents/${aid}/create-channel`,
   /** Agent reads message history at an explicit absolute target. */
   agentReadHistory: (aid: string) => `/internal/agents/${aid}/read-history`,
+  /** Agent reads one visible message by id with full content (`silverhand message view <id>`). */
+  agentViewMessage: (aid: string, messageId: string) =>
+    `/internal/agents/${aid}/messages/${encodeURIComponent(messageId)}`,
   /** Agent voluntarily follows a reply cluster (thread = root message id),
    *  `source='manual'`. Idempotent; a new follow backfills thread history. */
   agentFollowThread: (aid: string) => `/internal/agents/${aid}/follow-thread`,

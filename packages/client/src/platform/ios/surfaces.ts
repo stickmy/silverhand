@@ -281,8 +281,11 @@ export interface StreamThreadSummary {
 
 export interface StreamReplyPreview {
   authorName: string;
+  authorAvatarPath?: string;
+  authorInitial?: string;
   excerpt: string;
   targetMessageId: string;
+  unavailable?: boolean;
 }
 
 export interface StreamMessageData {

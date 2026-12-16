@@ -113,6 +113,7 @@ pub const CLI_INVOKE_PRODUCTION_PERIMETER: &[(CliInvokeMethod, &str)] = &[
         "/internal/agents/{aid}/search-messages",
     ),
     (CliInvokeMethod::Post, "/internal/agents/{aid}/read-history"),
+    (CliInvokeMethod::Get, "/internal/agents/{aid}/messages/{id}"),
     (
         CliInvokeMethod::Post,
         "/internal/agents/{aid}/create-channel",
@@ -416,6 +417,14 @@ const ROUTES: &[RouteDescriptor] = &[
         "message",
         "history",
         "read-history",
+        &[],
+    ),
+    route(
+        CliInvokeMethod::Get,
+        "/internal/agents/{aid}/messages/{id}",
+        "message",
+        "view",
+        "messages/*",
         &[],
     ),
     route(
@@ -873,7 +882,7 @@ mod tests {
                 left.path
             );
         }
-        assert_eq!(ROUTES.len(), 36);
+        assert_eq!(ROUTES.len(), 37);
         let mut accounted: Vec<_> = ROUTES
             .iter()
             .map(|route| (route.method, route.path))

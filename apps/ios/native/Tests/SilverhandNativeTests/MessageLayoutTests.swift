@@ -107,6 +107,41 @@ final class MessageLayoutTests: XCTestCase {
     XCTAssertNil(layout.avatar)
   }
 
+  func testReplyPreviewLayoutPositionsAboveBodyForOwnAndOtherMessages() {
+    let engine = RowLayoutEngine()
+    let preview = StreamReplyPreview(
+      authorName: "Shannon",
+      authorAvatarPath: "/api/agents/a1/avatar",
+      authorInitial: "S",
+      excerpt: "Let's keep quote orthogonal to thread.",
+      targetMessageId: "m-orig"
+    )
+    let ownMsg = StreamMessageData(
+      messageId: "m-own", clientId: nil, state: "committed", failedLabel: nil, retryLabel: nil,
+      isOwn: true, grouped: false,
+      author: StreamAuthor(
+        kind: "human", id: "u1", handle: "shiki", displayName: "shiki", avatarPath: nil,
+        fallbackGlyph: nil),
+      timeLabel: "22:10", editedLabel: nil, content: "ok", taskReferences: "resolve",
+      refs: StreamMessageRefs(),
+      attachments: nil, reactions: nil, linkedTask: nil, options: nil, threadSummary: nil,
+      replyPreview: preview
+    )
+    let ownRow = engine.layout(
+      .init(row: row(ownMsg), viewState: .init()), context: context(width: 390))
+    guard case .message(let ownLayout) = ownRow.kind,
+      let ownReply = ownLayout.replyPreview,
+      let ownBubble = ownLayout.bubbleFrame
+    else {
+      return XCTFail("expected own message with reply preview and bubble")
+    }
+    XCTAssertEqual(ownReply.targetMessageId, "m-orig")
+    XCTAssertFalse(ownReply.unavailable)
+    XCTAssertNotNil(ownReply.avatarFrame)
+    XCTAssertEqual(ownReply.frame.maxX, 390 - 14, accuracy: 0.5)
+    XCTAssertLessThan(ownReply.frame.maxY, ownBubble.minY)
+  }
+
   func testRowHeightIsDeterministicAndAccountsForExtras() {
     let engine = RowLayoutEngine()
     let plain = engine.layout(

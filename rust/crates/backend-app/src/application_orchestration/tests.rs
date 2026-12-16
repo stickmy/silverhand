@@ -2790,7 +2790,7 @@ async fn the_composition_mounts_every_declared_route() {
     // doors. All ride the
     // ONE `require_runtime_credential` layer, so anon
     // on any listed method is the same bodiless 401.
-    assert_eq!(CLI_INVOKE_PRODUCTION_PERIMETER.len(), 39);
+    assert_eq!(CLI_INVOKE_PRODUCTION_PERIMETER.len(), 40);
     for (method, path_template) in CLI_INVOKE_PRODUCTION_PERIMETER {
         let path = path_template.replace("{aid}", "agent-1");
         let method = (*method).as_str();

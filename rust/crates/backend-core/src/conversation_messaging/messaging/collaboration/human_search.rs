@@ -1177,6 +1177,8 @@ mod tests {
             linked_task: None,
             reactions: Vec::new(),
             options: None,
+            quote_message_id: None,
+            quoted_message: None,
         })
         .unwrap()
     }
@@ -1469,6 +1471,8 @@ mod tests {
                 linked_task: None,
                 reactions: Vec::new(),
                 options: None,
+                quote_message_id: None,
+                quoted_message: None,
             })
             .unwrap();
             SelectedHumanSearchMessage::projected(user(viewer), conversation_ref("c"), message)

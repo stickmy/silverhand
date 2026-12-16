@@ -30,6 +30,12 @@
     "verb": "history"
   },
   {
+    "method": "GET",
+    "suffix": "messages/*",
+    "noun": "message",
+    "verb": "view"
+  },
+  {
     "method": "POST",
     "suffix": "search-messages",
     "noun": "message",

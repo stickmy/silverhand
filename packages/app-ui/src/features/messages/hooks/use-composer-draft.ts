@@ -4,7 +4,11 @@ import {
   rewriteShorthandReferences,
   type ShorthandResolver,
 } from "@silverhand/shared/reference-markdown";
-import { isGenericMimeHint, mimeFromFilename } from "@silverhand/shared";
+import {
+  isGenericMimeHint,
+  mimeFromFilename,
+  type QuotedMessagePreviewDto,
+} from "@silverhand/shared";
 import { createLogicalSend, type LogicalSend } from "@/features/channels/logical-send";
 import { useSendMessage } from "@/features/channels/hooks";
 import { getCurrentUserId } from "@/features/session/current-user";
@@ -16,6 +20,7 @@ import {
   dropSentAttachmentsFromDraft,
   hasComposerDraftInFlightUpload,
   patchComposerDraftAttachmentPreview,
+  patchComposerDraftQuoteReply,
   patchComposerDraftText,
   pendingAttachmentsBlockSend,
   readComposerDraft,
@@ -86,6 +91,7 @@ export type ComposerSubmitContext = {
   draftKey: string;
   content: string;
   pending: PendingAttachment[];
+  quoteReply: QuotedMessagePreviewDto | null;
   clearUi: () => void;
   restoreUi: (snapshot: ComposerDraftSnapshot) => void;
   isMounted: () => boolean;
@@ -108,11 +114,13 @@ export interface ComposerDraft {
   draft: string;
   caret: number;
   pending: PendingAttachment[];
+  quoteReply: QuotedMessagePreviewDto | null;
   sending: boolean;
   /** The latest draft, for edits made outside a render. */
   current: () => { text: string; caret: number; pendingCount: number };
   updateDraft: (text: string, caret: number) => void;
   updateCaret: (caret: number) => void;
+  setQuoteReply: (next: QuotedMessagePreviewDto | null) => void;
   submit: () => void;
   clear: () => void;
   addFiles: (files: FileList | File[]) => void;
@@ -149,10 +157,14 @@ export function useComposerDraft({
   const [pending, setPendingState] = useState<PendingAttachment[]>(
     () => initialDraft?.pending ?? [],
   );
+  const [quoteReply, setQuoteReplyState] = useState<QuotedMessagePreviewDto | null>(
+    () => initialDraft?.quoteReply ?? null,
+  );
   // Async callbacks and the unmount write read these, not stale render state.
   const draftRef = useRef(draft);
   const caretRef = useRef(caret);
   const pendingRef = useRef<PendingAttachment[]>(pending);
+  const quoteReplyRef = useRef<QuotedMessagePreviewDto | null>(quoteReply);
   const pageLiveRef = useRef(pageLive);
   pageLiveRef.current = pageLive;
   const wasPageLiveRef = useRef(pageLive);
@@ -178,9 +190,16 @@ export function useComposerDraft({
         draftRef.current = "";
         caretRef.current = 0;
         pendingRef.current = [];
+        quoteReplyRef.current = null;
         setDraftState("");
         setCaretState(0);
         setPendingState([]);
+        setQuoteReplyState(null);
+        return;
+      }
+      if (event.type === "quote-patch") {
+        quoteReplyRef.current = event.quoteReply;
+        setQuoteReplyState(event.quoteReply);
         return;
       }
       if (event.type === "attachment-remove") {
@@ -205,6 +224,7 @@ export function useComposerDraft({
     const nextText = cached?.text ?? "";
     const nextCaret = cached?.caret ?? 0;
     const nextPending = cached?.pending ?? [];
+    const nextQuote = cached?.quoteReply ?? null;
     if (draftRef.current !== nextText) {
       draftRef.current = nextText;
       setDraftState(nextText);
@@ -215,6 +235,8 @@ export function useComposerDraft({
     }
     pendingRef.current = nextPending;
     setPendingState(nextPending);
+    quoteReplyRef.current = nextQuote;
+    setQuoteReplyState(nextQuote);
   }, [pageLive, draftKey]);
 
   // A buried non-live stack frame without an active strategy override skips
@@ -230,6 +252,7 @@ export function useComposerDraft({
         text: draftRef.current,
         caret: caretRef.current,
         pending: pendingRef.current,
+        quoteReply: quoteReplyRef.current,
         updatedAt: Date.now(),
       };
       writeComposerDraft({
@@ -262,6 +285,13 @@ export function useComposerDraft({
     patchComposerDraftText(draftKey, draftRef.current, nextCaret);
   }
 
+  function setQuoteReply(next: QuotedMessagePreviewDto | null): void {
+    strategyRef.current.onEdit?.({ text: draftRef.current, caret: caretRef.current });
+    quoteReplyRef.current = next;
+    setQuoteReplyState(next);
+    patchComposerDraftQuoteReply(draftKey, next);
+  }
+
   function clear(): void {
     strategyRef.current.onClear?.();
     clearComposerDraft(draftKey);
@@ -272,6 +302,7 @@ export function useComposerDraft({
     // turn as the send.
     const content = draftRef.current.trim();
     const currentPending = pendingRef.current;
+    const currentQuote = quoteReplyRef.current;
     if (disabled || pendingAttachmentsBlockSend(currentPending)) {
       return;
     }
@@ -279,21 +310,26 @@ export function useComposerDraft({
       draftKey,
       content,
       pending: currentPending,
+      quoteReply: currentQuote,
       clearUi: () => {
         draftRef.current = "";
         caretRef.current = 0;
         pendingRef.current = [];
+        quoteReplyRef.current = null;
         setDraftState("");
         setCaretState(0);
         setPendingState([]);
+        setQuoteReplyState(null);
       },
       restoreUi: (snapshot) => {
         draftRef.current = snapshot.text;
         caretRef.current = snapshot.caret;
         pendingRef.current = snapshot.pending;
+        quoteReplyRef.current = snapshot.quoteReply ?? null;
         setDraftState(snapshot.text);
         setCaretState(snapshot.caret);
         setPendingState(snapshot.pending);
+        setQuoteReplyState(snapshot.quoteReply ?? null);
       },
       isMounted: () => mountedRef.current,
     });
@@ -467,6 +503,7 @@ export function useComposerDraft({
     draft,
     caret,
     pending,
+    quoteReply,
     sending: strategy.sending,
     current: () => ({
       text: draftRef.current,
@@ -475,6 +512,7 @@ export function useComposerDraft({
     }),
     updateDraft,
     updateCaret,
+    setQuoteReply,
     submit,
     clear,
     addFiles,
@@ -578,7 +616,7 @@ export function useChannelComposerDraft({
       }
       return null;
     },
-    submit: ({ content, pending, clearUi, restoreUi, isMounted }) => {
+    submit: ({ content, pending, quoteReply, clearUi, restoreUi, isMounted }) => {
       const ready = pending
         .filter((p) => p.state === "done" && p.attachment)
         .map((p) => ({ ...p.attachment!, label: p.label }));
@@ -596,6 +634,7 @@ export function useChannelComposerDraft({
         text: content,
         caret: content.length,
         pending: submittedPending,
+        quoteReply,
         updatedAt: Date.now(),
       };
       const editGeneration = editGenerationRef.current;
@@ -638,7 +677,12 @@ export function useChannelComposerDraft({
       const dispatch = (storedContent: string): void => {
         logicalSend.canonicalContent ??= storedContent;
         void send
-          .mutateAsync({ content: logicalSend.canonicalContent, attachments: ready, logicalSend })
+          .mutateAsync({
+            content: logicalSend.canonicalContent,
+            attachments: ready,
+            logicalSend,
+            ...(quoteReply ? { quoteMessageId: quoteReply.id, quotedMessage: quoteReply } : {}),
+          })
           .then(() => {
             if (logicalSend.userId !== getCurrentUserId()) {
               return;

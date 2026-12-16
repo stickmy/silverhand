@@ -572,6 +572,8 @@ pub struct WindowMessageProjection {
     pub linked_task: Option<WindowLinkedTask>,
     pub reactions: Vec<WindowReaction>,
     pub options: Option<super::message_options::MessageOptionsState>,
+    pub quote_message_id: Option<MessageId>,
+    pub quoted_message: Option<crate::conversation_messaging::messaging::QuotedMessageProjection>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1425,6 +1427,8 @@ mod tests {
             linked_task: None,
             reactions,
             options: None,
+            quote_message_id: None,
+            quoted_message: None,
         })
         .unwrap()
     }

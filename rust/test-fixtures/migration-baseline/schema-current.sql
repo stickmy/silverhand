@@ -105,7 +105,7 @@ CREATE TABLE messages (
         metadata                TEXT,
         seq                     INTEGER NOT NULL,
         created_at              INTEGER NOT NULL,
-        thread_root_id TEXT REFERENCES messages(id) ON DELETE CASCADE, author_id           TEXT, author_name         TEXT, author_display_name TEXT, cc_source_message_id TEXT, client_message_id TEXT, client_request_json TEXT);
+        thread_root_id TEXT REFERENCES messages(id) ON DELETE CASCADE, author_id           TEXT, author_name         TEXT, author_display_name TEXT, cc_source_message_id TEXT, client_message_id TEXT, client_request_json TEXT, quote_message_id TEXT);
 
 CREATE INDEX idx_messages_conversation
         ON messages(conversation_id, seq);
@@ -1496,3 +1496,6 @@ CREATE TRIGGER messages_unhide_direct_pair
           DELETE FROM direct_pair_hidden
            WHERE conversation_id = NEW.conversation_id;
         END;
+CREATE INDEX idx_messages_quote_message_id
+        ON messages(quote_message_id)
+        WHERE quote_message_id IS NOT NULL;

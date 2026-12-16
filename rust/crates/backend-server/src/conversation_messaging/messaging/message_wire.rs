@@ -76,7 +76,37 @@ pub(crate) fn message_dto(message: &CreatedMessage) -> Value {
         let state = silverhand_backend_core::conversation_messaging::messaging::collaboration::message_options::MessageOptionsState::new(options.clone(), None);
         super::collaboration::message_options::attach_to_message(&mut dto, Some(&state));
     }
+    if let Some(quote_id) = &message.quote_message_id {
+        dto["quote_message_id"] = json!(quote_id.as_str());
+    }
+    if let Some(quoted) = &message.quoted_message {
+        dto["quoted_message"] = quoted_message_dto(quoted);
+    }
     dto
+}
+
+pub(crate) fn quoted_message_dto(
+    quote: &silverhand_backend_core::conversation_messaging::messaging::QuotedMessageProjection,
+) -> Value {
+    let attachments = quote.attachments.as_ref().map(|summary| {
+        json!({
+            "count": summary.count,
+            "first_kind": summary.first_kind,
+            "first_filename": summary.first_filename,
+        })
+    });
+    let mut obj = json!({
+        "id": quote.id.as_str(),
+        "author": quote.author.as_ref().map(author_dto),
+        "excerpt": quote.excerpt,
+    });
+    if let Some(att) = attachments {
+        obj["attachments"] = att;
+    }
+    if quote.unavailable {
+        obj["unavailable"] = json!(true);
+    }
+    obj
 }
 
 /// The authoritative deltas a reply produced, both read off the ONE committed cluster

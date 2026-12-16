@@ -58,6 +58,8 @@ fn message(conversation: &str, thread: Option<&str>) -> CreatedMessage {
         created_at_ms: 2,
         thread_root_id: thread.map(|id| ThreadRootId::parse(id).unwrap()),
         options: None,
+        quote_message_id: None,
+        quoted_message: None,
     }
 }
 

@@ -1218,6 +1218,8 @@ mod tests {
             created_at_ms: 7,
             thread_root_id: None,
             options: None,
+            quote_message_id: None,
+            quoted_message: None,
         }
     }
 

@@ -110,6 +110,8 @@ Flags:
   --attachment-id <id>  Optional, repeatable. Attachment ids returned by
                         \`silverhand file upload\`. All ids must belong
                         to the same channel as the addressed stream.
+  --quote <message_id>  Optional. Quote-reply a message in the same stream
+                        (orthogonal to /thread:<root>).
   --option <id>=<label> Optional, repeatable (2-10). Attach answer options
                         readers can pick from. Use them only when the
                         question has a few clear, mutually comparable
@@ -153,7 +155,7 @@ the message landed in. The send still succeeded and everyone it did address
 received it; fix the spelling (or add the member) and send again if that
 reference mattered. No reason is given per token, and its absence means
 nothing was reported, not that every reference landed.`,
-  flags: ['target', 'attachment-id', 'option', 'stale-resolution'] as const,
+  flags: ['target', 'attachment-id', 'option', 'quote', 'stale-resolution'] as const,
   booleanFlags: ['anyway', 'multi'],
   removedFlags: {
     'reply-to': {
@@ -217,6 +219,14 @@ nothing was reported, not that every reference landed.`,
     });
     const anyway = flagBool(args, 'anyway') ?? false;
     const options = parseOptionFlags(args);
+    const quoteMessageId = flagString(args, 'quote');
+    if (quoteMessageId !== undefined && quoteMessageId.trim().length === 0) {
+      throw new CliError({
+        code: 'validation_error',
+        message: '--quote must be a non-empty message id',
+        retriable: false,
+      });
+    }
     const staleResolution = parseSendStaleResolution(flagString(args, 'stale-resolution'));
     if (anyway && staleResolution !== undefined) {
       throw new CliError({
@@ -287,6 +297,7 @@ nothing was reported, not that every reference landed.`,
       target,
       ...(attachmentIds && attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
       ...(options ? { options } : {}),
+      ...(quoteMessageId ? { quote_message_id: quoteMessageId } : {}),
       ...(anyway ? { freshness_bypass: true } : {}),
       ...(staleResolution ? { stale_resolution_reason: staleResolution } : {}),
     };
@@ -304,6 +315,7 @@ nothing was reported, not that every reference landed.`,
       ...(anyway ? { freshness_bypass: true } : {}),
       ...(attachmentIds && attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
       ...(options ? { options } : {}),
+      ...(quoteMessageId ? { quote_message_id: quoteMessageId } : {}),
     });
   },
 };
@@ -900,12 +912,61 @@ function parseSearchPositionalQuery(positional: readonly string[]): string | und
   });
 }
 
+const viewCommand: Command = {
+  verb: 'view',
+  summary: 'View one visible message by id with full content.',
+  help: `silverhand message view <message_id>
+       silverhand message view --id <message_id>
+
+Read one message by id with its full content, attachments, reactions, and
+quoted-message preview. Respects the same conversation visibility and
+read_messages capability checks as \`silverhand message history\`.
+
+Flags:
+  <message_id>   Positional message id (e.g. from a quote envelope).
+  --id <id>      Alternative named form for <message_id>.
+
+stdout: AgentViewMessageDto JSON ({ target, message }).`,
+  flags: ['id'] as const,
+  allowPositional: true,
+  async run({ client, args }) {
+    const flagId = flagString(args, 'id');
+    if (args.positional.length > 1) {
+      throw new CliError({
+        code: 'validation_error',
+        subkind: 'unexpected_arguments',
+        message: 'silverhand message view accepts at most one positional <message_id>',
+        retriable: false,
+      });
+    }
+    const posId = args.positional[0];
+    if (flagId !== undefined && posId !== undefined) {
+      throw new CliError({
+        code: 'validation_error',
+        subkind: 'mutually_exclusive',
+        message: 'pass either positional <message_id> or --id <message_id>, not both',
+        retriable: false,
+      });
+    }
+    const id = (flagId ?? posId)?.trim();
+    if (!id) {
+      throw new CliError({
+        code: 'validation_error',
+        message: 'message id is required: `silverhand message view <message_id>`',
+        retriable: false,
+      });
+    }
+    return await client.viewMessage(id);
+  },
+};
+
 export const messageCommands: readonly Command[] = [
   sendCommand,
   staleResolveCommand,
   staleReceiveCommand,
   reactCommand,
   answerCommand,
+  viewCommand,
   historyCommand,
   searchCommand,
 ];

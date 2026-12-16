@@ -178,7 +178,14 @@ impl SqliteRuntimeDeliveryStore {
             "SELECT i.id AS inbox_id, i.delivery_kind, m.id AS message_id,
                     m.conversation_id AS message_conversation_id,
                     m.seq, m.from_kind, m.from_agent_id, m.from_user_id,
-                    m.content, m.metadata, m.created_at, m.thread_root_id,
+                    m.content, m.metadata, m.created_at, m.thread_root_id, m.quote_message_id,
+                    qm.id AS quoted_row_id,
+                    qm.from_kind AS quoted_from_kind,
+                    qm.content AS quoted_content,
+                    qm.metadata AS quoted_metadata,
+                    qm.author_name AS quoted_author_name,
+                    quoted_agent.name AS quoted_agent_name,
+                    quoted_user.name AS quoted_user_name,
                     mo.message_id AS options_message_id, mo.mode, mo.items, mo.answer_by_kind,
                     mo.answer_by_id, mo.answer_by_name, mo.answer_by_display,
                     mo.answer_option_ids, mo.answer_other, mo.answered_at,
@@ -244,6 +251,9 @@ impl SqliteRuntimeDeliveryStore {
                     ) * 1440.0) AS INTEGER) AS offset_minutes
                FROM conversation_inboxes i
                JOIN messages m ON m.id = i.message_id
+               LEFT JOIN messages qm ON qm.id = m.quote_message_id
+               LEFT JOIN agents quoted_agent ON quoted_agent.id = qm.from_agent_id
+               LEFT JOIN users quoted_user ON quoted_user.id = qm.from_user_id
                LEFT JOIN message_options mo ON mo.message_id = m.id
                JOIN agents recipient ON recipient.id = i.agent_id
                JOIN conversations c ON c.id = m.conversation_id
@@ -2200,12 +2210,14 @@ fn decode_delivery(
             .map_err(PersistenceFailure::from_source)?,
         ),
     };
-    let mut presentation = render_delivery_presentation(
+    let quote = decode_delivery_quote(row)?;
+    let mut presentation = render_delivery_presentation_with_quote(
         &message_id,
         &sender,
         &target,
         &timestamp,
         task,
+        quote.as_ref(),
         content.as_str(),
         &format!(
             "{}{}",
@@ -2231,6 +2243,77 @@ fn shell_single_quote(raw: &str) -> String {
     format!("'{}'", raw.replace('\'', "'\\''"))
 }
 
+struct DeliveryQuote {
+    message_id: String,
+    author: Option<String>,
+    excerpt: String,
+    unavailable: bool,
+}
+
+fn decode_delivery_quote(
+    row: &sqlx::sqlite::SqliteRow,
+) -> Result<Option<DeliveryQuote>, PersistenceFailure> {
+    let Some(quote_id): Option<String> = row.try_get("quote_message_id").map_err(persistence)?
+    else {
+        return Ok(None);
+    };
+    let quoted_row_id: Option<String> = row.try_get("quoted_row_id").map_err(persistence)?;
+    if quoted_row_id.is_none() {
+        return Ok(Some(DeliveryQuote {
+            message_id: quote_id,
+            author: None,
+            excerpt: String::new(),
+            unavailable: true,
+        }));
+    }
+    let quoted_from_kind: Option<String> = row.try_get("quoted_from_kind").map_err(persistence)?;
+    let quoted_agent_name: Option<String> =
+        row.try_get("quoted_agent_name").map_err(persistence)?;
+    let quoted_user_name: Option<String> = row.try_get("quoted_user_name").map_err(persistence)?;
+    let quoted_author_name: Option<String> =
+        row.try_get("quoted_author_name").map_err(persistence)?;
+    let author = match quoted_from_kind.as_deref() {
+        Some("agent") => quoted_agent_name
+            .or(quoted_author_name)
+            .map(|h| format!("@{h}")),
+        Some("user") => quoted_user_name
+            .or(quoted_author_name)
+            .map(|h| format!("@{h}")),
+        Some("system") => Some("system".to_owned()),
+        _ => None,
+    };
+    let quoted_content: String = row
+        .try_get::<Option<String>, _>("quoted_content")
+        .map_err(persistence)?
+        .unwrap_or_default();
+    let mut excerpt = silverhand_backend_core::conversation_messaging::messaging::quote_excerpt(
+        &quoted_content,
+        silverhand_backend_core::conversation_messaging::messaging::DELIVERY_QUOTE_EXCERPT_MAX_UTF16,
+    );
+    if excerpt.is_empty() {
+        let quoted_metadata: Option<String> =
+            row.try_get("quoted_metadata").map_err(persistence)?;
+        if let Ok(attachments) =
+            crate::conversation_messaging::messaging::collaboration::conversation_message_window::decode_attachments(
+                quoted_metadata.as_deref(),
+            )
+            && let Some(summary) =
+                silverhand_backend_core::conversation_messaging::messaging::quoted_attachment_summary(
+                    &attachments,
+                )
+        {
+            excerpt = format!("[{}: {}]", summary.first_kind, summary.first_filename);
+        }
+    }
+    Ok(Some(DeliveryQuote {
+        message_id: quote_id,
+        author,
+        excerpt,
+        unavailable: false,
+    }))
+}
+
+#[allow(dead_code)]
 fn render_delivery_presentation(
     message_id: &str,
     sender: &str,
@@ -2240,11 +2323,54 @@ fn render_delivery_presentation(
     content: &str,
     attachment_suffix: &str,
 ) -> String {
+    render_delivery_presentation_with_quote(
+        message_id,
+        sender,
+        target,
+        timestamp,
+        task,
+        None,
+        content,
+        attachment_suffix,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_delivery_presentation_with_quote(
+    message_id: &str,
+    sender: &str,
+    target: &str,
+    timestamp: &str,
+    task: Option<(i64, &str)>,
+    quote: Option<&DeliveryQuote>,
+    content: &str,
+    attachment_suffix: &str,
+) -> String {
     let task = task
         .map(|(number, status)| format!(" task=#{number} status={status}"))
         .unwrap_or_default();
+    let quote_header = quote
+        .map(|q| format!(" quote={}", q.message_id))
+        .unwrap_or_default();
+    let quote_prefix = match quote {
+        None => String::new(),
+        Some(q) if q.unavailable => "> [original message unavailable]\n\n".to_owned(),
+        Some(q) => match q.author.as_deref() {
+            Some(author) if !q.excerpt.is_empty() => format!("> {author}: {}\n\n", q.excerpt),
+            Some(author) => format!("> {author}\n\n"),
+            None if !q.excerpt.is_empty() => format!("> {}\n\n", q.excerpt),
+            None => String::new(),
+        },
+    };
+    let quote_footer = match quote {
+        Some(q) if !q.unavailable => format!(
+            "\n\n[View quoted message: `silverhand message view {}`]",
+            q.message_id
+        ),
+        _ => String::new(),
+    };
     format!(
-        "[msg_id={message_id} {sender} target={target} time={timestamp}{task}]\n{content}{attachment_suffix}"
+        "[msg_id={message_id} {sender} target={target} time={timestamp}{task}{quote_header}]\n{quote_prefix}{content}{attachment_suffix}{quote_footer}"
     )
 }
 
@@ -2971,6 +3097,56 @@ mod presentation_tests {
                 case["expectedSuffix"].as_str().unwrap()
             );
         }
+    }
+
+    #[test]
+    fn quote_envelope_renders_header_excerpt_and_view_hint_and_handles_unavailable() {
+        let quote = DeliveryQuote {
+            message_id: "msg-orig".to_owned(),
+            author: Some("@Shannon".to_owned()),
+            excerpt: "前 ~50 字单行截断摘要…".to_owned(),
+            unavailable: false,
+        };
+        let rendered = render_delivery_presentation_with_quote(
+            "msg-new",
+            "sender=@shiki type=human",
+            "#silverhand/UI%2FUX",
+            "2026-12-16T22:00:00+08:00",
+            None,
+            Some(&quote),
+            "按这个改一下",
+            "",
+        );
+        assert_eq!(
+            rendered,
+            "[msg_id=msg-new sender=@shiki type=human target=#silverhand/UI%2FUX time=2026-12-16T22:00:00+08:00 quote=msg-orig]\n\
+             > @Shannon: 前 ~50 字单行截断摘要…\n\n\
+             按这个改一下\n\n\
+             [View quoted message: `silverhand message view msg-orig`]"
+        );
+
+        let missing = DeliveryQuote {
+            message_id: "msg-gone".to_owned(),
+            author: None,
+            excerpt: String::new(),
+            unavailable: true,
+        };
+        let rendered_missing = render_delivery_presentation_with_quote(
+            "msg-new2",
+            "sender=@shiki type=human",
+            "#silverhand/UI%2FUX",
+            "2026-12-16T22:00:00+08:00",
+            None,
+            Some(&missing),
+            "按这个改一下",
+            "",
+        );
+        assert_eq!(
+            rendered_missing,
+            "[msg_id=msg-new2 sender=@shiki type=human target=#silverhand/UI%2FUX time=2026-12-16T22:00:00+08:00 quote=msg-gone]\n\
+             > [original message unavailable]\n\n\
+             按这个改一下"
+        );
     }
 
     #[test]

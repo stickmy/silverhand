@@ -577,10 +577,23 @@ async fn read_transcript_window(
         )
         .await
         .map_err(|error| AgentAuditReadError::Options(PersistenceFailure::from_source(error)))?;
+    let quote_ids = raw
+        .iter()
+        .filter_map(|row| row.quote_message_id.clone())
+        .collect::<Vec<_>>();
+    let quoted_map = crate::conversation_messaging::messaging::collaboration::conversation_message_window::load_quoted_messages(
+        &mut *tx, &quote_ids,
+    )
+    .await
+    .map_err(AgentAuditReadError::Window)?;
     let mut messages: Vec<SelectedWindowMessage> = Vec::with_capacity(raw.len());
     for (row, author) in raw.into_iter().zip(resolved) {
         let row_options = options.remove(&row.id);
-        messages.push(row.seal(author, Vec::new(), row_options)?);
+        let row_quoted = row
+            .quote_message_id
+            .as_ref()
+            .and_then(|qid| quoted_map.get(qid).cloned());
+        messages.push(row.seal(author, Vec::new(), row_options, row_quoted)?);
     }
 
     // has_more probes read the neighbourhood beyond the returned page. The latest window

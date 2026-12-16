@@ -614,6 +614,8 @@ impl RawSearchMessage {
             linked_task: None,
             reactions: Vec::new(),
             options: None,
+            quote_message_id: None,
+            quoted_message: None,
         })
         .map_err(HumanSearchStoreError::MessageProjection)?;
         SelectedHumanSearchMessage::projected(self.source_viewer, self.conversation, selected)

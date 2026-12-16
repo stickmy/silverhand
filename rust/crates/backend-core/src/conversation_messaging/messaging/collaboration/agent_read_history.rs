@@ -70,6 +70,23 @@ pub struct ReadHistoryMessage {
     pub reactions: serde_json::Value,
     pub content: String,
     pub options: Option<super::message_options::MessageOptionsState>,
+    pub quote_message_id: Option<String>,
+    pub quoted_message: Option<crate::conversation_messaging::messaging::QuotedMessageProjection>,
+}
+
+/// One single message viewed directly by ID (`GET /internal/agents/{aid}/messages/{id}`).
+#[derive(Clone, Debug)]
+pub struct AgentViewMessage {
+    pub message: ReadHistoryMessage,
+    pub target: super::message_target_coordinates::MessageTargetCoordinates,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgentViewMessageRefusal {
+    /// Nonexistent, out-of-scope, or agent is not a live participant (no existence leak).
+    NotFound,
+    /// Agent lacks `read_messages` on the message's workspace.
+    CapabilityDenied,
 }
 
 /// The committed window read: the projected messages (ascending seq) plus whether
@@ -124,6 +141,18 @@ pub trait AgentReadHistoryRead: Send + Sync + 'static {
     ) -> impl core::future::Future<
         Output = Result<
             Result<ReadHistoryWindow, ReadHistoryRefusal>,
+            crate::foundation::persistence::PersistenceFailure,
+        >,
+    > + Send;
+
+    fn view_message(
+        &self,
+        agent: &crate::foundation::identity::AgentId,
+        message_id: &str,
+        scope_conversation: Option<&crate::foundation::identity::ConversationId>,
+    ) -> impl core::future::Future<
+        Output = Result<
+            Result<AgentViewMessage, AgentViewMessageRefusal>,
             crate::foundation::persistence::PersistenceFailure,
         >,
     > + Send;

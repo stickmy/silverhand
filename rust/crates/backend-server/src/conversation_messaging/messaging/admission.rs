@@ -55,6 +55,7 @@ pub(crate) const MAX_MESSAGE_ATTACHMENTS: usize = 20;
 pub(crate) struct ValidatedSendPayload {
     pub(crate) client_message_id: Option<ClientMessageId>,
     pub(crate) options: Option<MessageOptions>,
+    pub(crate) quote_message_id: Option<MessageId>,
     content: MessageContent,
     attachments: Vec<AttachmentRef>,
 }
@@ -96,6 +97,7 @@ pub(crate) struct ValidatedHumanSend {
     client_message_id: Option<ClientMessageId>,
     unsealed: UnsealedSendPayload,
     reply_to: Option<MessageId>,
+    quote_message_id: Option<MessageId>,
 }
 
 impl ValidatedHumanSend {
@@ -103,15 +105,10 @@ impl ValidatedHumanSend {
         self.reply_to.as_ref()
     }
 
-    /// STAGE TWO for the human doors: meet the content cap and hand back the send-ready
-    /// payload. The ordinary door calls this the moment it has admitted the body
-    /// (admit → seal); the direct-pair door calls it only AFTER refusing a reply target,
-    /// which is how ONE set of rules runs in the two orders the two doors need without
-    /// either restating a rule. Both stages fail with the same [`PayloadRefusal`], so a
-    /// door maps them to the wire uniformly.
     pub(crate) fn seal(self) -> Result<ValidatedSendPayload, PayloadRefusal> {
         let mut payload = seal(self.unsealed)?;
         payload.client_message_id = self.client_message_id;
+        payload.quote_message_id = self.quote_message_id;
         Ok(payload)
     }
 }
@@ -242,6 +239,9 @@ struct HumanSendBody {
     #[garde(skip)]
     reply_to_message_id: RequiredPatchField<String>,
     #[serde(default)]
+    #[garde(skip)]
+    quote_message_id: RequiredPatchField<String>,
+    #[serde(default)]
     #[garde(length(max = MAX_MESSAGE_ATTACHMENTS))]
     attachment_ids: Vec<AttachmentRefInput>,
 }
@@ -275,6 +275,9 @@ struct AgentSendBody {
     #[serde(default)]
     #[garde(skip)]
     options: RequiredPatchField<MessageOptionsInput>,
+    #[serde(default)]
+    #[garde(skip)]
+    quote_message_id: RequiredPatchField<String>,
 }
 
 /// Answer options as the wire spells them; the grammar is the domain's.
@@ -380,6 +383,12 @@ impl TryFrom<HumanSendBody> for ValidatedHumanSend {
                 Some(MessageId::parse(raw).map_err(|_| PayloadRefusal::Invalid)?)
             }
         };
+        let quote_message_id = match raw.quote_message_id {
+            RequiredPatchField::Missing => None,
+            RequiredPatchField::Value(raw) => {
+                Some(MessageId::parse(raw).map_err(|_| PayloadRefusal::Invalid)?)
+            }
+        };
         let client_message_id = match raw.client_message_id {
             RequiredPatchField::Missing => None,
             RequiredPatchField::Value(id) => {
@@ -390,6 +399,7 @@ impl TryFrom<HumanSendBody> for ValidatedHumanSend {
             client_message_id,
             unsealed: refine(raw.content, attachments)?,
             reply_to,
+            quote_message_id,
         })
     }
 }
@@ -425,12 +435,19 @@ impl TryFrom<AgentSendBody> for ValidatedAgentSend {
             RequiredPatchField::Missing => None,
             RequiredPatchField::Value(input) => Some(input.parse().ok_or(PayloadRefusal::Invalid)?),
         };
+        let quote_message_id = match raw.quote_message_id {
+            RequiredPatchField::Missing => None,
+            RequiredPatchField::Value(raw) => {
+                Some(MessageId::parse(raw).map_err(|_| PayloadRefusal::Invalid)?)
+            }
+        };
         // Options ask a question, so they need text to ask it with.
         if options.is_some() && ecmascript_trim(&raw.content).is_empty() {
             return Err(PayloadRefusal::Invalid);
         }
         let mut payload = seal(refine(raw.content, attachments)?)?;
         payload.options = options;
+        payload.quote_message_id = quote_message_id;
         Ok(ValidatedAgentSend {
             payload,
             target: raw.target,
@@ -539,6 +556,7 @@ fn seal(unsealed: UnsealedSendPayload) -> Result<ValidatedSendPayload, PayloadRe
     Ok(ValidatedSendPayload {
         client_message_id: None,
         options: None,
+        quote_message_id: None,
         content,
         attachments,
     })

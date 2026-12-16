@@ -343,6 +343,13 @@ pub(crate) fn message(
         dto["client_message_id"] = json!(id);
     }
     super::message_options::attach_to_message(&mut dto, projection.options.as_ref());
+    if let Some(quote_id) = &projection.quote_message_id {
+        dto["quote_message_id"] = json!(quote_id.as_str());
+    }
+    if let Some(quoted) = &projection.quoted_message {
+        dto["quoted_message"] =
+            crate::conversation_messaging::messaging::message_wire::quoted_message_dto(quoted);
+    }
     Ok(dto)
 }
 

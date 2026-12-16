@@ -130,6 +130,8 @@ mod tests {
             created_at_ms: 1,
             thread_root_id: thread.then(|| ThreadRootId::parse("root").unwrap()),
             options: None,
+            quote_message_id: None,
+            quoted_message: None,
         }
     }
 

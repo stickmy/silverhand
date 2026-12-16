@@ -16,12 +16,13 @@ use axum::{
     extract::{Extension, FromRequest, Path, Request, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
 use silverhand_backend_core::{
     conversation_messaging::messaging::collaboration::agent_read_history::{
-        AgentReadHistoryRead, ReadHistoryAnchor, ReadHistoryMessage, ReadHistoryRefusal,
+        AgentReadHistoryRead, AgentViewMessageRefusal, ReadHistoryAnchor, ReadHistoryMessage,
+        ReadHistoryRefusal,
     },
     conversation_messaging::messaging::{
         AddressRefusal, DeliveryIntent, DirectPairAllocation, TargetAddress,
@@ -40,6 +41,7 @@ use crate::foundation::wire_patch::RequiredPatchField;
 use crate::host_runtime::runtime_credential::bind_runtime_actor;
 
 pub const AGENT_READ_HISTORY_PATH: &str = "/internal/agents/{aid}/read-history";
+pub const AGENT_VIEW_MESSAGE_PATH: &str = "/internal/agents/{aid}/messages/{id}";
 
 pub struct AgentReadHistoryState<T, R> {
     pub resolver: T,
@@ -60,7 +62,79 @@ where
 {
     Router::new()
         .route(AGENT_READ_HISTORY_PATH, post(read::<T, R>))
+        .route(AGENT_VIEW_MESSAGE_PATH, get(view::<T, R>))
         .with_state(Shared(Arc::new(state)))
+}
+
+async fn view<T, R>(
+    State(state): State<Shared<T, R>>,
+    Path((aid, message_id)): Path<(String, String)>,
+    principal: Option<Extension<RuntimePrincipal>>,
+) -> Response
+where
+    T: TargetAddress + Send + Sync + 'static,
+    R: AgentReadHistoryRead,
+{
+    let principal = match bind_runtime_actor(principal.as_ref().map(|e| &e.0), &aid) {
+        Ok(principal) => principal,
+        Err(refusal) => return refusal.into_response(),
+    };
+    if message_id.trim().is_empty() {
+        return coded(
+            StatusCode::NOT_FOUND,
+            "message not found",
+            "message_not_found",
+        );
+    }
+    let outcome = match state
+        .0
+        .reads
+        .view_message(principal.agent(), &message_id, principal.source())
+        .await
+    {
+        Ok(outcome) => outcome,
+        Err(failure) => return internal_dyn(failure, "view-message read failed"),
+    };
+    let viewed = match outcome {
+        Ok(viewed) => viewed,
+        Err(AgentViewMessageRefusal::NotFound) => {
+            return coded(
+                StatusCode::NOT_FOUND,
+                "message not found",
+                "message_not_found",
+            );
+        }
+        Err(AgentViewMessageRefusal::CapabilityDenied) => {
+            return capability_denied("read_messages");
+        }
+    };
+    let coords = &viewed.target;
+    let target = TargetRef {
+        conversation_id: viewed.message.conversation_id.clone(),
+        conversation_placement_kind: coords.placement_kind.as_str().to_owned(),
+        conversation_roster_policy: coords.roster_policy.as_str().to_owned(),
+        channel_id: coords.channel_id.as_str().to_owned(),
+        thread_root_id: viewed.message.thread_root_id.clone(),
+        workspace_id: coords.workspace_id.as_ref().map(|w| w.as_str().to_owned()),
+        title: coords.title.clone(),
+    };
+    let message = match message_dto(&viewed.message, &target, true) {
+        Ok(dto) => dto,
+        Err(_) => {
+            tracing::error!(
+                "view-message projection: a message carried a malformed metadata/attachments/reactions shape"
+            );
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response();
+        }
+    };
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "target": target,
+            "message": message,
+        })),
+    )
+        .into_response()
 }
 
 /// `AgentReadHistoryInputSchema`.
@@ -313,6 +387,13 @@ fn message_dto(
         );
     }
     super::message_options::attach_to_message(&mut dto, message.options.as_ref());
+    if let Some(quote_id) = &message.quote_message_id {
+        dto["quote_message_id"] = serde_json::json!(quote_id);
+    }
+    if let Some(quoted) = &message.quoted_message {
+        dto["quoted_message"] =
+            crate::conversation_messaging::messaging::message_wire::quoted_message_dto(quoted);
+    }
     Ok(dto)
 }
 
@@ -554,6 +635,8 @@ mod tests {
             reactions,
             content: String::new(),
             options: None,
+            quote_message_id: None,
+            quoted_message: None,
         }
     }
 

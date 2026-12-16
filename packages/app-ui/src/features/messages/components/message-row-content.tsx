@@ -60,6 +60,8 @@ export interface MessageRowContentProps {
    *  edge, ahead of `reactions` / `trailing` (#task:1185). Export passes
    *  `null`. */
   taskTag: ReactNode;
+  /** Structured quote-reply preview above the message body/bubble (#task:3303). */
+  quotePreview: ReactNode;
   /** Rendered markdown body, or `null` on an attachment-only message (empty
    *  content is sendable when an attachment is attached). */
   body: ReactNode;
@@ -100,6 +102,7 @@ export function MessageRowContent({
   authorModel,
   timestamp,
   taskTag,
+  quotePreview,
   body,
   attachments,
   reactions,
@@ -144,6 +147,9 @@ export function MessageRowContent({
           The column itself fills its cap on both sides, which is what gives
           that percentage a definite width to resolve against. */}
         <div data-message-body className="text-sm text-text-primary">
+          {quotePreview ? (
+            <div className={alignRight ? "mb-1 flex justify-end" : "mb-1 flex"}>{quotePreview}</div>
+          ) : null}
           {/* `body` is null on an attachment-only message (Composer allows
             sending one) — without that the bubble would render as an empty
             padded blob above the attachments. */}

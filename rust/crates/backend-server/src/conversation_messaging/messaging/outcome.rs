@@ -105,6 +105,11 @@ pub(crate) fn refused_send(cause: &SendMessageError) -> Response {
             "target message not found in target conversation",
             "reply_target_not_found",
         ),
+        SendMessageError::QuoteTarget(_) => told(
+            StatusCode::BAD_REQUEST,
+            "quoted message not found in target stream",
+            "quote_target_invalid",
+        ),
         SendMessageError::Attachment(refusal) => attachment(refusal),
         SendMessageError::Stale(refusal) => stale(refusal),
         // NOT a caller refusal, on either door. The agent door's resolver validates the

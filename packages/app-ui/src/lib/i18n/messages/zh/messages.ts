@@ -221,4 +221,7 @@ export const messages: Translation<typeof en> = {
     closed: "已关闭",
   },
   shareFailed: "无法分享：{reason}",
+  quoteReply: "引用回复",
+  quotedMessageUnavailable: "原消息已不可用",
+  cancelQuoteReply: "取消引用",
 };

@@ -12,8 +12,8 @@ use crate::foundation::persistence::PersistenceFailure;
 
 use super::{
     ActorRefusal, AddressedPrincipals, AgentId, ConversationId, ConversationRefusal,
-    EnvironmentUnavailable, FromKind, MessageId, ReferencePositions, ReplyTargetRefusal,
-    SendMessageOutcome, ThreadRootId, ThreadRootRefusal, UserId, attachments,
+    EnvironmentUnavailable, FromKind, MessageId, QuoteTargetRefusal, ReferencePositions,
+    ReplyTargetRefusal, SendMessageOutcome, ThreadRootId, ThreadRootRefusal, UserId, attachments,
     attachments::AttachmentRefusal, freshness, freshness::StaleRefusal,
 };
 
@@ -116,6 +116,8 @@ pub enum SendMessageError {
     #[error(transparent)]
     ThreadRoot(#[from] ThreadRootRefusal),
     #[error(transparent)]
+    QuoteTarget(#[from] QuoteTargetRefusal),
+    #[error(transparent)]
     Attachment(#[from] AttachmentRefusal),
     #[error(transparent)]
     Stale(#[from] StaleRefusal),
@@ -210,6 +212,7 @@ pub struct SendMessage {
     direct_lines: DirectLineGrants,
     freshness_bypass: bool,
     options: Option<super::collaboration::message_options::MessageOptions>,
+    quote_message_id: Option<MessageId>,
 }
 
 impl SendMessage {
@@ -224,8 +227,15 @@ impl SendMessage {
         self.options = options;
         self
     }
+    pub fn with_quote_message_id(mut self, id: Option<MessageId>) -> Self {
+        self.quote_message_id = id;
+        self
+    }
     pub fn options(&self) -> Option<&super::collaboration::message_options::MessageOptions> {
         self.options.as_ref()
+    }
+    pub fn quote_message_id(&self) -> Option<&MessageId> {
+        self.quote_message_id.as_ref()
     }
     pub fn client_message_id(&self) -> Option<&ClientMessageId> {
         self.client_message_id.as_ref()
@@ -263,6 +273,7 @@ impl SendMessage {
             direct_lines,
             freshness_bypass: draft.freshness_bypass,
             options: None,
+            quote_message_id: None,
         })
     }
 
