@@ -59,7 +59,7 @@ export function MessageQuotePreview({
   );
 
   const sharedClassName = cn(
-    "inline-flex max-w-full items-center gap-1.5 rounded-(--chip-radius) bg-(--chip-bg) px-2.5 py-1 text-xs leading-4",
+    "inline-flex max-w-[min(100%,360px)] items-center gap-1.5 rounded-(--chip-radius) bg-(--chip-bg) px-2.5 py-1 text-xs leading-4",
     alignRight && "ml-auto",
     clickable && "cursor-pointer transition-colors hover:bg-(--chip-bg-hover) focus-outline",
   );

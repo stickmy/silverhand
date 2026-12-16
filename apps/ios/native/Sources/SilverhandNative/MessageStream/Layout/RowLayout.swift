@@ -1004,8 +1004,9 @@ public enum RowLayoutBuilder {
     var replyPreview: ReplyPreviewLayout?
     if let preview = msg.replyPreview {
       gap(4)
-      let previewMaxW = msg.isOwn ? max(40, contentW - 44) : contentW
-      let previewOriginX = msg.isOwn ? (contentX + 44) : contentX
+      let rawMaxW = msg.isOwn ? max(40, contentW - 44) : contentW
+      let previewMaxW = min(rawMaxW, 340)
+      let previewOriginX = msg.isOwn ? (contentX + contentW - previewMaxW) : contentX
       let layout = ReplyPreviewLayout.make(
         preview: preview,
         maxWidth: previewMaxW,
