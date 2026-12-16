@@ -4553,6 +4553,29 @@ export const migrations: Migration[] = [
         WHERE quote_message_id IS NOT NULL;
     `,
   },
+  {
+    version: 113,
+    name: 'changelogs',
+    // Server-authoritative release notes (#task:3307). Scoped by (platform, version)
+    // because desktop and iOS ship on independent version lines while `'all'` covers
+    // shared/server releases.
+    up: `
+      CREATE TABLE changelogs (
+        id            TEXT PRIMARY KEY,
+        version       TEXT NOT NULL,
+        platform      TEXT NOT NULL CHECK (platform IN ('all', 'desktop', 'ios')),
+        title         TEXT NOT NULL,
+        body_markdown TEXT NOT NULL,
+        status        TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft', 'published')),
+        published_at  INTEGER,
+        created_at    INTEGER NOT NULL,
+        updated_at    INTEGER NOT NULL,
+        UNIQUE (platform, version)
+      );
+      CREATE INDEX idx_changelogs_published
+        ON changelogs(status, platform, published_at DESC, created_at DESC);
+    `,
+  },
 ];
 
 /**

@@ -7,8 +7,15 @@ import { OverviewPage } from '@/modules/overview/overview-page';
 import { UsersPage } from '@/modules/users/users-page';
 import { WorkspacesPage } from '@/modules/workspaces/workspaces-page';
 import { FleetPage } from '@/modules/fleet/fleet-page';
+import { ChangelogsPage } from '@/modules/changelogs/changelogs-page';
 
-const VALID_SECTIONS = new Set<ConsoleSectionId>(['overview', 'users', 'workspaces', 'fleet']);
+const VALID_SECTIONS = new Set<ConsoleSectionId>([
+  'overview',
+  'users',
+  'workspaces',
+  'fleet',
+  'changelogs',
+]);
 
 function readInitialSection(): ConsoleSectionId {
   if (typeof window === 'undefined') return 'overview';
@@ -106,6 +113,7 @@ function ConsoleAppInner({ queryClient }: { queryClient: QueryClient }): JSX.Ele
       {section === 'users' ? <UsersPage api={api} /> : null}
       {section === 'workspaces' ? <WorkspacesPage api={api} /> : null}
       {section === 'fleet' ? <FleetPage api={api} /> : null}
+      {section === 'changelogs' ? <ChangelogsPage api={api} /> : null}
     </ConsoleShell>
   );
 }

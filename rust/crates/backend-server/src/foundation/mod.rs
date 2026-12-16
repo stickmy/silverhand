@@ -14,6 +14,7 @@
 
 pub(crate) mod bearer;
 pub mod bind_address_scope;
+pub mod changelogs_http;
 pub mod cli_invoke_observer;
 pub mod cli_preflight_trace;
 pub mod clock;

@@ -183,4 +183,6 @@ export const consolePaths = {
     return qs ? `/console/api/workspaces?${qs}` : '/console/api/workspaces';
   },
   fleet: (days: 7 | 30 = 7) => `/console/api/fleet?days=${days}`,
+  changelogs: () => '/console/api/changelogs',
+  changelogById: (id: string) => `/console/api/changelogs/${encodeURIComponent(id)}`,
 } as const;

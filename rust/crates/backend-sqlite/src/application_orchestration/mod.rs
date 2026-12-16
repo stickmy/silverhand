@@ -7,6 +7,8 @@
 mod agent_graph_read;
 mod agent_materialization;
 mod agent_teardown;
+mod changelogs;
 mod console_analytics;
 
+pub use changelogs::SqliteChangelogStore;
 pub use console_analytics::{SqliteConsoleAnalyticsError, SqliteConsoleAnalyticsRead};

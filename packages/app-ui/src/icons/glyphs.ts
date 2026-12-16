@@ -80,6 +80,7 @@ import {
   ShieldCheck,
   ShieldOff,
   SlidersHorizontal,
+  Sparkles,
   Sprout,
   SquareMousePointer,
   Terminal,
@@ -118,6 +119,7 @@ export const ArrowRightToLineIcon = icon("arrow-right-to-line", ArrowRightToLine
 export const ArrowUpIcon = icon("arrow-up", ArrowUp);
 export const ArrowUpRightIcon = icon("arrow-up-right", ArrowUpRight);
 export const BellIcon = icon("bell", Bell);
+export const ChangelogIcon = icon("changelog", Sparkles);
 export const BellOffIcon = icon("bell-off", BellOff);
 export const BellRingIcon = icon("bell-ring", BellRing);
 export const BellPlusIcon = icon("bell-plus", BellPlus);

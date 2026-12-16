@@ -85,6 +85,8 @@ pub(super) struct PassiveResources {
     pub(super) scheduling: SchedulingResources,
     pub(super) workspace_data_plane: WorkspaceDataPlaneResources,
     pub(super) embedded_bootstrap: EmbeddedBootstrapResources,
+    pub(super) changelog_store:
+        silverhand_backend_sqlite::application_orchestration::SqliteChangelogStore,
     pub(super) blob_store: LocalBlobStore,
 }
 
@@ -171,6 +173,10 @@ impl PassiveResources {
             pool.clone(),
             silverhand_backend_core::host_runtime::environment::OsEntropy,
         );
+        let changelog_store =
+            silverhand_backend_sqlite::application_orchestration::SqliteChangelogStore::from_pool(
+                pool.clone(),
+            );
 
         Ok(Self {
             boot,
@@ -237,6 +243,7 @@ impl PassiveResources {
             embedded_bootstrap: EmbeddedBootstrapResources {
                 store: embedded_bootstrap_store,
             },
+            changelog_store,
             blob_store,
         })
     }

@@ -5,8 +5,11 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use silverhand_backend_core::application_orchestration::console_analytics::{
-    ConsoleAnalyticsRead, ConsoleUserActivity, ConsoleUsersQuery, TIME_ZONE, USER_PAGE_SIZE,
+use silverhand_backend_core::application_orchestration::{
+    changelogs::ChangelogStore,
+    console_analytics::{
+        ConsoleAnalyticsRead, ConsoleUserActivity, ConsoleUsersQuery, TIME_ZONE, USER_PAGE_SIZE,
+    },
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -43,8 +46,8 @@ fn now_ms() -> Option<i64> {
     .ok()
 }
 
-pub(super) async fn list<R: ConsoleAnalyticsRead>(
-    State(state): State<ConsoleState<R>>,
+pub(super) async fn list<R: ConsoleAnalyticsRead, C: ChangelogStore>(
+    State(state): State<ConsoleState<R, C>>,
     Query(query): Query<ListQuery>,
 ) -> Response {
     let query = ConsoleUsersQuery {
@@ -79,8 +82,8 @@ pub(super) async fn list<R: ConsoleAnalyticsRead>(
     }
 }
 
-pub(super) async fn detail<R: ConsoleAnalyticsRead>(
-    State(state): State<ConsoleState<R>>,
+pub(super) async fn detail<R: ConsoleAnalyticsRead, C: ChangelogStore>(
+    State(state): State<ConsoleState<R, C>>,
     Path(user_id): Path<String>,
     Query(query): Query<DetailQuery>,
 ) -> Response {

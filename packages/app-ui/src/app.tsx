@@ -29,6 +29,7 @@ import { useResizableWidth } from "@/hooks/use-resizable-width";
 import { useSidebarStyle } from "@/features/conversation-shell/use-sidebar-style";
 import { WindowStrip } from "@/components/layout/window-strip";
 import { AppUpdateEntry } from "@/features/app-update/app-update-entry";
+import { ChangelogReleaseNotice } from "@/features/changelog/changelog-release-notice";
 import { WindowSearchField } from "@/features/search/window-search-field";
 import { TitlebarSearch, type TitlebarSearchNav } from "@/features/search/titlebar-search";
 import { requestOpenSearch } from "@/features/search/search-scope";
@@ -470,6 +471,8 @@ function RegisteredAppShell({
           ) : null}
 
           <AppStatusBanner />
+
+          <ChangelogReleaseNotice />
 
           <ShutdownOverlay />
 

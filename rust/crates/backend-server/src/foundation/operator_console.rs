@@ -1,5 +1,6 @@
 //! Token-gated operator metrics and bounded read analytics API.
 
+mod changelogs;
 mod fleet;
 mod users;
 mod workspaces;
@@ -10,15 +11,16 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::{Request, State},
+    extract::{DefaultBodyLimit, Request, State},
     http::{HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{delete, get},
 };
 use sha2::{Digest, Sha256};
-use silverhand_backend_core::application_orchestration::console_analytics::{
-    ConsoleAnalyticsRead, ConsoleAnalyticsSnapshot, TIME_ZONE,
+use silverhand_backend_core::application_orchestration::{
+    changelogs::ChangelogStore,
+    console_analytics::{ConsoleAnalyticsRead, ConsoleAnalyticsSnapshot, TIME_ZONE},
 };
 use std::{
     sync::Arc,
@@ -28,11 +30,13 @@ use tokio::sync::{Mutex, Semaphore};
 
 const CACHE_TTL: Duration = Duration::from_secs(30);
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
+const CHANGELOG_MAX_BODY_BYTES: usize = 128 * 1024;
 
 #[derive(Clone)]
-struct ConsoleState<R> {
+struct ConsoleState<R, C> {
     token_hash: [u8; 32],
     read: R,
+    changelogs: C,
     cache: Arc<Mutex<Option<CachedSnapshot>>>,
     user_queries: Arc<Semaphore>,
 }
@@ -42,26 +46,38 @@ struct CachedSnapshot {
     value: serde_json::Value,
 }
 
-pub fn router<R>(read: R, token_hash: [u8; 32]) -> Router
+pub fn router<R, C>(read: R, changelogs: C, token_hash: [u8; 32]) -> Router
 where
     R: ConsoleAnalyticsRead,
+    C: ChangelogStore,
 {
     let state = ConsoleState {
         token_hash,
         read,
+        changelogs,
         cache: Arc::new(Mutex::new(None)),
         user_queries: Arc::new(Semaphore::new(1)),
     };
 
     Router::new()
-        .route("/console/api/overview", get(overview::<R>))
-        .route("/console/api/users", get(users::list::<R>))
-        .route("/console/api/users/{user_id}", get(users::detail::<R>))
-        .route("/console/api/workspaces", get(workspaces::list::<R>))
-        .route("/console/api/fleet", get(fleet::summary::<R>))
+        .route("/console/api/overview", get(overview::<R, C>))
+        .route("/console/api/users", get(users::list::<R, C>))
+        .route("/console/api/users/{user_id}", get(users::detail::<R, C>))
+        .route("/console/api/workspaces", get(workspaces::list::<R, C>))
+        .route("/console/api/fleet", get(fleet::summary::<R, C>))
+        .route(
+            "/console/api/changelogs",
+            get(changelogs::list::<R, C>)
+                .put(changelogs::upsert::<R, C>)
+                .layer(DefaultBodyLimit::max(CHANGELOG_MAX_BODY_BYTES)),
+        )
+        .route(
+            "/console/api/changelogs/{id}",
+            delete(changelogs::remove::<R, C>),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
-            authorize::<R>,
+            authorize::<R, C>,
         ))
         .with_state(state)
 }
@@ -76,13 +92,14 @@ pub(super) fn now_ms() -> Option<i64> {
     .ok()
 }
 
-async fn authorize<R>(
-    State(state): State<ConsoleState<R>>,
+async fn authorize<R, C>(
+    State(state): State<ConsoleState<R, C>>,
     request: Request,
     next: Next,
 ) -> Response
 where
     R: ConsoleAnalyticsRead,
+    C: ChangelogStore,
 {
     let offered = request
         .headers()
@@ -128,9 +145,10 @@ fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
         == 0
 }
 
-async fn overview<R>(State(state): State<ConsoleState<R>>) -> Response
+async fn overview<R, C>(State(state): State<ConsoleState<R, C>>) -> Response
 where
     R: ConsoleAnalyticsRead,
+    C: ChangelogStore,
 {
     let mut cache = state.cache.lock().await;
     if let Some(cached) = cache.as_ref()
@@ -231,6 +249,63 @@ mod tests {
     #[derive(Clone)]
     struct FakeRead(Arc<AtomicUsize>);
 
+    #[derive(Clone, Default)]
+    struct FakeChangelogs;
+
+    impl ChangelogStore for FakeChangelogs {
+        async fn list_published(
+            &self,
+            _platform: Option<
+                silverhand_backend_core::application_orchestration::changelogs::ChangelogPlatform,
+            >,
+            _limit: i64,
+        ) -> Result<
+            Vec<silverhand_backend_core::application_orchestration::changelogs::ChangelogEntry>,
+            PersistenceFailure,
+        > {
+            Ok(vec![])
+        }
+
+        async fn list_all(
+            &self,
+        ) -> Result<
+            Vec<silverhand_backend_core::application_orchestration::changelogs::ChangelogEntry>,
+            PersistenceFailure,
+        > {
+            Ok(vec![])
+        }
+
+        async fn upsert(
+            &self,
+            input: silverhand_backend_core::application_orchestration::changelogs::UpsertChangelogInput,
+            now_ms: i64,
+        ) -> Result<
+            silverhand_backend_core::application_orchestration::changelogs::UpsertChangelogOutcome,
+            PersistenceFailure,
+        > {
+            Ok(
+                silverhand_backend_core::application_orchestration::changelogs::UpsertChangelogOutcome {
+                    entry: silverhand_backend_core::application_orchestration::changelogs::ChangelogEntry {
+                        id: "cl-1".to_owned(),
+                        version: input.version,
+                        platform: input.platform,
+                        title: input.title,
+                        body_markdown: input.body_markdown,
+                        status: input.status,
+                        published_at: Some(now_ms),
+                        created_at: now_ms,
+                        updated_at: now_ms,
+                    },
+                    created: true,
+                },
+            )
+        }
+
+        async fn delete(&self, id: &str) -> Result<bool, PersistenceFailure> {
+            Ok(id == "cl-1")
+        }
+    }
+
     impl ConsoleAnalyticsRead for FakeRead {
         async fn read_users(&self, _query: silverhand_backend_core::application_orchestration::console_analytics::ConsoleUsersQuery, now_ms: i64) -> Result<silverhand_backend_core::application_orchestration::console_analytics::ConsoleUsersSnapshot, PersistenceFailure>{
             self.0.fetch_add(1, Ordering::SeqCst);
@@ -322,7 +397,7 @@ mod tests {
         let token = "01234567890123456789012345678901";
         let hash = Sha256::digest(token.as_bytes()).into();
         let calls = Arc::new(AtomicUsize::new(0));
-        let app = router(FakeRead(calls.clone()), hash);
+        let app = router(FakeRead(calls.clone()), FakeChangelogs, hash);
 
         for offered in [
             None,
@@ -382,7 +457,7 @@ mod tests {
     #[tokio::test]
     async fn backend_serves_only_console_api_and_not_static_html() {
         let calls = Arc::new(AtomicUsize::new(0));
-        let app = router(FakeRead(calls.clone()), [7; 32]);
+        let app = router(FakeRead(calls.clone()), FakeChangelogs, [7; 32]);
         let response = app
             .oneshot(
                 Request::builder()
@@ -403,6 +478,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let app = router(
             FakeRead(calls.clone()),
+            FakeChangelogs,
             Sha256::digest(token.as_bytes()).into(),
         );
 
@@ -463,6 +539,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let app = router(
             FakeRead(calls.clone()),
+            FakeChangelogs,
             Sha256::digest(token.as_bytes()).into(),
         );
         for path in ["/console/api/users", "/console/api/users/u1?days=7"] {

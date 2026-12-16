@@ -5,9 +5,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use silverhand_backend_core::application_orchestration::console_analytics::{
-    ConsoleAnalyticsRead, ConsoleWorkspaceActivity, ConsoleWorkspacesQuery, TIME_ZONE,
-    WORKSPACE_PAGE_SIZE,
+use silverhand_backend_core::application_orchestration::{
+    changelogs::ChangelogStore,
+    console_analytics::{
+        ConsoleAnalyticsRead, ConsoleWorkspaceActivity, ConsoleWorkspacesQuery, TIME_ZONE,
+        WORKSPACE_PAGE_SIZE,
+    },
 };
 
 #[derive(Deserialize)]
@@ -28,8 +31,8 @@ fn default_page() -> i64 {
     1
 }
 
-pub(super) async fn list<R: ConsoleAnalyticsRead>(
-    State(state): State<ConsoleState<R>>,
+pub(super) async fn list<R: ConsoleAnalyticsRead, C: ChangelogStore>(
+    State(state): State<ConsoleState<R, C>>,
     Query(query): Query<ListQuery>,
 ) -> Response {
     let query = ConsoleWorkspacesQuery {

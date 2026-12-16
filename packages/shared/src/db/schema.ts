@@ -860,3 +860,16 @@ export interface NotificationRow {
   read_at: number | null;
   created_at: number;
 }
+
+/** Server-authoritative release notes row (v113, #task:3307). */
+export interface ChangelogRow {
+  id: string;
+  version: string;
+  platform: 'all' | 'desktop' | 'ios';
+  title: string;
+  body_markdown: string;
+  status: 'draft' | 'published';
+  published_at: number | null;
+  created_at: number;
+  updated_at: number;
+}

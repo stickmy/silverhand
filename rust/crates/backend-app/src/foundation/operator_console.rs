@@ -3,7 +3,9 @@
 use crate::{AppConfig, ConfigError, StartupError};
 use axum::Router;
 use sha2::{Digest, Sha256};
-use silverhand_backend_sqlite::application_orchestration::SqliteConsoleAnalyticsRead;
+use silverhand_backend_sqlite::application_orchestration::{
+    SqliteChangelogStore, SqliteConsoleAnalyticsRead,
+};
 
 pub(crate) fn parse_token(
     raw: Option<&str>,
@@ -22,7 +24,10 @@ pub(crate) fn parse_token(
     Ok(Some(Sha256::digest(raw.as_bytes()).into()))
 }
 
-pub(crate) async fn router(config: &AppConfig) -> Result<Option<Router>, StartupError> {
+pub(crate) async fn router(
+    config: &AppConfig,
+    changelogs: SqliteChangelogStore,
+) -> Result<Option<Router>, StartupError> {
     let Some(token_hash) = config.console_token_hash else {
         return Ok(None);
     };
@@ -32,7 +37,9 @@ pub(crate) async fn router(config: &AppConfig) -> Result<Option<Router>, Startup
             name: "operator console analytics",
             source: Box::new(source),
         })?;
-    let router = silverhand_backend_server::foundation::operator_console::router(read, token_hash);
+    let router = silverhand_backend_server::foundation::operator_console::router(
+        read, changelogs, token_hash,
+    );
 
     Ok(Some(router))
 }

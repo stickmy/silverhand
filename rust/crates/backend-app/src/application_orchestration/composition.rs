@@ -82,6 +82,7 @@ pub(super) async fn compose_after_audit(
             EmbeddedBootstrapResources {
                 store: embedded_bootstrap_store,
             },
+        changelog_store,
         blob_store,
     } = resources;
 
@@ -936,6 +937,11 @@ pub(super) async fn compose_after_audit(
                 direct_pair_read_model,
                 hub.direct_pairs_changed_sink(),
             ))
+            .merge(
+                silverhand_backend_server::foundation::changelogs_http::router(
+                    changelog_store.clone(),
+                ),
+            )
             .merge(workspaces::router(workspace_cold_read))
             // #2223 CP3: the three authenticated workspace-metadata routes, behind this
             // same human perimeter. `workspace_detail` GET and `workspace_metadata_write`
@@ -1487,7 +1493,7 @@ pub(super) async fn compose_after_audit(
     // Console is opt-in on the product listener, with its own bearer perimeter.
     // The HTTPS edge forwards these routes to the same upstream as the product API;
     // the private metrics listener never serves Console routes.
-    let console_router = crate::foundation::operator_console::router(config)
+    let console_router = crate::foundation::operator_console::router(config, changelog_store)
         .await?
         .unwrap_or_default();
 

@@ -2547,9 +2547,10 @@ async fn the_composition_mounts_every_declared_route() {
     // The 114 human-perimeter product doors. Anonymous (no bearer) → the human
     // session perimeter's `401` envelope, never a `404`: each path IS mounted and
     // guarded. (`.layer` runs the perimeter for any matched human route.)
-    const HUMAN_PERIMETER_DOORS: [(&str, &str); 115] = [
+    const HUMAN_PERIMETER_DOORS: [(&str, &str); 116] = [
         ("POST", "/api/hosts"),
         ("GET", "/api/hosts"),
+        ("GET", "/api/changelogs"),
         ("POST", "/api/hosts/claim-or-create"),
         ("POST", "/api/channels/conv000000000001/messages"),
         ("GET", "/api/direct-pairs"),
@@ -2774,7 +2775,7 @@ async fn the_composition_mounts_every_declared_route() {
         ("GET", "/api/tasks/by-number"),
         ("GET", "/api/tasks/task-1"),
     ];
-    assert_eq!(HUMAN_PERIMETER_DOORS.len(), 115);
+    assert_eq!(HUMAN_PERIMETER_DOORS.len(), 116);
     for (method, path) in HUMAN_PERIMETER_DOORS {
         let (status, body) = request(&router, method, path, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}: {body}");

@@ -11,6 +11,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import {
   AppearanceIcon,
   ArchiveIcon,
+  ChangelogIcon,
   InfoIcon,
   LanguageIcon,
   LeaveIcon,
@@ -71,6 +72,7 @@ import {
 } from "../../features/settings/model/settings-section";
 import { ConnectionPane } from "./components/connection-pane";
 import { AboutPane } from "./components/about-pane";
+import { ChangelogPane } from "@/features/changelog/changelog-pane";
 import {
   ARCHIVED_FILTER_DEFAULT,
   ArchivedChannelsPanel,
@@ -187,6 +189,8 @@ export function SettingsShell(): JSX.Element {
             <AccountPane />
           ) : section === "language" ? (
             <LanguagePane />
+          ) : section === "changelog" ? (
+            <ChangelogPane />
           ) : section === "about" ? (
             <AboutPane />
           ) : (
@@ -269,6 +273,10 @@ const sectionChrome = (): Record<SettingsSectionId, { label: string; icon: React
   archived: {
     label: t("settings.sections.archived"),
     icon: <ArchiveIcon className="size-3.5" />,
+  },
+  changelog: {
+    label: t("settings.sections.changelog"),
+    icon: <ChangelogIcon className="size-3.5" />,
   },
   about: { label: t("settings.sections.about"), icon: <InfoIcon className="size-3.5" /> },
 });

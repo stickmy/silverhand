@@ -70,6 +70,7 @@ export function createDesktopPlatform(
       onContextualClose: (handler) => bridge.onContextualClose(handler),
       respondContextualClose: (id, outcome) => bridge.respondContextualClose(id, outcome),
     },
+    appPlatform: "desktop",
     getAppVersion: () => bridge.getAppVersion(),
     boot: {
       getState: () => bridge.getBootState(),

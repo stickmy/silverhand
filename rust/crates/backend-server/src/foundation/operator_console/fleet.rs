@@ -5,8 +5,11 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use silverhand_backend_core::application_orchestration::console_analytics::{
-    ConsoleAgentItem, ConsoleAnalyticsRead, ConsoleComputerItem, FLEET_LIST_LIMIT, TIME_ZONE,
+use silverhand_backend_core::application_orchestration::{
+    changelogs::ChangelogStore,
+    console_analytics::{
+        ConsoleAgentItem, ConsoleAnalyticsRead, ConsoleComputerItem, FLEET_LIST_LIMIT, TIME_ZONE,
+    },
 };
 
 #[derive(Deserialize)]
@@ -19,8 +22,8 @@ fn default_days() -> i64 {
     7
 }
 
-pub(super) async fn summary<R: ConsoleAnalyticsRead>(
-    State(state): State<ConsoleState<R>>,
+pub(super) async fn summary<R: ConsoleAnalyticsRead, C: ChangelogStore>(
+    State(state): State<ConsoleState<R, C>>,
     Query(query): Query<FleetQuery>,
 ) -> Response {
     if !matches!(query.days, 7 | 30) {

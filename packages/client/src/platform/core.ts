@@ -191,6 +191,8 @@ export interface ClientPlatform {
   setLocale?(locale: "en" | "zh"): void;
   /** The store page this build is installed from, offered when the server requires a newer app. */
   storeUrl?: string;
+  /** The running build's platform line for platform-scoped release notes. */
+  appPlatform?: "desktop" | "ios";
   /** The running build's release version; omitted where the host has none. */
   getAppVersion?(): Promise<string>;
 }

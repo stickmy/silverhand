@@ -19,7 +19,7 @@
     {
       "epoch": 71,
       "firstStep": 100,
-      "lastStep": 112,
+      "lastStep": 113,
       "released": false
     }
   ],
@@ -29,8 +29,8 @@
     "packages/shared/src/conversation-title.ts": "5b8f0b3766618373619ea589e632d566e9a43e469d821de4298da76f1bb3b680",
     "packages/shared/src/db/baseline-schema.ts": "7e5b7e9a0aca9b79fa433dca341d68ef4f761c5a545069c6005a4519851130e6",
     "packages/shared/src/db/migration-contracts/task-title-v96.ts": "98b0881301cb959962489178aefca16aa4228c786f03b0b849a654d58504d583",
-    "packages/shared/src/db/migrations.ts": "4815851078354c3ec589285d354494145a28f9df42ab6637f326293e82e4d586",
-    "packages/shared/src/db/schema-epochs.ts": "db1804fab7f519d971e37206a0e2c5dc076017124d915c94056776ccbe98c4f9",
+    "packages/shared/src/db/migrations.ts": "0b09a55fde30b9ee1aea63a072b105f0aec4b317830f844004351191049ce351",
+    "packages/shared/src/db/schema-epochs.ts": "615aa89e338dbd19ed8d3f20c765870cb05e3dba6737da3e335b3f825909a708",
     "packages/shared/src/display-name-charset.ts": "9d5b574480b3956f37d53bba816b7bff6d3e3edfc861e58c32b896a919f2f8ba",
     "packages/shared/src/unicode-case-fold.ts": "b5cb75d46582dc93b640434ad78fe8f0a741e5e1aa183adbb27368ce2aceb120",
     "packages/shared/src/unicode-name-charset.ts": "bbcda81d89d738fdfe6a9ff0dd4dad633a79a84cd8f82e203753910196967879",
@@ -518,6 +518,13 @@
       "version": 112,
       "name": "message_quote_reply",
       "up": "\n      ALTER TABLE messages ADD COLUMN quote_message_id TEXT;\n      CREATE INDEX idx_messages_quote_message_id\n        ON messages(quote_message_id)\n        WHERE quote_message_id IS NOT NULL;\n    ",
+      "foreignKeyEscape": false,
+      "precondition": false
+    },
+    {
+      "version": 113,
+      "name": "changelogs",
+      "up": "\n      CREATE TABLE changelogs (\n        id            TEXT PRIMARY KEY,\n        version       TEXT NOT NULL,\n        platform      TEXT NOT NULL CHECK (platform IN ('all', 'desktop', 'ios')),\n        title         TEXT NOT NULL,\n        body_markdown TEXT NOT NULL,\n        status        TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft', 'published')),\n        published_at  INTEGER,\n        created_at    INTEGER NOT NULL,\n        updated_at    INTEGER NOT NULL,\n        UNIQUE (platform, version)\n      );\n      CREATE INDEX idx_changelogs_published\n        ON changelogs(status, platform, published_at DESC, created_at DESC);\n    ",
       "foreignKeyEscape": false,
       "precondition": false
     }

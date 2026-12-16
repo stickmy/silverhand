@@ -1,15 +1,22 @@
 import {
+  ChangelogListDtoSchema,
   ConsoleFleetDtoSchema,
   ConsoleOverviewDtoSchema,
   ConsoleUserDetailDtoSchema,
   ConsoleUsersDtoSchema,
   ConsoleWorkspacesDtoSchema,
+  DeleteChangelogResponseDtoSchema,
+  UpsertChangelogResponseDtoSchema,
   consolePaths,
+  type ChangelogListDto,
   type ConsoleFleetDto,
   type ConsoleOverviewDto,
   type ConsoleUserDetailDto,
   type ConsoleUsersDto,
   type ConsoleWorkspacesDto,
+  type DeleteChangelogResponseDto,
+  type UpsertChangelogRequestDto,
+  type UpsertChangelogResponseDto,
 } from '@silverhand/shared';
 
 interface ParseableSchema<T> {
@@ -181,5 +188,19 @@ export class ConsoleApiClient {
 
   getFleet(days: ConsoleWindowDays, signal?: AbortSignal): Promise<ConsoleFleetDto> {
     return this.request('GET', consolePaths.fleet(days), ConsoleFleetDtoSchema, { signal });
+  }
+
+  getChangelogs(signal?: AbortSignal): Promise<ChangelogListDto> {
+    return this.request('GET', consolePaths.changelogs(), ChangelogListDtoSchema, { signal });
+  }
+
+  upsertChangelog(input: UpsertChangelogRequestDto): Promise<UpsertChangelogResponseDto> {
+    return this.request('PUT', consolePaths.changelogs(), UpsertChangelogResponseDtoSchema, {
+      body: input,
+    });
+  }
+
+  deleteChangelog(id: string): Promise<DeleteChangelogResponseDto> {
+    return this.request('DELETE', consolePaths.changelogById(id), DeleteChangelogResponseDtoSchema);
   }
 }

@@ -494,10 +494,11 @@ fn executable_console_uses_product_listener_with_its_own_token_gate() {
         "name": "consoleuser",
         "password": "test-console-password",
     });
-    assert_eq!(
-        request(api, "POST", "/auth/signup", None, &signup_body.to_string()).0,
-        200
-    );
+    let (signup_status, signup_resp) =
+        request(api, "POST", "/auth/signup", None, &signup_body.to_string());
+    assert_eq!(signup_status, 200, "{signup_resp}");
+    let signup_json: Value = serde_json::from_str(&signup_resp).unwrap();
+    let session_token = signup_json["user_token"].as_str().unwrap().to_owned();
 
     let (status, body) = request(api, "GET", "/console/api/overview", Some(token), "");
     assert_eq!(status, 200, "{body}");
@@ -517,6 +518,7 @@ fn executable_console_uses_product_listener_with_its_own_token_gate() {
         "/console/api/users/unknown",
         "/console/api/workspaces",
         "/console/api/fleet",
+        "/console/api/changelogs",
     ] {
         assert_eq!(request(api, "GET", path, None, "").0, 401);
         assert_eq!(request(metrics, "GET", path, Some(token), "").0, 404);
@@ -525,6 +527,7 @@ fn executable_console_uses_product_listener_with_its_own_token_gate() {
         "/console/api/users",
         "/console/api/workspaces",
         "/console/api/fleet",
+        "/console/api/changelogs",
     ] {
         assert_eq!(request(api, "GET", path, Some(token), "").0, 200, "{path}");
     }
@@ -532,6 +535,61 @@ fn executable_console_uses_product_listener_with_its_own_token_gate() {
         request(api, "GET", "/console/api/users/unknown", Some(token), "").0,
         404
     );
+
+    // Changelogs write + idempotent update + client read + delete end-to-end
+    let payload = json!({
+        "version": "0.5.7",
+        "platform": "desktop",
+        "title": "Release 0.5.7",
+        "body_markdown": "## Highlights\n- Changelog support"
+    })
+    .to_string();
+    assert_eq!(
+        request(api, "PUT", "/console/api/changelogs", None, &payload).0,
+        401
+    );
+    let (create_status, create_body) =
+        request(api, "PUT", "/console/api/changelogs", Some(token), &payload);
+    assert_eq!(create_status, 201, "{create_body}");
+    let created: Value = serde_json::from_str(&create_body).unwrap();
+    assert_eq!(created["created"], true);
+    let changelog_id = created["changelog"]["id"].as_str().unwrap().to_owned();
+
+    let (update_status, update_body) =
+        request(api, "PUT", "/console/api/changelogs", Some(token), &payload);
+    assert_eq!(update_status, 200, "{update_body}");
+    let updated: Value = serde_json::from_str(&update_body).unwrap();
+    assert_eq!(updated["created"], false);
+    assert_eq!(updated["changelog"]["id"], changelog_id);
+
+    let (client_status, client_body) = request(
+        api,
+        "GET",
+        "/api/changelogs?platform=desktop",
+        Some(&session_token),
+        "",
+    );
+    assert_eq!(client_status, 200, "{client_body}");
+    let client_list: Value = serde_json::from_str(&client_body).unwrap();
+    assert_eq!(client_list["changelogs"].as_array().unwrap().len(), 1);
+    assert_eq!(client_list["changelogs"][0]["version"], "0.5.7");
+
+    let (del_status, _) = request(
+        api,
+        "DELETE",
+        &format!("/console/api/changelogs/{changelog_id}"),
+        Some(token),
+        "",
+    );
+    assert_eq!(del_status, 200);
+    let (del_again_status, _) = request(
+        api,
+        "DELETE",
+        &format!("/console/api/changelogs/{changelog_id}"),
+        Some(token),
+        "",
+    );
+    assert_eq!(del_again_status, 404);
 }
 
 #[test]
@@ -581,6 +639,7 @@ fn console_is_opt_in_and_independent_of_metrics() {
         "/console/api/users/any",
         "/console/api/workspaces",
         "/console/api/fleet",
+        "/console/api/changelogs",
     ] {
         assert_eq!(request(disabled_api, "GET", path, Some(token), "").0, 404);
     }

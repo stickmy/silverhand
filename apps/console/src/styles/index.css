@@ -82,3 +82,103 @@
 .font-mono-code {
   font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
+
+.console-markdown {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--c-text-secondary);
+}
+
+.console-markdown > :first-child {
+  margin-top: 0;
+}
+
+.console-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.console-markdown h1,
+.console-markdown h2,
+.console-markdown h3,
+.console-markdown h4 {
+  color: var(--c-text);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-top: 1.15em;
+  margin-bottom: 0.45em;
+}
+
+.console-markdown h1 {
+  font-size: 1.15em;
+}
+
+.console-markdown h2 {
+  font-size: 1.05em;
+}
+
+.console-markdown h3 {
+  font-size: 0.98em;
+}
+
+.console-markdown p,
+.console-markdown ul,
+.console-markdown ol,
+.console-markdown pre,
+.console-markdown blockquote {
+  margin-top: 0.55em;
+  margin-bottom: 0.55em;
+}
+
+.console-markdown ul {
+  list-style-type: disc;
+  padding-left: 1.35em;
+}
+
+.console-markdown ol {
+  list-style-type: decimal;
+  padding-left: 1.35em;
+}
+
+.console-markdown li + li {
+  margin-top: 0.25em;
+}
+
+.console-markdown code {
+  font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88em;
+  background-color: var(--c-sunken);
+  color: var(--c-text);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+
+.console-markdown pre {
+  background-color: var(--c-sunken);
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  padding: 0.75em 0.9em;
+  overflow-x: auto;
+}
+
+.console-markdown pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.console-markdown blockquote {
+  border-left: 2px solid var(--c-border-strong);
+  padding-left: 0.85em;
+  color: var(--c-text-muted);
+}
+
+.console-markdown a {
+  color: var(--c-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.console-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--c-border);
+  margin: 1em 0;
+}

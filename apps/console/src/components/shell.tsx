@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { clsx } from 'clsx';
 import {
+  ChangelogIcon,
   FleetIcon,
   LockIcon,
   MoonIcon,
@@ -11,7 +12,7 @@ import {
   WorkspacesIcon,
 } from './icons';
 
-export type ConsoleSectionId = 'overview' | 'users' | 'workspaces' | 'fleet';
+export type ConsoleSectionId = 'overview' | 'users' | 'workspaces' | 'fleet' | 'changelogs';
 
 export interface ConsoleNavItem {
   id: ConsoleSectionId;
@@ -24,6 +25,7 @@ export const CONSOLE_NAV_ITEMS: readonly ConsoleNavItem[] = [
   { id: 'users', label: 'Users', icon: UsersIcon },
   { id: 'workspaces', label: 'Workspaces', icon: WorkspacesIcon },
   { id: 'fleet', label: 'Agents & Computers', icon: FleetIcon },
+  { id: 'changelogs', label: 'Changelogs', icon: ChangelogIcon },
 ];
 
 export function ConsoleShell({

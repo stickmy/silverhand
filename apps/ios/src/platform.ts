@@ -239,6 +239,7 @@ export function createIOSPlatform(
     },
     files: createIOSFiles(bridge),
     storeUrl: "https://apps.apple.com/app/id6817665320",
+    appPlatform: "ios",
     getAppVersion: async () => (await bridge.appVersion()).version,
   };
 }
