@@ -59,9 +59,9 @@ export function MessageQuotePreview({
   );
 
   const sharedClassName = cn(
-    "inline-flex max-w-full items-center gap-1.5 rounded-lg bg-(--bg-subtle) px-2.5 py-1 text-xs leading-4",
+    "inline-flex max-w-full items-center gap-1.5 rounded-(--chip-radius) bg-(--chip-bg) px-2.5 py-1 text-xs leading-4",
     alignRight && "ml-auto",
-    clickable && "cursor-pointer transition-colors hover:bg-(--bg-hover) focus-outline",
+    clickable && "cursor-pointer transition-colors hover:bg-(--chip-bg-hover) focus-outline",
   );
 
   if (clickable) {
@@ -98,35 +98,37 @@ export function ComposerQuoteBar({
   const text = formatQuotedPreviewText(quote);
 
   return (
-    <div
-      data-composer-quote-bar
-      className="flex min-w-0 items-center justify-between gap-2 border-b border-border-subtle bg-(--bg-subtle)/60 px-3 py-1.5 text-xs"
-    >
-      <div className="flex min-w-0 items-center gap-1.5">
-        {presentation ? (
-          <AuthorAvatarView
-            avatar={presentation.avatar}
-            size={16}
-            label={presentation.label}
-            agentAvatarUrls={agentAvatarUrls}
-            humanAvatarUrls={humanAvatarUrls}
-            className="shrink-0"
-          />
-        ) : null}
-        {presentation ? (
-          <span className="shrink-0 font-medium text-text-secondary">{presentation.label}</span>
-        ) : null}
-        {text ? <span className="min-w-0 truncate text-text-muted">{text}</span> : null}
-      </div>
-      <button
-        type="button"
-        onClick={onCancel}
-        aria-label={t("messages.cancelQuoteReply")}
-        title={t("messages.cancelQuoteReply")}
-        className="flex size-5 shrink-0 items-center justify-center rounded text-text-muted transition-colors hover:bg-(--bg-hover) hover:text-text-primary focus-outline"
+    <div className="px-2 pt-2">
+      <div
+        data-composer-quote-bar
+        className="flex min-w-0 items-center justify-between gap-2 rounded-(--chip-radius) bg-(--chip-bg) px-2.5 py-1.5 text-xs"
       >
-        <CloseIcon className="size-3.5" />
-      </button>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {presentation ? (
+            <AuthorAvatarView
+              avatar={presentation.avatar}
+              size={16}
+              label={presentation.label}
+              agentAvatarUrls={agentAvatarUrls}
+              humanAvatarUrls={humanAvatarUrls}
+              className="shrink-0"
+            />
+          ) : null}
+          {presentation ? (
+            <span className="shrink-0 font-medium text-text-secondary">{presentation.label}</span>
+          ) : null}
+          {text ? <span className="min-w-0 truncate text-text-muted">{text}</span> : null}
+        </div>
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label={t("messages.cancelQuoteReply")}
+          title={t("messages.cancelQuoteReply")}
+          className="flex size-5 shrink-0 items-center justify-center rounded-(--chip-radius) text-text-muted transition-colors hover:bg-(--chip-bg-hover) hover:text-text-primary focus-outline"
+        >
+          <CloseIcon className="size-3.5" />
+        </button>
+      </div>
     </div>
   );
 }
