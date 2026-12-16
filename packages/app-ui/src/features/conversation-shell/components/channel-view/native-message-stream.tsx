@@ -538,7 +538,14 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   useEffect(() => {
     void appearance.theme;
     void locale;
-    let scrollCommand = pendingScroll ?? undefined;
+    let scrollCommand: StreamScrollCommand | undefined = pendingScroll
+      ? pendingScroll.kind === "row"
+        ? {
+            ...pendingScroll,
+            flash: pendingScroll.flash || flashedMessageId === pendingScroll.id,
+          }
+        : pendingScroll
+      : undefined;
     if (
       !scrollCommand &&
       appliedAnchorKeyRef.current !== overlayKey &&

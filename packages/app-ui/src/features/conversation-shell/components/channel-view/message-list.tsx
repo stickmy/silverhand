@@ -585,6 +585,13 @@ export function MessageList({
   // In-window targets scroll and flash in place; anything else goes through
   // the owner's prime-and-jump path.
   const rowLocateMessage = useEventCallback((messageId: string) => {
+    if (leadingMessage && leadingMessage.id === messageId) {
+      if (!scrollerRef.current?.scrollToKey(leadingMessage.id, "start")) {
+        viewportRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      setFlashedMessageId(messageId);
+      return;
+    }
     const item = items.find((it) => it.kind === "message" && it.message.id === messageId);
     if (!item) {
       onLocateOffWindow?.(messageId);
