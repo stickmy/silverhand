@@ -42,14 +42,14 @@ function ChangelogListSkeleton(): JSX.Element {
             key={index}
             className="rounded-(--card-radius) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.8%,var(--bg-base))] px-5 py-4"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Block className="h-5 w-16 rounded-(--chip-radius)" />
                 <Block className="h-5 w-14 rounded-(--chip-radius)" />
               </div>
               <Block className="h-3.5 w-20" />
             </div>
-            <Block className={`mt-3.5 h-5 ${card.title}`} />
+            <Block className={`mt-3 h-5 ${card.title}`} />
             <div className="mt-3 space-y-2">
               {card.lines.map((width, lineIndex) => (
                 <Block key={lineIndex} className={`h-3.5 ${width}`} />
@@ -106,7 +106,7 @@ export function ChangelogPane(): JSX.Element {
                 key={entry.id}
                 className="rounded-(--card-radius) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.8%,var(--bg-base))] px-5 py-4"
               >
-                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                <header className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono rounded-(--chip-radius) bg-(--chip-bg) px-2 py-0.5 text-xs font-semibold text-text-primary">
                       v{entry.version}
