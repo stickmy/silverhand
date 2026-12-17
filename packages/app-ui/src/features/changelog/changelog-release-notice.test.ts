@@ -93,6 +93,7 @@ describe("ChangelogReleaseNotice", () => {
 
     expect(html).toContain('role="status"');
     expect(html).toContain("v1.0");
+    expect(html).toContain("bottom-38");
   });
 
   it("suppresses DOM rendering when native releaseNotice capability is present (iOS)", () => {
