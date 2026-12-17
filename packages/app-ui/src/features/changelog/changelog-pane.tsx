@@ -1,7 +1,7 @@
 import type { ChangelogPlatform } from "@silverhand/shared";
 import { useEffect } from "react";
 import { SkeletonBlock as Block, SkeletonRegion as Region } from "@/components/layout/skeleton";
-import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { t, useLocale } from "@/lib/i18n";
 import { SettingsPage } from "@/pages/settings/components/settings-section";
 import { ChangelogMarkdown } from "./changelog-markdown";
@@ -74,24 +74,30 @@ export function ChangelogPane(): JSX.Element {
     }
   }, [currentVersion, query.data]);
 
+  if (query.isError) {
+    return (
+      <EmptyState
+        fill
+        title={t("settings.changelog.loadFailed")}
+        action={{
+          label: t("settings.changelog.retry"),
+          onClick: () => void query.refetch(),
+        }}
+      />
+    );
+  }
+
+  if (!query.isPending && (!query.data || query.data.length === 0)) {
+    return <EmptyState fill title={t("settings.changelog.empty")} />;
+  }
+
   return (
     <SettingsPage>
       {query.isPending ? (
         <ChangelogListSkeleton />
-      ) : query.isError ? (
-        <div className="flex items-center justify-between gap-3 rounded-(--card-radius) border border-border bg-bg-surface px-4 py-3.5 text-sm text-text-secondary">
-          <span>{t("settings.changelog.loadFailed")}</span>
-          <Button variant="neutral" size="xs" onClick={() => void query.refetch()}>
-            {t("settings.changelog.retry")}
-          </Button>
-        </div>
-      ) : !query.data || query.data.length === 0 ? (
-        <div className="rounded-(--card-radius) border border-border bg-bg-surface px-5 py-10 text-center text-sm text-text-muted">
-          {t("settings.changelog.empty")}
-        </div>
       ) : (
         <div className="flex flex-col gap-4">
-          {query.data.map((entry) => {
+          {query.data!.map((entry) => {
             const isCurrent = currentVersion !== null && entry.version.trim() === currentVersion;
             const date = formatReleaseDate(entry.published_at ?? entry.created_at, locale);
 
