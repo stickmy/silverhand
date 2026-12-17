@@ -61,7 +61,7 @@ export function ChangelogReleaseNotice(): JSX.Element | null {
         compact ? "bottom-[calc(env(safe-area-inset-bottom)+4.5rem)]" : "bottom-5",
       )}
     >
-      <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-full border border-border bg-bg-surface/95 py-1.5 pr-2 pl-3.5 shadow-lg backdrop-blur-md">
+      <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-full border border-border bg-bg-floating py-1.5 pr-2 pl-3.5 shadow-popover backdrop-blur-md">
         <button
           type="button"
           onClick={handleOpen}

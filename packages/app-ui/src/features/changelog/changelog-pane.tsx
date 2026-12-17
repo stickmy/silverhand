@@ -40,7 +40,7 @@ function ChangelogListSkeleton(): JSX.Element {
         {SKELETON_CARDS.map((card, index) => (
           <div
             key={index}
-            className="rounded-(--card-radius) border border-border bg-bg-surface px-5 py-4"
+            className="rounded-(--card-radius) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.8%,var(--bg-base))] px-5 py-4"
           >
             <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
               <div className="flex items-center gap-2">
@@ -104,7 +104,7 @@ export function ChangelogPane(): JSX.Element {
             return (
               <article
                 key={entry.id}
-                className="rounded-(--card-radius) border border-border bg-bg-surface px-5 py-4"
+                className="rounded-(--card-radius) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.8%,var(--bg-base))] px-5 py-4"
               >
                 <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
                   <div className="flex flex-wrap items-center gap-2">
