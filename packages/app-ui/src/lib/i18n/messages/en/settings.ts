@@ -14,6 +14,7 @@ export const settings = {
   },
   changelog: {
     currentVersion: "Current",
+    loading: "Loading release notes",
     empty: "No release notes yet.",
     loadFailed: "Could not load release notes.",
     retry: "Retry",

@@ -17,6 +17,7 @@ export const settings: Translation<typeof en> = {
   },
   changelog: {
     currentVersion: "当前版本",
+    loading: "正在加载更新日志",
     empty: "暂无更新日志。",
     loadFailed: "无法加载更新日志。",
     retry: "重试",
