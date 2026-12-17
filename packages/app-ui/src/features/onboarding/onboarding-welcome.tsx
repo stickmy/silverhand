@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { t, useLocale } from "@/lib/i18n";
 import { useNav } from "@/router";
-import { requestCreateProject } from "./onboarding-storage";
+import { requestCreateAgent, requestCreateProject } from "./onboarding-storage";
 import { useOnboarding, type OnboardingStepId } from "./use-onboarding";
 
 function stepCopy(id: OnboardingStepId): { title: string; desc: string; cta: string } {
@@ -64,16 +64,17 @@ export function OnboardingWelcome({
         nav.toUtilitySection("computers");
         return;
       case "agent":
+        requestCreateAgent();
         nav.toUtilitySection("members");
         return;
       case "project":
         requestCreateProject();
         return;
       case "message":
-        if (onboarding.firstProjectId) {
+        if (onboarding.firstProjectId && onboarding.firstChannelId) {
+          nav.toChannel(onboarding.firstProjectId, onboarding.firstChannelId);
+        } else if (onboarding.firstProjectId) {
           nav.toWorkspace(onboarding.firstProjectId);
-        } else {
-          requestCreateProject();
         }
         return;
     }
@@ -122,6 +123,7 @@ export function OnboardingWelcome({
           {onboarding.steps.map((step, index) => {
             const copy = stepCopy(step.id);
             const isNext = step.id === onboarding.nextStepId;
+            const disabled = step.id === "message" && !onboarding.firstProjectId;
             return (
               <div
                 key={step.id}
@@ -170,6 +172,8 @@ export function OnboardingWelcome({
                     type="button"
                     size="sm"
                     variant={isNext ? "default" : "neutral"}
+                    disabled={disabled}
+                    title={disabled ? t("onboarding.steps.messageRequiresProject") : undefined}
                     onClick={() => runStep(step.id)}
                     className="shrink-0"
                   >

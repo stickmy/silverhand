@@ -25,6 +25,7 @@ export const onboarding = {
     messageTitle: "Send your first message",
     messageDesc: "Open a channel and mention @Agent to kick off collaboration.",
     messageCta: "Open channel",
+    messageRequiresProject: "Create a project first",
   },
   channelIntro: {
     beginningSolo:

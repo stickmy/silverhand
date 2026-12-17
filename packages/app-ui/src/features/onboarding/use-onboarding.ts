@@ -8,7 +8,7 @@ import {
   useViewerUser,
 } from "@/features/session/hooks";
 import { useServerEnvironment } from "@/features/session/server-environment";
-import { useWorkspaces } from "@/features/workspaces/hooks";
+import { useChannelsForWorkspace, useWorkspaces } from "@/features/workspaces/hooks";
 import { isAgentSpace } from "@/features/workspaces/workspace-ownership";
 import {
   dismissOnboarding,
@@ -115,6 +115,17 @@ export function useOnboarding() {
     [workspacesQuery.data],
   );
 
+  const firstProjectId = regularProjects[0]?.id ?? null;
+  const firstProjectChannels = useChannelsForWorkspace(firstProjectId, firstProjectId !== null);
+  const firstChannelId = useMemo(
+    () =>
+      (firstProjectChannels.data ?? []).find((c) => c.archived_at === null && c.closed_at === null)
+        ?.id ??
+      firstProjectChannels.data?.[0]?.id ??
+      null,
+    [firstProjectChannels.data],
+  );
+
   const hasComputer = isEmbedded || (hostsQuery.data?.hosts.length ?? 0) > 0;
   const hasAgent = (agentsQuery.data?.length ?? 0) > 0;
   const hasProject = regularProjects.length > 0;
@@ -171,7 +182,8 @@ export function useOnboarding() {
   return {
     ...derived,
     ready: dataReady,
-    firstProjectId: regularProjects[0]?.id ?? null,
+    firstProjectId,
+    firstChannelId,
     dismiss: () => dismissOnboarding(viewerUserId),
   };
 }

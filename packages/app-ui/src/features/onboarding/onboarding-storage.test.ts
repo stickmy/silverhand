@@ -5,6 +5,8 @@ import {
   onboardingStorageKey,
   patchOnboardingRecord,
   readOnboardingRecord,
+  requestCreateAgent,
+  subscribeCreateAgentRequest,
 } from "./onboarding-storage";
 
 function memoryStorage() {
@@ -54,5 +56,17 @@ describe("onboarding-storage", () => {
       seenIncomplete: true,
     });
     expect(readOnboardingRecord("u_2", store).dismissed).toBe(false);
+  });
+
+  it("buffers requestCreateAgent until the Members shell subscribes", () => {
+    let calls = 0;
+    requestCreateAgent();
+    const unsub = subscribeCreateAgentRequest(() => {
+      calls += 1;
+    });
+    expect(calls).toBe(1);
+    requestCreateAgent();
+    expect(calls).toBe(2);
+    unsub();
   });
 });

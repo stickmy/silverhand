@@ -23,6 +23,8 @@ type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
 const listeners = new Set<() => void>();
 const createProjectListeners = new Set<() => void>();
+const createAgentListeners = new Set<() => void>();
+let pendingCreateAgent = false;
 let snapshotVersion = 0;
 
 function notify(): void {
@@ -137,5 +139,28 @@ export function subscribeCreateProjectRequest(listener: () => void): () => void 
   createProjectListeners.add(listener);
   return () => {
     createProjectListeners.delete(listener);
+  };
+}
+
+/** Ask the Members/Agent shell to open its Create Agent dialog. Buffered if
+ *  the Members shell has not mounted yet during navigation. */
+export function requestCreateAgent(): void {
+  if (createAgentListeners.size > 0) {
+    for (const fn of createAgentListeners) {
+      fn();
+    }
+  } else {
+    pendingCreateAgent = true;
+  }
+}
+
+export function subscribeCreateAgentRequest(listener: () => void): () => void {
+  createAgentListeners.add(listener);
+  if (pendingCreateAgent) {
+    pendingCreateAgent = false;
+    listener();
+  }
+  return () => {
+    createAgentListeners.delete(listener);
   };
 }

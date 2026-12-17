@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckIcon, CloseIcon } from "@/icons";
 import { cn } from "@/lib/cn";
 import { t, useLocale } from "@/lib/i18n";
 import { useNav } from "@/router";
-import { requestCreateProject } from "./onboarding-storage";
+import { requestCreateAgent, requestCreateProject } from "./onboarding-storage";
 import { useOnboarding, type OnboardingStepId } from "./use-onboarding";
 
 function stepLabel(id: OnboardingStepId): string {
@@ -21,11 +21,25 @@ function stepLabel(id: OnboardingStepId): string {
 
 /** Compact progress card docked at the bottom of the desktop chat sidebar
  *  while the viewer is inside a conversation and still has remaining steps. */
-export function OnboardingSidebarDock({ visible }: { visible: boolean }): JSX.Element | null {
+export function OnboardingSidebarDock({
+  visible,
+  defaultExpanded = true,
+}: {
+  visible: boolean;
+  /** Starts collapsed while the Welcome card is already open on the stage, and
+   *  auto-expands once the viewer enters a conversation. */
+  defaultExpanded?: boolean;
+}): JSX.Element | null {
   useLocale();
   const nav = useNav();
   const onboarding = useOnboarding();
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(defaultExpanded);
+
+  useEffect(() => {
+    if (defaultExpanded) {
+      setExpanded(true);
+    }
+  }, [defaultExpanded]);
 
   if (!visible || !onboarding.ready || !onboarding.active) {
     return null;
@@ -41,16 +55,17 @@ export function OnboardingSidebarDock({ visible }: { visible: boolean }): JSX.El
         nav.toUtilitySection("computers");
         return;
       case "agent":
+        requestCreateAgent();
         nav.toUtilitySection("members");
         return;
       case "project":
         requestCreateProject();
         return;
       case "message":
-        if (onboarding.firstProjectId) {
+        if (onboarding.firstProjectId && onboarding.firstChannelId) {
+          nav.toChannel(onboarding.firstProjectId, onboarding.firstChannelId);
+        } else if (onboarding.firstProjectId) {
           nav.toWorkspace(onboarding.firstProjectId);
-        } else {
-          requestCreateProject();
         }
         return;
     }
@@ -109,18 +124,27 @@ export function OnboardingSidebarDock({ visible }: { visible: boolean }): JSX.El
           <div className="flex flex-col gap-0.5 border-t border-border-subtle p-1.5">
             {onboarding.steps.map((step) => {
               const isNext = step.id === onboarding.nextStepId;
+              const disabled = step.done || (step.id === "message" && !onboarding.firstProjectId);
               return (
                 <button
                   key={step.id}
                   type="button"
+                  disabled={disabled}
+                  title={
+                    !step.done && step.id === "message" && !onboarding.firstProjectId
+                      ? t("onboarding.steps.messageRequiresProject")
+                      : undefined
+                  }
                   onClick={() => {
-                    if (!step.done) runStep(step.id);
+                    if (!disabled) runStep(step.id);
                   }}
                   className={cn(
                     "flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11.5px] transition-colors",
                     step.done
                       ? "cursor-default text-text-muted line-through"
-                      : "text-text-secondary hover:bg-bg-hover hover:text-text-primary",
+                      : disabled
+                        ? "cursor-not-allowed text-text-muted/70"
+                        : "text-text-secondary hover:bg-bg-hover hover:text-text-primary",
                   )}
                 >
                   <span

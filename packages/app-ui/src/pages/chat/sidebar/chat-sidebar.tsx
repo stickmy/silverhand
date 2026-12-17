@@ -402,11 +402,8 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
             )}
           </nav>
           <OnboardingSidebarDock
-            visible={
-              !props.fill &&
-              !native.active &&
-              (props.selectedChannelId !== null || props.directDraftTarget !== null)
-            }
+            visible={!props.fill && !native.active}
+            defaultExpanded={props.selectedChannelId !== null || props.directDraftTarget !== null}
           />
         </>
       }

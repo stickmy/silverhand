@@ -69,6 +69,7 @@ export function AgentShell({
           selectedUserId={route.userId}
           onSelectAgent={(id) => nav.toMembers(id)}
           onSelectUser={(id) => nav.toMembersUser(id)}
+          acceptCreateRequests
         />
       }
     >

@@ -26,6 +26,7 @@ export const onboarding: Translation<typeof en> = {
     messageTitle: "在频道里发出第一条消息",
     messageDesc: "打开频道，在输入框中输入 @Agent 开启第一轮协作。",
     messageCta: "前往频道",
+    messageRequiresProject: "请先创建一个项目",
   },
   channelIntro: {
     beginningSolo:
