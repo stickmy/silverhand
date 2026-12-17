@@ -100,14 +100,24 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <SegmentedControl value={tab} options={TAB_OPTIONS} onChange={setTab} />
+          <SegmentedControl
+            value={tab}
+            options={TAB_OPTIONS}
+            onChange={(next) => {
+              setTab(next);
+              setFilter('');
+            }}
+          />
           <SearchInput
             value={filter}
             onChange={setFilter}
             placeholder={tab === 'agents' ? '筛选 Agent...' : '筛选 Computer...'}
+            className="sm:w-64"
           />
         </div>
-        <SegmentedControl value={days} options={WINDOW_OPTIONS} onChange={setDays} />
+        {tab === 'agents' ? (
+          <SegmentedControl value={days} options={WINDOW_OPTIONS} onChange={setDays} />
+        ) : null}
       </div>
 
       {tab === 'agents' ? (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -12,6 +12,7 @@ import {
   ErrorBanner,
   SegmentedControl,
   SkeletonBlock,
+  SlideOverDrawer,
 } from '@/components/ui';
 import { CloseIcon, EditIcon, PlusIcon, TrashIcon } from '@/components/icons';
 import { formatNumber, formatTimestamp } from '@/lib/format';
@@ -154,17 +155,6 @@ export function ChangelogsPage({ api }: { api: ConsoleApiClient }): JSX.Element 
       });
     },
   });
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape' && !saveMutation.isPending) {
-        setDrawerOpen(false);
-      }
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [drawerOpen, saveMutation.isPending]);
 
   function openCreateDrawer(): void {
     setForm({
@@ -432,153 +422,131 @@ export function ChangelogsPage({ api }: { api: ConsoleApiClient }): JSX.Element 
       </div>
 
       {/* Create / Edit Slide-over Drawer */}
-      {drawerOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label={form.id ? `编辑 v${form.version}` : '新建更新日志'}
-        >
-          <div className="fixed inset-0 bg-black/30 backdrop-blur-[1px]" onClick={closeDrawer} />
-          <form
-            onSubmit={handleSubmit}
-            className="relative z-10 flex h-full w-full max-w-[600px] flex-col border-l border-(--c-border) bg-(--c-surface) shadow-2xl"
-          >
-            {/* Drawer Header */}
-            <div className="flex items-center justify-between gap-3 border-b border-(--c-border) px-5 py-3.5">
-              <h2 className="text-sm font-semibold tracking-[-0.01em] text-(--c-text)">
-                {form.id ? `编辑 v${form.version}` : '新建更新日志'}
-              </h2>
-              <div className="flex items-center gap-2">
-                <SegmentedControl
-                  value={editorMode}
-                  options={EDITOR_MODE_OPTIONS}
-                  onChange={setEditorMode}
-                />
-                <button
-                  type="button"
-                  onClick={closeDrawer}
-                  disabled={saveMutation.isPending}
-                  aria-label="关闭"
-                  className="rounded-lg p-1.5 text-(--c-text-muted) transition-colors hover:bg-(--c-hover) hover:text-(--c-text) disabled:opacity-40"
-                >
-                  <CloseIcon className="size-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Drawer Body */}
-            <div className="flex-1 space-y-4 overflow-y-auto p-5">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <label className="block">
-                  <span className="text-xs font-medium text-(--c-text-secondary)">版本号</span>
-                  <input
-                    type="text"
-                    value={form.version}
-                    onChange={(e) => setForm((prev) => ({ ...prev, version: e.target.value }))}
-                    placeholder="0.5.7"
-                    className="font-mono-code mt-1.5 w-full rounded-lg border border-(--c-border-strong) bg-(--c-bg) px-3 py-1.5 text-xs text-(--c-text) placeholder:text-(--c-text-muted) focus:border-(--c-accent) focus:outline-none"
-                  />
-                </label>
-
-                <div>
-                  <span className="block text-xs font-medium text-(--c-text-secondary)">平台</span>
-                  <div className="mt-1.5">
-                    <SegmentedControl
-                      value={form.platform}
-                      options={PLATFORM_OPTIONS}
-                      onChange={(next) => setForm((prev) => ({ ...prev, platform: next }))}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <span className="block text-xs font-medium text-(--c-text-secondary)">状态</span>
-                  <div className="mt-1.5">
-                    <SegmentedControl
-                      value={form.status}
-                      options={STATUS_OPTIONS}
-                      onChange={(next) => setForm((prev) => ({ ...prev, status: next }))}
-                    />
-                  </div>
-                </div>
-              </div>
-
+      <SlideOverDrawer
+        open={drawerOpen}
+        onClose={closeDrawer}
+        closeDisabled={saveMutation.isPending}
+        width="lg"
+        title={form.id ? `编辑 v${form.version}` : '新建更新日志'}
+        ariaLabel={form.id ? `编辑 v${form.version}` : '新建更新日志'}
+        headerAction={
+          <SegmentedControl
+            value={editorMode}
+            options={EDITOR_MODE_OPTIONS}
+            onChange={setEditorMode}
+          />
+        }
+      >
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          {/* Drawer Body */}
+          <div className="flex-1 space-y-4 overflow-y-auto p-5">
+            <div className="grid gap-3 sm:grid-cols-3">
               <label className="block">
-                <span className="text-xs font-medium text-(--c-text-secondary)">标题</span>
+                <span className="text-xs font-medium text-(--c-text-secondary)">版本号</span>
                 <input
                   type="text"
-                  value={form.title}
-                  onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
-                  placeholder="例如：消息引用回复与独立控制台"
-                  className="mt-1.5 w-full rounded-lg border border-(--c-border-strong) bg-(--c-bg) px-3 py-1.5 text-xs text-(--c-text) placeholder:text-(--c-text-muted) focus:border-(--c-accent) focus:outline-none"
+                  value={form.version}
+                  onChange={(e) => setForm((prev) => ({ ...prev, version: e.target.value }))}
+                  placeholder="0.5.7"
+                  className="font-mono-code mt-1.5 w-full rounded-lg border border-(--c-border-strong) bg-(--c-bg) px-3 py-1.5 text-xs text-(--c-text) placeholder:text-(--c-text-muted) focus:border-(--c-accent) focus:outline-none"
                 />
               </label>
 
               <div>
-                <span className="block text-xs font-medium text-(--c-text-secondary)">
-                  Markdown 正文
-                </span>
-                {editorMode === 'write' ? (
-                  <textarea
-                    value={form.body_markdown}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, body_markdown: e.target.value }))
-                    }
-                    rows={16}
-                    placeholder={'### 新增\n- 支持消息引用回复\n\n### 修复\n- 优化宽屏气泡排版'}
-                    className="font-mono-code mt-1.5 w-full resize-y rounded-lg border border-(--c-border-strong) bg-(--c-bg) p-3 text-xs leading-relaxed text-(--c-text) placeholder:text-(--c-text-muted) focus:border-(--c-accent) focus:outline-none"
+                <span className="block text-xs font-medium text-(--c-text-secondary)">平台</span>
+                <div className="mt-1.5">
+                  <SegmentedControl
+                    value={form.platform}
+                    options={PLATFORM_OPTIONS}
+                    onChange={(next) => setForm((prev) => ({ ...prev, platform: next }))}
                   />
-                ) : (
-                  <div className="mt-1.5 min-h-[300px] rounded-lg border border-(--c-border) bg-(--c-bg)/60 p-4">
-                    {form.body_markdown.trim() ? (
-                      <div className="console-markdown">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                          {form.body_markdown}
-                        </ReactMarkdown>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-(--c-text-muted)">暂无内容</span>
-                    )}
-                  </div>
-                )}
+                </div>
               </div>
 
-              {formError ? (
-                <div
-                  role="alert"
-                  className="rounded-lg bg-(--c-danger-soft) px-3 py-2 text-xs text-(--c-danger)"
-                >
-                  {formError}
+              <div>
+                <span className="block text-xs font-medium text-(--c-text-secondary)">状态</span>
+                <div className="mt-1.5">
+                  <SegmentedControl
+                    value={form.status}
+                    options={STATUS_OPTIONS}
+                    onChange={(next) => setForm((prev) => ({ ...prev, status: next }))}
+                  />
                 </div>
-              ) : null}
+              </div>
             </div>
 
-            {/* Drawer Footer */}
-            <div className="flex items-center justify-end gap-2.5 border-t border-(--c-border) px-5 py-3.5">
-              <button
-                type="button"
-                onClick={closeDrawer}
-                disabled={saveMutation.isPending}
-                className="rounded-lg border border-(--c-border) px-3.5 py-1.5 text-xs font-medium text-(--c-text-secondary) transition-colors hover:bg-(--c-hover) disabled:opacity-40"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                disabled={saveMutation.isPending}
-                className="rounded-lg bg-(--c-accent) px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-(--c-accent-hover) disabled:opacity-50"
-              >
-                {saveMutation.isPending
-                  ? '保存中...'
-                  : form.status === 'published'
-                    ? '保存并发布'
-                    : '保存草稿'}
-              </button>
+            <label className="block">
+              <span className="text-xs font-medium text-(--c-text-secondary)">标题</span>
+              <input
+                type="text"
+                value={form.title}
+                onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+                placeholder="例如：消息引用回复与独立控制台"
+                className="mt-1.5 w-full rounded-lg border border-(--c-border-strong) bg-(--c-bg) px-3 py-1.5 text-xs text-(--c-text) placeholder:text-(--c-text-muted) focus:border-(--c-accent) focus:outline-none"
+              />
+            </label>
+
+            <div>
+              <span className="block text-xs font-medium text-(--c-text-secondary)">
+                Markdown 正文
+              </span>
+              {editorMode === 'write' ? (
+                <textarea
+                  value={form.body_markdown}
+                  onChange={(e) => setForm((prev) => ({ ...prev, body_markdown: e.target.value }))}
+                  rows={16}
+                  placeholder={'### 新增\n- 支持消息引用回复\n\n### 修复\n- 优化宽屏气泡排版'}
+                  className="font-mono-code mt-1.5 w-full resize-y rounded-lg border border-(--c-border-strong) bg-(--c-bg) p-3 text-xs leading-relaxed text-(--c-text) placeholder:text-(--c-text-muted) focus:border-(--c-accent) focus:outline-none"
+                />
+              ) : (
+                <div className="mt-1.5 min-h-[300px] rounded-lg border border-(--c-border) bg-(--c-bg)/60 p-4">
+                  {form.body_markdown.trim() ? (
+                    <div className="console-markdown">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {form.body_markdown}
+                      </ReactMarkdown>
+                    </div>
+                  ) : (
+                    <span className="text-xs text-(--c-text-muted)">暂无内容</span>
+                  )}
+                </div>
+              )}
             </div>
-          </form>
-        </div>
-      ) : null}
+
+            {formError ? (
+              <div
+                role="alert"
+                className="rounded-lg bg-(--c-danger-soft) px-3 py-2 text-xs text-(--c-danger)"
+              >
+                {formError}
+              </div>
+            ) : null}
+          </div>
+
+          {/* Drawer Footer */}
+          <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-(--c-border) px-5 py-3.5">
+            <button
+              type="button"
+              onClick={closeDrawer}
+              disabled={saveMutation.isPending}
+              className="rounded-lg border border-(--c-border) px-3.5 py-1.5 text-xs font-medium text-(--c-text-secondary) transition-colors hover:bg-(--c-hover) disabled:opacity-40"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              disabled={saveMutation.isPending}
+              className="rounded-lg bg-(--c-accent) px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-(--c-accent-hover) disabled:opacity-50"
+            >
+              {saveMutation.isPending
+                ? '保存中...'
+                : form.status === 'published'
+                  ? '保存并发布'
+                  : '保存草稿'}
+            </button>
+          </div>
+        </form>
+      </SlideOverDrawer>
     </div>
   );
 }

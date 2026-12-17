@@ -12,8 +12,8 @@ import {
   SearchInput,
   SegmentedControl,
   SkeletonBlock,
+  SlideOverDrawer,
 } from '@/components/ui';
-import { CloseIcon } from '@/components/icons';
 import { formatNumber, formatRelativeTime, formatTimestamp } from '@/lib/format';
 
 const WINDOW_OPTIONS = [
@@ -66,12 +66,12 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
         />
       ) : null}
 
-      {/* Top Contributors Strip */}
+      {/* Top Contributors Strip (single compact row) */}
       {listQuery.data && listQuery.data.top_users.length > 0 ? (
         <Card>
-          <CardHeader title={`活跃用户排行（近 ${days} 天）`} />
+          <CardHeader title={`活跃用户 Top 5（近 ${days} 天）`} />
           <div className="grid grid-cols-2 gap-2.5 p-4 sm:grid-cols-3 lg:grid-cols-5">
-            {listQuery.data.top_users.slice(0, 10).map((user, index) => {
+            {listQuery.data.top_users.slice(0, 5).map((user, index) => {
               const selected = selectedUserId === user.user_id;
               return (
                 <button
@@ -105,208 +105,197 @@ export function UsersPage({ api }: { api: ConsoleApiClient }): JSX.Element {
         </Card>
       ) : null}
 
-      {/* Main Split: Users Table + Optional Drill-down Drawer */}
-      <div className={selectedUserId ? 'grid gap-5 lg:grid-cols-[1fr_380px]' : ''}>
-        <Card className="overflow-hidden">
-          <CardHeader
-            title="全部用户"
-            action={
-              listQuery.data ? (
-                <Badge mono>{formatNumber(listQuery.data.total_matching)}</Badge>
-              ) : null
-            }
+      {/* Full-width Users Table (detail opens in slide-over drawer) */}
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="全部用户"
+          action={
+            listQuery.data ? (
+              <Badge mono>{formatNumber(listQuery.data.total_matching)}</Badge>
+            ) : null
+          }
+        />
+        {listQuery.isPending ? (
+          <div className="space-y-2.5 p-5">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <SkeletonBlock key={i} className="h-10" />
+            ))}
+          </div>
+        ) : listQuery.data && listQuery.data.users.length === 0 ? (
+          <EmptyState
+            title="未找到用户"
+            description={deferredSearch ? '请尝试调整搜索词。' : undefined}
           />
-          {listQuery.isPending ? (
-            <div className="space-y-2.5 p-5">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <SkeletonBlock key={i} className="h-10" />
-              ))}
-            </div>
-          ) : listQuery.data && listQuery.data.users.length === 0 ? (
-            <EmptyState
-              title="未找到用户"
-              description={deferredSearch ? '请尝试调整搜索词。' : undefined}
-            />
-          ) : listQuery.data ? (
-            <>
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-(--c-border) bg-(--c-sunken)/60 text-[11px] font-medium text-(--c-text-muted)">
-                      <th className="px-5 py-2.5">用户</th>
-                      <th className="px-4 py-2.5 text-right">消息数</th>
-                      <th className="px-4 py-2.5 text-right">活跃天数</th>
-                      <th className="px-4 py-2.5 text-right">参与会话</th>
-                      <th className="px-4 py-2.5 text-right">最近发言</th>
-                      <th className="px-5 py-2.5 text-right">最近登录</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-(--c-border)">
-                    {listQuery.data.users.map((user) => {
-                      const active = selectedUserId === user.user_id;
-                      return (
-                        <tr
-                          key={user.user_id}
-                          onClick={() => setSelectedUserId(user.user_id)}
-                          className={
-                            active
-                              ? 'cursor-pointer bg-(--c-accent-soft)/60 transition-colors'
-                              : 'cursor-pointer transition-colors hover:bg-(--c-hover)'
-                          }
+        ) : listQuery.data ? (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-(--c-border) bg-(--c-sunken)/60 text-[11px] font-medium text-(--c-text-muted)">
+                    <th className="px-5 py-2.5">用户</th>
+                    <th className="px-4 py-2.5 text-right">消息数</th>
+                    <th className="px-4 py-2.5 text-right">活跃天数</th>
+                    <th className="px-4 py-2.5 text-right">参与会话</th>
+                    <th className="px-4 py-2.5 text-right">最近发言</th>
+                    <th className="px-5 py-2.5 text-right">最近登录</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-(--c-border)">
+                  {listQuery.data.users.map((user) => {
+                    const active = selectedUserId === user.user_id;
+                    return (
+                      <tr
+                        key={user.user_id}
+                        onClick={() => setSelectedUserId(user.user_id)}
+                        className={
+                          active
+                            ? 'cursor-pointer bg-(--c-accent-soft)/60 transition-colors'
+                            : 'cursor-pointer transition-colors hover:bg-(--c-hover)'
+                        }
+                      >
+                        <td className="px-5 py-3">
+                          <div className="font-medium text-(--c-text)">
+                            {user.display_name || user.name}
+                          </div>
+                          <div className="font-mono-code text-[11px] text-(--c-text-muted)">
+                            @{user.name}
+                          </div>
+                        </td>
+                        <td className="tabular px-4 py-3 text-right font-medium text-(--c-text)">
+                          {formatNumber(user.message_count)}
+                        </td>
+                        <td className="tabular px-4 py-3 text-right text-(--c-text-secondary)">
+                          {user.active_days} / {days}
+                        </td>
+                        <td className="tabular px-4 py-3 text-right text-(--c-text-secondary)">
+                          {formatNumber(user.conversation_count)}
+                        </td>
+                        <td
+                          className="tabular px-4 py-3 text-right text-(--c-text-muted)"
+                          title={formatTimestamp(user.last_message_at, listQuery.data.time_zone)}
                         >
-                          <td className="px-5 py-3">
-                            <div className="font-medium text-(--c-text)">
-                              {user.display_name || user.name}
-                            </div>
-                            <div className="font-mono-code text-[11px] text-(--c-text-muted)">
-                              @{user.name}
-                            </div>
-                          </td>
-                          <td className="tabular px-4 py-3 text-right font-medium text-(--c-text)">
-                            {formatNumber(user.message_count)}
-                          </td>
-                          <td className="tabular px-4 py-3 text-right text-(--c-text-secondary)">
-                            {user.active_days} / {days}
-                          </td>
-                          <td className="tabular px-4 py-3 text-right text-(--c-text-secondary)">
-                            {formatNumber(user.conversation_count)}
-                          </td>
-                          <td
-                            className="tabular px-4 py-3 text-right text-(--c-text-muted)"
-                            title={formatTimestamp(user.last_message_at, listQuery.data.time_zone)}
-                          >
-                            {formatRelativeTime(user.last_message_at)}
-                          </td>
-                          <td
-                            className="tabular px-5 py-3 text-right text-(--c-text-muted)"
-                            title={formatTimestamp(
-                              user.last_authenticated_at,
-                              listQuery.data.time_zone,
-                            )}
-                          >
-                            {formatRelativeTime(user.last_authenticated_at)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <Pagination
-                page={listQuery.data.page}
-                pageSize={listQuery.data.page_size}
-                total={listQuery.data.total_matching}
-                onPageChange={setPage}
-              />
-            </>
-          ) : null}
-        </Card>
-
-        {selectedUserId ? (
-          <Card className="h-fit lg:sticky lg:top-20">
-            <CardHeader
-              title={
-                detailQuery.data ? (
-                  <span className="flex flex-wrap items-baseline gap-1.5">
-                    <span>{detailQuery.data.user.display_name || detailQuery.data.user.name}</span>
-                    <span className="font-mono-code text-[11px] font-normal text-(--c-text-muted)">
-                      @{detailQuery.data.user.name}
-                    </span>
-                  </span>
-                ) : (
-                  '用户详情'
-                )
-              }
-              action={
-                <button
-                  type="button"
-                  onClick={() => setSelectedUserId(null)}
-                  aria-label="关闭用户详情"
-                  className="rounded-md p-1 text-(--c-text-muted) hover:bg-(--c-hover) hover:text-(--c-text)"
-                >
-                  <CloseIcon className="size-4" />
-                </button>
-              }
-            />
-            <div className="p-5">
-              {detailQuery.isPending ? (
-                <div className="space-y-3">
-                  <SkeletonBlock className="h-16" />
-                  <SkeletonBlock className="h-40" />
-                </div>
-              ) : detailQuery.isError ? (
-                <ErrorBanner
-                  message={
-                    detailQuery.error instanceof Error
-                      ? detailQuery.error.message
-                      : '加载用户详情失败。'
-                  }
-                  onRetry={() => void detailQuery.refetch()}
-                />
-              ) : detailQuery.data ? (
-                <div className="space-y-5">
-                  <div className="grid grid-cols-3 gap-2.5">
-                    <div className="rounded-lg bg-(--c-sunken) p-2.5">
-                      <div className="text-[11px] text-(--c-text-muted)">消息数</div>
-                      <div className="tabular mt-0.5 text-base font-semibold text-(--c-text)">
-                        {formatNumber(detailQuery.data.user.message_count)}
-                      </div>
-                    </div>
-                    <div className="rounded-lg bg-(--c-sunken) p-2.5">
-                      <div className="text-[11px] text-(--c-text-muted)">活跃天数</div>
-                      <div className="tabular mt-0.5 text-base font-semibold text-(--c-text)">
-                        {detailQuery.data.user.active_days}
-                      </div>
-                    </div>
-                    <div className="rounded-lg bg-(--c-sunken) p-2.5">
-                      <div className="text-[11px] text-(--c-text-muted)">参与会话</div>
-                      <div className="tabular mt-0.5 text-base font-semibold text-(--c-text)">
-                        {formatNumber(detailQuery.data.user.conversation_count)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <ActivityBarChart
-                    data={detailQuery.data.daily_activity.map((d) => ({
-                      date: d.date,
-                      primary: d.message_count,
-                    }))}
-                    primaryLabel="消息"
-                    height={150}
-                  />
-
-                  <dl className="divide-y divide-(--c-border) border-t border-(--c-border) text-xs">
-                    <div className="flex items-center justify-between py-2.5">
-                      <dt className="text-(--c-text-muted)">用户 ID</dt>
-                      <dd className="font-mono-code text-[11px] text-(--c-text-secondary)">
-                        {detailQuery.data.user.user_id}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between py-2.5">
-                      <dt className="text-(--c-text-muted)">最近发言</dt>
-                      <dd className="tabular text-(--c-text-secondary)">
-                        {formatTimestamp(
-                          detailQuery.data.user.last_message_at,
-                          detailQuery.data.time_zone,
-                        )}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between py-2.5">
-                      <dt className="text-(--c-text-muted)">最近登录</dt>
-                      <dd className="tabular text-(--c-text-secondary)">
-                        {formatTimestamp(
-                          detailQuery.data.user.last_authenticated_at,
-                          detailQuery.data.time_zone,
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              ) : null}
+                          {formatRelativeTime(user.last_message_at)}
+                        </td>
+                        <td
+                          className="tabular px-5 py-3 text-right text-(--c-text-muted)"
+                          title={formatTimestamp(
+                            user.last_authenticated_at,
+                            listQuery.data.time_zone,
+                          )}
+                        >
+                          {formatRelativeTime(user.last_authenticated_at)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          </Card>
+            <Pagination
+              page={listQuery.data.page}
+              pageSize={listQuery.data.page_size}
+              total={listQuery.data.total_matching}
+              onPageChange={setPage}
+            />
+          </>
         ) : null}
-      </div>
+      </Card>
+
+      {/* User Detail Slide-over Drawer */}
+      <SlideOverDrawer
+        open={selectedUserId !== null}
+        onClose={() => setSelectedUserId(null)}
+        ariaLabel="用户详情"
+        title={
+          detailQuery.data ? (
+            <span className="flex flex-wrap items-baseline gap-1.5">
+              <span>{detailQuery.data.user.display_name || detailQuery.data.user.name}</span>
+              <span className="font-mono-code text-[11px] font-normal text-(--c-text-muted)">
+                @{detailQuery.data.user.name}
+              </span>
+            </span>
+          ) : (
+            '用户详情'
+          )
+        }
+      >
+        <div className="flex-1 overflow-y-auto p-5">
+          {detailQuery.isPending ? (
+            <div className="space-y-3">
+              <SkeletonBlock className="h-16" />
+              <SkeletonBlock className="h-40" />
+            </div>
+          ) : detailQuery.isError ? (
+            <ErrorBanner
+              message={
+                detailQuery.error instanceof Error
+                  ? detailQuery.error.message
+                  : '加载用户详情失败。'
+              }
+              onRetry={() => void detailQuery.refetch()}
+            />
+          ) : detailQuery.data ? (
+            <div className="space-y-5">
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="rounded-lg bg-(--c-sunken) p-2.5">
+                  <div className="text-[11px] text-(--c-text-muted)">消息数</div>
+                  <div className="tabular mt-0.5 text-base font-semibold text-(--c-text)">
+                    {formatNumber(detailQuery.data.user.message_count)}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-(--c-sunken) p-2.5">
+                  <div className="text-[11px] text-(--c-text-muted)">活跃天数</div>
+                  <div className="tabular mt-0.5 text-base font-semibold text-(--c-text)">
+                    {detailQuery.data.user.active_days}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-(--c-sunken) p-2.5">
+                  <div className="text-[11px] text-(--c-text-muted)">参与会话</div>
+                  <div className="tabular mt-0.5 text-base font-semibold text-(--c-text)">
+                    {formatNumber(detailQuery.data.user.conversation_count)}
+                  </div>
+                </div>
+              </div>
+
+              <ActivityBarChart
+                data={detailQuery.data.daily_activity.map((d) => ({
+                  date: d.date,
+                  primary: d.message_count,
+                }))}
+                primaryLabel="消息"
+                height={168}
+              />
+
+              <dl className="divide-y divide-(--c-border) border-t border-(--c-border) text-xs">
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-(--c-text-muted)">用户 ID</dt>
+                  <dd className="font-mono-code text-[11px] text-(--c-text-secondary)">
+                    {detailQuery.data.user.user_id}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-(--c-text-muted)">最近发言</dt>
+                  <dd className="tabular text-(--c-text-secondary)">
+                    {formatTimestamp(
+                      detailQuery.data.user.last_message_at,
+                      detailQuery.data.time_zone,
+                    )}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-(--c-text-muted)">最近登录</dt>
+                  <dd className="tabular text-(--c-text-secondary)">
+                    {formatTimestamp(
+                      detailQuery.data.user.last_authenticated_at,
+                      detailQuery.data.time_zone,
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          ) : null}
+        </div>
+      </SlideOverDrawer>
     </div>
   );
 }

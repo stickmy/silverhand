@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 import { formatCompact, formatNumber, formatShortDate } from '@/lib/format';
-import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from './icons';
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, SearchIcon } from './icons';
 
 export function Card({
   children,
@@ -139,13 +139,15 @@ export function SearchInput({
   value,
   onChange,
   placeholder,
+  className,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  className?: string;
 }): JSX.Element {
   return (
-    <label className="relative flex w-full max-w-xs items-center">
+    <label className={clsx('relative flex w-full max-w-xs items-center', className)}>
       <SearchIcon className="pointer-events-none absolute left-2.5 size-3.5 text-(--c-text-muted)" />
       <input
         type="search"
@@ -249,6 +251,82 @@ export function EmptyState({
 
 export function SkeletonBlock({ className }: { className?: string }): JSX.Element {
   return <div className={clsx('animate-pulse rounded-lg bg-(--c-sunken)', className)} />;
+}
+
+export function SlideOverDrawer({
+  open,
+  onClose,
+  title,
+  ariaLabel,
+  headerAction,
+  closeDisabled = false,
+  width = 'md',
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  ariaLabel?: string;
+  headerAction?: ReactNode;
+  closeDisabled?: boolean;
+  width?: 'md' | 'lg';
+  children: ReactNode;
+}): JSX.Element | null {
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key === 'Escape' && !closeDisabled) {
+        onClose();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, closeDisabled, onClose]);
+
+  if (!open) return null;
+
+  const widthClass = width === 'lg' ? 'max-w-[600px]' : 'max-w-[460px]';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-label={ariaLabel}
+    >
+      <div
+        className="fixed inset-0 bg-black/30 backdrop-blur-[1px]"
+        onClick={() => {
+          if (!closeDisabled) onClose();
+        }}
+      />
+      <div
+        className={clsx(
+          'relative z-10 flex h-full w-full flex-col border-l border-(--c-border) bg-(--c-surface) shadow-2xl',
+          widthClass,
+        )}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-(--c-border) px-5 py-3.5">
+          <h2 className="min-w-0 text-sm font-semibold tracking-[-0.01em] text-(--c-text)">
+            {title}
+          </h2>
+          <div className="flex shrink-0 items-center gap-2">
+            {headerAction}
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={closeDisabled}
+              aria-label="关闭"
+              className="rounded-lg p-1.5 text-(--c-text-muted) transition-colors hover:bg-(--c-hover) hover:text-(--c-text) disabled:opacity-40"
+            >
+              <CloseIcon className="size-4" />
+            </button>
+          </div>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export interface ActivitySeriesPoint {
