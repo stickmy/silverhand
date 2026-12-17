@@ -27,6 +27,9 @@ import { useJoinChannel } from "@/features/workspaces/hooks";
 import type { WorkspaceChannelReference } from "@/features/messages/components/conversation-ref";
 import { MemberStrip } from "./channel-view/member-strip";
 import { MessageList } from "./channel-view/message-list";
+import { ChannelIntro } from "./channel-view/channel-intro";
+import { OnboardingWelcome } from "@/features/onboarding/onboarding-welcome";
+import { useOnboarding } from "@/features/onboarding/use-onboarding";
 import { useSearchHotkey } from "@/features/search/use-search-hotkey";
 import type { SearchScope } from "@/features/search/search-scope";
 import type { MessageJumpTarget } from "@/features/channels/use-message-jump-controller";
@@ -219,18 +222,35 @@ export const ChannelView = memo(function ChannelView(props: ChannelViewProps): J
         </main>
       );
     }
-    return (
-      <main
-        data-panel="chat"
-        className="flex h-full min-w-0 flex-1 items-center justify-center text-sm text-text-muted"
-        style={paneChrome}
-      >
-        {t("conversationShell.selectAChannel")}
-      </main>
-    );
+    return <EmptyChannelStage />;
   }
   return <ActiveChannelView {...props} conversation={props.conversation} />;
 });
+
+function EmptyChannelStage(): JSX.Element {
+  const compact = useCompactLayout();
+  const onboarding = useOnboarding();
+  if (!compact && onboarding.ready && onboarding.active) {
+    return (
+      <main
+        data-panel="chat"
+        className="flex h-full min-w-0 flex-1 flex-col overflow-hidden"
+        style={paneChrome}
+      >
+        <OnboardingWelcome />
+      </main>
+    );
+  }
+  return (
+    <main
+      data-panel="chat"
+      className="flex h-full min-w-0 flex-1 items-center justify-center text-sm text-text-muted"
+      style={paneChrome}
+    >
+      {t("conversationShell.selectAChannel")}
+    </main>
+  );
+}
 
 /**
  * Show the "+ add member" popover when the conversation can take
@@ -900,6 +920,25 @@ function ActiveChannelView({
                 canParticipate={gate.allowMemberEffects}
                 canMutateLinkedTask={!closed && !isArchived && gate.allowMutations}
                 agentAvatarUrls={agentAvatarUrls}
+                beginningSlot={
+                  !showThreadHeader && !anchor ? (
+                    <ChannelIntro
+                      conversationId={conversation.id}
+                      title={conversation.title}
+                      hasChannelNamespace={hasChannelNamespace}
+                      workspaceName={workspaceName}
+                      counterpart={conversation.counterpart}
+                      hasMessages={visibleMessages.length > 0}
+                      addMemberWorkspaceId={addMemberWorkspaceId}
+                      canOpenSettings={canOpenSettings}
+                      onOpenSettings={
+                        canOpenSettings ? () => nav.openChannelSettings(conversation.id) : undefined
+                      }
+                      allowMemberRead={rosterTarget !== null}
+                      agentAvatarUrls={agentAvatarUrls}
+                    />
+                  ) : null
+                }
                 leadingSlot={
                   anchor ? (
                     <QuotedMessagePreview

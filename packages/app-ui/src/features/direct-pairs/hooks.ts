@@ -16,6 +16,7 @@ import {
   type CachedPendingAttachment,
 } from "@/features/messages/composer-draft-cache";
 import { api, apiUploadParts } from "@/lib/api";
+import { markOnboardingFirstMessageSent } from "@/features/onboarding/onboarding-storage";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { isCurrentViewerScope, onWsFrame, subscribeViewerScope } from "@/lib/ws-client";
@@ -421,6 +422,7 @@ export function useInitiateDirectMessage(target: DirectMessageTarget) {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: directPairsKey });
+      markOnboardingFirstMessageSent();
     },
   });
 }

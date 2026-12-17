@@ -33,6 +33,7 @@ import {
 } from "../model/use-sidebar-unread-filter";
 import { RecentList } from "./recent-list";
 import { UnreadEmptyState } from "./unread-empty-state";
+import { OnboardingSidebarDock } from "@/features/onboarding/onboarding-sidebar-dock";
 import { NativeChatList, useNativeChatList } from "./native-chat-list";
 import { t } from "@/lib/i18n";
 
@@ -400,6 +401,13 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
               </div>
             )}
           </nav>
+          <OnboardingSidebarDock
+            visible={
+              !props.fill &&
+              !native.active &&
+              (props.selectedChannelId !== null || props.directDraftTarget !== null)
+            }
+          />
         </>
       }
     />

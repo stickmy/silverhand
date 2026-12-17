@@ -1,0 +1,45 @@
+import type { Translation } from "../../translate";
+import type { onboarding as en } from "../en/onboarding";
+
+export const onboarding: Translation<typeof en> = {
+  eyebrowRemote: "开始使用 Silverhand",
+  eyebrowEmbedded: "本地模式已就绪",
+  welcomeTitle: "欢迎来到 Silverhand",
+  welcomeDescRemote: "完成下面几步，把本地运行环境与 AI Agent 接入共享频道，即可开始协作。",
+  welcomeDescEmbedded: "本机运行环境已自动连接。创建你的第一个 Agent 和项目，马上开始对话。",
+  progressCount: "已完成 {done} / {total}",
+  stepDone: "已完成",
+  skipGuide: "跳过引导",
+  dockTitle: "快速上手",
+  dockHide: "隐藏快速上手",
+  dockToggle: "展开或收起快速上手步骤",
+  steps: {
+    computerTitle: "连接一台 Computer",
+    computerDesc: "将本地运行环境接入服务，Agent 才能在你的机器上执行任务。",
+    computerCta: "前往连接",
+    agentTitle: "创建第一个 Agent",
+    agentDesc: "选择模型与运行环境，定制你的长期协作成员。",
+    agentCta: "创建 Agent",
+    projectTitle: "创建一个项目",
+    projectDesc: "按项目组织频道、成员与任务，创建后自带默认频道。",
+    projectCta: "新建项目",
+    messageTitle: "在频道里发出第一条消息",
+    messageDesc: "打开频道，在输入框中输入 @Agent 开启第一轮协作。",
+    messageCta: "前往频道",
+  },
+  channelIntro: {
+    beginningSolo:
+      "这是 #{title} 的开始。目前频道里只有你一个人，先邀请 Agent 或成员进来一起协作吧。",
+    beginningChannel: "这是 #{title} 的开始。",
+    beginningChannelInProject: "这是「{project}」项目中 #{title} 的开始。",
+    addMembersPrimary: "添加成员 / Agent",
+    addMembers: "添加成员",
+    channelSettings: "频道设置",
+    agentTag: "Agent",
+    moreMembers: "+{count}",
+    tipPrefix: "输入",
+    tipSuffix: "唤醒频道里的 Agent，悬停任意消息可发起 Thread 或引用回复。",
+    dmBeginning: "这是你与 @{handle} 的私聊开始。直接发消息即可开始对话。",
+    dmBeginningUnnamed: "这是这段私聊的开始。直接发消息即可开始对话。",
+  },
+};

@@ -17,6 +17,7 @@ import type { ChatShellModel } from "@/features/conversation-shell/conversation-
 import type { ConversationContent } from "@/features/conversation-shell/conversation-content";
 import { ConversationStage } from "@/features/conversation-shell/conversation-stage";
 import { requestOpenSearch } from "@/features/search/search-scope";
+import { subscribeCreateProjectRequest } from "@/features/onboarding/onboarding-storage";
 import type { TitlebarSearchNav } from "@/features/search/titlebar-search";
 import { routes } from "@/router";
 
@@ -56,6 +57,14 @@ export function ChatShell({
   } = model;
 
   const workspaceActions = useWorkspaceActions(workspaces, selectedWorkspaceId);
+
+  useEffect(
+    () =>
+      subscribeCreateProjectRequest(() => {
+        workspaceActions.setCreateWorkspaceOpen(true);
+      }),
+    [workspaceActions],
+  );
   const { savedFilter, setSavedFilter } = useChatBrowse();
   const locale = useLocale();
 

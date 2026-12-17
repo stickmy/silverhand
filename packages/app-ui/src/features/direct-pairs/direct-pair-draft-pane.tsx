@@ -39,7 +39,7 @@ import {
   useNativeComposer,
   useNativeComposerPlatform,
 } from "@/features/messages/hooks/use-native-composer";
-import { EmptyConversation } from "@/features/conversation-shell/components/channel-view/empty-conversation";
+import { DirectMessageBeginning } from "@/features/conversation-shell/components/channel-view/channel-intro";
 import {
   ConversationHeaderIdentity,
   useHeaderIdentityIcon,
@@ -438,8 +438,9 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
         </header>
       )}
 
-      <div className="relative min-h-0 flex-1">
-        <EmptyConversation />
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div aria-hidden className="flex-1" />
+        <DirectMessageBeginning title={title} counterpart={counterpart} hasMessages={false} />
       </div>
 
       {nativeComposer ? (

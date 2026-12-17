@@ -71,6 +71,7 @@ export function MessageList({
   onTrimWindow,
   agentAvatarUrls,
   leadingSlot,
+  beginningSlot,
   exportHeader,
   highlightedMessageId,
   jumpToMessageId,
@@ -124,6 +125,10 @@ export function MessageList({
    *  single batch fetch instead of three independent ones. */
   agentAvatarUrls: Map<string, string | null>;
   leadingSlot?: ReactNode;
+  /** Slack-style conversation beginning hero rendered at the very top of the
+   *  stream once the earliest message is loaded (`!hasMoreBefore`), and resting
+   *  above the composer when the stream has no messages yet. */
+  beginningSlot?: ReactNode;
   /** The conversation identity a shared screenshot opens with, from the pane
    *  that owns the conversation (a DM has no channel-list row to look up). */
   exportHeader: ScreenshotHeader | null;
@@ -793,7 +798,7 @@ export function MessageList({
             // skeleton), so entering a channel reads the same as every other
             // conversation-loading surface. `absolute inset-0` fills this box.
             <MessageRowsSkeleton className="absolute inset-0" />
-          ) : items.length === 0 && !leadingSlot && !leadingMessage ? (
+          ) : items.length === 0 && !leadingSlot && !leadingMessage && !beginningSlot ? (
             (emptyState ?? <EmptyConversation />)
           ) : (
             <MessageScroller<StreamItem>
@@ -809,6 +814,7 @@ export function MessageList({
                   {/* Reserves the floating compact header's height inside the
                 scroller, so rows scroll beneath it. */}
                   <div aria-hidden data-pane-chrome-spacer />
+                  {!hasMoreBefore && beginningSlot ? beginningSlot : null}
                   {leadingSlot ? (
                     <div className="mx-auto mb-1 w-full max-w-300 px-(--message-list-gutter)">
                       {leadingSlot}

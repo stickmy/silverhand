@@ -32,6 +32,7 @@ import {
 } from "@/features/channels/pending-message";
 import { api, apiUpload } from "@/lib/api";
 import { getCurrentUserId } from "@/features/session/current-user";
+import { markOnboardingFirstMessageSent } from "@/features/onboarding/onboarding-storage";
 import { getHydratedViewer } from "@/features/session/hooks";
 import { applyCommittedMessage } from "@/features/realtime/conversation-ingestor";
 import {
@@ -293,6 +294,7 @@ export function applySendSuccess(
     );
   }
   void applyCommittedMessage(qc, channelId, message, projections);
+  markOnboardingFirstMessageSent();
 }
 
 /** Upload the final oversized draft as a `text/plain` attachment in the

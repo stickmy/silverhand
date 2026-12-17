@@ -22,6 +22,7 @@ import { directPairs } from "./direct-pairs";
 import { attention } from "./attention";
 import { appUpdate } from "./app-update";
 import { avatarMaker } from "./avatar-maker";
+import { onboarding } from "./onboarding";
 
 export const en = {
   common,
@@ -48,4 +49,5 @@ export const en = {
   attention,
   appUpdate,
   avatarMaker,
+  onboarding,
 };
