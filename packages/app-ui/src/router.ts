@@ -206,6 +206,17 @@ export interface RouteState {
  * hook below is just `parseRouteState(useLocation())`. Keeping this
  * separate avoids spinning up a router in tests.
  */
+/** Resolve the top-level app section from a route pathname. */
+export function sectionForPathname(pathname: string): AppSection {
+  if (pathname.startsWith("/members")) return "members";
+  if (pathname.startsWith("/computers")) return "computers";
+  if (pathname.startsWith("/tasks")) return "tasks";
+  if (pathname.startsWith("/settings")) return "settings";
+  if (pathname.startsWith("/activity")) return "activity";
+  if (pathname === "/me") return "me";
+  return "chat";
+}
+
 export function parseRouteState(pathname: string, search: string): RouteState {
   // Both chat and activity carry the same `/w/:workspaceId/c/:channelId`
   // shape (activity just under a different prefix), so try both channel
@@ -287,13 +298,7 @@ export function parseRouteState(pathname: string, search: string): RouteState {
         }
       : null;
 
-  let section: AppSection = "chat";
-  if (pathname.startsWith("/members")) section = "members";
-  else if (pathname.startsWith("/computers")) section = "computers";
-  else if (pathname.startsWith("/tasks")) section = "tasks";
-  else if (pathname.startsWith("/settings")) section = "settings";
-  else if (pathname.startsWith("/activity")) section = "activity";
-  else if (pathname === "/me") section = "me";
+  const section = sectionForPathname(pathname);
 
   const chatView: ChatView = pathname.startsWith("/chat/saved")
     ? "saved"

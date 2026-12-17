@@ -8,8 +8,11 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { UNSAFE_LocationContext as LocationContext } from "react-router-dom";
 import { useCompactLayout } from "@/navigation/layout";
+import { usePageInstanceKey } from "@/navigation/page-instance";
 import { usePageLive } from "@/navigation/page-stack";
+import { sectionForPathname } from "@/router";
 import type { AppSection } from "./nav-rail";
 
 type Registration = { section: AppSection; node: HTMLSpanElement };
@@ -101,12 +104,23 @@ export function MobileHeaderScope({
   return <MobileHeaderSection.Provider value={section}>{children}</MobileHeaderSection.Provider>;
 }
 
-/** Whether this subtree belongs to the section on screen. Hidden sections may
- * stay mounted but must not publish the header. */
+/** Whether this subtree belongs to the section on screen — or, for a kept page
+ *  inside `PageStack`, to that page's own frozen route section. Hidden sibling
+ *  sections mounted inside a page stay invisible, while a kept page underneath
+ *  a cross-section push (e.g. Chats → Changelog or Me → Settings) preserves its
+ *  own section's native bar and native list instead of flashing blank on Back. */
 export function useHeaderSectionVisible(): boolean {
   const context = useContext(MobileHeaderContext);
   const section = useContext(MobileHeaderSection);
-  return context !== null && section === context.section;
+  const pageKey = usePageInstanceKey();
+  const locationContext = useContext(LocationContext);
+  if (context === null || section === null) {
+    return false;
+  }
+  if (pageKey !== null && locationContext?.location) {
+    return section === sectionForPathname(locationContext.location.pathname);
+  }
+  return section === context.section;
 }
 
 export function useMobileHeaderTarget() {
