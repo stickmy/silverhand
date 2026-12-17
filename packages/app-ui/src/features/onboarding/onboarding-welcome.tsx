@@ -82,10 +82,10 @@ export function OnboardingWelcome({
   return (
     <div
       data-onboarding-welcome
-      className="flex h-full min-h-0 flex-1 items-center justify-center overflow-y-auto px-7 py-9"
+      className="flex h-full min-h-0 flex-1 items-center justify-center overflow-y-auto px-(--space-section) py-(--space-section)"
     >
       <div className="w-full max-w-140">
-        <div className="mb-3.5 inline-flex items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--accent)_11%,transparent)] px-2.5 py-0.5 text-[11.5px] font-semibold text-accent">
+        <div className="mb-(--space-group) inline-flex items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--accent)_11%,transparent)] px-2.5 py-0.5 text-[11.5px] font-semibold text-accent">
           <ChangelogIcon className="size-3.5 shrink-0" aria-hidden />
           <span>
             {onboarding.isEmbedded
@@ -97,13 +97,13 @@ export function OnboardingWelcome({
         <h1 className="font-serif text-2xl font-semibold tracking-tight text-text-primary">
           {t("onboarding.welcomeTitle")}
         </h1>
-        <p className="mt-2 text-[13.5px] leading-relaxed text-text-muted">
+        <p className="mt-(--space-item) text-[13.5px] leading-relaxed text-text-muted">
           {onboarding.isEmbedded
             ? t("onboarding.welcomeDescEmbedded")
             : t("onboarding.welcomeDescRemote")}
         </p>
 
-        <div className="mt-5 flex items-center gap-2.5">
+        <div className="mt-(--space-section) flex items-center gap-(--space-group)">
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]">
             <div
               className="h-full rounded-full bg-accent transition-[width] duration-200"
@@ -118,7 +118,7 @@ export function OnboardingWelcome({
           </span>
         </div>
 
-        <div className="mt-3.5 flex flex-col gap-2">
+        <div className="mt-(--space-surface) flex flex-col gap-(--space-item)">
           {onboarding.steps.map((step, index) => {
             const copy = stepCopy(step.id);
             const isNext = step.id === onboarding.nextStepId;
@@ -129,7 +129,7 @@ export function OnboardingWelcome({
                 data-onboarding-step={step.id}
                 data-done={step.done ? "true" : "false"}
                 className={cn(
-                  "flex items-center gap-3.5 rounded-(--card-radius,10px) border px-4 py-3 transition-colors",
+                  "flex items-center gap-(--space-group) rounded-(--card-radius) border px-(--space-surface) py-(--space-group) transition-colors",
                   isNext
                     ? "border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] bg-bg-base shadow-xs"
                     : "border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.6%,var(--bg-base))]",

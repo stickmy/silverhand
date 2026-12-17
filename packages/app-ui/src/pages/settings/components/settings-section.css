@@ -7,7 +7,7 @@
 
 /* Inset hairlines between consecutive rows inside a settings group. */
 [data-settings-group] {
-  --settings-divider-inset: 16px;
+  --settings-divider-inset: var(--space-surface);
 }
 
 [data-settings-group] > [data-settings-row],

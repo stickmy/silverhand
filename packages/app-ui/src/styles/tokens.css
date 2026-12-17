@@ -107,6 +107,25 @@
   --chrome-label-tracking: 0.07em;
 }
 
+/* ── Gestalt spacing ladder ──
+   Structural spacing follows a strict 4px-multiple ladder ordered by Gestalt
+   proximity (inner < same-group < sibling-group < surface < section):
+     --space-tight   (4px)  tightly coupled pair inside one unit (title + subtitle)
+     --space-item    (8px)  peer items/controls inside one group (button clusters, header rows, label-to-card)
+     --space-group   (12px) sibling rows or bands inside a card or form
+     --space-surface (16px) card/panel inset & major intra-container band gap
+     --space-section (24px) distinct sections & modal outer padding
+   Atomic controls (icon-to-label inside a chip, compact sidebar rows) may still
+   use 2px/6px (0.5/1.5) micro-adjustments; structural containers consume this
+   ladder and preserve monotonic inner < outer nesting. */
+:root {
+  --space-tight: 4px;
+  --space-item: 8px;
+  --space-group: 12px;
+  --space-surface: 16px;
+  --space-section: 24px;
+}
+
 /* ── Non-themable layout constants ── */
 :root {
   /* The sidebar's inline inset: its rows and its pinned filter both start here. */

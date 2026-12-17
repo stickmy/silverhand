@@ -14,10 +14,15 @@ export function SettingsPage({
   return (
     <section
       data-settings-page
-      className={cn("min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6", className)}
+      className={cn(
+        "min-h-0 min-w-0 flex-1 overflow-y-auto px-(--space-surface) py-(--space-surface) sm:px-(--space-section) sm:py-(--space-section)",
+        className,
+      )}
       {...rest}
     >
-      <div className="mx-auto flex w-full min-w-0 max-w-2xl flex-col gap-6">{children}</div>
+      <div className="mx-auto flex w-full min-w-0 max-w-2xl flex-col gap-(--space-section)">
+        {children}
+      </div>
     </section>
   );
 }
@@ -36,17 +41,17 @@ export function SettingsSection({
   children: ReactNode;
 }): JSX.Element {
   return (
-    <section id={id} className="flex min-w-0 scroll-mt-6 flex-col">
+    <section id={id} className="flex min-w-0 scroll-mt-(--space-section) flex-col">
       {label ? (
         <h3
           data-settings-section-label
-          className="px-1 pb-2 text-[13px] font-semibold text-text-secondary"
+          className="px-1 pb-(--space-item) text-[13px] font-semibold text-text-secondary"
         >
           {label}
         </h3>
       ) : null}
       <div className="min-w-0">{children}</div>
-      {footer ? <div className="px-1 pt-2">{footer}</div> : null}
+      {footer ? <div className="px-1 pt-(--space-item)">{footer}</div> : null}
     </section>
   );
 }
@@ -96,7 +101,13 @@ export function SettingsRow({
 }): JSX.Element {
   if (stack) {
     return (
-      <div data-settings-row className={cn("flex min-w-0 flex-col gap-2.5 px-4 py-3", className)}>
+      <div
+        data-settings-row
+        className={cn(
+          "flex min-w-0 flex-col gap-(--space-group) px-(--space-surface) py-(--space-group)",
+          className,
+        )}
+      >
         {children}
       </div>
     );
@@ -106,10 +117,10 @@ export function SettingsRow({
     <div
       data-settings-row
       className={cn(
-        "flex min-h-12 min-w-0 gap-3 px-4 py-2.5",
+        "flex min-h-12 min-w-0 gap-(--space-group) px-(--space-surface) py-(--space-group)",
         wrapMobile
-          ? "flex-col items-stretch sm:flex-row sm:items-center sm:justify-between sm:gap-4"
-          : "items-center justify-between gap-4",
+          ? "flex-col items-stretch sm:flex-row sm:items-center sm:justify-between sm:gap-(--space-surface)"
+          : "items-center justify-between gap-(--space-surface)",
         className,
       )}
     >
@@ -135,7 +146,7 @@ export function SettingsRow({
           {control ? (
             <div
               className={cn(
-                "flex shrink-0 items-center gap-2",
+                "flex shrink-0 items-center gap-(--space-item)",
                 wrapMobile && "w-full sm:w-auto sm:justify-end",
               )}
             >

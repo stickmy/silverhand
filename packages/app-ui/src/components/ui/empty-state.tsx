@@ -77,7 +77,13 @@ export function EmptyState({
         fill
           ? "min-h-36 flex-1 before:flex-1 before:content-[''] after:flex-[2] after:content-['']"
           : "justify-center",
-        fill ? (compact ? "px-1.5 py-4" : "px-4 py-6") : compact ? "px-1.5 py-5" : "px-4 py-12",
+        fill
+          ? compact
+            ? "px-(--space-tight) py-(--space-surface)"
+            : "px-(--space-surface) py-(--space-section)"
+          : compact
+            ? "px-(--space-tight) py-(--space-section)"
+            : "px-(--space-surface) py-12",
         className,
       )}
     >
@@ -107,11 +113,11 @@ export function EmptyState({
             "relative z-[1] -mt-2.5 flex w-full flex-col items-center justify-center rounded-(--card-radius) text-center",
             hasAction
               ? compact
-                ? "gap-1.5 px-3 py-2.5"
-                : "gap-2 px-4 py-3"
+                ? "gap-(--space-item) px-(--space-group) py-(--space-group)"
+                : "gap-(--space-item) px-(--space-surface) py-(--space-group)"
               : compact
-                ? "gap-1 px-3 py-3"
-                : "gap-1 px-4 py-3.5",
+                ? "gap-(--space-tight) px-(--space-group) py-(--space-group)"
+                : "gap-(--space-tight) px-(--space-surface) py-(--space-group)",
           )}
         >
           <p className={cn("leading-snug text-text-muted", compact ? "text-xs" : "text-[13px]")}>

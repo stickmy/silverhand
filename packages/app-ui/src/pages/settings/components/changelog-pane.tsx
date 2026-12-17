@@ -96,7 +96,7 @@ export function ChangelogPane(): JSX.Element {
       {query.isPending ? (
         <ChangelogListSkeleton />
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-(--space-surface)">
           {query.data!.map((entry) => {
             const isCurrent = currentVersion !== null && entry.version.trim() === currentVersion;
             const date = formatReleaseDate(entry.published_at ?? entry.created_at, locale);
@@ -104,10 +104,10 @@ export function ChangelogPane(): JSX.Element {
             return (
               <article
                 key={entry.id}
-                className="rounded-(--card-radius) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.8%,var(--bg-base))] px-5 py-4"
+                className="rounded-(--card-radius) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.8%,var(--bg-base))] p-(--space-surface)"
               >
-                <header className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
+                <header className="flex flex-wrap items-center justify-between gap-(--space-item)">
+                  <div className="flex flex-wrap items-center gap-(--space-item)">
                     <span className="font-mono rounded-(--chip-radius) bg-(--chip-bg) px-2 py-0.5 text-xs font-semibold text-text-primary">
                       v{entry.version}
                     </span>
@@ -125,11 +125,11 @@ export function ChangelogPane(): JSX.Element {
                   ) : null}
                 </header>
 
-                <h3 className="mt-3 text-base font-semibold tracking-[-0.01em] text-text-primary">
+                <h3 className="mt-(--space-group) text-base font-semibold tracking-[-0.01em] text-text-primary">
                   {entry.title}
                 </h3>
 
-                <div className="mt-2.5">
+                <div className="mt-(--space-item)">
                   <ChangelogMarkdown content={entry.body_markdown} />
                 </div>
               </article>

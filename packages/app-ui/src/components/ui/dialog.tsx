@@ -157,7 +157,7 @@ export const DialogContent = forwardRef<
           // removes that floor, and the items' own `truncate` / `min-w-0` do the
           // rest. Non-overflowing dialogs are unaffected: a stretched auto track
           // and a `1fr` track both resolve to the content box.
-          "no-drag fixed left-1/2 top-[15vh] z-(--z-dialog) grid w-full max-w-md grid-cols-[minmax(0,1fr)] -translate-x-1/2 gap-4 bg-bg-floating p-6 shadow-modal focus:outline-none",
+          "no-drag fixed left-1/2 top-[15vh] z-(--z-dialog) grid w-full max-w-md grid-cols-[minmax(0,1fr)] -translate-x-1/2 gap-(--space-surface) bg-bg-floating p-(--space-section) shadow-modal focus:outline-none",
           className,
         )}
         {...props}
@@ -184,8 +184,8 @@ export const DialogContent = forwardRef<
         <div
           data-dialog-corner
           className={cn(
-            "absolute right-3 flex h-6 items-center gap-1.5",
-            cornerBand === "title" ? "top-6" : "top-3",
+            "absolute right-(--space-group) flex h-6 items-center gap-1.5",
+            cornerBand === "title" ? "top-(--space-section)" : "top-(--space-group)",
           )}
         >
           {cornerActions}
@@ -207,13 +207,13 @@ export const DialogContent = forwardRef<
 DialogContent.displayName = "DialogContent";
 
 export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex flex-col gap-1.5", className)} {...props} />;
+  return <div className={cn("flex flex-col gap-(--space-tight)", className)} {...props} />;
 }
 
 export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
+      className={cn("flex flex-col-reverse gap-(--space-item) sm:flex-row sm:justify-end", className)}
       {...props}
     />
   );

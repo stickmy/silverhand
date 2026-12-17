@@ -253,4 +253,32 @@ describe("CSS three-layer theme architecture contract", () => {
     // rendered for `isDarkTheme()` remain legible inline and in the lightbox.
     expect(ownBubbleTokens.has("--mermaid-diagram-bg")).toBe(false);
   });
+
+  it("enforces a strictly ascending 4px-multiple Gestalt spacing ladder in tokens.css", () => {
+    const clean = stripComments(tokensCss);
+    const ladder = [
+      "--space-tight",
+      "--space-item",
+      "--space-group",
+      "--space-surface",
+      "--space-section",
+    ] as const;
+
+    const values = ladder.map((token) => {
+      const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const match = clean.match(new RegExp(`${escaped}\\s*:\\s*(\\d+)px\\s*;`));
+      expect(match, `${token} must be declared with an integer px value in tokens.css`).not.toBeNull();
+      return Number(match![1]);
+    });
+
+    for (const [index, value] of values.entries()) {
+      expect(value > 0 && value % 4 === 0, `${ladder[index]} (${value}px) must be a positive multiple of 4px`).toBe(true);
+      if (index > 0) {
+        expect(
+          value,
+          `${ladder[index]} (${value}px) must be strictly greater than ${ladder[index - 1]} (${values[index - 1]}px)`,
+        ).toBeGreaterThan(values[index - 1]!);
+      }
+    }
+  });
 });
