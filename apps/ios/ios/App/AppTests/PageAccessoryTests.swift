@@ -884,7 +884,13 @@ final class PageAccessoryTests: XCTestCase {
           { "id": "entry:archived", "label": "Archived", "icon": "archive", "selected": false }
         ]
       },
-      "footerAction": { "id": "create-workspace", "label": "New project", "icon": "plus" },
+      "sidebarHeader": {
+        "title": "Chats",
+        "actions": [
+          { "id": "unread-only", "label": "Unread only", "icon": "filter", "active": false },
+          { "id": "create-workspace", "label": "New project", "icon": "plus" }
+        ]
+      },
       "sections": [],
       "loading": false,
       "background": "#ffffff",
@@ -901,7 +907,10 @@ final class PageAccessoryTests: XCTestCase {
     list.apply(filterMenuState)
     host.layoutIfNeeded()
     XCTAssertEqual(list.collectionView.contentInset.top, ChatListFiltersView.framedHeight)
-    XCTAssertEqual(list.collectionView.contentInset.bottom, ChatListFooterView.reservedBottom)
+    XCTAssertEqual(list.collectionView.contentInset.bottom, 8)
+    XCTAssertEqual(
+      list.collectionView.frame.minY,
+      ChatListSidebarHeaderView.framedTopInset + ChatListSidebarHeaderView.height)
 
     // Folding back to compact full-screen removes dock chrome and restores fillsSlot + bar clearances.
     let compactJson = """
@@ -996,7 +1005,13 @@ final class PageAccessoryTests: XCTestCase {
         },
         "style": "tree",
         "filters": [],
-        "footerAction": { "id": "create-workspace", "label": "New project", "icon": "plus" },
+        "sidebarHeader": {
+          "title": "Chats",
+          "actions": [
+            { "id": "unread-only", "label": "Unread only", "icon": "filter", "active": false },
+            { "id": "create-workspace", "label": "New project", "icon": "plus" }
+          ]
+        },
         "sections": \(sections),
         "loading": false,
         "copy": {

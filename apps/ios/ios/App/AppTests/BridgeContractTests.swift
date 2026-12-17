@@ -90,7 +90,9 @@ final class BridgeContractTests: XCTestCase {
     XCTAssertEqual(maximal[0].dock?.leading, 68)
     XCTAssertEqual(maximal[0].sections.count, 3)
     XCTAssertEqual(maximal[0].filterMenu?.items.count, 1)
-    XCTAssertEqual(maximal[0].footerAction?.id, "create-workspace")
+    XCTAssertEqual(maximal[0].sidebarHeader?.title, "Chats")
+    XCTAssertEqual(maximal[0].sidebarHeader?.actions.map(\.id), ["unread-only", "create-workspace"])
+    XCTAssertEqual(maximal[0].sidebarHeader?.actions.first?.isActive, true)
   }
 
   func testMePageSyncContract() throws {

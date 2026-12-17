@@ -70,6 +70,14 @@ struct ChatListRow: Decodable, Hashable {
 
 struct ChatListAction: Decodable, Hashable {
   let id, label, icon: String
+  let active: Bool?
+
+  var isActive: Bool { active == true }
+}
+
+struct ChatListSidebarHeader: Decodable, Hashable {
+  let title: String
+  let actions: [ChatListAction]
 }
 
 struct ChatListHeader: Decodable, Hashable {
@@ -124,7 +132,7 @@ struct ChatListState: Decodable, Equatable {
   let style: String
   let filters: [ChatListFilter]
   let filterMenu: ChatListFilterMenu?
-  let footerAction: ChatListAction?
+  let sidebarHeader: ChatListSidebarHeader?
   let sections: [ChatListSection]
   let loading: Bool
   let background: String?
@@ -176,16 +184,15 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     effect: UIBlurEffect(style: .systemChromeMaterial)
   )
   private let contentContainer = UIView()
+  private let sidebarHeaderView = ChatListSidebarHeaderView()
   private let filtersView = ChatListFiltersView()
-  private let footerView = ChatListFooterView()
   private var contentFullLeading: NSLayoutConstraint!
   private var contentDockedWidth: NSLayoutConstraint!
+  private var sidebarHeaderTop: NSLayoutConstraint!
+  private var sidebarHeaderHeight: NSLayoutConstraint!
   private var listTop: NSLayoutConstraint!
   private var collectionTop: NSLayoutConstraint!
   private var filtersHeight: NSLayoutConstraint!
-  private var footerLeading: NSLayoutConstraint!
-  private var footerTrailing: NSLayoutConstraint!
-  private var footerBottom: NSLayoutConstraint!
   private var screenConstraints: [NSLayoutConstraint] = []
   private var dockConstraints:
     (
@@ -261,25 +268,25 @@ final class ChatListView: UIView, UICollectionViewDelegate {
       self?.emit(["kind": "open", "id": id])
     }
     contentContainer.addSubview(filtersView)
-    footerView.translatesAutoresizingMaskIntoConstraints = false
-    footerView.isHidden = true
-    footerView.onTap = { [weak self] id in
-      self?.emit(["kind": "footerAction", "id": id])
+    sidebarHeaderView.translatesAutoresizingMaskIntoConstraints = false
+    sidebarHeaderView.isHidden = true
+    sidebarHeaderView.onTap = { [weak self] id in
+      self?.emit(["kind": "headerAction", "id": id])
     }
-    contentContainer.addSubview(footerView)
+    contentContainer.addSubview(sidebarHeaderView)
     // The list starts at the bar's bottom edge, as the web page's scroller starts
     // below its bar clearance: a Tab root's bar and page read as one, so rows
     // never pass under the title or the bar's buttons.
+    sidebarHeaderTop = sidebarHeaderView.topAnchor.constraint(equalTo: contentContainer.topAnchor)
+    sidebarHeaderHeight = sidebarHeaderView.heightAnchor.constraint(equalToConstant: 0)
     listTop = filtersView.topAnchor.constraint(equalTo: contentContainer.topAnchor)
     collectionTop = collectionView.topAnchor.constraint(equalTo: contentContainer.topAnchor)
     filtersHeight = filtersView.heightAnchor.constraint(equalToConstant: 0)
-    footerLeading = footerView.leadingAnchor.constraint(
-      equalTo: contentContainer.leadingAnchor, constant: 4)
-    footerTrailing = footerView.trailingAnchor.constraint(
-      equalTo: contentContainer.trailingAnchor, constant: -4)
-    footerBottom = footerView.bottomAnchor.constraint(
-      equalTo: contentContainer.bottomAnchor, constant: -ChatListFooterView.bottomGap)
     NSLayoutConstraint.activate([
+      sidebarHeaderTop,
+      sidebarHeaderHeight,
+      sidebarHeaderView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
+      sidebarHeaderView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
       listTop,
       collectionTop,
       filtersHeight,
@@ -288,10 +295,6 @@ final class ChatListView: UIView, UICollectionViewDelegate {
       collectionView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
       collectionView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
       collectionView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor),
-      footerLeading,
-      footerTrailing,
-      footerBottom,
-      footerView.heightAnchor.constraint(equalToConstant: ChatListFooterView.height),
     ])
 
     setupDataSource()
@@ -320,10 +323,8 @@ final class ChatListView: UIView, UICollectionViewDelegate {
       let wasInWindow = window != nil
       let suppressGlass = wasInWindow && host.window != nil
       filtersView.suppressWindowGlassRebuild = suppressGlass
-      footerView.suppressWindowGlassRebuild = suppressGlass
       defer {
         filtersView.suppressWindowGlassRebuild = false
-        footerView.suppressWindowGlassRebuild = false
       }
       clearHostConstraints()
       removeFromSuperview()
@@ -408,9 +409,6 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     if wasHidden {
       if !filtersView.isHidden {
         filtersView.rebuildGlass()
-      }
-      if !footerView.isHidden {
-        footerView.rebuildGlass()
       }
     }
   }
@@ -552,20 +550,32 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   }
 
   private func applyTopClearance() {
+    let hasHeader = state?.sidebarHeader != nil
     let hasFilters = state?.hasFilterBar == true
+    let headerTop: CGFloat
+    let headerHeight: CGFloat = hasHeader ? ChatListSidebarHeaderView.height : 0
     let filterTop: CGFloat
     let listContentTop: CGFloat
     if let dock = layoutDock {
       if dock.isFullBleed {
-        filterTop = rawTopClearance
-        listContentTop = hasFilters ? rawTopClearance : 0
+        headerTop = rawTopClearance
+        filterTop = rawTopClearance + headerHeight
+        listContentTop = hasHeader ? (rawTopClearance + headerHeight) : (hasFilters ? rawTopClearance : 0)
       } else {
-        filterTop = 0
-        listContentTop = 0
+        headerTop = hasHeader ? ChatListSidebarHeaderView.framedTopInset : 0
+        filterTop = headerTop + headerHeight
+        listContentTop = headerTop + headerHeight
       }
     } else {
+      headerTop = rawTopClearance
       filterTop = rawTopClearance
       listContentTop = rawTopClearance
+    }
+    if abs(sidebarHeaderTop.constant - headerTop) > 0.5 {
+      sidebarHeaderTop.constant = headerTop
+    }
+    if abs(sidebarHeaderHeight.constant - headerHeight) > 0.5 {
+      sidebarHeaderHeight.constant = headerHeight
     }
     if abs(listTop.constant - filterTop) > 0.5 {
       listTop.constant = filterTop
@@ -590,6 +600,7 @@ final class ChatListView: UIView, UICollectionViewDelegate {
   private func applyInsets() {
     let dock = layoutDock
     let framed = dock != nil
+    let hasHeader = state?.sidebarHeader != nil
     let hasFilters = state?.hasFilterBar == true
     let oldTop = collectionView.contentInset.top
     let barHeight = framed ? ChatListFiltersView.framedHeight : ChatListFiltersView.height
@@ -597,35 +608,20 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     let top: CGFloat
     if let dock {
       if dock.isFullBleed {
-        top = hasFilters ? barHeight : rawTopClearance
+        top = hasFilters ? barHeight : (hasHeader ? 0 : rawTopClearance)
       } else {
-        top = hasFilters ? barHeight : 6
+        top = hasFilters ? barHeight : (hasHeader ? 0 : 6)
       }
     } else {
       top = hasFilters ? barHeight : 0
     }
 
     let safeBottom = max(collectionView.safeAreaInsets.bottom, superview?.safeAreaInsets.bottom ?? 0)
-    let footerGap: CGFloat
     let bottom: CGFloat
     if let dock {
-      if dock.isFullBleed {
-        footerGap = max(safeBottom, ChatListFooterView.bottomGap)
-        bottom =
-          state?.footerAction != nil
-          ? (ChatListFooterView.height + footerGap + 12)
-          : max(safeBottom, 8)
-      } else {
-        footerGap = ChatListFooterView.bottomGap
-        bottom = state?.footerAction != nil ? ChatListFooterView.reservedBottom : 8
-      }
+      bottom = dock.isFullBleed ? max(safeBottom, 8) : 8
     } else {
-      footerGap = ChatListFooterView.bottomGap
       bottom = max(rawBottomClearance, safeBottom) + 16
-    }
-
-    if abs(footerBottom.constant - (-footerGap)) > 0.5 {
-      footerBottom.constant = -footerGap
     }
 
     let inset = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
@@ -651,9 +647,6 @@ final class ChatListView: UIView, UICollectionViewDelegate {
     if wasHidden && !isHidden {
       if !filtersView.isHidden {
         filtersView.rebuildGlass()
-      }
-      if !footerView.isHidden {
-        footerView.rebuildGlass()
       }
     }
   }
@@ -682,14 +675,8 @@ final class ChatListView: UIView, UICollectionViewDelegate {
       next.filters, menu: next.filterMenu, framed: next.framed, inset: frameInset,
       force: (filtersWereHidden && !filtersView.isHidden) || previous?.framed != next.framed)
 
-    let footerWasHidden = footerView.isHidden
-    let footerInset = frameInset + 4
-    footerLeading.constant = footerInset
-    footerTrailing.constant = -footerInset
-    footerView.isHidden = next.footerAction == nil
-    footerView.configure(
-      next.footerAction,
-      force: (footerWasHidden && !footerView.isHidden) || previous?.framed != next.framed)
+    sidebarHeaderView.isHidden = next.sidebarHeader == nil
+    sidebarHeaderView.configure(next.sidebarHeader, inset: frameInset)
 
     applyInsets()
 
@@ -2071,85 +2058,124 @@ final class ChatListFiltersView: UIView {
   }
 }
 
-/// Floating primary action capsule pinned at the bottom of a framed wide sidebar
-/// (matches the 44pt Liquid Glass composer capsule beside it).
+/// Top header bar pinned above a docked wide sidebar (title + trailing icon
+/// actions, matching Desktop and Duo Members/Computers `<Sidebar>`).
 @MainActor
-final class ChatListFooterView: UIView {
-  static let height: CGFloat = 44
-  static let bottomGap: CGFloat = 12
-  /// Clears the floating 44pt capsule, its bottom gap, and 12pt of breathing room.
-  static let reservedBottom: CGFloat = height + bottomGap + 12
+final class ChatListSidebarHeaderView: UIView {
+  /// Matches `<Sidebar>` `h-10` (40pt) header row and `py-1.5` (6pt) top inset inside cards.
+  static let height: CGFloat = 40
+  static let framedTopInset: CGFloat = 6
 
-  private var button: UIButton?
-  private var action: ChatListAction?
-  var suppressWindowGlassRebuild = false
+  private final class ActionButton: UIButton {
+    private var isActiveState = false
+
+    func applyActive(_ active: Bool) {
+      isActiveState = active
+      updateAppearance()
+    }
+
+    override var isHighlighted: Bool {
+      didSet { updateAppearance() }
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+      bounds.insetBy(dx: -8, dy: -8).contains(point)
+    }
+
+    private func updateAppearance() {
+      tintColor = isActiveState ? .label : .secondaryLabel
+      if isActiveState {
+        backgroundColor = UIColor.label.withAlphaComponent(isHighlighted ? 0.16 : 0.10)
+      } else {
+        backgroundColor = isHighlighted ? UIColor.label.withAlphaComponent(0.08) : .clear
+      }
+    }
+  }
+
+  private let titleLabel = UILabel()
+  private let actionsStack = UIStackView()
+  private let rowStack = UIStackView()
+  private var leadingConstraint: NSLayoutConstraint!
+  private var trailingConstraint: NSLayoutConstraint!
+  private var header: ChatListSidebarHeader?
+  private var inset: CGFloat = -1
   var onTap: ((String) -> Void)?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     backgroundColor = .clear
+
+    titleLabel.font = .systemFont(ofSize: 18, weight: .semibold)
+    titleLabel.textColor = .label
+    titleLabel.lineBreakMode = .byTruncatingTail
+    titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    titleLabel.accessibilityTraits = .header
+
+    actionsStack.axis = .horizontal
+    actionsStack.alignment = .center
+    actionsStack.spacing = 4
+    actionsStack.setContentCompressionResistancePriority(.required, for: .horizontal)
+    actionsStack.setContentHuggingPriority(.required, for: .horizontal)
+
+    rowStack.axis = .horizontal
+    rowStack.alignment = .center
+    rowStack.spacing = 4
+    rowStack.translatesAutoresizingMaskIntoConstraints = false
+    rowStack.addArrangedSubview(titleLabel)
+    rowStack.addArrangedSubview(actionsStack)
+    addSubview(rowStack)
+
+    leadingConstraint = rowStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10)
+    trailingConstraint = rowStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
+    NSLayoutConstraint.activate([
+      leadingConstraint,
+      trailingConstraint,
+      rowStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    if !suppressWindowGlassRebuild && window != nil && !isHidden && action != nil {
-      rebuildGlass()
+  func configure(_ next: ChatListSidebarHeader?, inset: CGFloat) {
+    if abs(self.inset - inset) > 0.5 {
+      self.inset = inset
+      // Matches `<Sidebar>` `px-(--sidebar-inset)` + `pl-2.5 pr-0.5`.
+      leadingConstraint.constant = inset + 10
+      trailingConstraint.constant = -(inset + 2)
     }
-  }
-
-  /// Glass buttons painted while hidden or off-window can freeze flat; rebuild
-  /// when re-entering view.
-  func rebuildGlass() {
-    guard let action else {
+    guard next != header else {
       return
     }
-    configure(action, force: true)
-  }
-
-  func configure(_ next: ChatListAction?, force: Bool = false) {
-    guard force || next != action else {
-      return
+    header = next
+    for view in actionsStack.arrangedSubviews {
+      actionsStack.removeArrangedSubview(view)
+      view.removeFromSuperview()
     }
-    action = next
-    button?.removeFromSuperview()
-    button = nil
     guard let next else {
+      titleLabel.text = nil
       return
     }
-
-    var config: UIButton.Configuration
-    if #available(iOS 26.0, *) {
-      config = .glass()
-    } else {
-      config = .gray()
+    titleLabel.text = next.title
+    for action in next.actions {
+      let button = ActionButton(type: .system)
+      button.translatesAutoresizingMaskIntoConstraints = false
+      button.layer.cornerRadius = 8
+      button.layer.cornerCurve = .continuous
+      let iconSize: CGFloat = action.icon == "filter" ? 15 : 16
+      button.setImage(BarGlyphs.image(action.icon, size: iconSize), for: .normal)
+      button.applyActive(action.isActive)
+      button.accessibilityLabel = action.label
+      button.accessibilityTraits = action.isActive ? [.button, .selected] : .button
+      button.addAction(
+        UIAction { [weak self] _ in
+          self?.onTap?(action.id)
+        }, for: .primaryActionTriggered)
+      NSLayoutConstraint.activate([
+        button.widthAnchor.constraint(equalToConstant: 28),
+        button.heightAnchor.constraint(equalToConstant: 28),
+      ])
+      actionsStack.addArrangedSubview(button)
     }
-    config.cornerStyle = .capsule
-    config.title = next.label
-    config.image = BarGlyphs.image(next.icon, size: 15)
-    config.imagePadding = 6
-    config.baseForegroundColor = .label
-    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
-      var attributes = $0
-      attributes.font = .systemFont(ofSize: 15, weight: .medium)
-      return attributes
-    }
-
-    let created = UIButton(configuration: config)
-    created.translatesAutoresizingMaskIntoConstraints = false
-    created.accessibilityLabel = next.label
-    created.addAction(
-      UIAction { [weak self] _ in
-        self?.onTap?(next.id)
-      }, for: .primaryActionTriggered)
-    addSubview(created)
-    NSLayoutConstraint.activate([
-      created.topAnchor.constraint(equalTo: topAnchor),
-      created.bottomAnchor.constraint(equalTo: bottomAnchor),
-      created.leadingAnchor.constraint(equalTo: leadingAnchor),
-      created.trailingAnchor.constraint(equalTo: trailingAnchor),
-    ])
-    button = created
   }
 }

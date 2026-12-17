@@ -42,8 +42,6 @@ export function DirectMessagesGroup(props: {
   onSelectDirectPair: (conversationId: string) => void;
   /** Re-open the draft pane — the transient row's only action. */
   onSelectDirectDraft?: (target: DirectMessageTarget) => void;
-  /** Open the New / Reopen Direct Message picker from the section header `+`. */
-  onNewDirectMessage?: () => void;
 }): JSX.Element | null {
   const nav = useNav();
   const pairsQuery = useDirectPairsList();
@@ -120,7 +118,6 @@ export function DirectMessagesGroup(props: {
         labelClassName="text-xs"
         icon={<DirectMessageIcon className="size-3.5" />}
         count={filtered.length}
-        onAdd={props.onNewDirectMessage}
         collapsible
         defaultExpanded
         persistId="direct-messages"
@@ -141,7 +138,6 @@ export function DirectMessagesGroup(props: {
       // The count is the number of lines the section shows, draft included —
       // a count that disagreed with the visible rows would read as a bug.
       count={rows.length}
-      onAdd={props.onNewDirectMessage}
       collapsible
       defaultExpanded
       persistId="direct-messages"

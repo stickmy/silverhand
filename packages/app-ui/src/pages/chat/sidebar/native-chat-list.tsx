@@ -7,9 +7,10 @@ import type {
   ChatListEvent,
   ChatListRow,
   ChatListSection,
+  ChatListSidebarHeader,
   ChatListState,
 } from "@silverhand/client";
-import { HashIcon, LockIcon, PlusIcon, SettingsIcon } from "@/icons";
+import { FilterIcon, HashIcon, LockIcon, PlusIcon, SettingsIcon } from "@/icons";
 import { registerNativeSidebarSplitCallbacks } from "@/lib/native-split-bridge";
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { useSidebarLayoutOptional } from "@/components/layout/sidebar-slot";
@@ -68,6 +69,11 @@ import {
 import type { RecentRow } from "../model/recent-list-rows";
 import { useRecentRows } from "../model/use-recent-rows";
 import { useSidebarSort } from "../model/use-sidebar-sort";
+import {
+  filterUnreadRows,
+  toggleSidebarUnreadOnly,
+  useSidebarUnreadOnly,
+} from "../model/use-sidebar-unread-filter";
 import { channelRowMenuSections } from "./channel-row-menu-items";
 import { directPairMenuSections } from "./direct-messages-panel";
 import { projectMenuSections } from "../model/project-menu";
@@ -79,9 +85,40 @@ export function useNativeChatList(enabled: boolean | undefined): boolean {
   return enabled === true && getPlatform().chatList !== undefined;
 }
 
-const FOOTER_CREATE_WORKSPACE_ID = "create-workspace";
+const HEADER_UNREAD_ONLY_ID = "unread-only";
+const HEADER_CREATE_WORKSPACE_ID = "create-workspace";
 const DOCK_MIN_WIDTH = 230;
 const DOCK_MAX_WIDTH = 400;
+
+function buildDockedSidebarHeader(
+  docked: boolean | undefined,
+  unreadOnly: boolean,
+  onCreateWorkspace: (() => void) | undefined,
+): ChatListSidebarHeader | undefined {
+  if (!docked) {
+    return undefined;
+  }
+  return {
+    title: t("ui.section.chat"),
+    actions: [
+      {
+        id: HEADER_UNREAD_ONLY_ID,
+        label: t("chat.unreadOnly"),
+        icon: iconMarkup(FilterIcon),
+        active: unreadOnly,
+      },
+      ...(onCreateWorkspace
+        ? [
+            {
+              id: HEADER_CREATE_WORKSPACE_ID,
+              label: t("chat.newProject"),
+              icon: iconMarkup(PlusIcon),
+            },
+          ]
+        : []),
+    ],
+  };
+}
 
 interface NativeChatListProps {
   /** Wide docked sidebar mode (iPad / open Duo): native owns the sidebar column and split divider. */
@@ -95,7 +132,6 @@ interface NativeChatListProps {
   onSelectChannel: (channelId: string, workspaceId: string) => void;
   onSelectConversation: (workspaceId: string, conversationId: string) => void;
   onSelectDirectPair: (conversationId: string) => void;
-  onNewDirectMessage?: () => void;
   onOpenThread: (target: {
     workspaceId: string | null;
     conversationId: string;
@@ -166,6 +202,8 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const verticalBar = useVerticalBar();
+  const unreadOnlyStore = useSidebarUnreadOnly();
+  const unreadOnly = props.docked === true && unreadOnlyStore;
 
   const { allVisibleIds } = useMemo(
     () => partitionRailWorkspaces(props.workspaces),
@@ -230,35 +268,62 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
     return null;
   };
 
-  const listSections = sections.map((section) =>
-    treeSectionState(
-      section,
-      props.agentsById,
-      props.docked ? (props.selectedConversationId ?? null) : null,
-      props.onNewDirectMessage !== undefined,
-    ),
-  );
-
-  const footerAction =
-    props.docked && props.onCreateWorkspace
-      ? {
-          id: FOOTER_CREATE_WORKSPACE_ID,
-          label: t("chat.newProject"),
-          icon: iconMarkup(PlusIcon),
+  const selectedId = props.docked ? (props.selectedConversationId ?? null) : null;
+  const listSections: ChatListSection[] = unreadOnly
+    ? (() => {
+        const filtered: ChatListSection[] = [];
+        for (const section of sections) {
+          const matchingLines = filterUnreadRows(section.lines, {
+            unreadOnly: true,
+            badgeOf: (line) => line.badge,
+            isSelected: (line) => selectedId !== null && line.id === selectedId,
+          });
+          if (matchingLines.length === 0) {
+            continue;
+          }
+          filtered.push(
+            treeSectionState(
+              { ...section, expanded: true, lines: matchingLines },
+              props.agentsById,
+              selectedId,
+            ),
+          );
         }
-      : undefined;
+        if (filtered.length === 0 && !(props.workspacesLoading && props.workspaces.length === 0)) {
+          filtered.push({
+            id: "unread-empty",
+            rows: [],
+            placeholder: {
+              text:
+                selectedId !== null ? t("chat.noOtherUnreadChats") : t("chat.noUnreadChats"),
+            },
+          });
+        }
+        return filtered;
+      })()
+    : sections.map((section) => treeSectionState(section, props.agentsById, selectedId));
+
+  const sidebarHeader = buildDockedSidebarHeader(
+    props.docked,
+    unreadOnly,
+    props.onCreateWorkspace,
+  );
 
   useChatListSurface({
     docked: props.docked,
     verticalBar,
     style: "tree",
     filters: [],
-    footerAction,
+    sidebarHeader,
     sections: listSections,
     loading: props.workspacesLoading && props.workspaces.length === 0,
     onEvent: (event) => {
-      if (event.kind === "footerAction" && event.id === FOOTER_CREATE_WORKSPACE_ID) {
-        props.onCreateWorkspace?.();
+      if (event.kind === "headerAction") {
+        if (event.id === HEADER_UNREAD_ONLY_ID) {
+          toggleSidebarUnreadOnly();
+        } else if (event.id === HEADER_CREATE_WORKSPACE_ID) {
+          props.onCreateWorkspace?.();
+        }
         return;
       }
       if (event.kind === "open") {
@@ -299,8 +364,6 @@ function NativeTree(props: NativeChatListProps): JSX.Element {
         if (workspace) {
           setMenu({ kind: "project", workspace, x: event.x, y: event.y });
         }
-      } else if (event.kind === "sectionAction" && event.id === "new-dm") {
-        props.onNewDirectMessage?.();
       } else if (event.kind === "star") {
         const found = lineOf(event.id);
         if (!found) {
@@ -339,6 +402,8 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
   const [filter, setFilter] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const verticalBar = useVerticalBar();
+  const unreadOnlyStore = useSidebarUnreadOnly();
+  const unreadOnly = props.docked === true && unreadOnlyStore;
 
   const liveWorkspaces = useMemo(
     () => props.workspaces.filter((w) => !w.archived),
@@ -356,6 +421,13 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
           ...liveWorkspaces.map((w) => ({ id: w.id, label: w.name, selected: w.id === filter })),
         ]
       : [];
+  const selectedId = props.docked ? (props.selectedConversationId ?? null) : null;
+  const visibleRows = filterUnreadRows(rows, {
+    unreadOnly,
+    badgeOf: (row) => row.badge,
+    isSelected: (row) => selectedId !== null && row.id === selectedId,
+  });
+
   const section: ChatListSection = {
     id: "recent",
     // The list has no project header, so the project in focus carries its own
@@ -383,31 +455,36 @@ function NativeRecent(props: NativeChatListProps): JSX.Element {
           ],
         }
       : undefined,
-    rows: rows.map((row) =>
-      recentRowState(row, props.docked ? (props.selectedConversationId ?? null) : null),
-    ),
+    rows: visibleRows.map((row) => recentRowState(row, selectedId)),
+    placeholder:
+      unreadOnly && visibleRows.length === 0 && !loading
+        ? {
+            text: selectedId !== null ? t("chat.noOtherUnreadChats") : t("chat.noUnreadChats"),
+          }
+        : undefined,
   };
 
-  const footerAction =
-    props.docked && props.onCreateWorkspace
-      ? {
-          id: FOOTER_CREATE_WORKSPACE_ID,
-          label: t("chat.newProject"),
-          icon: iconMarkup(PlusIcon),
-        }
-      : undefined;
+  const sidebarHeader = buildDockedSidebarHeader(
+    props.docked,
+    unreadOnly,
+    props.onCreateWorkspace,
+  );
 
   useChatListSurface({
     docked: props.docked,
     verticalBar,
     style: "recent",
     filters,
-    footerAction,
+    sidebarHeader,
     sections: [section],
     loading,
     onEvent: (event) => {
-      if (event.kind === "footerAction" && event.id === FOOTER_CREATE_WORKSPACE_ID) {
-        props.onCreateWorkspace?.();
+      if (event.kind === "headerAction") {
+        if (event.id === HEADER_UNREAD_ONLY_ID) {
+          toggleSidebarUnreadOnly();
+        } else if (event.id === HEADER_CREATE_WORKSPACE_ID) {
+          props.onCreateWorkspace?.();
+        }
         return;
       }
       if (event.kind === "open") {
@@ -531,7 +608,7 @@ function useChatListSurface(input: {
   verticalBar: boolean;
   style: ChatListState["style"];
   filters: ChatListState["filters"];
-  footerAction?: ChatListState["footerAction"];
+  sidebarHeader?: ChatListState["sidebarHeader"];
   sections: ChatListSection[];
   loading: boolean;
   onEvent: (event: ChatListEvent) => void;
@@ -588,7 +665,7 @@ function useChatListSurface(input: {
     ...(dock ? { dock } : {}),
     style: input.style,
     filters: input.filters,
-    ...(input.footerAction ? { footerAction: input.footerAction } : {}),
+    ...(input.sidebarHeader ? { sidebarHeader: input.sidebarHeader } : {}),
     sections: input.sections,
     loading: input.loading,
     background,
@@ -736,7 +813,6 @@ function treeSectionState(
   section: TreeSection,
   agentsById: ReadonlyMap<string, AgentDto> | undefined,
   selectedConversationId: string | null,
-  allowNewDirectMessage: boolean,
 ): ChatListSection {
   return {
     id: section.id,
@@ -752,10 +828,7 @@ function treeSectionState(
       active: section.header?.active ?? false,
       muted: section.header?.muted ?? false,
       menu: section.workspace !== null,
-      actions:
-        section.kind === "direct-messages" && allowNewDirectMessage
-          ? [{ id: "new-dm", label: t("chat.newDirectMessage"), icon: iconMarkup(PlusIcon) }]
-          : [],
+      actions: [],
     },
     rows: section.lines.map((line) =>
       treeRowState(line, section.kind === "starred", selectedConversationId),

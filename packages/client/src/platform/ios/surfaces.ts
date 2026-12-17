@@ -483,6 +483,15 @@ export interface ChatListAction {
   id: string;
   label: string;
   icon: string;
+  /** Toggle state for filter-like actions (e.g. Unread only). */
+  active?: boolean;
+}
+
+/** Top header bar of a docked wide sidebar (title + trailing icon actions,
+ *  matching Desktop and Duo Members/Computers `<Sidebar>`). */
+export interface ChatListSidebarHeader {
+  title: string;
+  actions: ChatListAction[];
 }
 
 export interface ChatListHeader {
@@ -549,7 +558,7 @@ export interface ChatListDock {
   bottom: number;
   /** Gap between sidebar and detail column (0 on Duo / Iris; 6–8pt on card themes). */
   gap: number;
-  /** Inner horizontal inset for rows, pills, headers, filters, and footer. */
+  /** Inner horizontal inset for rows, pills, headers, and filters. */
   inset: number;
   /** Corner radius of the sidebar surface (0 on Duo; pane/sheet radius on iPad). */
   cornerRadius: number;
@@ -579,8 +588,8 @@ export interface ChatListState {
   filters: ChatListFilter[];
   /** Overflow menu at the trailing end of the filter bar (Saved / Archived on iPad Recent). */
   filterMenu?: ChatListFilterMenu;
-  /** Floating primary footer button pinned at the bottom of a docked sidebar (e.g. New project). */
-  footerAction?: ChatListAction;
+  /** Top header bar pinned above a docked wide sidebar (title + icon actions). */
+  sidebarHeader?: ChatListSidebarHeader;
   sections: ChatListSection[];
   /** Placeholder rows in place of the whole list. */
   loading: boolean;
@@ -597,7 +606,7 @@ export type ChatListEvent =
   | { kind: "menu"; key: string; id: string; x: number; y: number }
   | { kind: "sectionMenu"; key: string; id: string; x: number; y: number }
   | { kind: "sectionAction"; key: string; section: string; id: string }
-  | { kind: "footerAction"; key: string; id: string }
+  | { kind: "headerAction"; key: string; id: string }
   | { kind: "star"; key: string; id: string }
   | { kind: "dismiss"; key: string; id: string }
   | { kind: "resize"; key: string; width: number };

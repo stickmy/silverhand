@@ -288,7 +288,13 @@ const chatListMaximal = {
     active: true,
     items: [{ id: "saved", label: "Saved", icon: "bookmark", selected: false, count: "3" }],
   },
-  footerAction: { id: "create-workspace", label: "New project", icon: "plus" },
+  sidebarHeader: {
+    title: "Chats",
+    actions: [
+      { id: "unread-only", label: "Unread only", icon: "filter", active: true },
+      { id: "create-workspace", label: "New project", icon: "plus" },
+    ],
+  },
   sections: [
     {
       id: "ws-1",

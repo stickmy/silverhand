@@ -3,7 +3,7 @@ import { Brandmark } from "@/components/brand/brandmark";
 import { iconMarkup, nativeActionGroups, useNativeBar } from "@/components/layout/native-page-bar";
 import { SidebarRowsSkeleton } from "@/components/layout/sidebar-skeleton";
 import type { DirectMessageTarget } from "@/features/direct-pairs/target";
-import { Fragment, memo, useMemo, useState } from "react";
+import { Fragment, memo, useMemo } from "react";
 import { BookmarkIcon, FilterIcon, PlusIcon, SearchIcon } from "@/icons";
 import type { AgentDto } from "@silverhand/shared";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,6 @@ import { sidebarBranches } from "../model/sidebar-branches";
 import { WorkspaceBranch, type WorkspaceItem } from "./workspaces-panel";
 import { FavoritesGroup } from "./favorites-panel";
 import { DirectMessagesGroup } from "./direct-messages-panel";
-import { DirectMessagePickerDialog } from "./direct-message-picker-dialog";
 import { useStarMembership } from "@/features/workspaces/favorites";
 import {
   partitionRailWorkspaces,
@@ -194,73 +193,54 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
     props.fill ? (props.native ?? true) && native.active : props.native,
   );
 
-  const [dmPickerOpen, setDmPickerOpen] = useState(false);
-  const openDmPicker = () => setDmPickerOpen(true);
-  const dmPicker = (
-    <DirectMessagePickerDialog
-      open={dmPickerOpen}
-      onOpenChange={setDmPickerOpen}
-      onSelectDirectPair={props.onSelectDirectPair}
-      onSelectDirectDraft={props.onSelectDirectDraft}
-    />
-  );
-
   if (nativeList) {
     if (!props.fill) {
       return (
-        <>
-          <NativeChatList
-            docked
-            selectedConversationId={props.selectedChannelId}
-            onCreateWorkspace={props.onCreateWorkspace}
-            style={style}
-            workspaces={props.workspaces}
-            workspacesLoading={props.workspacesLoading}
-            agentsById={props.agentsById}
-            onSelectChannel={props.onSelectChannel}
-            onSelectConversation={props.onSelectConversation}
-            onSelectDirectPair={props.onSelectDirectPair}
-            onNewDirectMessage={openDmPicker}
-            onOpenThread={props.onOpenThread}
-            onCreateChannel={props.onCreateChannel}
-            onOpenWorkspaceSettings={props.onOpenWorkspaceSettings}
-          />
-          {dmPicker}
-        </>
+        <NativeChatList
+          docked
+          selectedConversationId={props.selectedChannelId}
+          onCreateWorkspace={props.onCreateWorkspace}
+          style={style}
+          workspaces={props.workspaces}
+          workspacesLoading={props.workspacesLoading}
+          agentsById={props.agentsById}
+          onSelectChannel={props.onSelectChannel}
+          onSelectConversation={props.onSelectConversation}
+          onSelectDirectPair={props.onSelectDirectPair}
+          onOpenThread={props.onOpenThread}
+          onCreateChannel={props.onCreateChannel}
+          onOpenWorkspaceSettings={props.onOpenWorkspaceSettings}
+        />
       );
     }
 
     return (
-      <>
-        <Sidebar
-          name="workspaces"
-          fill
-          width="var(--sidebar-width)"
-          sidebar={
-            <>
-              {native.clearance}
-              <NativeChatList
-                style={style}
-                workspaces={props.workspaces}
-                workspacesLoading={props.workspacesLoading}
-                agentsById={props.agentsById}
-                onSelectChannel={props.onSelectChannel}
-                onSelectConversation={props.onSelectConversation}
-                onSelectDirectPair={props.onSelectDirectPair}
-                onNewDirectMessage={openDmPicker}
-                onOpenThread={props.onOpenThread}
-                onCreateChannel={props.onCreateChannel}
-                onOpenWorkspaceSettings={props.onOpenWorkspaceSettings}
-              />
-            </>
-          }
-        />
-        {dmPicker}
-      </>
+      <Sidebar
+        name="workspaces"
+        fill
+        width="var(--sidebar-width)"
+        sidebar={
+          <>
+            {native.clearance}
+            <NativeChatList
+              style={style}
+              workspaces={props.workspaces}
+              workspacesLoading={props.workspacesLoading}
+              agentsById={props.agentsById}
+              onSelectChannel={props.onSelectChannel}
+              onSelectConversation={props.onSelectConversation}
+              onSelectDirectPair={props.onSelectDirectPair}
+              onOpenThread={props.onOpenThread}
+              onCreateChannel={props.onCreateChannel}
+              onOpenWorkspaceSettings={props.onOpenWorkspaceSettings}
+            />
+          </>
+        }
+      />
     );
   }
 
-  const sidebar = (
+  return (
     <Sidebar
       name="workspaces"
       title={t("ui.section.chat")}
@@ -328,7 +308,6 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
                         onSelectDirectPair={props.onSelectDirectPair}
                         draftTarget={props.directDraftTarget}
                         onSelectDirectDraft={props.onSelectDirectDraft}
-                        onNewDirectMessage={openDmPicker}
                       />
                     ) : branch.kind === "workspace" ? (
                       <WorkspaceBranch
@@ -370,7 +349,6 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
                           onSelectDirectPair={props.onSelectDirectPair}
                           draftTarget={props.directDraftTarget}
                           onSelectDirectDraft={props.onSelectDirectDraft}
-                          onNewDirectMessage={openDmPicker}
                         />
                       ) : branch.kind === "workspace" ? (
                         <WorkspaceBranch workspace={branch.workspace} ctx={workspaceContext} />
@@ -408,11 +386,5 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
         </>
       }
     />
-  );
-  return (
-    <>
-      {sidebar}
-      {dmPicker}
-    </>
   );
 });
