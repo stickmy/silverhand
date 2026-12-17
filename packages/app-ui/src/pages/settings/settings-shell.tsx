@@ -72,7 +72,7 @@ import {
 } from "../../features/settings/model/settings-section";
 import { ConnectionPane } from "./components/connection-pane";
 import { AboutPane } from "./components/about-pane";
-import { ChangelogPane } from "@/features/changelog/changelog-pane";
+import { ChangelogPane } from "./components/changelog-pane";
 import { useChangelogEnabled } from "@/features/changelog/use-changelogs";
 import {
   ARCHIVED_FILTER_DEFAULT,

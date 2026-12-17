@@ -3,10 +3,10 @@ import { useEffect } from "react";
 import { SkeletonBlock as Block, SkeletonRegion as Region } from "@/components/layout/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { t, useLocale } from "@/lib/i18n";
-import { SettingsPage } from "@/pages/settings/components/settings-section";
-import { ChangelogMarkdown } from "./changelog-markdown";
-import { markChangelogVersionSeen } from "./changelog-storage";
-import { useAppVersion, useChangelogs } from "./use-changelogs";
+import { SettingsPage } from "./settings-section";
+import { ChangelogMarkdown } from "@/features/changelog/changelog-markdown";
+import { markChangelogVersionSeen } from "@/features/changelog/changelog-storage";
+import { useAppVersion, useChangelogs } from "@/features/changelog/use-changelogs";
 
 function formatReleaseDate(ms: number | null, locale: string): string | null {
   if (ms === null || !Number.isFinite(ms)) return null;

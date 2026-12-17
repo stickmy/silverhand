@@ -356,6 +356,10 @@ export const VIEWER_LOCAL_CHANNEL_KEY_CLASSIFICATION: Record<string, ChannelKeyC
     reason: "saved avatar-maker design per principal; no conversation axis",
   },
   "backend-info": { verdicts: ["exempt"], reason: "backend build info; no conversation axis" },
+  changelogs: {
+    verdicts: ["exempt"],
+    reason: "published release notes scoped by client platform; no conversation axis",
+  },
   "server-environment": {
     verdicts: ["exempt"],
     reason: "connection mode and server features; no conversation axis",
