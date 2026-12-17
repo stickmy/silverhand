@@ -36,11 +36,11 @@ const SKELETON_CARDS = [
 function ChangelogListSkeleton(): JSX.Element {
   return (
     <Region label={t("settings.changelog.loading")}>
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-(--space-surface)">
         {SKELETON_CARDS.map((card, index) => (
           <div
             key={index}
-            className="rounded-(--card-radius) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.8%,var(--bg-base))] px-5 py-4"
+            className="rounded-(--card-radius) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.8%,var(--bg-base))] p-(--space-surface) sm:p-(--space-section)"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -92,7 +92,7 @@ export function ChangelogPane(): JSX.Element {
   }
 
   return (
-    <SettingsPage>
+    <SettingsPage width="wide">
       {query.isPending ? (
         <ChangelogListSkeleton />
       ) : (
@@ -104,7 +104,7 @@ export function ChangelogPane(): JSX.Element {
             return (
               <article
                 key={entry.id}
-                className="rounded-(--card-radius) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.8%,var(--bg-base))] p-(--space-surface)"
+                className="rounded-(--card-radius) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.8%,var(--bg-base))] p-(--space-surface) sm:p-(--space-section)"
               >
                 <header className="flex flex-wrap items-center justify-between gap-(--space-item)">
                   <div className="flex flex-wrap items-center gap-(--space-item)">

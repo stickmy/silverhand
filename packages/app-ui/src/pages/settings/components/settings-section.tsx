@@ -2,14 +2,25 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import "./settings-section.css";
 
+const SETTINGS_PAGE_WIDTH = {
+  /** Key-value settings forms where left labels stay paired with right controls. */
+  default: "max-w-2xl",
+  /** Long-form reading panes (e.g. Changelog), aligned with the chat reading measure. */
+  wide: "max-w-300",
+} as const;
+
+export type SettingsPageWidth = keyof typeof SETTINGS_PAGE_WIDTH;
+
 /** Scrollable single-column body shared by every Settings detail pane. */
 export function SettingsPage({
   children,
   className,
+  width = "default",
   ...rest
 }: {
   children: ReactNode;
   className?: string;
+  width?: SettingsPageWidth;
 } & React.HTMLAttributes<HTMLElement>): JSX.Element {
   return (
     <section
@@ -20,7 +31,12 @@ export function SettingsPage({
       )}
       {...rest}
     >
-      <div className="mx-auto flex w-full min-w-0 max-w-2xl flex-col gap-(--space-section)">
+      <div
+        className={cn(
+          "mx-auto flex w-full min-w-0 flex-col gap-(--space-section)",
+          SETTINGS_PAGE_WIDTH[width],
+        )}
+      >
         {children}
       </div>
     </section>
