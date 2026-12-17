@@ -515,7 +515,7 @@ export function Composer({
           {picker}
           <div
             data-composer-shell
-            className="flex flex-col overflow-hidden rounded-(--control-radius) border border-border-subtle bg-bg-floating focus-within:border-border-focus"
+            className="flex flex-col overflow-hidden rounded-(--control-radius) border border-border-subtle bg-(--composer-bg) focus-within:border-border-focus"
           >
             {composer.quoteReply ? (
               <ComposerQuoteBar

@@ -716,7 +716,7 @@
   border: var(--composer-border-width) solid;
   border-color: inherit;
   border-radius: var(--control-radius);
-  background: var(--bg-floating);
+  background: var(--composer-bg);
   box-shadow: var(--composer-shadow, none);
   transition: var(--composer-transition, none);
 }

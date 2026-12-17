@@ -92,12 +92,12 @@ html[data-layout="regular"]:is(
     border-radius: var(--composer-radius);
     corner-shape: var(--corner-shape);
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--text-primary) 6%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent),
       0 4px 16px rgba(0, 0, 0, 0.05);
   }
   & [data-composer-shell]:focus-within {
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--text-primary) 22%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 24%, transparent),
       0 6px 20px rgba(0, 0, 0, 0.08);
   }
   & [data-composer-action="send"] {

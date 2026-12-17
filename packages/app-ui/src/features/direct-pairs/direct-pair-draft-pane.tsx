@@ -467,7 +467,7 @@ export function DirectPairDraftPane({ target, onOpenPair }: DirectPairDraftPaneP
           {tray}
           <div
             data-composer-shell
-            className="flex flex-col overflow-hidden rounded-(--control-radius) border border-border-subtle bg-bg-floating focus-within:border-border-focus"
+            className="flex flex-col overflow-hidden rounded-(--control-radius) border border-border-subtle bg-(--composer-bg) focus-within:border-border-focus"
           >
             <div data-composer-editor>
               <textarea

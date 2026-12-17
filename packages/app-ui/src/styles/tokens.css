@@ -26,6 +26,8 @@
   --chip-bg: color-mix(in srgb, var(--text-primary) 6%, transparent);
   --chip-bg-hover: color-mix(in srgb, var(--text-primary) 11%, transparent);
   --bg-message-context: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  /* Dedicated composer surface: subtly recessed on light canvases, lifted on dark. */
+  --composer-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 4.5%);
   --bg-inline-code: color-mix(in srgb, var(--text-primary) 4%, transparent);
   --activity-params-bg: color-mix(in srgb, var(--text-primary) 5%, transparent);
   --activity-meta: color-mix(in srgb, var(--text-primary) 40%, transparent);
