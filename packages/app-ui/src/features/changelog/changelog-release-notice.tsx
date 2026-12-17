@@ -71,7 +71,6 @@ export function ChangelogReleaseNotice(): JSX.Element | null {
           <span className="shrink-0 font-semibold">
             {t("settings.changelog.noticeLead", { version: pending.version })}
           </span>
-          <span className="truncate text-text-secondary">· {pending.title}</span>
           <span className="ml-1 shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent">
             {t("settings.changelog.view")}
           </span>
