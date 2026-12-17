@@ -73,6 +73,7 @@ import {
 import { ConnectionPane } from "./components/connection-pane";
 import { AboutPane } from "./components/about-pane";
 import { ChangelogPane } from "@/features/changelog/changelog-pane";
+import { useChangelogEnabled } from "@/features/changelog/use-changelogs";
 import {
   ARCHIVED_FILTER_DEFAULT,
   ArchivedChannelsPanel,
@@ -148,6 +149,10 @@ export function SettingsShell(): JSX.Element {
   const compact = useCompactLayout();
   const location = useLocation();
   const nav = useNav();
+  const changelogEnabled = useChangelogEnabled();
+  const visibleSections = changelogEnabled
+    ? SETTINGS_SECTIONS
+    : SETTINGS_SECTIONS.filter((item) => item !== "changelog");
   const sectionParam = new URLSearchParams(location.search).get("settingsSection");
   const [rememberedSection, setRememberedSection] =
     useState<SettingsSectionId>(readSettingsSection);
@@ -157,9 +162,12 @@ export function SettingsShell(): JSX.Element {
     sessionArchivedFilter = next;
     setArchivedFilterState(next);
   };
-  const section = SETTINGS_SECTIONS.includes(sectionParam as SettingsSectionId)
+  const requestedSection = SETTINGS_SECTIONS.includes(sectionParam as SettingsSectionId)
     ? (sectionParam as SettingsSectionId)
     : rememberedSection;
+  const section = visibleSections.includes(requestedSection)
+    ? requestedSection
+    : visibleSections[0]!;
   const setSection = (next: SettingsSectionId) => {
     setRememberedSection(next);
     nav.go(`/settings?settingsSection=${next}`);
@@ -200,13 +208,15 @@ export function SettingsShell(): JSX.Element {
       </PaneShell>
     );
   if (compact)
-    return sectionParam ? (
+    return sectionParam && visibleSections.includes(sectionParam as SettingsSectionId) ? (
       content
     ) : (
       <Sidebar
         name="settings"
         fill
-        sidebar={<SettingsRailNav section={null} onSelect={setSection} />}
+        sidebar={
+          <SettingsRailNav sections={visibleSections} section={null} onSelect={setSection} />
+        }
       />
     );
   return (
@@ -217,7 +227,9 @@ export function SettingsShell(): JSX.Element {
           title={t("ui.section.settings")}
           label={t("settings.sectionsLabel")}
           width="var(--sidebar-width)"
-          sidebar={<SettingsRailNav section={section} onSelect={setSection} />}
+          sidebar={
+            <SettingsRailNav sections={visibleSections} section={section} onSelect={setSection} />
+          }
         />
       </SidebarSlot>
       {content}
@@ -229,13 +241,18 @@ export function SettingsShell(): JSX.Element {
 export function SettingsPeekSidebar(): JSX.Element {
   const location = useLocation();
   const nav = useNav();
+  const changelogEnabled = useChangelogEnabled();
+  const visibleSections = changelogEnabled
+    ? SETTINGS_SECTIONS
+    : SETTINGS_SECTIONS.filter((item) => item !== "changelog");
   const sectionParam = new URLSearchParams(location.search).get("settingsSection");
-  const current =
+  const requested =
     location.pathname === "/settings"
       ? SETTINGS_SECTIONS.includes(sectionParam as SettingsSectionId)
         ? (sectionParam as SettingsSectionId)
         : readSettingsSection()
       : null;
+  const current = requested && visibleSections.includes(requested) ? requested : null;
 
   return (
     <Sidebar
@@ -245,6 +262,7 @@ export function SettingsPeekSidebar(): JSX.Element {
       width="var(--sidebar-width)"
       sidebar={
         <SettingsRailNav
+          sections={visibleSections}
           section={current}
           onSelect={(next) => {
             persistSettingsSection(next);
@@ -325,9 +343,11 @@ function SettingsArchivedPane({
 
 /** The sections as one flat list: the sidebar title already names the group. */
 function SettingsRailNav({
+  sections,
   section,
   onSelect,
 }: {
+  sections: readonly SettingsSectionId[];
   /** Null on the compact list page: no detail pane is showing, so no row is current. */
   section: SettingsSectionId | null;
   onSelect: (next: SettingsSectionId) => void;
@@ -335,7 +355,7 @@ function SettingsRailNav({
   return (
     <nav className="scrollbar-hide flex-1 overflow-y-auto py-1.5">
       <ul className="space-y-0.5">
-        {SETTINGS_SECTIONS.map((id) => {
+        {sections.map((id) => {
           const { label, icon } = sectionChrome()[id];
           const selected = id === section;
           return (

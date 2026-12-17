@@ -1,8 +1,15 @@
 import { ChangelogListDtoSchema, changelogPaths, type ChangelogEntryDto } from "@silverhand/shared";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useServerEnvironment } from "@/features/session/server-environment";
 import { api, ApiError } from "@/lib/api";
 import { getPlatform } from "@/platform";
+
+/** Changelogs are authored centrally via the remote operator console,
+ *  so embedded local servers never expose the changelog surface. */
+export function useChangelogEnabled(): boolean {
+  return useServerEnvironment().data?.mode === "remote";
+}
 
 export function useAppVersion(): string | null {
   const [version, setVersion] = useState<string | null>(null);
