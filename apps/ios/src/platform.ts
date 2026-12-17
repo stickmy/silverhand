@@ -32,6 +32,7 @@ import {
   createIOSCreateSheet,
   createIOSModalSheet,
   createIOSProjectSettingsSheet,
+  createIOSReleaseNotice,
   createIOSTitlebar,
   createIOSToast,
 } from "./sheets";
@@ -93,6 +94,7 @@ export function createIOSPlatform(
     selectionBar: createIOSSelectionBar(bridge),
     banner: createIOSBanner(bridge),
     toast: createIOSToast(bridge),
+    releaseNotice: createIOSReleaseNotice(bridge),
     avatarMaker: createIOSAvatarMaker(bridge),
     authScreen: createIOSAuthScreen(bridge),
     filterSheet: createIOSFilterSheet(bridge),

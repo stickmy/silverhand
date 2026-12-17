@@ -41,6 +41,8 @@ function harness() {
     bannerShow: vi.fn(async () => {}),
     toastShow: vi.fn(async () => {}),
     toastDismiss: vi.fn(async () => {}),
+    releaseNoticeShow: vi.fn(async () => {}),
+    releaseNoticeDismiss: vi.fn(async () => {}),
     getProfile: vi.fn(async () => ({ server_url: "https://server.example", updated_at: 1 })),
     authState: vi.fn(async () => ({
       serverUrl: "https://server.example",
@@ -479,6 +481,34 @@ describe("iOS platform", () => {
     const plist = readFileSync(new URL("../ios/App/App/Info.plist", import.meta.url), "utf8");
     expect(config).not.toMatch(/server\s*:|allowNavigation|allowMixedContent/);
     expect(plist).not.toMatch(/NSAllowsArbitraryLoads|NSExceptionAllowsInsecureHTTPLoads/);
+  });
+
+  it("forwards releaseNotice show, dismiss, and events through the native bridge", async () => {
+    const { native, platform } = harness();
+    const notice = {
+      id: "1.0",
+      glyph: "changelog",
+      title: "v1.0 更新日志",
+      actionLabel: "查看",
+      dismissLabel: "关闭",
+      accentColor: "#0071e3",
+    };
+
+    await platform.releaseNotice?.show(notice);
+    expect(native.releaseNoticeShow).toHaveBeenCalledWith(notice);
+
+    await platform.releaseNotice?.dismiss("1.0");
+    expect(native.releaseNoticeDismiss).toHaveBeenCalledWith({ id: "1.0" });
+
+    const onEvent = vi.fn();
+    const unsub = await platform.releaseNotice?.subscribe(onEvent);
+    expect(native.addListener).toHaveBeenCalledWith("releaseNotice", expect.any(Function));
+    const listener = (native.addListener.mock.calls as unknown[][]).find(
+      ([ev]) => ev === "releaseNotice",
+    )?.[1] as ((event: { kind: "open" | "dismiss"; id: string }) => void) | undefined;
+    listener?.({ kind: "open", id: "1.0" });
+    expect(onEvent).toHaveBeenCalledWith({ kind: "open", id: "1.0" });
+    unsub?.();
   });
 
   it("keeps hot UIKit message cells free of markdown parsing or layout computation", () => {

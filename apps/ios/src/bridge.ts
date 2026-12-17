@@ -3,6 +3,8 @@ import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import type {
   BannerEvent,
   BannerNotice,
+  ReleaseNotice,
+  ReleaseNoticeEvent,
   ToastEvent,
   ToastNotice,
   ComposerEvent,
@@ -121,6 +123,8 @@ export interface NativeBridge {
   bannerShow(input: BannerNotice): Promise<void>;
   toastShow(input: ToastNotice): Promise<void>;
   toastDismiss(input: { id?: string }): Promise<void>;
+  releaseNoticeShow(input: ReleaseNotice): Promise<void>;
+  releaseNoticeDismiss(input: { id?: string }): Promise<void>;
   composerSetText(input: {
     key: string;
     text: string;
@@ -243,6 +247,10 @@ export interface NativeBridge {
     handler: (event: BannerEvent) => void,
   ): Promise<PluginListenerHandle>;
   addListener(event: "toast", handler: (event: ToastEvent) => void): Promise<PluginListenerHandle>;
+  addListener(
+    event: "releaseNotice",
+    handler: (event: ReleaseNoticeEvent) => void,
+  ): Promise<PluginListenerHandle>;
   addListener(
     event: "authScreen",
     handler: (event: AuthScreenEvent) => void,

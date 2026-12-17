@@ -236,6 +236,29 @@ export interface ToastCapability {
   dismiss(id?: string): Promise<void>;
   subscribe(handler: (event: ToastEvent) => void): Promise<() => void>;
 }
+/** A persistent bottom-center glass pill native draws above the tab bar and
+ *  bottom chrome (for example, a new-version changelog prompt). Unlike a toast,
+ *  it stays until the user opens or dismisses it. */
+export interface ReleaseNotice {
+  id: string;
+  /** Compiled glyph identifier from `Assets.xcassets/Glyphs`, e.g. `"changelog"`. */
+  glyph?: string;
+  /** Short primary label, e.g. `"v1.0 更新日志"`. */
+  title: string;
+  /** Compact trailing action pill label, e.g. `"查看"`. */
+  actionLabel: string;
+  /** Accessibility label for the close button. */
+  dismissLabel: string;
+  /** Resolved CSS accent color so icon and action pill follow the active theme. */
+  accentColor?: string;
+}
+export type ReleaseNoticeEvent = { kind: "open" | "dismiss"; id: string };
+export interface ReleaseNoticeCapability {
+  show(notice: ReleaseNotice): Promise<void>;
+  /** Without an id, dismisses whatever is showing. */
+  dismiss(id?: string): Promise<void>;
+  subscribe(handler: (event: ReleaseNoticeEvent) => void): Promise<() => void>;
+}
 
 export interface NavRailItem {
   id: string;

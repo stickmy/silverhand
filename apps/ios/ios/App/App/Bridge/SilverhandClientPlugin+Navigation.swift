@@ -603,4 +603,40 @@ extension SilverhandClientPlugin {
       call.resolve()
     }
   }
+
+  @objc public func releaseNoticeShow(_ call: CAPPluginCall) {
+    guard let id = call.getString("id"),
+      let title = call.getString("title"),
+      let actionLabel = call.getString("actionLabel"),
+      let dismissLabel = call.getString("dismissLabel")
+    else {
+      call.reject("A release notice needs an id, title, actionLabel, and dismissLabel")
+      return
+    }
+    let notice = ReleaseNotice(
+      id: id,
+      glyph: call.getString("glyph"),
+      title: title,
+      actionLabel: actionLabel,
+      dismissLabel: dismissLabel,
+      accentColor: call.getString("accentColor")
+    )
+    Task { @MainActor [self] in
+      if let host = navigationHost {
+        host.releaseNotice.onEvent = { [weak self] event in
+          self?.notifyListeners("releaseNotice", data: event)
+        }
+        host.showReleaseNotice(notice)
+      }
+      call.resolve()
+    }
+  }
+
+  @objc public func releaseNoticeDismiss(_ call: CAPPluginCall) {
+    let id = call.getString("id")
+    Task { @MainActor in
+      navigationHost?.releaseNotice.dismiss(id: id)
+      call.resolve()
+    }
+  }
 }

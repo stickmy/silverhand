@@ -80,6 +80,7 @@ final class SilverhandNavigationController:
 
   let banner = BannerView()
   let toast = ToastView()
+  let releaseNotice = ReleaseNoticeView()
   private var launchCurtain: LaunchCurtainView?
   /// Where the active page's bars end in the root view; a toast hangs just below.
   var barsBottom: CGFloat = 0
@@ -661,6 +662,7 @@ final class SilverhandNavigationController:
     if isBlocked {
       presentedViewController?.dismiss(animated: false)
       banner.dismiss()
+      releaseNotice.dismiss()
     }
     for surface in allOverlaySurfaces {
       surface.setBlocked(isBlocked)
@@ -921,6 +923,7 @@ final class SilverhandNavigationController:
     removeSelectionBar(key: nil)
     banner.dismiss()
     toast.dismiss()
+    releaseNotice.dismiss()
   }
 
   func reset(session expected: String) {

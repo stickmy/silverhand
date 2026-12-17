@@ -64,6 +64,17 @@ export function createIOSToast(bridge: NativeBridge): NonNullable<ClientPlatform
   };
 }
 
+export function createIOSReleaseNotice(
+  bridge: NativeBridge,
+): NonNullable<ClientPlatform["releaseNotice"]> {
+  return {
+    show: (notice) => bridge.releaseNoticeShow(notice),
+    dismiss: (id) => bridge.releaseNoticeDismiss({ id }),
+    subscribe: (handler) =>
+      subscribeBridgeEvent((cb) => bridge.addListener("releaseNotice", cb), handler),
+  };
+}
+
 export function createIOSTitlebar(bridge: NativeBridge): NonNullable<ClientPlatform["titlebar"]> {
   return {
     sync: (state) => bridge.titlebar({ state }),

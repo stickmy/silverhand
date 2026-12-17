@@ -36,6 +36,7 @@ import type {
   ChannelHeaderCapability,
   ComposerCapability,
   NavRailCapability,
+  ReleaseNoticeCapability,
   SelectionBarCapability,
   ToastCapability,
 } from "./ios/chrome.js";
@@ -173,6 +174,7 @@ export interface ClientPlatform {
   selectionBar?: SelectionBarCapability;
   banner?: BannerCapability;
   toast?: ToastCapability;
+  releaseNotice?: ReleaseNoticeCapability;
   avatarMaker?: AvatarMakerCapability;
   contextMenu?: ContextMenuCapability;
   authScreen?: AuthScreenCapability;

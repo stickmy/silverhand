@@ -335,6 +335,17 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     toast.show(notice, in: view, area: pageArea, top: barsBottom)
   }
 
+  func showReleaseNotice(_ notice: ReleaseNotice) {
+    releaseNotice.setSuppressed(editingComposer != nil || model.blocked)
+    releaseNotice.show(notice, in: view, area: pageArea, bottom: releaseNoticeBottomClearance())
+    if !banner.isHidden && banner.superview === view {
+      view.bringSubviewToFront(banner)
+    }
+    if !toast.isHidden && toast.superview === view {
+      view.bringSubviewToFront(toast)
+    }
+  }
+
   // MARK: - Composer
 
   func showComposer(_ state: ComposerState) {
@@ -383,6 +394,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     if cutoutCoordinator.hasCutouts {
       applyOverlayCutouts()
     }
+    syncReleaseNoticeLayout()
   }
 
   private func makeComposer() -> ComposerView {
@@ -393,6 +405,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
         let reserve = event["reserve"] as? CGFloat
       {
         self?.messageStreams[key]?.updateBottomClearance(reserve, animated: false)
+        self?.syncReleaseNoticeLayout()
       }
       self?.onComposerEvent?(event)
     }
@@ -419,6 +432,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
       }
     }
     pruneUnusedSlots()
+    syncReleaseNoticeLayout()
   }
 
   func setComposerText(key: String, text: String, caret: Int, focus: Bool) {
@@ -862,6 +876,7 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     if cutoutCoordinator.hasCutouts {
       applyOverlayCutouts()
     }
+    syncReleaseNoticeLayout()
   }
 
   func removeSelectionBar(key: String?) {
@@ -873,5 +888,6 @@ extension SilverhandNavigationController: UIGestureRecognizerDelegate {
     if cutoutCoordinator.hasCutouts {
       applyOverlayCutouts()
     }
+    syncReleaseNoticeLayout()
   }
 }

@@ -353,6 +353,54 @@ extension SilverhandNavigationController {
     return max(fallbackHeight + safeBottom, safeBottom)
   }
 
+  /// Distance from the bottom of the navigation controller's root view to the
+  /// top edge of the active bottom chrome (tab bar, composer, or selection bar),
+  /// so bottom-floating overlays like `releaseNotice` always clear it.
+  func releaseNoticeBottomClearance() -> CGFloat {
+    var clearance = view.safeAreaInsets.bottom
+    if verticalBarEdge == nil && !isRootTabBarHidden {
+      let tabBar = tabController.tabBar
+      if tabBar.window != nil && tabBar.bounds.height > 0 {
+        let barRect = tabBar.convert(tabBar.bounds, to: view)
+        let fromBottom = view.bounds.maxY - barRect.minY
+        if fromBottom.isFinite && fromBottom > 0 {
+          clearance = max(clearance, fromBottom)
+        }
+      } else {
+        let fallbackHeight = max(tabBar.frame.height, tabBar.bounds.height)
+        clearance = max(clearance, fallbackHeight + view.safeAreaInsets.bottom)
+      }
+    }
+    if let activeSlot = topSlot(in: selectedTabIndex) {
+      for composer in composers.values
+      where composer.superview === activeSlot.view && !composer.isHidden
+        && composer.window != nil && composer.bounds.height > 0
+      {
+        let rect = composer.convert(composer.bounds, to: view)
+        let fromBottom = view.bounds.maxY - rect.minY
+        if fromBottom.isFinite && fromBottom > 0 {
+          clearance = max(clearance, fromBottom)
+        }
+      }
+      for bar in selectionBars.values
+      where bar.superview === activeSlot.view && !bar.isHidden
+        && bar.window != nil && bar.bounds.height > 0
+      {
+        let rect = bar.convert(bar.bounds, to: view)
+        let fromBottom = view.bounds.maxY - rect.minY
+        if fromBottom.isFinite && fromBottom > 0 {
+          clearance = max(clearance, fromBottom)
+        }
+      }
+    }
+    return clearance
+  }
+
+  func syncReleaseNoticeLayout() {
+    releaseNotice.setBottom(releaseNoticeBottomClearance())
+    releaseNotice.setSuppressed(editingComposer != nil || model.blocked)
+  }
+
   func publishBarMetrics() {
     let bottom = currentNavigationBarBottom()
     lastPublishedBarBottom = bottom
@@ -365,6 +413,7 @@ extension SilverhandNavigationController {
     let activeSlot = topSlot(in: selectedTabIndex)
     barsBottom = activeSlot.map(topClearance(for:)) ?? bottom
     toast.setTop(barsBottom)
+    syncReleaseNoticeLayout()
 
     for surface in allOverlaySurfaces {
       if let ownerSlot = ownerSlot(forOverlayView: surface, key: surface.overlayKey) {
