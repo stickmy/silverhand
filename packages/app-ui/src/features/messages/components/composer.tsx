@@ -17,7 +17,6 @@ import { onQuoteToComposer, spliceQuoteIntoDraft } from "@/features/messages/quo
 import { onQuoteReplyInComposer } from "@/features/messages/quote-reply-to-composer";
 import { ComposerQuoteBar } from "./quote-reply-preview";
 import { onMentionInComposer } from "@/features/messages/mention-to-composer";
-import { draftRecipients } from "@/features/messages/model/composer-notify";
 import { useEventCallback } from "@/hooks/use-event-callback";
 import { usePageLive } from "@/navigation/page-stack";
 import { useComposerDirectory } from "../hooks/use-composer-directory";
@@ -142,11 +141,6 @@ export function Composer({
     composer.sending ||
     pendingAttachmentsBlockSend(pending) ||
     (!draft.trim() && pending.filter((p) => p.state === "done").length === 0);
-
-  const recipients = useMemo(
-    () => draftRecipients(draft, sources.mentionSource.resolveShorthand),
-    [draft, sources.mentionSource.resolveShorthand],
-  );
 
   const native = useNativeComposerPlatform();
   const nativeHostRef = useRef<HTMLDivElement>(null);
@@ -608,14 +602,6 @@ export function Composer({
                   </button>
                 ) : null}
               </div>
-              {recipients.length > 0 ? (
-                <span
-                  data-composer-notify
-                  className="ml-auto min-w-0 truncate text-(length:--text-meta) text-text-muted"
-                >
-                  {t("messages.willNotify", { names: recipients.map((h) => `@${h}`).join(" ") })}
-                </span>
-              ) : null}
               <Button
                 type="submit"
                 variant="default"

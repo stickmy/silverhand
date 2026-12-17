@@ -31,7 +31,6 @@ export const messages: Translation<typeof en> = {
   download: "下载",
   thread: "话题",
   tooLargeToRender: "内容过大，无法按 Markdown 渲染",
-  willNotify: "将通知：{names}",
   copied: "已复制",
   copyFullText: "复制全文",
   copyCode: "复制代码",

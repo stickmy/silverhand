@@ -28,7 +28,6 @@ export const messages = {
   download: "Download",
   thread: "thread",
   tooLargeToRender: "too large to render as Markdown",
-  willNotify: "Will notify: {names}",
   copied: "Copied",
   copyFullText: "Copy full text",
   copyCode: "Copy code",
