@@ -1537,6 +1537,19 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(page.fillsSlot)
     XCTAssertFalse(page.drivesTopBar)
 
+    // Verify the grouped background spans full host width under Duo's trailing
+    // vertical bar while the scroll content respects horizontal safe areas.
+    meSlot.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 84)
+    meSlot.view.setNeedsLayout()
+    meSlot.view.layoutIfNeeded()
+    XCTAssertEqual(page.frame.width, meSlot.view.bounds.width, accuracy: 0.5)
+    XCTAssertEqual(
+      page.contentScrollView.frame.width,
+      meSlot.view.safeAreaLayoutGuide.layoutFrame.width,
+      accuracy: 0.5)
+    XCTAssertLessThan(page.contentScrollView.frame.width, page.frame.width - 80)
+    meSlot.additionalSafeAreaInsets = .zero
+
     _ = nav.handleCommand(
       .updateState(
         session: "s1",

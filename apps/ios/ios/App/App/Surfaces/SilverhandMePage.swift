@@ -122,8 +122,8 @@ final class MePageView: UIView {
     let maxWidth = containerStack.widthAnchor.constraint(lessThanOrEqualToConstant: 680)
 
     NSLayoutConstraint.activate([
-      contentScrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      contentScrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+      contentScrollView.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+      contentScrollView.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
       contentScrollView.topAnchor.constraint(equalTo: topAnchor),
       contentScrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
       containerStack.topAnchor.constraint(
@@ -156,9 +156,12 @@ final class MePageView: UIView {
       } else {
         host.addSubview(self)
       }
+      // Fill the full host bounds edge-to-edge so `.systemGroupedBackground`
+      // flows seamlessly under Duo's floating vertical bar; `contentScrollView`
+      // stays inset to `safeAreaLayoutGuide` horizontally.
       hostConstraints = [
-        leadingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.leadingAnchor),
-        trailingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.trailingAnchor),
+        leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        trailingAnchor.constraint(equalTo: host.trailingAnchor),
         topAnchor.constraint(equalTo: host.topAnchor),
         bottomAnchor.constraint(equalTo: host.bottomAnchor),
       ]
