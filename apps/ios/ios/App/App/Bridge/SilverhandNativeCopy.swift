@@ -44,6 +44,19 @@ enum NativeCopy {
   static var computers: String { pick("Computers", "计算机") }
   static var settings: String { pick("Settings", "设置") }
 
+  static func settingsSection(_ section: String) -> String? {
+    switch section {
+    case "account": return pick("Account", "账号")
+    case "language": return pick("Language", "语言")
+    case "appearance": return pick("Appearance", "外观")
+    case "connection": return pick("Connection", "连接")
+    case "archived": return pick("Archived", "已归档")
+    case "changelog": return pick("Changelog", "更新日志")
+    case "about": return pick("About", "关于")
+    default: return nil
+    }
+  }
+
   static func taskStatus(_ status: String) -> String {
     switch status {
     case "todo": return pick("todo", "待办")

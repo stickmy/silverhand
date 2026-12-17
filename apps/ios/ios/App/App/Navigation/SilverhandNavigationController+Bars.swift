@@ -645,15 +645,14 @@ extension SilverhandNavigationController {
       ?? Substring(url)
     let parts = withoutFragment.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
     let path = String(parts[0])
-    let queryNames: Set<String>
+    var queryValues: [String: String] = [:]
     if parts.count > 1 {
-      queryNames = Set(
-        parts[1].split(separator: "&").compactMap { pair in
-          pair.split(separator: "=", maxSplits: 1).first.map(String.init)
-        }
-      )
-    } else {
-      queryNames = []
+      for pair in parts[1].split(separator: "&") {
+        let kv = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let key = kv.first, !key.isEmpty else { continue }
+        let rawValue = kv.count > 1 ? String(kv[1]) : ""
+        queryValues[String(key)] = rawValue.removingPercentEncoding ?? rawValue
+      }
     }
 
     let title: String?
@@ -665,9 +664,13 @@ extension SilverhandNavigationController {
     case "/members":
       title = NativeCopy.members
     case "/computers":
-      title = queryNames.contains("computer") ? nil : NativeCopy.computers
+      title = queryValues["computer"] != nil ? nil : NativeCopy.computers
     case "/settings":
-      title = queryNames.contains("settingsSection") ? nil : NativeCopy.settings
+      if let section = queryValues["settingsSection"] {
+        title = NativeCopy.settingsSection(section)
+      } else {
+        title = NativeCopy.settings
+      }
     default:
       title = nil
     }

@@ -695,8 +695,46 @@ final class PageAccessoryTests: XCTestCase {
       .pop(session: "s-static-seed", count: 1, fallbackUrl: nil, fallbackShowsTabBar: true)
     )
 
-    // Sub-routes with dynamic query/path targets must not be seeded with the parent list title.
-    for unseededUrl in ["/members/agent-1", "/computers?computer=host-1", "/settings?settingsSection=account"] {
+    // Known static settings sections seed their localized title on frame 0.
+    _ = NativeCopy.set("en")
+    for (url, expected) in [
+      ("/settings?settingsSection=account", "Account"),
+      ("/settings?settingsSection=language", "Language"),
+      ("/settings?settingsSection=appearance", "Appearance"),
+      ("/settings?settingsSection=connection", "Connection"),
+      ("/settings?settingsSection=archived", "Archived"),
+      ("/settings?settingsSection=changelog", "Changelog"),
+      ("/settings?settingsSection=about", "About"),
+    ] {
+      _ = nav.handleCommand(
+        .push(session: "s-static-seed", url: url, showsTabBar: false)
+      )
+      guard let slot = nav.viewControllers.last as? PageSlotController else {
+        return XCTFail("Expected pushed slot for \(url)")
+      }
+      XCTAssertEqual(slot.navigationItem.title, expected)
+      XCTAssertFalse(slot.hasSyncedPageBar)
+      _ = nav.handleCommand(
+        .pop(session: "s-static-seed", count: 1, fallbackUrl: nil, fallbackShowsTabBar: true)
+      )
+    }
+
+    _ = NativeCopy.set("zh")
+    _ = nav.handleCommand(
+      .push(session: "s-static-seed", url: "/settings?settingsSection=changelog", showsTabBar: false)
+    )
+    if let zhChangelogSlot = nav.viewControllers.last as? PageSlotController {
+      XCTAssertEqual(zhChangelogSlot.navigationItem.title, "更新日志")
+      XCTAssertFalse(zhChangelogSlot.hasSyncedPageBar)
+    } else {
+      XCTFail("Expected pushed zh changelog slot")
+    }
+    _ = nav.handleCommand(
+      .pop(session: "s-static-seed", count: 1, fallbackUrl: nil, fallbackShowsTabBar: true)
+    )
+
+    // Sub-routes with dynamic query/path targets or unknown sections must not be seeded.
+    for unseededUrl in ["/members/agent-1", "/computers?computer=host-1", "/settings?settingsSection=unknown"] {
       _ = nav.handleCommand(
         .push(session: "s-static-seed", url: unseededUrl, showsTabBar: false)
       )
