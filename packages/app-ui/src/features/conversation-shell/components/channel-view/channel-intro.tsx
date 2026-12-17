@@ -161,11 +161,18 @@ function WorkspaceChannelBeginning({
       data-channel-intro
       data-has-messages={hasMessages ? "true" : "false"}
       className={cn(
-        "mx-auto w-full max-w-300 px-(--message-list-gutter) pt-4",
-        hasMessages ? "mb-4 border-b border-border-subtle pb-4" : "pb-6",
+        "mx-auto w-full max-w-300 px-(--message-list-gutter) pt-(--space-surface)",
+        hasMessages
+          ? "mb-(--space-surface) border-b border-border-subtle pb-(--space-surface)"
+          : "pb-(--space-section)",
       )}
     >
-      <div className="mb-3.5 inline-flex size-11 items-center justify-center rounded-(--card-radius,11px) bg-[color-mix(in_srgb,var(--text-primary)_5.5%,transparent)] text-text-primary">
+      <div
+        data-sticker
+        data-sticker-size="lg"
+        data-sticker-tone="channel"
+        className="mb-(--space-group) inline-flex size-11 items-center justify-center rounded-(--card-radius) bg-(--chip-bg) text-text-primary"
+      >
         <HashIcon className="size-5.5" aria-hidden />
       </div>
 
@@ -173,12 +180,12 @@ function WorkspaceChannelBeginning({
         {title}
       </h2>
 
-      <p className="mt-1.5 max-w-145 text-[13.5px] leading-relaxed text-text-secondary">
+      <p className="mt-(--space-tight) max-w-145 text-[13.5px] leading-relaxed text-text-muted">
         {description}
       </p>
 
       {!hasMessages && visibleMembers.length > 0 ? (
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <div className="mt-(--space-group) flex flex-wrap items-center gap-1.5">
           {visibleMembers.map((member) => {
             if (member.kind === "agent") {
               const agent = agentById.get(member.agent_id);
@@ -186,7 +193,7 @@ function WorkspaceChannelBeginning({
               return (
                 <span
                   key={`agent:${member.agent_id}`}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--text-primary)_5.5%,transparent)] py-0.5 pr-2.5 pl-1 text-xs text-text-secondary"
+                  className="inline-flex items-center gap-1.5 rounded-(--pill-radius) bg-(--chip-bg) py-0.5 pr-2.5 pl-1 text-xs text-text-muted"
                 >
                   <AgentAvatar
                     runtime={agent?.runtime ?? member.runtime}
@@ -206,7 +213,7 @@ function WorkspaceChannelBeginning({
             return (
               <span
                 key={`human:${member.user_id}`}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--text-primary)_5.5%,transparent)] py-0.5 pr-2.5 pl-1 text-xs text-text-secondary"
+                className="inline-flex items-center gap-1.5 rounded-(--pill-radius) bg-(--chip-bg) py-0.5 pr-2.5 pl-1 text-xs text-text-muted"
               >
                 <UserAvatar
                   size={AVATAR_PX.xs}
@@ -218,7 +225,7 @@ function WorkspaceChannelBeginning({
             );
           })}
           {hiddenCount > 0 ? (
-            <span className="inline-flex items-center rounded-full bg-[color-mix(in_srgb,var(--text-primary)_5.5%,transparent)] px-2 py-0.5 text-[11px] text-text-muted">
+            <span className="inline-flex items-center rounded-(--pill-radius) bg-(--chip-bg) px-2 py-0.5 text-[11px] text-text-muted">
               {t("onboarding.channelIntro.moreMembers", { count: hiddenCount })}
             </span>
           ) : null}
@@ -226,7 +233,7 @@ function WorkspaceChannelBeginning({
       ) : null}
 
       {addMemberWorkspaceId !== null || (canOpenSettings && onOpenSettings) ? (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="mt-(--space-surface) flex flex-wrap items-center gap-(--space-item)">
           {addMemberWorkspaceId !== null ? (
             <AddConversationMemberPopover
               workspaceId={addMemberWorkspaceId}
@@ -236,7 +243,7 @@ function WorkspaceChannelBeginning({
                 <Button
                   type="button"
                   size="sm"
-                  variant={isSolo && !hasMessages ? "default" : "neutral"}
+                  variant={isSolo && !hasMessages ? "primary" : "neutral"}
                 >
                   <AddMemberIcon className="size-3.5" aria-hidden />
                   <span>
@@ -258,9 +265,9 @@ function WorkspaceChannelBeginning({
       ) : null}
 
       {!hasMessages && hasAgents ? (
-        <p className="mt-3.5 flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
+        <p className="mt-(--space-group) flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
           <span>{t("onboarding.channelIntro.tipPrefix")}</span>
-          <kbd className="rounded border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_5.5%,transparent)] px-1.5 py-0.5 font-mono text-[11px] text-text-secondary">
+          <kbd className="rounded-(--chip-radius) border border-border-subtle bg-(--chip-bg) px-1.5 py-0.5 font-mono text-[11px] text-text-secondary">
             @
           </kbd>
           <span>{t("onboarding.channelIntro.tipSuffix")}</span>
@@ -298,12 +305,14 @@ export function DirectMessageBeginning({
       data-channel-intro="dm"
       data-has-messages={hasMessages ? "true" : "false"}
       className={cn(
-        "mx-auto w-full max-w-300 px-(--message-list-gutter) pt-4",
-        hasMessages ? "mb-4 border-b border-border-subtle pb-4" : "pb-6",
+        "mx-auto w-full max-w-300 px-(--message-list-gutter) pt-(--space-surface)",
+        hasMessages
+          ? "mb-(--space-surface) border-b border-border-subtle pb-(--space-surface)"
+          : "pb-(--space-section)",
       )}
     >
       {counterpart?.status === "active" && counterpart.kind === "agent" ? (
-        <div className="mb-3.5">
+        <div className="mb-(--space-group)">
           <AgentAvatar
             runtime={counterpart.runtime}
             size={AVATAR_PX["2xl"]}
@@ -312,7 +321,7 @@ export function DirectMessageBeginning({
           />
         </div>
       ) : counterpart?.status === "active" && counterpart.kind === "human" ? (
-        <div className="mb-3.5">
+        <div className="mb-(--space-group)">
           <UserAvatar
             size={AVATAR_PX["2xl"]}
             avatarObjectUrl={userAvatars.get(counterpart.id)}
@@ -325,7 +334,7 @@ export function DirectMessageBeginning({
         {title}
       </h2>
 
-      <p className="mt-1.5 max-w-145 text-[13.5px] leading-relaxed text-text-secondary">
+      <p className="mt-(--space-tight) max-w-145 text-[13.5px] leading-relaxed text-text-muted">
         {handle
           ? t("onboarding.channelIntro.dmBeginning", { handle })
           : t("onboarding.channelIntro.dmBeginningUnnamed")}

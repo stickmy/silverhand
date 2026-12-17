@@ -71,15 +71,15 @@ export function OnboardingSidebarDock({
   }
 
   return (
-    <div data-onboarding-dock className="shrink-0 pt-2 pb-1">
-      <div className="overflow-hidden rounded-(--card-radius,10px) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.6%,var(--bg-base))]">
-        <div className="flex items-center gap-2.5 px-3 py-2.5">
+    <div data-onboarding-dock className="shrink-0 pt-(--space-item) pb-(--space-tight)">
+      <div className="overflow-hidden rounded-(--card-radius) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.6%,var(--bg-base))]">
+        <div className="flex items-center gap-(--space-item) px-(--space-group) py-(--space-group)">
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
             aria-label={t("onboarding.dockToggle")}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            className="flex min-w-0 flex-1 items-center gap-(--space-item) text-left"
           >
             <svg width="22" height="22" viewBox="0 0 20 20" className="shrink-0" aria-hidden>
               <circle cx="10" cy="10" r="8" fill="none" stroke="var(--border)" strokeWidth="2.2" />
@@ -120,7 +120,7 @@ export function OnboardingSidebarDock({
         </div>
 
         {expanded ? (
-          <div className="flex flex-col gap-0.5 border-t border-border-subtle p-2">
+          <div className="flex flex-col gap-0.5 border-t border-border-subtle p-(--space-item)">
             {onboarding.steps.map((step) => {
               const isNext = step.id === onboarding.nextStepId;
               const disabled = step.done || (step.id === "message" && !onboarding.firstProjectId);
@@ -138,7 +138,7 @@ export function OnboardingSidebarDock({
                     if (!disabled) runStep(step.id);
                   }}
                   className={cn(
-                    "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+                    "flex w-full items-center gap-(--space-item) rounded-(--row-radius) px-(--space-item) py-1.5 text-left text-xs transition-colors",
                     step.done
                       ? "cursor-default text-text-muted line-through"
                       : disabled
@@ -149,11 +149,11 @@ export function OnboardingSidebarDock({
                   <span
                     aria-hidden
                     className={cn(
-                      "inline-flex size-4 shrink-0 items-center justify-center rounded-full border",
+                      "inline-flex size-4 shrink-0 items-center justify-center rounded-(--pill-radius) border",
                       step.done
-                        ? "border-[color-mix(in_srgb,var(--status-ok,#15803d)_60%,transparent)] bg-[color-mix(in_srgb,var(--status-ok,#15803d)_12%,transparent)] text-(--status-ok,#15803d)"
+                        ? "border-[color-mix(in_srgb,var(--success)_60%,transparent)] bg-(--success-soft) text-(--success)"
                         : isNext
-                          ? "border-accent bg-[color-mix(in_srgb,var(--accent)_11%,transparent)]"
+                          ? "border-accent bg-(--accent-soft)"
                           : "border-border",
                     )}
                   >

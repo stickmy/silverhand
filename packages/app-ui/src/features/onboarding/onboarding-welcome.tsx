@@ -85,7 +85,7 @@ export function OnboardingWelcome({
       className="flex h-full min-h-0 flex-1 items-center justify-center overflow-y-auto px-(--space-section) py-(--space-section)"
     >
       <div className="w-full max-w-140">
-        <div className="mb-(--space-group) inline-flex items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--accent)_11%,transparent)] px-2.5 py-0.5 text-[11.5px] font-semibold text-accent">
+        <div className="mb-(--space-group) inline-flex items-center gap-1.5 rounded-(--pill-radius) bg-(--accent-soft) px-2.5 py-0.5 text-[11.5px] font-semibold text-accent">
           <ChangelogIcon className="size-3.5 shrink-0" aria-hidden />
           <span>
             {onboarding.isEmbedded
@@ -104,9 +104,9 @@ export function OnboardingWelcome({
         </p>
 
         <div className="mt-(--space-section) flex items-center gap-(--space-group)">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-(--pill-radius) bg-(--bg-inset)">
             <div
-              className="h-full rounded-full bg-accent transition-[width] duration-200"
+              className="h-full rounded-(--pill-radius) bg-accent transition-[width] duration-200"
               style={{ width: `${pct}%` }}
             />
           </div>
@@ -139,11 +139,11 @@ export function OnboardingWelcome({
                 <span
                   aria-hidden
                   className={cn(
-                    "flex size-6 shrink-0 items-center justify-center rounded-full border text-[11.5px] font-semibold",
+                    "flex size-6 shrink-0 items-center justify-center rounded-(--pill-radius) border text-[11.5px] font-semibold",
                     step.done
-                      ? "border-[color-mix(in_srgb,var(--status-ok,#15803d)_60%,transparent)] bg-[color-mix(in_srgb,var(--status-ok,#15803d)_12%,transparent)] text-(--status-ok,#15803d)"
+                      ? "border-[color-mix(in_srgb,var(--success)_60%,transparent)] bg-(--success-soft) text-(--success)"
                       : isNext
-                        ? "border-accent bg-[color-mix(in_srgb,var(--accent)_11%,transparent)] text-accent"
+                        ? "border-accent bg-(--accent-soft) text-accent"
                         : "border-border text-text-muted",
                   )}
                 >
@@ -163,14 +163,14 @@ export function OnboardingWelcome({
                 </div>
 
                 {step.done ? (
-                  <span className="shrink-0 text-[11.5px] font-medium text-(--status-ok,#15803d)">
+                  <span className="shrink-0 text-[11.5px] font-medium text-(--success)">
                     {t("onboarding.stepDone")}
                   </span>
                 ) : (
                   <Button
                     type="button"
                     size="sm"
-                    variant={isNext ? "default" : "neutral"}
+                    variant={isNext ? "primary" : "neutral"}
                     disabled={disabled}
                     title={disabled ? t("onboarding.steps.messageRequiresProject") : undefined}
                     onClick={() => runStep(step.id)}
@@ -184,7 +184,7 @@ export function OnboardingWelcome({
           })}
         </div>
 
-        <div className="mt-4 flex justify-end">
+        <div className="mt-(--space-surface) flex justify-end">
           <button
             type="button"
             onClick={onboarding.dismiss}

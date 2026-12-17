@@ -139,17 +139,17 @@ export function ChangelogReleaseNotice(): JSX.Element | null {
         compact ? "bottom-[calc(env(safe-area-inset-bottom)+4.5rem)]" : "bottom-38",
       )}
     >
-      <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-full border border-border bg-bg-floating py-1.5 pr-2 pl-3.5 shadow-popover backdrop-blur-md">
+      <div className="pointer-events-auto flex max-w-md items-center gap-(--space-item) rounded-(--pill-radius) border-(length:--control-border-width) border-(--border-control) bg-bg-floating py-1.5 pr-(--space-item) pl-(--space-group) shadow-popover backdrop-blur-md">
         <button
           type="button"
           onClick={handleOpen}
-          className="flex min-w-0 items-center gap-2 text-left text-xs text-text-primary transition-opacity hover:opacity-85 focus-outline"
+          className="flex min-w-0 items-center gap-(--space-item) text-left text-xs text-text-primary transition-opacity hover:opacity-85 focus-outline"
         >
           <ChangelogIcon className="size-3.5 shrink-0 text-accent" aria-hidden />
           <span className="shrink-0 font-semibold">
             {t("settings.changelog.noticeLead", { version: pending.version })}
           </span>
-          <span className="ml-1 shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent">
+          <span className="ml-(--space-tight) shrink-0 rounded-(--pill-radius) bg-(--accent-soft) px-(--space-item) py-0.5 text-[11px] font-medium text-accent">
             {t("settings.changelog.view")}
           </span>
         </button>
@@ -157,7 +157,7 @@ export function ChangelogReleaseNotice(): JSX.Element | null {
           type="button"
           onClick={handleDismiss}
           aria-label={t("settings.changelog.dismiss")}
-          className="flex size-6 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+          className="flex size-6 shrink-0 items-center justify-center rounded-(--pill-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
         >
           <CloseIcon className="size-3.5" aria-hidden />
         </button>
