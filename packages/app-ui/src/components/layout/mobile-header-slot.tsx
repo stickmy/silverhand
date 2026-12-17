@@ -12,7 +12,7 @@ import { UNSAFE_LocationContext as LocationContext } from "react-router-dom";
 import { useCompactLayout } from "@/navigation/layout";
 import { usePageInstanceKey } from "@/navigation/page-instance";
 import { usePageLive } from "@/navigation/page-stack";
-import { sectionForPathname } from "@/router";
+import { sectionForPathname } from "@/navigation/history";
 import type { AppSection } from "./nav-rail";
 
 type Registration = { section: AppSection; node: HTMLSpanElement };

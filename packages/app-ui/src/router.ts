@@ -1,4 +1,4 @@
-import type { MainTab } from "@/navigation/history";
+import { sectionForPathname, type MainTab } from "@/navigation/history";
 import {
   movePane,
   closePane,
@@ -206,16 +206,7 @@ export interface RouteState {
  * hook below is just `parseRouteState(useLocation())`. Keeping this
  * separate avoids spinning up a router in tests.
  */
-/** Resolve the top-level app section from a route pathname. */
-export function sectionForPathname(pathname: string): AppSection {
-  if (pathname.startsWith("/members")) return "members";
-  if (pathname.startsWith("/computers")) return "computers";
-  if (pathname.startsWith("/tasks")) return "tasks";
-  if (pathname.startsWith("/settings")) return "settings";
-  if (pathname.startsWith("/activity")) return "activity";
-  if (pathname === "/me") return "me";
-  return "chat";
-}
+export { sectionForPathname };
 
 export function parseRouteState(pathname: string, search: string): RouteState {
   // Both chat and activity carry the same `/w/:workspaceId/c/:channelId`

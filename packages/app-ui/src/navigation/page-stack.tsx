@@ -17,9 +17,11 @@ import {
   type NavigationType,
 } from "react-router-dom";
 import { modalScope } from "@/lib/modal-scope";
-import { useLocale } from "@/lib/i18n";
+import { t, useLocale } from "@/lib/i18n";
 import { getOptionalPlatform } from "@/platform";
+import { sectionForPathname } from "./history";
 import { useCompactLayout } from "./layout";
+import { usePageBarClaim } from "./page-bar";
 import {
   PageInstanceKey,
   scopePageOverlayKey,
@@ -504,6 +506,7 @@ const PageFrame = memo(function PageFrame({
   // Stacked pages fill the same box, so a kept page keeps its measured size
   // and scroll offset while hidden; `display: none` would drop both. A single
   // page adds no box, so the sheet's own row layout applies.
+  const nativeBarFallback = stacked && Boolean(getOptionalPlatform()?.pageBar);
   return (
     <div
       ref={ref}
@@ -526,6 +529,7 @@ const PageFrame = memo(function PageFrame({
           <PageLive.Provider value={live}>
             <PageSettled.Provider value={settled}>
               <PageInstanceKey.Provider value={pageInstanceKey}>
+                <PageFrameFallbackBar pathname={location.pathname} enabled={nativeBarFallback} />
                 <LocationContext.Provider value={value}>{children}</LocationContext.Provider>
               </PageInstanceKey.Provider>
             </PageSettled.Provider>
@@ -535,6 +539,26 @@ const PageFrame = memo(function PageFrame({
     </div>
   );
 });
+
+/** Page-scoped fallback bar for compact native hosts (iOS): binds strictly to
+ *  this `PageFrame`'s `pageInstanceKey` and frozen `pathname` so a kept page
+ *  without its own explicit `useNativeBar` claim (e.g. `/settings` or `/members`
+ *  root lists) never drifts to the top page's section during cross-section pushes. */
+function PageFrameFallbackBar({
+  pathname,
+  enabled,
+}: {
+  pathname: string;
+  enabled: boolean;
+}): null {
+  const title = t(`ui.section.${sectionForPathname(pathname)}`);
+  usePageBarClaim(
+    enabled ? { title, titleAction: null, actions: [], tabs: null, addTabs: null } : null,
+    {},
+    { fallback: true },
+  );
+  return null;
+}
 
 /** A page off screen reads navigation state but cannot change it, and its
  * leave guards never hold a navigation back. */

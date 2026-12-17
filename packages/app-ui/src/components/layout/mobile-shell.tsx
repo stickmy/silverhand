@@ -9,15 +9,15 @@ import { ActivityIcon, ChatsIcon, ChevronLeftIcon, TaskIcon } from "@/icons";
 import { UserAvatar } from "@/components/user-avatar";
 import { AVATAR_PX } from "@/components/avatar-scale";
 import { useNavigationDriver } from "@/navigation/provider";
-import { usePageBarClaim } from "@/navigation/page-bar";
 import { useNativeBarPlatform } from "./native-page-bar";
 import { useNav, useRouteState } from "@/router";
 import type { AppSection } from "./nav-rail";
 import { t } from "@/lib/i18n";
 
-/** The section's header, for a page that draws none: Back and the section
- * name. With a native bar it is the bar's fallback, which a page's own
- * declaration replaces. */
+/** The section's DOM header on compact non-native hosts, for a page that draws
+ *  none: Back and the section name. On hosts with a native bar (iOS), each
+ *  `PageFrame` registers its own page-scoped fallback bar directly inside
+ *  `PageStack`, so this component renders nothing. */
 export function MobileHeader({ hideFallback = false }: { hideFallback?: boolean }) {
   const native = useNativeBarPlatform();
   const target = useMobileHeaderTarget();
@@ -26,11 +26,6 @@ export function MobileHeader({ hideFallback = false }: { hideFallback?: boolean 
   const route = useRouteState();
   const windowChrome = Boolean(getPlatform().shell);
   const title = t(`ui.section.${route.section}`);
-  usePageBarClaim(
-    native ? { title, titleAction: null, actions: [], tabs: null, addTabs: null } : null,
-    {},
-    { fallback: true },
-  );
   if (native) {
     return null;
   }

@@ -388,49 +388,86 @@ function RegisteredAppShell({
               style={{ gap: "var(--pane-gap)" }}
             >
               <PageStack>
-                <>
-                  {deferredSection === "me" && (
-                    <SectionLayer visible={appSection !== "chat"}>
-                      <MobileHeaderScope section="me">
-                        <MeShell />
-                      </MobileHeaderScope>
-                    </SectionLayer>
-                  )}
-                  {deferredSection === "settings" && (
-                    <SectionLayer visible={appSection !== "chat"}>
-                      <MobileHeaderScope section="settings">
-                        <SettingsShell />
-                      </MobileHeaderScope>
-                    </SectionLayer>
-                  )}
-                  <MobileHeaderScope section="tasks">
-                    <TaskShell
-                      mounted={deferredSection === "tasks"}
-                      visible={appSection !== "chat"}
-                      onJump={handleJumpToMessage}
-                    />
-                  </MobileHeaderScope>
-                  <MobileHeaderScope section="members">
-                    <AgentShell
-                      mounted={deferredSection === "members"}
-                      visible={appSection !== "chat"}
-                      onMessageAgent={handleMessageAgent}
-                      onOpenConversation={openAgentConversation}
-                    />
-                  </MobileHeaderScope>
-                  <MobileHeaderScope section="computers">
-                    <ComputerShell
-                      mounted={deferredSection === "computers"}
-                      visible={appSection !== "chat"}
-                    />
-                  </MobileHeaderScope>
-                  <MobileHeaderScope section="activity">
-                    <ActivityShell model={conversation.activity} content={content} />
-                  </MobileHeaderScope>
-                  <MobileHeaderScope section="chat">
-                    <ChatShell model={conversation.chat} content={content} />
-                  </MobileHeaderScope>
-                </>
+                {compact ? (
+                  appSection === "me" ? (
+                    <MobileHeaderScope section="me">
+                      <MeShell />
+                    </MobileHeaderScope>
+                  ) : appSection === "settings" ? (
+                    <MobileHeaderScope section="settings">
+                      <SettingsShell />
+                    </MobileHeaderScope>
+                  ) : appSection === "tasks" ? (
+                    <MobileHeaderScope section="tasks">
+                      <TaskShell mounted visible onJump={handleJumpToMessage} />
+                    </MobileHeaderScope>
+                  ) : appSection === "members" ? (
+                    <MobileHeaderScope section="members">
+                      <AgentShell
+                        mounted
+                        visible
+                        onMessageAgent={handleMessageAgent}
+                        onOpenConversation={openAgentConversation}
+                      />
+                    </MobileHeaderScope>
+                  ) : appSection === "computers" ? (
+                    <MobileHeaderScope section="computers">
+                      <ComputerShell mounted visible />
+                    </MobileHeaderScope>
+                  ) : appSection === "activity" ? (
+                    <MobileHeaderScope section="activity">
+                      <ActivityShell model={conversation.activity} content={content} />
+                    </MobileHeaderScope>
+                  ) : (
+                    <MobileHeaderScope section="chat">
+                      <ChatShell model={conversation.chat} content={content} />
+                    </MobileHeaderScope>
+                  )
+                ) : (
+                  <>
+                    {deferredSection === "me" && (
+                      <SectionLayer visible={appSection !== "chat"}>
+                        <MobileHeaderScope section="me">
+                          <MeShell />
+                        </MobileHeaderScope>
+                      </SectionLayer>
+                    )}
+                    {deferredSection === "settings" && (
+                      <SectionLayer visible={appSection !== "chat"}>
+                        <MobileHeaderScope section="settings">
+                          <SettingsShell />
+                        </MobileHeaderScope>
+                      </SectionLayer>
+                    )}
+                    <MobileHeaderScope section="tasks">
+                      <TaskShell
+                        mounted={deferredSection === "tasks"}
+                        visible={appSection !== "chat"}
+                        onJump={handleJumpToMessage}
+                      />
+                    </MobileHeaderScope>
+                    <MobileHeaderScope section="members">
+                      <AgentShell
+                        mounted={deferredSection === "members"}
+                        visible={appSection !== "chat"}
+                        onMessageAgent={handleMessageAgent}
+                        onOpenConversation={openAgentConversation}
+                      />
+                    </MobileHeaderScope>
+                    <MobileHeaderScope section="computers">
+                      <ComputerShell
+                        mounted={deferredSection === "computers"}
+                        visible={appSection !== "chat"}
+                      />
+                    </MobileHeaderScope>
+                    <MobileHeaderScope section="activity">
+                      <ActivityShell model={conversation.activity} content={content} />
+                    </MobileHeaderScope>
+                    <MobileHeaderScope section="chat">
+                      <ChatShell model={conversation.chat} content={content} />
+                    </MobileHeaderScope>
+                  </>
+                )}
               </PageStack>
             </div>
             <SidebarPeekLayer peek={sidebarPeek}>

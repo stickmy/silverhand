@@ -2,6 +2,25 @@ import { peelPaneParam } from "./panes";
 
 export type MainTab = "chat" | "activity" | "tasks" | "me";
 export const MAIN_TABS: readonly MainTab[] = ["chat", "activity", "tasks", "me"];
+export type RouteSection =
+  | "chat"
+  | "activity"
+  | "tasks"
+  | "members"
+  | "computers"
+  | "settings"
+  | "me";
+
+/** Resolve the top-level app section from a route pathname. */
+export function sectionForPathname(pathname: string): RouteSection {
+  if (pathname.startsWith("/members")) return "members";
+  if (pathname.startsWith("/computers")) return "computers";
+  if (pathname.startsWith("/tasks")) return "tasks";
+  if (pathname.startsWith("/settings")) return "settings";
+  if (pathname.startsWith("/activity")) return "activity";
+  if (pathname === "/me") return "me";
+  return "chat";
+}
 
 /** Members, Computers and Settings are entered from Me, so a deep link to one of
  * them lands in the Me history. */

@@ -191,4 +191,43 @@ describe("PageBarHub", () => {
     hub.flush();
     expect(calls).toEqual([{ pageKey: undefined, state: null }]);
   });
+
+  it("isolates page-scoped fallback claims across cross-section stacked pages", () => {
+    const { hub, calls } = setup();
+
+    // Kept Settings root relies solely on its page-scoped fallback ("Settings").
+    hub.claim(hub.order(), {
+      pageKey: "p-settings",
+      fallback: true,
+      bar: declaration("Settings"),
+      handlers: () => ({}),
+    });
+    // A pushed Members page registers its own page-scoped fallback ("Members")
+    // plus an explicit bar claim ("Agent").
+    hub.claim(hub.order(), {
+      pageKey: "p-members",
+      fallback: true,
+      bar: declaration("Members"),
+      handlers: () => ({}),
+    });
+    hub.claim(hub.order(), {
+      pageKey: "p-members",
+      bar: declaration("Agent"),
+      handlers: () => ({}),
+    });
+
+    hub.navigate({
+      canBack: true,
+      page: "p-members",
+      stack: ["p-settings", "p-members"],
+      keptPages: ["p-settings", "p-members"],
+      back: () => {},
+    });
+    hub.flush();
+
+    expect(calls.map((c) => ({ pageKey: c.pageKey, title: c.state?.title }))).toEqual([
+      { pageKey: "p-settings", title: "Settings" },
+      { pageKey: "p-members", title: "Agent" },
+    ]);
+  });
 });

@@ -162,8 +162,10 @@ export class PageBarHub {
   private standingForPage(pageKey: string | null): Claim | null {
     let bestOrder = -1;
     let bestClaim: Claim | null = null;
-    let bestFallbackOrder = -1;
-    let bestFallback: Claim | null = null;
+    let bestScopedFallbackOrder = -1;
+    let bestScopedFallback: Claim | null = null;
+    let bestGlobalFallbackOrder = -1;
+    let bestGlobalFallback: Claim | null = null;
 
     for (const [order, claim] of this.claims) {
       const claimPage = claim.pageKey ?? null;
@@ -173,9 +175,14 @@ export class PageBarHub {
       }
       const isFallback = order === FALLBACK_ORDER || claim.fallback === true;
       if (isFallback) {
-        if (order > bestFallbackOrder) {
-          bestFallbackOrder = order;
-          bestFallback = claim;
+        if (pageKey !== null && claimPage === pageKey) {
+          if (order > bestScopedFallbackOrder) {
+            bestScopedFallbackOrder = order;
+            bestScopedFallback = claim;
+          }
+        } else if (order > bestGlobalFallbackOrder) {
+          bestGlobalFallbackOrder = order;
+          bestGlobalFallback = claim;
         }
         continue;
       }
@@ -188,7 +195,7 @@ export class PageBarHub {
     if (bestClaim !== null) {
       return bestClaim;
     }
-    return bestFallback;
+    return bestScopedFallback ?? bestGlobalFallback;
   }
 }
 
