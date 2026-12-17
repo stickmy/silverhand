@@ -65,7 +65,6 @@ export function OnboardingWelcome({
         return;
       case "agent":
         requestCreateAgent();
-        nav.toUtilitySection("members");
         return;
       case "project":
         requestCreateProject();

@@ -7,6 +7,7 @@ import { DirectoryShell, type DirectoryLifecycle } from "@/components/layout/dir
 import { Sidebar } from "@/components/layout/sidebar";
 import { AgentSidebarShell } from "./agent-sidebar-shell";
 import { AgentDetailPage, type AgentNavigation } from "./agent-detail-page";
+import { OnboardingSidebarDock } from "@/features/onboarding/onboarding-sidebar-dock";
 import { resolveDefaultAgent } from "./selection";
 import { byIdSelection } from "@/lib/by-id-selection";
 
@@ -64,13 +65,15 @@ export function AgentShell({
       mounted={mounted}
       visible={visible}
       sidebar={
-        <AgentSidebarShell
-          selectedAgentId={route.agentId}
-          selectedUserId={route.userId}
-          onSelectAgent={(id) => nav.toMembers(id)}
-          onSelectUser={(id) => nav.toMembersUser(id)}
-          acceptCreateRequests
-        />
+        <>
+          <AgentSidebarShell
+            selectedAgentId={route.agentId}
+            selectedUserId={route.userId}
+            onSelectAgent={(id) => nav.toMembers(id)}
+            onSelectUser={(id) => nav.toMembersUser(id)}
+          />
+          <OnboardingSidebarDock visible={!compact} defaultExpanded />
+        </>
       }
     >
       <AgentDetailPage

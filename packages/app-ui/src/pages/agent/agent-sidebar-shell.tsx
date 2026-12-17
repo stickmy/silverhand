@@ -1,13 +1,12 @@
 import { SidebarRowsSkeleton } from "@/components/layout/sidebar-skeleton";
 import { DirectorySidebar } from "@/components/layout/directory-shell";
 import { ComputerIcon, MembersIcon, PlusIcon, UserIcon } from "@/icons";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { AgentDto, HostDto } from "@silverhand/shared";
 import { useAgents, useAgentPresence } from "@/features/agents/hooks/hooks";
 import { projectPresence } from "@/features/agents/model/presence-projection";
 import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
 import { CreateAgentDialog } from "@/features/agents/components/create-agent-dialog";
-import { subscribeCreateAgentRequest } from "@/features/onboarding/onboarding-storage";
 import { useHostsQuery } from "@/features/computers/hooks/hooks";
 import { hostDisplayName, unknownComputerLabel } from "@/features/computers/model/host-display";
 import {
@@ -38,7 +37,6 @@ interface AgentSidebarShellProps {
   onSelectAgent?: (id: string) => void;
   selectedUserId?: string | null;
   onSelectUser?: (id: string) => void;
-  acceptCreateRequests?: boolean;
 }
 
 export function AgentSidebarShell({
@@ -46,14 +44,8 @@ export function AgentSidebarShell({
   onSelectAgent,
   selectedUserId,
   onSelectUser,
-  acceptCreateRequests = false,
 }: AgentSidebarShellProps): JSX.Element {
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    if (!acceptCreateRequests) return;
-    return subscribeCreateAgentRequest(() => setOpen(true));
-  }, [acceptCreateRequests]);
   // AGENTS lists only the agents the login user CREATED (#task:1256, shiki
   // option A). The narrowing is defined by the backend `?scope=owned` contract
   // — we pass the flag and never re-filter here, so "my agents" has one

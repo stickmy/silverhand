@@ -15,6 +15,7 @@ import { PlusIcon } from "@/icons";
 import { t } from "@/lib/i18n";
 import { ComputerSidebarShell } from "./computer-sidebar-shell";
 import { ComputerDetailPage } from "./computer-detail-page";
+import { OnboardingSidebarDock } from "@/features/onboarding/onboarding-sidebar-dock";
 import { resolveComputerSelection } from "./selection";
 import { byIdSelection } from "@/lib/by-id-selection";
 
@@ -96,14 +97,17 @@ export function ComputerShell({ mounted, visible }: DirectoryLifecycle): JSX.Ele
         mounted={mounted}
         visible={visible}
         sidebar={
-          <ComputerSidebarShell
-            hosts={hosts}
-            localHostId={localHostId}
-            isLoading={hostsQuery.isLoading}
-            selectedHostId={selectedHostId}
-            onSelectHost={(id) => setSelectedHostId(id)}
-            onAddComputer={() => setNewComputerOpen(true)}
-          />
+          <>
+            <ComputerSidebarShell
+              hosts={hosts}
+              localHostId={localHostId}
+              isLoading={hostsQuery.isLoading}
+              selectedHostId={selectedHostId}
+              onSelectHost={(id) => setSelectedHostId(id)}
+              onAddComputer={() => setNewComputerOpen(true)}
+            />
+            <OnboardingSidebarDock visible={!compact} defaultExpanded />
+          </>
         }
       >
         <ComputerDetailPage

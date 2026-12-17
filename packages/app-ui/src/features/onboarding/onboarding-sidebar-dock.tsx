@@ -56,7 +56,6 @@ export function OnboardingSidebarDock({
         return;
       case "agent":
         requestCreateAgent();
-        nav.toUtilitySection("members");
         return;
       case "project":
         requestCreateProject();
@@ -72,17 +71,17 @@ export function OnboardingSidebarDock({
   }
 
   return (
-    <div data-onboarding-dock className="shrink-0 border-t border-border-subtle px-2 pt-2 pb-2">
+    <div data-onboarding-dock className="shrink-0 pt-2 pb-1">
       <div className="overflow-hidden rounded-(--card-radius,10px) border border-border-subtle bg-[color-mix(in_srgb,var(--text-primary)_2.6%,var(--bg-base))]">
-        <div className="flex items-center gap-2 px-2.5 py-2">
+        <div className="flex items-center gap-2.5 px-3 py-2.5">
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
             aria-label={t("onboarding.dockToggle")}
-            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
           >
-            <svg width="20" height="20" viewBox="0 0 20 20" className="shrink-0" aria-hidden>
+            <svg width="22" height="22" viewBox="0 0 20 20" className="shrink-0" aria-hidden>
               <circle cx="10" cy="10" r="8" fill="none" stroke="var(--border)" strokeWidth="2.2" />
               <circle
                 cx="10"
@@ -97,10 +96,10 @@ export function OnboardingSidebarDock({
               />
             </svg>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-xs font-semibold leading-tight text-text-primary">
+              <div className="truncate text-[13px] leading-tight font-semibold text-text-primary">
                 {t("onboarding.dockTitle")}
               </div>
-              <div className="mt-0.5 text-[11px] tabular-nums text-text-muted">
+              <div className="mt-0.5 text-[11.5px] tabular-nums text-text-muted">
                 {t("onboarding.progressCount", {
                   done: onboarding.completedCount,
                   total: onboarding.totalCount,
@@ -121,7 +120,7 @@ export function OnboardingSidebarDock({
         </div>
 
         {expanded ? (
-          <div className="flex flex-col gap-0.5 border-t border-border-subtle p-1.5">
+          <div className="flex flex-col gap-0.5 border-t border-border-subtle p-2">
             {onboarding.steps.map((step) => {
               const isNext = step.id === onboarding.nextStepId;
               const disabled = step.done || (step.id === "message" && !onboarding.firstProjectId);
@@ -139,7 +138,7 @@ export function OnboardingSidebarDock({
                     if (!disabled) runStep(step.id);
                   }}
                   className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11.5px] transition-colors",
+                    "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
                     step.done
                       ? "cursor-default text-text-muted line-through"
                       : disabled
@@ -150,7 +149,7 @@ export function OnboardingSidebarDock({
                   <span
                     aria-hidden
                     className={cn(
-                      "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border",
+                      "inline-flex size-4 shrink-0 items-center justify-center rounded-full border",
                       step.done
                         ? "border-[color-mix(in_srgb,var(--status-ok,#15803d)_60%,transparent)] bg-[color-mix(in_srgb,var(--status-ok,#15803d)_12%,transparent)] text-(--status-ok,#15803d)"
                         : isNext
