@@ -28,6 +28,8 @@ import {
   AgentPresenceChangedEventSchema,
 } from "@silverhand/shared";
 import { api, apiUpload, ApiError } from "@/lib/api";
+import { toast } from "@/lib/toast";
+import { formatStopAgentError } from "@/features/channels/message-errors";
 import { avatarDesignKey } from "@/features/avatar-maker/hooks/use-avatar-design";
 import { randomAvatarConfig } from "@/features/avatar-maker/model/avatar-config";
 import { uploadComposedAvatar } from "@/features/avatar-maker/model/upload-composed-avatar";
@@ -913,6 +915,9 @@ export function useStopAgent(agentId: string | null) {
     onSuccess: () => {
       if (!agentId) return;
       qc.invalidateQueries({ queryKey: agentRuntimeStateKey(agentId) });
+    },
+    onError: (err) => {
+      toast.error(formatStopAgentError(err));
     },
   });
 }

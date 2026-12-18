@@ -39,6 +39,7 @@ function row(
   status: ConversationAgentStatus,
   scope: AgentSlotScopeKind,
   agentId = AGENT,
+  hostAttached?: boolean,
 ): ConversationAgentRuntimeDto {
   return {
     agent_id: agentId,
@@ -47,6 +48,7 @@ function row(
     cli_session_id: null,
     pid: scope === "agent" ? 4242 : null,
     status,
+    ...(hostAttached !== undefined ? { host_attached: hostAttached } : {}),
   };
 }
 
@@ -89,6 +91,25 @@ describe("a member with a slot row (#task:2123)", () => {
       kind: "session",
       status: "active",
       scope: "agent",
+    });
+  });
+
+  it("vetoes any persisted slot status as host_offline when host_attached is false (#task:3334)", () => {
+    for (const scope of SCOPES) {
+      for (const status of STATUSES) {
+        expect(project([row(status, scope, AGENT, false)])).toEqual({ kind: "host_offline" });
+      }
+    }
+    // Explicitly attached and legacy servers omitting host_attached stay on `session`.
+    expect(project([row("active", "conversation", AGENT, true)])).toEqual({
+      kind: "session",
+      status: "active",
+      scope: "conversation",
+    });
+    expect(project([row("active", "conversation", AGENT)])).toEqual({
+      kind: "session",
+      status: "active",
+      scope: "conversation",
     });
   });
 });

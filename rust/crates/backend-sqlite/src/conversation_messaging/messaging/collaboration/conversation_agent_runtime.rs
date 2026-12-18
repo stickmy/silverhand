@@ -16,7 +16,7 @@ use silverhand_backend_core::{
             },
         },
     },
-    foundation::identity::{AgentId, ConversationId, UserId},
+    foundation::identity::{AgentId, ConversationId, HostId, UserId},
     foundation::persistence::PersistenceFailure,
     host_runtime::runtime_credential::{RuntimeGeneration, RuntimeScope},
     identity_access::agents::session_scope::AgentSessionScope,
@@ -225,7 +225,7 @@ async fn load_runtime_rows(
     );
     let selected = sqlx::query(
         "WITH population(agent_id) AS (SELECT value FROM json_each(?)) \
-         SELECT p.agent_id AS population_agent_id,a.id AS stored_agent_id,a.session_scope,\
+         SELECT p.agent_id AS population_agent_id,a.id AS stored_agent_id,a.host_id,a.session_scope,\
                 s.agent_id AS slot_agent_id,s.conversation_id AS slot_conversation_id,\
                 s.generation,s.observed_status,s.observed_pid,s.cli_session_id \
          FROM population p JOIN agents a ON a.id=p.agent_id \
@@ -259,6 +259,8 @@ async fn load_runtime_rows(
         if population_agent != stored_agent || stored_agent != slot_agent {
             return Err(ConversationAgentRuntimeStoreError::SlotIdentity);
         }
+        let host = HostId::parse(row.try_get::<String, _>("host_id")?)
+            .map_err(|_| ConversationAgentRuntimeStoreError::SlotIdentity)?;
         let slot_conversation = row
             .try_get::<Option<String>, _>("slot_conversation_id")?
             .map(ConversationId::parse)
@@ -306,6 +308,7 @@ async fn load_runtime_rows(
             ConversationAgentRuntimeRow::projected(
                 population_source,
                 population_agent,
+                host,
                 slot,
                 generation,
                 cli_session,

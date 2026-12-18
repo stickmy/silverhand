@@ -14,6 +14,8 @@ import { api } from "@/lib/api";
 import { agentsKey } from "@/features/channels/message-cache-core";
 import {
   formatStartAgentError,
+  formatStopAgentError,
+  formatClearSessionError,
   formatRemoveAgentError,
   formatRemoveHumanError,
 } from "@/features/channels/message-errors";
@@ -48,8 +50,8 @@ export function useStopAgent(channelId: string | null) {
     onSuccess: (_, { agentId }) => {
       void qc.invalidateQueries({ queryKey: agentRuntimeStateKey(agentId) });
     },
-    onError: () => {
-      toast.error(t("channels.stopFailed"));
+    onError: (err) => {
+      toast.error(formatStopAgentError(err));
     },
   });
 }
@@ -85,8 +87,8 @@ export function useClearAgentSession(
           : prev,
       );
     },
-    onError: () => {
-      toast.error(t("channels.clearSessionFailed"));
+    onError: (err) => {
+      toast.error(formatClearSessionError(err));
     },
   });
 }

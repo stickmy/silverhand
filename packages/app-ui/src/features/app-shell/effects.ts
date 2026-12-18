@@ -8,6 +8,7 @@ import { useUserSync } from "@/features/users/user-sync";
 import { useHostConnectionSync } from "@/features/computers/model/host-connection-sync";
 import { useConversationIngestor } from "@/features/realtime/conversation-ingestor";
 import { useViewerUnreadIngestor } from "@/features/realtime/viewer-unread-ingestor";
+import { useChannelRuntimeAvailabilitySync } from "@/features/realtime/channel-runtime-availability-sync";
 import { cleanupAllComposerDrafts } from "@/features/messages/composer-draft-cache";
 
 // App-shell orchestration effects, lifted out of `RegisteredAppShell` so the
@@ -58,6 +59,9 @@ export function useAppShellGlobalSync(): void {
   // global / favorites badges in place from the enriched absolute payload.
   // See docs/projection-recovery-s1-unread-v1.md.
   useViewerUnreadIngestor();
+  // Keep channel runtime `host_attached` flags live across host connect/detach
+  // without coupling `useChannelAgentRuntime` to `onWsFrame` (#task:3334).
+  useChannelRuntimeAvailabilitySync();
 }
 
 /**

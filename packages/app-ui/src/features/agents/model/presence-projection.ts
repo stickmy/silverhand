@@ -123,6 +123,10 @@ function projectConversationPresence(runtime: MemberRuntimeStatus): PresenceDisp
       // session. This is the deliberate split from #2123's code, where both this
       // and `session·idle` read `Idle` (@Alice #task:2128 baseline).
       return display(t("agents.offline"), "offline", t("agents.thisChannelHasNo"));
+    case "host_offline":
+      // Host reachability vetoes any persisted slot status: an unattached
+      // computer always reads Offline with an explicit computer-offline detail.
+      return display(t("agents.offline"), "offline", t("agents.computerNotConnected"));
     case "session":
       return projectSession(runtime.status, runtime.scope);
   }

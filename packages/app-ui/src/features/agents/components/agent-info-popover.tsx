@@ -497,7 +497,12 @@ function AgentManagementActions({
   const pending = start.isPending || stop.isPending || clearSession.isPending;
   const restart = async (): Promise<void> => {
     if (pending) return;
-    await stop.mutateAsync({ agentId: agent.id });
+    try {
+      await stop.mutateAsync({ agentId: agent.id });
+    } catch {
+      // useStopAgent owns the visible toast; avoid starting when stop failed.
+      return;
+    }
     try {
       await start.mutateAsync(agent.id);
     } catch {

@@ -38,6 +38,7 @@ export type MemberRuntimeStatus =
   | { kind: "unknown" }
   | { kind: "not_here" }
   | { kind: "no_session" }
+  | { kind: "host_offline" }
   | {
       kind: "session";
       status: ConversationAgentStatus;
@@ -87,5 +88,10 @@ export function projectMemberRuntimeStatus(input: {
   if (input.runtime === undefined) return { kind: "unknown" };
   const row = input.runtime.find((r) => r.agent_id === input.agentId);
   if (row === undefined) return { kind: "no_session" };
+  // Host reachability vetoes any persisted slot status (active / starting /
+  // idle / crashed): a disconnected computer cannot host a live session, and
+  // classifying it outside `session` automatically disables Stop before a
+  // guaranteed 503 host_attach_pending click (#task:3334).
+  if (row.host_attached === false) return { kind: "host_offline" };
   return { kind: "session", status: row.status, scope: row.scope_kind };
 }

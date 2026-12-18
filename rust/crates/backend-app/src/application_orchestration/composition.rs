@@ -1161,6 +1161,7 @@ pub(super) async fn compose_after_audit(
             ))
             .merge(conversation_agent_runtime::router(
                 conversation_agent_runtime_read,
+                daemon_controller.clone(),
             ))
             // The reader owner is not chosen here: the seam binds it to the
             // delivery runtime by construction, so this line cannot fork the

@@ -19,6 +19,7 @@ import type {
   AgentWorkspaceTreeNode,
 } from "@silverhand/shared";
 import { Markdown } from "@/features/messages/components/markdown";
+import { formatWorkspaceError } from "@/features/channels/message-errors";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 
@@ -52,6 +53,7 @@ export interface WorkspaceTreeQuery {
   isLoading: boolean;
   isError: boolean;
   isFetching: boolean;
+  error?: unknown;
 }
 
 /** Structural view of the file query (see `WorkspaceTreeQuery`). */
@@ -289,7 +291,11 @@ function TreeColumn({
     );
   }
   if (treeQuery.isError) {
-    return <div className="px-3 py-3 text-xs text-error">{t("agents.failedToLoadWorkspace")}</div>;
+    return (
+      <div className="px-3 py-3 text-xs text-error">
+        {formatWorkspaceError(treeQuery.error, t("agents.failedToLoadWorkspace"))}
+      </div>
+    );
   }
   if (treeQuery.data && treeQuery.data.nodes.length === 0) {
     return <div className="px-3 py-3 text-xs text-text-muted">{t("agents.noFilesHereYet")}</div>;
@@ -492,7 +498,9 @@ function WorkspaceFilePreview({
     return (
       <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center text-xs text-error">
         <span className="font-medium">{t("agents.readFailed", { file: leafName(path) })}</span>
-        <span className="text-text-muted">{t("agents.itMayBeUnavailable")}</span>
+        <span className="text-text-muted">
+          {formatWorkspaceError(fileQuery.error, t("agents.itMayBeUnavailable"))}
+        </span>
       </div>
     );
   }

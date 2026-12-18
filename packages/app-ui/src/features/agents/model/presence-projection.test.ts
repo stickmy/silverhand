@@ -58,6 +58,7 @@ describe("the visible vocabulary is exactly three words + a transient (#task:212
       global("offline"),
       conversation({ kind: "not_here" }),
       conversation({ kind: "no_session" }),
+      conversation({ kind: "host_offline" }),
       ...SCOPES.flatMap((scope) =>
         SESSION_STATUSES.map((status) => conversation(session(status, scope))),
       ),
@@ -123,6 +124,16 @@ describe("the conversation arm — the non-session answers (#task:2128)", () => 
       label: "Offline",
       tone: "offline",
       detail: "This channel has no live session.",
+      a11yLabel: "Offline",
+      pulse: false,
+    });
+  });
+
+  it("reads host_offline as Offline with computer-not-connected detail (#task:3334)", () => {
+    expect(conversation({ kind: "host_offline" })).toEqual({
+      label: "Offline",
+      tone: "offline",
+      detail: "Its computer is not connected.",
       a11yLabel: "Offline",
       pulse: false,
     });

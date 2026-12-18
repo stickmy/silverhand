@@ -7,7 +7,7 @@ use std::{error::Error, future::Future};
 
 use crate::{
     conversation_messaging::messaging::collaboration::runtime_control::CliSessionId,
-    foundation::identity::{AgentId, ConversationId, UserId},
+    foundation::identity::{AgentId, ConversationId, HostId, UserId},
     host_runtime::runtime_credential::{RuntimeGeneration, RuntimeScope},
 };
 
@@ -70,6 +70,7 @@ pub struct InvalidRuntimePid;
 pub struct ConversationAgentRuntimeRow {
     population_conversation: ConversationId,
     population_agent: AgentId,
+    host: HostId,
     slot: RuntimeScope,
     generation: RuntimeGeneration,
     cli_session: Option<CliSessionId>,
@@ -82,6 +83,7 @@ impl ConversationAgentRuntimeRow {
     pub fn projected(
         population_conversation: ConversationId,
         population_agent: AgentId,
+        host: HostId,
         slot: RuntimeScope,
         generation: RuntimeGeneration,
         cli_session: Option<CliSessionId>,
@@ -98,6 +100,7 @@ impl ConversationAgentRuntimeRow {
         Ok(Self {
             population_conversation,
             population_agent,
+            host,
             slot,
             generation,
             cli_session,
@@ -108,6 +111,10 @@ impl ConversationAgentRuntimeRow {
 
     pub fn agent(&self) -> &AgentId {
         &self.population_agent
+    }
+
+    pub fn host(&self) -> &HostId {
+        &self.host
     }
 
     pub const fn scope_kind(&self) -> &'static str {
@@ -247,6 +254,7 @@ mod tests {
         ConversationAgentRuntimeRow::projected(
             ConversationId::parse("c").unwrap(),
             agent,
+            HostId::parse("h").unwrap(),
             slot,
             RuntimeGeneration::new(1).unwrap(),
             None,
@@ -305,6 +313,7 @@ mod tests {
             ConversationAgentRuntimeRow::projected(
                 ConversationId::parse("c").unwrap(),
                 AgentId::parse("a").unwrap(),
+                HostId::parse("h").unwrap(),
                 RuntimeScope::ConversationSlot {
                     agent: AgentId::parse("a").unwrap(),
                     source: ConversationId::parse("foreign").unwrap(),

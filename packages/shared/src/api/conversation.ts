@@ -233,6 +233,10 @@ export const ConversationAgentRuntimeDtoSchema = z.object({
   cli_session_id: z.string().nullable(),
   pid: z.number().nullable(),
   status: ConversationAgentStatusSchema,
+  /** Live transport reachability of the agent's owning computer, overlaid at read time
+   *  from the same HostAttachment authority `GET /api/agents/:id/availability` reads.
+   *  Optional for forward compatibility with older servers. */
+  host_attached: z.boolean().optional(),
 });
 export type ConversationAgentRuntimeDto = z.infer<typeof ConversationAgentRuntimeDtoSchema>;
 

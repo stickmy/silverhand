@@ -9539,6 +9539,20 @@ mod runtime_activity_activation {
             unreachable!("perimeter must refuse the anonymous read before the product port")
         }
     }
+    impl silverhand_backend_server::host_runtime::host_attachment::HostAttachment
+        for RuntimeActivityCountingPort
+    {
+        fn host_attachment(
+            &self,
+            _: &silverhand_backend_core::foundation::identity::HostId,
+        ) -> Result<
+            silverhand_backend_core::host_runtime::availability::HostAttachmentFacts,
+            silverhand_backend_core::foundation::persistence::PersistenceFailure,
+        > {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            unreachable!("perimeter must refuse the anonymous read before the host attachment port")
+        }
+    }
     impl ChannelDetailReadPort for RuntimeActivityCountingPort {
         type Error = std::convert::Infallible;
         async fn detail(
@@ -9611,7 +9625,7 @@ mod runtime_activity_activation {
         // The SAME four factories `prepare()` mounts, behind the SAME perimeter. The
         // run-state door takes the spy for BOTH its admission and its owner snapshot.
         let router = require_human_session(
-            conversation_agent_runtime::router(spy.clone())
+            conversation_agent_runtime::router(spy.clone(), spy.clone())
                 .merge(conversation_agent_run_states::router(
                     spy.clone(),
                     spy.clone(),

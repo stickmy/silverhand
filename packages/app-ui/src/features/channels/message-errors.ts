@@ -75,6 +75,93 @@ export function formatStartAgentError(err: unknown): string {
   return t("channels.startFailed", { reason: err instanceof Error ? err.message : String(err) });
 }
 
+/**
+ * Stop-agent refusals (`POST /api/channels/:id/agents/:aid/stop` and
+ * `POST /api/agents/:id/stop`). Surfaces typed placement/permission codes so
+ * an offline or revoked computer tells the user why instead of a blind retry.
+ */
+export function formatStopAgentError(err: unknown): string {
+  if (err instanceof ApiError) {
+    const body = parseApiErrorBody(err);
+    const code = typeof body?.code === "string" ? body.code : null;
+    if (code === "host_attach_pending" || code === "host_pending_attach") {
+      return t("channels.cantStopHostOffline");
+    }
+    if (code === "host_revoked") {
+      return t("channels.cantStopHostRevoked");
+    }
+    if (code === "host_missing") {
+      return t("channels.cantStopHostMissing");
+    }
+    if (code === "host_not_owned" || err.status === 403) {
+      return t("channels.cantStopForbidden");
+    }
+  }
+  return t("channels.stopFailed");
+}
+
+/**
+ * Clear-session refusals (`POST /api/channels/:id/agents/:aid/clear-session`
+ * and `POST /api/agents/:id/clear-session`).
+ */
+export function formatClearSessionError(err: unknown): string {
+  if (err instanceof ApiError) {
+    const body = parseApiErrorBody(err);
+    const code = typeof body?.code === "string" ? body.code : null;
+    if (code === "host_attach_pending" || code === "host_pending_attach") {
+      return t("channels.cantClearHostOffline");
+    }
+    if (code === "host_revoked") {
+      return t("channels.cantClearHostRevoked");
+    }
+    if (code === "clear_session_timeout") {
+      return t("channels.cantClearTimeout");
+    }
+    if (code === "clear_session_in_progress") {
+      return t("channels.cantClearInProgress");
+    }
+    if (code === "host_not_owned" || err.status === 403) {
+      return t("channels.cantClearForbidden");
+    }
+  }
+  return t("channels.clearSessionFailed");
+}
+
+/**
+ * Workspace tree/file read faults (`GET /api/agents/:id/workspace/{tree,file}`).
+ * Maps the backend's closed data-plane taxonomy so offline hosts and timeouts
+ * explain the actionable cause instead of a generic failure.
+ */
+export function formatWorkspaceError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    const body = parseApiErrorBody(err);
+    const code = typeof body?.code === "string" ? body.code : null;
+    if (code === "host_attach_pending") {
+      return t("agents.workspaceHostOffline");
+    }
+    if (code === "daemon_timeout") {
+      return t("agents.workspaceTimeout");
+    }
+    if (code === "fs_unavailable") {
+      return t("agents.workspaceFsUnavailable");
+    }
+    if (code === "registry_unavailable") {
+      return t("agents.workspaceRegistryUnavailable");
+    }
+    if (code === "forbidden" || err.status === 403) {
+      return t("agents.workspaceForbidden");
+    }
+    if (
+      code === "not_found" ||
+      code === "workspace_not_found" ||
+      code === "workspace_agent_not_member"
+    ) {
+      return t("agents.workspaceNotFound");
+    }
+  }
+  return fallback;
+}
+
 export function formatRemoveAgentError(err: unknown): string {
   if (err instanceof ApiError) {
     const body = parseApiErrorBody(err);
