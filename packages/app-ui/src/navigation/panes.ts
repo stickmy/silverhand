@@ -17,6 +17,7 @@ export type SettingsPage = "members" | "add";
 export type Pane =
   | { kind: "threads"; of: Of; thread: string | null }
   | { kind: "files"; of: Of; attachment: string | null }
+  | { kind: "tasks"; of: Of; task: string | null }
   | { kind: "settings"; of: Of; page: SettingsPage | null }
   | { kind: "task"; id: string }
   | { kind: "agent"; id: string }
@@ -33,6 +34,7 @@ export function paneKey(pane: Pane): string {
   switch (pane.kind) {
     case "threads":
     case "files":
+    case "tasks":
     case "settings":
       return `${pane.kind}:${pane.of}`;
     case "task":
@@ -48,6 +50,7 @@ export function paneOwner(pane: Pane): Of | undefined {
   switch (pane.kind) {
     case "threads":
     case "files":
+    case "tasks":
     case "settings":
       return pane.of;
     default:
@@ -87,7 +90,7 @@ export function movePane(panes: Panes, key: string, index: number): Panes {
   return [...rest.slice(0, to), moving, ...rest.slice(to)];
 }
 
-type OwnedKind = "threads" | "files" | "settings";
+type OwnedKind = "threads" | "files" | "tasks" | "settings";
 
 /** The `kind` pane of conversation `of`, if open. */
 export function ownedPane<K extends OwnedKind>(
@@ -125,6 +128,8 @@ export function paneParent(pane: Pane): Pane | null {
       return pane.thread ? { ...pane, thread: null } : null;
     case "files":
       return pane.attachment ? { ...pane, attachment: null } : null;
+    case "tasks":
+      return pane.task ? { ...pane, task: null } : null;
     case "settings":
       return pane.page ? { ...pane, page: null } : null;
     default:
@@ -170,6 +175,8 @@ function encode(pane: Pane, routeId: string | null): string {
       return `threads${pane.thread ? `.${pane.thread}` : ""}${of(pane.of)}`;
     case "files":
       return `files${pane.attachment ? `.${pane.attachment}` : ""}${of(pane.of)}`;
+    case "tasks":
+      return `tasks${pane.task ? `.${pane.task}` : ""}${of(pane.of)}`;
     case "settings":
       return `settings${pane.page ? `.${pane.page}` : ""}${of(pane.of)}`;
   }
@@ -194,6 +201,8 @@ function decode(raw: string, routeId: string | null): Pane | null {
       return { kind, of, thread: idOrNull(value) };
     case "files":
       return { kind, of, attachment: idOrNull(value) };
+    case "tasks":
+      return { kind, of, task: idOrNull(value) };
     case "settings":
       return { kind, of, page: value === "members" || value === "add" ? value : null };
     default:

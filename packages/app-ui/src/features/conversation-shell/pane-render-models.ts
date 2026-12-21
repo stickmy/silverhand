@@ -8,6 +8,7 @@ import type { ChannelAttachmentsPanel } from "@/features/conversation-shell/comp
 import type { TaskDetailPanel } from "@/features/tasks/components/task-detail-panel";
 import type { ThreadPanel } from "@/features/conversation-shell/components/thread-panel";
 import type { ChannelThreadsPanel } from "@/features/conversation-shell/components/channel-threads-panel";
+import type { ChannelTasksPanel } from "@/features/conversation-shell/components/channel-tasks-panel";
 import type { ConversationPaneCapabilities } from "@/features/conversations/pane-mode";
 import type { ChannelSettingsPanel } from "@/features/conversation-shell/components/channel-settings-panel";
 export type DraftPaneProps = Pick<
@@ -32,6 +33,8 @@ export type PrimaryPaneProps = Pick<
   | "threadsListActive"
   | "onToggleFilesList"
   | "filesListActive"
+  | "onToggleTasksList"
+  | "tasksListActive"
   | "conversationRefsById"
   | "onOpenConversationRef"
   | "onOpenChannelRef"
@@ -66,7 +69,12 @@ export type AttachmentPaneProps = Pick<
 
 export type TaskPaneProps = Pick<
   ComponentProps<typeof TaskDetailPanel>,
-  "taskId" | "onClose" | "onEditingChange"
+  "taskId" | "onClose" | "onBack" | "onJump" | "onEditingChange"
+>;
+
+export type TasksPaneProps = Pick<
+  ComponentProps<typeof ChannelTasksPanel>,
+  "container" | "parentTitle" | "onClose" | "onOpenTask"
 >;
 
 export type ThreadPaneProps = Pick<
@@ -117,6 +125,7 @@ export type AttachedPaneModel =
   | { kind: "agent"; props: AgentPaneProps }
   | { kind: "human"; props: Pick<ComponentProps<typeof HumanView>, "userId" | "onClose"> }
   | { kind: "files"; props: FilesPaneProps; preview: AttachmentPaneProps | null }
+  | { kind: "tasks"; props: TasksPaneProps; detail: TaskPaneProps | null }
   | { kind: "task"; props: TaskPaneProps }
   | { kind: "threads"; props: ThreadsPaneProps; thread: ThreadDetailModel | null };
 

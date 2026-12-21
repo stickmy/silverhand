@@ -22,11 +22,13 @@ const write = (panes: Panes, search = ""): string => {
 
 describe("panes URL", () => {
   it("round-trips the pane list in order and keeps unrelated params", () => {
-    const search = "utm=1&pane=files.a1&pane=threads.r1&pane=settings.members&pane=task.t1";
+    const search =
+      "utm=1&pane=files.a1&pane=threads.r1&pane=tasks.t2&pane=settings.members&pane=task.t1";
     const panes = parse(search);
     expect(panes).toEqual([
       { kind: "files", of: "c1", attachment: "a1" },
       { kind: "threads", of: "c1", thread: "r1" },
+      { kind: "tasks", of: "c1", task: "t2" },
       { kind: "settings", of: "c1", page: "members" },
       { kind: "task", id: "t1" },
     ]);
@@ -80,6 +82,9 @@ describe("pane edits", () => {
   it("toggles", () => {
     expect(togglePane(base, { kind: "threads", of: "c1", thread: null })).toEqual(base.slice(1));
     expect(togglePane([], { kind: "files", of: "c1", attachment: null })).toHaveLength(1);
+    expect(togglePane([], { kind: "tasks", of: "c1", task: null })).toEqual([
+      { kind: "tasks", of: "c1", task: null },
+    ]);
   });
 
   it("moves a pane to a new position", () => {

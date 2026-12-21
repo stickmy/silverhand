@@ -19,6 +19,17 @@ describe("pane routing — attached panes beside the route's conversation", () =
     expect(url).toBe(`${path}?pane=threads.r1&pane=files`);
   });
 
+  it("tasks list opens beside the conversation and drills into one task in place", () => {
+    const listUrl = open({ kind: "tasks-list" }, "?pane=threads");
+    expect(listUrl).toBe(`${path}?pane=threads&pane=tasks`);
+    const itemUrl = open({ kind: "tasks-item", taskId: "t9" }, query(listUrl));
+    expect(itemUrl).toBe(`${path}?pane=threads&pane=tasks.t9`);
+    expect(parseRouteState(path, query(itemUrl)).panes).toEqual([
+      { kind: "threads", of: "c1", thread: null },
+      { kind: "tasks", of: "c1", task: "t9" },
+    ]);
+  });
+
   it("drops a pane that names another conversation", () => {
     expect(open({ kind: "threads", of: "c2" }, "?pane=conversation.c2&pane=threads")).toBe(
       `${path}?pane=threads`,

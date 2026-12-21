@@ -91,27 +91,32 @@ export function TaskBoardColumns({
       ref={boardRef}
       data-tasks-board
       data-scroll-root
-      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--pane-inset) py-4 scrollbar-hide"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-hide"
     >
-      {columnSpecs().map((col) => (
-        <StatusGroup
-          key={col.status}
-          scrollRootRef={boardRef}
-          title={col.label}
-          status={col.status}
-          items={boardVisibleItems(columns[col.status], window, col.status)}
-          total={boardColumnTotal(counts, col.status)}
-          hasMore={boardColumnCanGrow(columns[col.status], window, col.status)}
-          isLoading={columns[col.status].isLoading}
-          isError={columns[col.status].isError}
-          collapsed={isCollapsed(col.status)}
-          empty={boardColumnTotal(counts, col.status) === 0}
-          onToggleCollapse={() => onToggleCollapse(col.status)}
-          onReachEnd={() => onGrow(col.status)}
-          onOpenTask={onOpenTask}
-          onStatusChange={onStatusChange}
-        />
-      ))}
+      <div
+        data-tasks-board-content
+        className="flex min-h-0 flex-1 flex-col gap-4 px-(--pane-inset) py-4"
+      >
+        {columnSpecs().map((col) => (
+          <StatusGroup
+            key={col.status}
+            scrollRootRef={boardRef}
+            title={col.label}
+            status={col.status}
+            items={boardVisibleItems(columns[col.status], window, col.status)}
+            total={boardColumnTotal(counts, col.status)}
+            hasMore={boardColumnCanGrow(columns[col.status], window, col.status)}
+            isLoading={columns[col.status].isLoading}
+            isError={columns[col.status].isError}
+            collapsed={isCollapsed(col.status)}
+            empty={boardColumnTotal(counts, col.status) === 0}
+            onToggleCollapse={() => onToggleCollapse(col.status)}
+            onReachEnd={() => onGrow(col.status)}
+            onOpenTask={onOpenTask}
+            onStatusChange={onStatusChange}
+          />
+        ))}
+      </div>
     </div>
   );
 }

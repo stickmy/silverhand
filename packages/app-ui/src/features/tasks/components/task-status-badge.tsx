@@ -46,7 +46,9 @@ function StatusMark({ status }: { status: TaskStatus }): JSX.Element {
   return (
     <>
       <span data-task-cube data-task-ref-tone={status} aria-hidden />
-      <span className="min-w-0 flex-1 truncate text-left">{statusLabels()[status]}</span>
+      <span data-task-status-label className="min-w-0 flex-1 truncate text-left">
+        {statusLabels()[status]}
+      </span>
     </>
   );
 }
@@ -118,6 +120,7 @@ export function TaskStatusButton({
       <button
         type="button"
         disabled={disabled}
+        title={statusLabels()[status]}
         aria-label={t("tasks.changeStatusCurrent", { status: statusLabels()[status] })}
         className={cn(
           "inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-(--control-radius) border-[length:var(--control-border-width)] border-border-subtle px-2 text-text-secondary transition-colors hover:border-border hover:bg-bg-hover hover:text-text-primary focus-outline disabled:cursor-default",
@@ -125,7 +128,11 @@ export function TaskStatusButton({
         )}
       >
         <StatusMark status={status} />
-        <ChevronDownIcon className="size-3 shrink-0 text-text-muted" aria-hidden />
+        <ChevronDownIcon
+          data-task-status-chevron
+          className="size-3 shrink-0 text-text-muted"
+          aria-hidden
+        />
       </button>
     </StatusPicker>
   );

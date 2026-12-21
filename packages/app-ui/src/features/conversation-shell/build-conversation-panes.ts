@@ -1,6 +1,8 @@
 import { hostsViewTabs } from "./model/view-tabs";
 import { openConversationTab } from "@/features/conversations/use-conversation-tabs";
 import { mountsMemberOnlyPanel } from "@/features/channels/membership";
+import { projectConversationPaneMode } from "@/features/conversations/pane-mode";
+import { taskBoardContainerForPane } from "@/features/tasks/model/task-container";
 import type { AttachmentSnapshot } from "@silverhand/shared";
 import { paneKey, paneOwner, type Pane } from "@/navigation/panes";
 import type {
@@ -35,6 +37,13 @@ export function buildPrimaryPane(ctx: PaneContext): PrimaryPaneModel {
   }
   const id = route.channelId;
   const indexes = state.channelIndexesAvailable && read.primaryPaneDescriptor != null && id;
+  const hasTasksBoard =
+    Boolean(indexes) &&
+    read.primaryPaneDescriptor != null &&
+    id !== null &&
+    taskBoardContainerForPane(projectConversationPaneMode(read.primaryPaneDescriptor), {
+      conversationId: id,
+    }) !== null;
   return {
     kind: "conversation",
     props: {
@@ -49,6 +58,7 @@ export function buildPrimaryPane(ctx: PaneContext): PrimaryPaneModel {
       jumpPrimePending: state.parentJumpPrimePending,
       onToggleThreadsList: indexes ? () => commands.toggleThreadsList(id) : undefined,
       onToggleFilesList: indexes ? () => commands.toggleFilesList(id) : undefined,
+      onToggleTasksList: hasTasksBoard ? () => commands.toggleTasksList(id) : undefined,
     },
   };
 }
@@ -57,7 +67,7 @@ export function buildPrimaryPane(ctx: PaneContext): PrimaryPaneModel {
  *  threads and attachments open, and whether its Threads or Files pane is open. */
 function conversationViewProps(id: string, ctx: PaneContext) {
   const { route, read, commands } = ctx;
-  const open = (kind: "threads" | "files") =>
+  const open = (kind: "threads" | "files" | "tasks") =>
     route.panes.some((p) => p.kind === kind && p.of === id);
   return {
     parentTitle: null,
@@ -66,6 +76,7 @@ function conversationViewProps(id: string, ctx: PaneContext) {
       commands.handleOpenThreadFromChannel(rootId, jumpTo, id),
     threadsListActive: open("threads"),
     filesListActive: open("files"),
+    tasksListActive: open("tasks"),
     conversationRefsById: read.conversationRefsById,
     onOpenConversationRef: commands.openConversationRef,
     onOpenChannelRef: commands.handleOpenChannelByName,
@@ -161,6 +172,37 @@ export function buildAttachedPane(
       },
       preview: pane.attachment
         ? attachmentPaneProps(pane.attachment, owner, { onClose: close, onBack: back })
+        : null,
+    };
+  }
+
+  if (pane.kind === "tasks") {
+    const container = owner.descriptor
+      ? taskBoardContainerForPane(projectConversationPaneMode(owner.descriptor), {
+          conversationId: owner.id,
+        })
+      : null;
+    if (!container) return { kind: "none" };
+    return {
+      kind: "tasks",
+      props: {
+        container,
+        parentTitle: owner.paneTitle,
+        onClose: close,
+        onOpenTask: (taskId) => commands.openTaskInList(taskId, owner.id),
+      },
+      detail: pane.task
+        ? {
+            taskId: pane.task,
+            onClose: close,
+            onBack: back,
+            onJump: (target) =>
+              commands.handleJumpToMessage({
+                ...target,
+                preserveSidePanel: !target.threadRootId,
+              }),
+            onEditingChange: commands.setTaskPaneEditing,
+          }
         : null,
     };
   }

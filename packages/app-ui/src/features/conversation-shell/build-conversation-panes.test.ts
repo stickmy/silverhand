@@ -86,6 +86,8 @@ beforeEach(() => {
       openThread: vi.fn(),
       toggleThreadsList: vi.fn(),
       toggleFilesList: vi.fn(),
+      toggleTasksList: vi.fn(),
+      openTaskInList: vi.fn(),
       openAttachmentPanel: vi.fn(),
       openChannelMembers: vi.fn(),
       closePane: vi.fn(),
@@ -116,12 +118,18 @@ describe("the route's conversation", () => {
   });
 
   it("marks its own index panes active, not another conversation's", () => {
-    ctx.route.panes = [{ kind: "threads", of: "c2", thread: null }];
+    ctx.route.panes = [
+      { kind: "threads", of: "c2", thread: null },
+      { kind: "tasks", of: "c", task: null },
+    ];
     const model = buildPrimaryPane(ctx);
     if (model.kind !== "conversation") throw new Error("Expected conversation");
     expect(model.props.threadsListActive).toBe(false);
+    expect(model.props.tasksListActive).toBe(true);
     model.props.onToggleFilesList?.();
     expect(ctx.commands.toggleFilesList).toHaveBeenCalledExactlyOnceWith("c");
+    model.props.onToggleTasksList?.();
+    expect(ctx.commands.toggleTasksList).toHaveBeenCalledExactlyOnceWith("c");
   });
 });
 
@@ -144,10 +152,32 @@ describe("attached panes", () => {
     expect(build({ kind: "threads", of: "c2", thread: null }, null).kind).toBe("none");
   });
 
-  it("withholds Threads and Files from a non-member", () => {
+  it("withholds Threads, Files, and Tasks from a non-member", () => {
     const browsing = column("c", "w", "nonmember");
     expect(build({ kind: "files", of: "c", attachment: null }, browsing).kind).toBe("none");
     expect(build({ kind: "threads", of: "c", thread: null }, browsing).kind).toBe("none");
+    expect(build({ kind: "tasks", of: "c", task: null }, browsing).kind).toBe("none");
+  });
+
+  it("opens Tasks side panel for workspace channels and DMs, drilling into TaskDetail with Back", () => {
+    const model = expectKind(build({ kind: "tasks", of: "c", task: "t42" }), "tasks");
+    expect(model.props.container).toEqual({
+      kind: "workspace_channel",
+      workspaceId: "w",
+      conversationId: "c",
+    });
+    model.props.onOpenTask("t99");
+    expect(ctx.commands.openTaskInList).toHaveBeenCalledExactlyOnceWith("t99", "c");
+    expect(model.detail?.taskId).toBe("t42");
+    model.detail?.onBack?.();
+    expect(ctx.commands.backPane).toHaveBeenCalledExactlyOnceWith("tasks:c");
+    model.detail?.onClose?.();
+    expect(ctx.commands.closePane).toHaveBeenCalledExactlyOnceWith("tasks:c");
+
+    const dm = column("dm", null);
+    const dmModel = expectKind(build({ kind: "tasks", of: "dm", task: null }, dm), "tasks");
+    expect(dmModel.props.container).toEqual({ kind: "direct_pair", conversationId: "dm" });
+    expect(dmModel.detail).toBeNull();
   });
 
   it("settings steps back from members to the overview", () => {

@@ -58,15 +58,17 @@ export function useConversationPanes(
 
   const task = resolveTaskDetail(route);
   const taskPaneId = task?.surface === "pane" ? task.id : null;
+  const hasDrilledTask = panes.some((pane) => pane.kind === "tasks" && pane.task !== null);
+  const taskDetailOpen = taskPaneId !== null || hasDrilledTask;
   const taskPaneEditingRef = useRef(false);
   const [taskPaneEditing, setTaskPaneEditingState] = useState(false);
   const { registerLeaveGuard } = useNavigationDriver();
   useEffect(() => {
-    if (!taskPaneId) {
+    if (!taskDetailOpen) {
       return;
     }
     return registerLeaveGuard(() => !taskPaneEditingRef.current);
-  }, [registerLeaveGuard, taskPaneId, taskPaneEditing]);
+  }, [registerLeaveGuard, taskDetailOpen, taskPaneEditing]);
 
   const setTaskPaneEditing = useCallback((editing: boolean) => {
     taskPaneEditingRef.current = editing;
@@ -80,9 +82,29 @@ export function useConversationPanes(
     nav.closeTask();
   }, [nav]);
 
+  const requestClosePane = useCallback(
+    (key: string) => {
+      if (key.startsWith("tasks:") && taskPaneEditingRef.current) {
+        return;
+      }
+      nav.closePane(key);
+    },
+    [nav],
+  );
+
+  const requestBackPane = useCallback(
+    (key: string) => {
+      if (key.startsWith("tasks:") && taskPaneEditingRef.current) {
+        return;
+      }
+      nav.backPane(key);
+    },
+    [nav],
+  );
+
   useContextualCloseResponder(
     route,
-    { ...nav, closeTask: requestCloseTaskPane },
+    { ...nav, closePane: requestClosePane, closeTask: requestCloseTaskPane },
     taskPaneId !== null,
   );
 
@@ -121,6 +143,8 @@ export function useConversationPanes(
     taskPaneId,
     setTaskPaneEditing,
     requestCloseTaskPane,
+    requestClosePane,
+    requestBackPane,
     parentJumpTarget: parentJump.target,
     parentJumpPrimePending: parentJump.primePending,
     handleOpenThreadFromChannel,

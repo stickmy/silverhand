@@ -31,6 +31,7 @@ import {
   PlusIcon,
   SearchIcon,
   SettingsIcon,
+  TaskIcon,
   ThreadIcon,
 } from "@/icons";
 import { t, useLocale } from "@/lib/i18n";
@@ -57,6 +58,7 @@ export interface UseChannelNativeHeadersInput {
   hasFollowedThreadUnread: boolean;
   threadsListActive: boolean;
   filesListActive: boolean;
+  tasksListActive: boolean;
   closeLabel: string;
   viewTabsShown: boolean;
   tabs: readonly Tab[];
@@ -72,6 +74,7 @@ export interface UseChannelNativeHeadersInput {
   openChannelSearch: () => void;
   onToggleThreadsList?: () => void;
   onToggleFilesList?: () => void;
+  onToggleTasksList?: () => void;
   onCloseChild?: () => void;
   onJumpToOriginal?: (messageId: string) => void;
   onAddPanel: (panel: PanelTabKind) => void;
@@ -123,6 +126,7 @@ export function useChannelNativeHeaders(
     hasFollowedThreadUnread,
     threadsListActive,
     filesListActive,
+    tasksListActive,
     closeLabel,
     viewTabsShown,
     tabs,
@@ -138,6 +142,7 @@ export function useChannelNativeHeaders(
     openChannelSearch,
     onToggleThreadsList,
     onToggleFilesList,
+    onToggleTasksList,
     onCloseChild,
     onJumpToOriginal,
     onAddPanel,
@@ -201,6 +206,14 @@ export function useChannelNativeHeaders(
             label: t("common.search"),
             accessibilityLabel: t("conversationShell.searchThisChannel"),
             icon: iconMarkup(SearchIcon),
+          }
+        : null,
+      onToggleTasksList && allowMemberEffects
+        ? {
+            id: "tasks",
+            label: t("conversationShell.tasks"),
+            icon: iconMarkup(TaskIcon),
+            selected: tasksListActive,
           }
         : null,
       onToggleThreadsList && allowMemberEffects
@@ -279,11 +292,13 @@ export function useChannelNativeHeaders(
     findAvailable,
     onToggleThreadsList,
     onToggleFilesList,
+    onToggleTasksList,
     onCloseChild,
     allowMemberEffects,
     hasFollowedThreadUnread,
     threadsListActive,
     filesListActive,
+    tasksListActive,
     closeLabel,
     isArchived,
     closed,
@@ -309,6 +324,8 @@ export function useChannelNativeHeaders(
         openChannelSearch();
       } else if (id === "threads") {
         onToggleThreadsList?.();
+      } else if (id === "tasks") {
+        onToggleTasksList?.();
       } else if (id === "files") {
         onToggleFilesList?.();
       } else if (id === "close") {
@@ -384,6 +401,14 @@ export function useChannelNativeHeaders(
         icon: iconMarkup(SearchIcon),
       });
     }
+    if (onToggleTasksList && allowMemberEffects) {
+      list.push({
+        id: "tasks",
+        label: t("conversationShell.tasks"),
+        icon: iconMarkup(TaskIcon),
+        selected: tasksListActive,
+      });
+    }
     if (onToggleThreadsList && allowMemberEffects) {
       list.push({
         id: "threads",
@@ -426,6 +451,8 @@ export function useChannelNativeHeaders(
     allowMemberEffects,
     hasFollowedThreadUnread,
     threadsListActive,
+    onToggleTasksList,
+    tasksListActive,
     onToggleFilesList,
     filesListActive,
     canOpenSettings,
@@ -543,6 +570,8 @@ export function useChannelNativeHeaders(
               openChannelSearch();
             } else if (event.id === "threads") {
               onToggleThreadsList?.();
+            } else if (event.id === "tasks") {
+              onToggleTasksList?.();
             } else if (event.id === "files") {
               onToggleFilesList?.();
             } else if (event.id === "settings") {

@@ -57,11 +57,11 @@ export interface ChannelTasksBarActions {
   create: () => void;
 }
 
-export function ChannelTasksTab({
-  container,
-  onOpenTask,
-  onBarActions,
-}: ChannelTasksTabProps): JSX.Element {
+/** Shared state and data queries for a conversation's Tasks board, reused by
+ *  both the main-pane tab (`ChannelTasksTab`) and the side panel
+ *  (`ChannelTasksPanel`) so filters, paging, status mutations, and task
+ *  creation stay one single source of truth. */
+export function useChannelTasksBoard(container: TaskBoardContainer) {
   const baselineFilters = useMemo<TaskFilters>(
     () => taskContainerBaseline(container),
     // Keyed on the container's VALUE, not the prop's identity — a carrier
@@ -71,7 +71,7 @@ export function ChannelTasksTab({
   );
   const [filters, setFilters] = useState<TaskFilters>(baselineFilters);
   // Re-seed the filters when the container changes (switching conversations
-  // remounts this tab, but keep the reset explicit for the in-place case).
+  // remounts this surface, but keep the reset explicit for the in-place case).
   const prevKey = useRef(taskContainerKey(container));
   const currentKey = taskContainerKey(container);
   if (prevKey.current !== currentKey) {
@@ -127,18 +127,43 @@ export function ChannelTasksTab({
   };
   const filterSheet = useTaskFilterSheet(filterInput);
   const openCreate = useEventCallback(() => setCreateOpen(true));
-  const barActions = filterSheet.available && onBarActions ? onBarActions : null;
+
+  return {
+    columns,
+    counts,
+    columnWindow,
+    isCollapsed,
+    toggleCollapse,
+    growColumn,
+    updateStatus,
+    createOpen,
+    setCreateOpen,
+    submitCreate,
+    createTarget,
+    filterInput,
+    filterSheet,
+    openCreate,
+  };
+}
+
+export function ChannelTasksTab({
+  container,
+  onOpenTask,
+  onBarActions,
+}: ChannelTasksTabProps): JSX.Element {
+  const board = useChannelTasksBoard(container);
+  const barActions = board.filterSheet.available && onBarActions ? onBarActions : null;
   useEffect(() => {
     if (!barActions) {
       return;
     }
 
     barActions({
-      filtered: filterSheet.filtered,
-      openFilters: filterSheet.open,
-      create: openCreate,
+      filtered: board.filterSheet.filtered,
+      openFilters: board.filterSheet.open,
+      create: board.openCreate,
     });
-  }, [barActions, filterSheet.filtered, filterSheet.open, openCreate]);
+  }, [barActions, board.filterSheet.filtered, board.filterSheet.open, board.openCreate]);
   useEffect(() => {
     if (!barActions) {
       return;
@@ -149,24 +174,24 @@ export function ChannelTasksTab({
 
   return (
     <div className={cn("flex h-full min-h-0 flex-col bg-(--pane-bg)")}>
-      {barActions ? null : <TaskToolbar onCreate={openCreate} {...filterInput} />}
+      {barActions ? null : <TaskToolbar onCreate={board.openCreate} {...board.filterInput} />}
 
       <TaskBoardColumns
-        columns={columns}
-        counts={counts}
-        window={columnWindow}
-        isCollapsed={isCollapsed}
-        onToggleCollapse={toggleCollapse}
-        onGrow={growColumn}
+        columns={board.columns}
+        counts={board.counts}
+        window={board.columnWindow}
+        isCollapsed={board.isCollapsed}
+        onToggleCollapse={board.toggleCollapse}
+        onGrow={board.growColumn}
         onOpenTask={onOpenTask}
-        onStatusChange={(taskId, status) => updateStatus.mutate({ taskId, status })}
+        onStatusChange={(taskId, status) => board.updateStatus.mutate({ taskId, status })}
       />
 
       <CreateTaskDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        target={createTarget}
-        onSubmit={submitCreate}
+        open={board.createOpen}
+        onOpenChange={board.setCreateOpen}
+        target={board.createTarget}
+        onSubmit={board.submitCreate}
       />
     </div>
   );

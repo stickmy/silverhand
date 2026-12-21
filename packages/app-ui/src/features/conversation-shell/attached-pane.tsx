@@ -15,6 +15,7 @@ import { HumanView } from "@/features/profile/human-view";
 import { ThreadPanel } from "@/features/conversation-shell/components/thread-panel";
 import { ChannelThreadsPanel } from "@/features/conversation-shell/components/channel-threads-panel";
 import { ChannelAttachmentsPanel } from "@/features/conversation-shell/components/channel-attachments-panel";
+import { ChannelTasksPanel } from "@/features/conversation-shell/components/channel-tasks-panel";
 import { AttachmentSidePanel } from "@/features/conversation-shell/components/attachment-side-panel";
 import { TaskDetailPanel } from "@/features/tasks/components/task-detail-panel";
 import { AgentView } from "@/features/agents/components/agent-view";
@@ -46,6 +47,18 @@ function AttachedPaneContent({ model }: { model: AttachedPaneModel }) {
           list={<ChannelAttachmentsPanel {...model.props} />}
           detailKey={model.preview?.attachmentId ?? null}
           detail={model.preview ? <AttachmentSidePanel {...model.preview} /> : null}
+        />
+      );
+    case "tasks":
+      return (
+        <DrillInPane
+          list={<ChannelTasksPanel {...model.props} />}
+          detailKey={model.detail?.taskId ?? null}
+          detail={
+            model.detail ? (
+              <TaskDetailPanel key={`tasks-detail-${model.detail.taskId}`} {...model.detail} />
+            ) : null
+          }
         />
       );
     case "task":

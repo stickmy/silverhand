@@ -417,6 +417,8 @@ export type NavigationTarget =
   | { kind: "attachments"; of?: string }
   | { kind: "attachment"; attachmentId: string; of?: string }
   | { kind: "threads"; of?: string }
+  | { kind: "tasks-list"; of?: string }
+  | { kind: "tasks-item"; taskId: string; of?: string }
   | { kind: "task"; taskId: string }
   | { kind: "agent"; agentId: string }
   | { kind: "human"; userId: string };
@@ -481,6 +483,16 @@ export function resolveNavigationTarget(
         const id = of(target.of)(routeId, panes);
         return id ? { kind: "files", of: id, attachment: target.attachmentId } : null;
       });
+    case "tasks-list":
+      return open((routeId, panes) => {
+        const id = of(target.of)(routeId, panes);
+        return id ? { kind: "tasks", of: id, task: null } : null;
+      });
+    case "tasks-item":
+      return open((routeId, panes) => {
+        const id = of(target.of)(routeId, panes);
+        return id ? { kind: "tasks", of: id, task: target.taskId } : null;
+      });
     case "conversation-settings":
       return open(() => ({ kind: "settings", of: target.conversationId, page: null }));
     case "conversation-members":
@@ -506,7 +518,9 @@ function paneConversation(
   of: string | undefined,
 ): string | null {
   if (of !== undefined) return of;
-  const owned = panes.findLast((p) => p.kind === "threads" || p.kind === "files");
+  const owned = panes.findLast(
+    (p) => p.kind === "threads" || p.kind === "files" || p.kind === "tasks",
+  );
   return owned && "of" in owned ? owned.of : routeId;
 }
 
@@ -589,7 +603,7 @@ export function useNav() {
       }),
     [edit],
   );
-  const openIn = (kind: "threads" | "files", of: string | undefined): boolean => {
+  const openIn = (kind: "threads" | "files" | "tasks", of: string | undefined): boolean => {
     const routeId = pathChannelId(pathname);
     const panes = parsePanes(new URLSearchParams(search), routeId);
     const id = paneConversation(panes, routeId, of);
@@ -649,6 +663,13 @@ export function useNav() {
         openIn("files", of)
           ? close(ofKind("files", (p) => of === undefined || p.of === of))
           : navigate({ kind: "attachments", of }),
+      openTasksList: () => navigate({ kind: "tasks-list" }),
+      closeTasksList: () => close(ofKind("tasks")),
+      toggleTasksList: (of?: string) =>
+        openIn("tasks", of)
+          ? close(ofKind("tasks", (p) => of === undefined || p.of === of))
+          : navigate({ kind: "tasks-list", of }),
+      openTaskInList: (taskId: string, of?: string) => navigate({ kind: "tasks-item", taskId, of }),
       openAttachmentPanel: (attachmentId: string, of?: string) =>
         navigate({ kind: "attachment", attachmentId, of }),
       closeAttachmentPanel: () =>

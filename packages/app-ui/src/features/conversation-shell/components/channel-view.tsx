@@ -2,7 +2,15 @@ import { useCompactLayout } from "@/navigation/layout";
 import { MobileNavigationSlot } from "@/components/layout/mobile-header-slot";
 import { PaneGrip } from "@/components/layout/side-panel-header";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
-import { AttachmentIcon, CloseIcon, MoreIcon, SearchIcon, SettingsIcon, ThreadIcon } from "@/icons";
+import {
+  AttachmentIcon,
+  CloseIcon,
+  MoreIcon,
+  SearchIcon,
+  SettingsIcon,
+  TaskIcon,
+  ThreadIcon,
+} from "@/icons";
 import { AppDropdownMenu, AppDropdownMenuItem } from "@/components/menus/app-context-menu";
 import { useChannelNativeHeaders } from "./channel-view/use-channel-native-headers";
 import { Composer } from "@/features/messages/components/composer";
@@ -138,6 +146,11 @@ interface ChannelViewProps {
   /** Whether the Attachments-list pane is currently open (drives the
    *  toggle's active styling + aria-pressed). */
   filesListActive?: boolean;
+  /** Toggle the channel Tasks-list side pane — opens when closed, closes when
+   *  open. Mirrors Threads/Attachments so tasks can stay pinned beside Chat. */
+  onToggleTasksList?: () => void;
+  /** Whether the Tasks-list side pane is currently open. */
+  tasksListActive?: boolean;
   /** When set, renders an X button in the header that calls this back.
    *  An attached pane uses it to close itself. */
   onCloseChild?: () => void;
@@ -279,6 +292,8 @@ function ActiveChannelView({
   threadsListActive = false,
   onToggleFilesList,
   filesListActive = false,
+  onToggleTasksList,
+  tasksListActive = false,
   onCloseChild,
   closeLabel = t("conversationShell.closeThread"),
   onJumpToOriginal,
@@ -490,13 +505,28 @@ function ActiveChannelView({
   // and a ROSTER surface: a pair's two endpoints are not a roster, so the mode
   // withholds it outright (shiki, #task:2039).
   const compact = useCompactLayout();
-  // Files and settings fold into the header's ⋯ menu; search and threads stay out.
+  // Threads, files and settings fold into the header's ⋯ menu; search and tasks stay out.
+  const hasSecondaryUnread = Boolean(
+    onToggleThreadsList && gate.allowMemberEffects && hasFollowedThreadUnread,
+  );
   const secondaryActions = [
+    onToggleThreadsList && gate.allowMemberEffects
+      ? {
+          key: "threads",
+          icon: <ThreadIcon className="size-3.5" />,
+          label: t("conversationShell.threads"),
+          trailing: hasFollowedThreadUnread ? (
+            <span aria-hidden className="block size-1.5 rounded-full bg-(--unread)" />
+          ) : undefined,
+          onSelect: onToggleThreadsList,
+        }
+      : null,
     onToggleFilesList && gate.allowMemberEffects
       ? {
           key: "files",
           icon: <AttachmentIcon className="size-3.5" />,
           label: t("conversationShell.attachments"),
+          trailing: undefined,
           onSelect: onToggleFilesList,
         }
       : null,
@@ -505,6 +535,7 @@ function ActiveChannelView({
           key: "settings",
           icon: <SettingsIcon className="size-3.5" />,
           label: t("conversationShell.channelSettings"),
+          trailing: undefined,
           onSelect: () =>
             settingsActive ? nav.closeChannelSettings() : nav.openChannelSettings(conversation.id),
         }
@@ -642,6 +673,7 @@ function ActiveChannelView({
     hasFollowedThreadUnread,
     threadsListActive,
     filesListActive,
+    tasksListActive,
     closeLabel,
     viewTabsShown,
     tabs: tabController.tabs,
@@ -657,6 +689,7 @@ function ActiveChannelView({
     openChannelSearch,
     onToggleThreadsList,
     onToggleFilesList,
+    onToggleTasksList,
     onCloseChild,
     onJumpToOriginal,
     onAddPanel: handleAddPanel,
@@ -806,37 +839,24 @@ function ActiveChannelView({
                       <SearchIcon className="size-3.5" />
                     </button>
                   ) : null}
-                  {onToggleThreadsList && gate.allowMemberEffects ? (
+                  {onToggleTasksList && gate.allowMemberEffects ? (
                     <button
                       type="button"
                       data-sticker
                       data-sticker-size="md"
                       data-sticker-tone="neutral"
-                      onClick={onToggleThreadsList}
-                      aria-label={
-                        hasFollowedThreadUnread
-                          ? t("conversationShell.threadsUnread")
-                          : t("conversationShell.threads")
-                      }
-                      aria-pressed={threadsListActive}
-                      title={t("conversationShell.threads")}
+                      onClick={onToggleTasksList}
+                      aria-label={t("conversationShell.tasks")}
+                      aria-pressed={tasksListActive}
+                      title={t("conversationShell.tasks")}
                       className={
-                        "relative flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) " +
-                        (threadsListActive
+                        "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) " +
+                        (tasksListActive
                           ? "bg-bg-hover text-text-primary"
                           : "text-text-secondary hover:bg-bg-hover hover:text-text-primary")
                       }
                     >
-                      <ThreadIcon className="size-3.5" />
-                      {hasFollowedThreadUnread ? (
-                        // #task:1773: ambient attention dot (same recipe as the NavRail
-                        // unread dot). Decorative — the unread state is already in the
-                        // aria-label — so pointer-events-none and aria-hidden.
-                        <span
-                          aria-hidden
-                          className="pointer-events-none absolute right-1 top-1 size-1.5 rounded-full bg-(--unread)"
-                        />
-                      ) : null}
+                      <TaskIcon className="size-3.5" />
                     </button>
                   ) : null}
                   {secondaryActions.length > 0 ? (
@@ -847,11 +867,23 @@ function ActiveChannelView({
                           data-sticker
                           data-sticker-size="md"
                           data-sticker-tone="neutral"
-                          aria-label={t("conversationShell.moreActions")}
+                          aria-label={
+                            hasSecondaryUnread
+                              ? `${t("conversationShell.moreActions")} (${t("conversationShell.threadsUnread")})`
+                              : t("conversationShell.moreActions")
+                          }
                           title={t("conversationShell.moreActions")}
-                          className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                          className="relative flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
                         >
                           <MoreIcon className="size-3.5" />
+                          {hasSecondaryUnread ? (
+                            // #task:1773: ambient attention dot surfaces unread followed threads
+                            // even while the Threads entry lives inside the overflow menu.
+                            <span
+                              aria-hidden
+                              className="pointer-events-none absolute right-1 top-1 size-1.5 rounded-full bg-(--unread)"
+                            />
+                          ) : null}
                         </button>
                       }
                     >
@@ -859,6 +891,7 @@ function ActiveChannelView({
                         <AppDropdownMenuItem
                           key={action.key}
                           icon={action.icon}
+                          trailing={action.trailing}
                           onSelect={action.onSelect}
                         >
                           {action.label}

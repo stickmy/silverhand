@@ -34,6 +34,8 @@ export interface TaskDetailPanelProps {
   taskId: string;
   /** Omitted when the pane is a pushed page whose navigation bar owns Back. */
   onClose?: () => void;
+  /** Returns to the list this detail was opened from (e.g. Tasks side panel). */
+  onBack?: () => void;
   /** Adds "View in conversation" to the header. */
   onJump?: (target: TaskJumpTarget) => void;
   /** Report whether an inline field editor is open (an UNSETTLED edit). The host
@@ -68,6 +70,7 @@ export interface TaskDetailPanelProps {
 export function TaskDetailPanel({
   taskId,
   onClose,
+  onBack,
   onJump,
   onEditingChange,
 }: TaskDetailPanelProps): JSX.Element {
@@ -137,6 +140,7 @@ export function TaskDetailPanel({
           entity's identity as the subtitle. */}
       <SidePanelHeader
         onClose={onClose}
+        onBack={onBack}
         actions={jumpAction}
         nativeIdentity={{ kind: "glyph", icon: iconMarkup(TaskIcon) }}
         nativeBar={{
