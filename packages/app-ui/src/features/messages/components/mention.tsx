@@ -3,13 +3,7 @@ import { AgentInfoPopover } from "@/features/agents/components/agent-info-popove
 import { HumanInfoPopover } from "@/features/profile/human-info-popover";
 import { useUserAvatarObjectUrl } from "@/features/users/avatar-hooks";
 import { useNavActions } from "@/router";
-import { INLINE_REF_HOVER_CLASS } from "../model/inline-ref-chip";
-
-/** Both mention chips share one string on purpose: the two differ only in where
- *  they navigate, so box model, ink, hover and focus must stay identical. */
-const MENTION_CHIP_CLASS =
-  "rounded-[var(--chip-radius)] px-1 -mx-0.5 font-medium text-accent " +
-  `${INLINE_REF_HOVER_CLASS} focus-visible:bg-accent-soft focus-visible:outline-none`;
+import { MENTION_CHIP_CLASS } from "../model/inline-ref-chip";
 
 interface MentionProps {
   /** The handle as it appeared in the source text (without `@`). */
