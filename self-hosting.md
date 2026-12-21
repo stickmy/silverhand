@@ -58,16 +58,17 @@ SILVERHAND_LISTEN_ADDR=127.0.0.1:8080
 SILVERHAND_ALLOWED_ORIGINS=https://silverhand.example.com
 ```
 
-| Variable                        | Notes                                                                                 |
-| ------------------------------- | ------------------------------------------------------------------------------------- |
-| `SILVERHAND_DEPLOYMENT_PROFILE` | Always `remote-only` for a self-hosted server.                                        |
-| `SILVERHAND_DATABASE_PATH`      | SQLite database file. It is created on first start.                                   |
-| `SILVERHAND_BLOBS_ROOT`         | Attachment storage directory.                                                         |
-| `SILVERHAND_LOG_DIR`            | Diagnostic and audit log directory.                                                   |
-| `SILVERHAND_LISTEN_ADDR`        | Numeric IP and port. Bind to loopback and expose the server only through the proxy.   |
-| `SILVERHAND_ALLOWED_ORIGINS`    | Your public HTTPS origin, without a path. Comma-separate multiple origins.            |
-| `SILVERHAND_DISABLE_SIGNUP`     | Optional. `1` closes public signup.                                                   |
-| `SILVERHAND_MIGRATE`            | `1` allows an existing database to be upgraded on start. See [Upgrading](#upgrading). |
+| Variable                          | Notes                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------- |
+| `SILVERHAND_DEPLOYMENT_PROFILE`   | Always `remote-only` for a self-hosted server.                                        |
+| `SILVERHAND_DATABASE_PATH`        | SQLite database file. It is created on first start.                                   |
+| `SILVERHAND_BLOBS_ROOT`           | Attachment storage directory.                                                         |
+| `SILVERHAND_LOG_DIR`              | Diagnostic and audit log directory.                                                   |
+| `SILVERHAND_LISTEN_ADDR`          | Numeric IP and port. Bind to loopback and expose the server only through the proxy.   |
+| `SILVERHAND_ALLOWED_ORIGINS`      | Your public HTTPS origin, without a path. Comma-separate multiple origins.            |
+| `SILVERHAND_DISABLE_SIGNUP`       | Optional. `1` closes public signup.                                                   |
+| `SILVERHAND_MAX_ATTACHMENT_BYTES` | Optional. Per-attachment upload limit in bytes (default 20 MiB, max 512 MiB).         |
+| `SILVERHAND_MIGRATE`              | `1` allows an existing database to be upgraded on start. See [Upgrading](#upgrading). |
 
 Use absolute paths; `rust/crates/backend-app/src/lib.rs` defines the complete startup configuration contract.
 
@@ -99,7 +100,7 @@ curl -fsS http://127.0.0.1:8080/readyz        # database and listener readiness
 
 ## 4. Put HTTPS in front
 
-Forward all paths to the server and allow WebSocket upgrades. Attachments are up to 10 MiB. A minimal Nginx server block:
+Forward all paths to the server and allow WebSocket upgrades. By default, the server accepts single attachments up to 20 MiB (`SILVERHAND_MAX_ATTACHMENT_BYTES`, up to 512 MiB) and multi-attachment first-DM requests up to 128 MiB total (129 MiB with multipart overhead). Set `client_max_body_size` at least to that ceiling—and raise it further if you increase `SILVERHAND_MAX_ATTACHMENT_BYTES` above 128 MiB:
 
 ```nginx
 server {
@@ -108,7 +109,7 @@ server {
     ssl_certificate     /etc/ssl/silverhand/fullchain.pem;
     ssl_certificate_key /etc/ssl/silverhand/privkey.pem;
 
-    client_max_body_size 12m;
+    client_max_body_size 130m;
 
     location / {
         proxy_pass http://127.0.0.1:8080;
