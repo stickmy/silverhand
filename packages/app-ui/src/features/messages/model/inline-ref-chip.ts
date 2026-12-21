@@ -11,3 +11,7 @@ export const MENTION_INK_CLASS =
 export const MENTION_CHIP_CLASS =
   `${MENTION_INK_CLASS} decoration-current/40 underline-offset-2 hover:underline ` +
   "focus-visible:bg-bg-hover focus-visible:outline-none";
+
+/** The `@` sits in muted ink so a mention stays distinct from bold body text
+ *  without spending a hue. */
+export const MENTION_AT_CLASS = "text-text-muted";

@@ -253,8 +253,7 @@ describe("MessageScreenshotView — non-interactive contract", () => {
         ["shiki", human("u-shiki", { name: "shiki", display_name: "shiki" })],
       ]),
     });
-    expect(html).toContain("@Alice");
-    expect(html).toContain("@shiki");
+    expect(html.replace(/<[^>]*>/g, "")).toContain("ping @Alice and @shiki");
     expect(html).toContain('data-mention-kind="agent"');
     expect(html).toContain('data-mention-kind="human"');
     expect(html).not.toMatch(/<button/);

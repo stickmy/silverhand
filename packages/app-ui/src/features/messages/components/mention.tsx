@@ -3,7 +3,7 @@ import { AgentInfoPopover } from "@/features/agents/components/agent-info-popove
 import { HumanInfoPopover } from "@/features/profile/human-info-popover";
 import { useUserAvatarObjectUrl } from "@/features/users/avatar-hooks";
 import { useNavActions } from "@/router";
-import { MENTION_CHIP_CLASS } from "../model/inline-ref-chip";
+import { MENTION_AT_CLASS, MENTION_CHIP_CLASS } from "../model/inline-ref-chip";
 
 interface MentionProps {
   /** The handle as it appeared in the source text (without `@`). */
@@ -95,7 +95,8 @@ function AgentMention({
         data-mention-kind="agent"
         data-mention-id={agent.id}
       >
-        @{label}
+        <span className={MENTION_AT_CLASS}>@</span>
+        {label}
       </button>
     </AgentInfoPopover>
   );
@@ -128,7 +129,8 @@ function HumanMention({ human }: { human: UserDto }): JSX.Element {
         data-mention-kind="human"
         data-mention-id={human.id}
       >
-        @{label}
+        <span className={MENTION_AT_CLASS}>@</span>
+        {label}
       </button>
     </HumanInfoPopover>
   );

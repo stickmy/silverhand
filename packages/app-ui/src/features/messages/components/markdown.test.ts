@@ -252,7 +252,7 @@ describe("SystemMessage channel refs", () => {
 
     expect(html).toContain('data-mention-kind="human"');
     expect(html).toContain('data-mention-id="user-shiki"');
-    expect(html).toContain("@Shiki");
+    expect(html.replace(/<[^>]*>/g, "")).toContain("cc @Shiki for review.");
   });
 
   it("renders session_cleared full metadata as inline audit row (no toast styling)", () => {
@@ -941,8 +941,7 @@ describe("Markdown human mentions", () => {
 
     expect(html).toContain('data-mention-kind="human"');
     expect(html).toContain('data-mention-id="user-shiki"');
-    expect(html).toContain("@Shiki");
-    expect(html).not.toContain(">@shiki<");
+    expect(html.replace(/<[^>]*>/g, "")).toContain("cc @Shiki on this.");
   });
 
   it("keeps unresolved @handle as muted text", () => {

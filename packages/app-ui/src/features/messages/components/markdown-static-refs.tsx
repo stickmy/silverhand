@@ -1,7 +1,7 @@
 import type { AgentDto, UserDto } from "@silverhand/shared";
 import { HashIcon } from "@/icons";
 import { t } from "@/lib/i18n";
-import { MENTION_INK_CLASS } from "../model/inline-ref-chip";
+import { MENTION_AT_CLASS, MENTION_INK_CLASS } from "../model/inline-ref-chip";
 import type { ChannelReference } from "./channel-ref";
 import {
   conversationIcon,
@@ -48,7 +48,8 @@ export function StaticMentionRef({
       data-mention-kind={humanId ? "human" : "agent"}
       data-mention-id={humanId}
     >
-      @{label ?? name}
+      <span className={MENTION_AT_CLASS}>@</span>
+      {label ?? name}
     </span>
   );
 }
