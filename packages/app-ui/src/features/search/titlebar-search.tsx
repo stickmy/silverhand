@@ -182,7 +182,7 @@ export function TitlebarSearch({ nav }: { nav: TitlebarSearchNav }): JSX.Element
           align="center"
           sideOffset={0}
           avoidCollisions={false}
-          data-popover-frame
+          data-popover-frame="search"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             inputRef.current?.focus();
@@ -319,7 +319,7 @@ export function NativeTitlebarSearch({
         <Popover.Content
           align="center"
           sideOffset={6}
-          data-popover-frame
+          data-popover-frame="search"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             if (ownField) {

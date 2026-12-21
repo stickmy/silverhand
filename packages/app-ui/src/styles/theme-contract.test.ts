@@ -324,4 +324,32 @@ describe("CSS three-layer theme architecture contract", () => {
       ).toBeGreaterThan(0);
     }
   });
+
+  it("keeps --pane-bg opaque in every theme so tab overlays and sticky bars never bleed through", () => {
+    const violations: string[] = [];
+    for (const id of THEME_IDS) {
+      const clean = stripComments(themeCss(id));
+      for (const match of clean.matchAll(/--pane-bg\s*:\s*([^;]+);/g)) {
+        const value = match[1]?.trim() ?? "";
+        if (
+          /\b(?:rgba|hsla|transparent)\b/i.test(value) ||
+          /#[0-9a-f]{4}(?:[0-9a-f]{4})?\b/i.test(value)
+        ) {
+          violations.push(`${id}.css: --pane-bg: ${value}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("scopes glass frosted surfaces to menus, dropdown frames, and non-modal info popovers", () => {
+    const glassHooks = stripComments(
+      readFileSync(path.join(THEMES_DIR, "glass.hooks.css"), "utf8"),
+    );
+    // Bare `[role="listbox"]` matches inline scroll lists inside dropdowns/popovers (nested cards).
+    expect(glassHooks).not.toMatch(/\[role="listbox"\]/);
+    // Bare `[data-popover-frame]` sweeps modals, toolbars, and search palette into frosted glass.
+    expect(glassHooks).not.toMatch(/\[data-popover-frame\](?![=])/);
+    expect(glassHooks).not.toMatch(/\[data-composer-activity\]/);
+  });
 });

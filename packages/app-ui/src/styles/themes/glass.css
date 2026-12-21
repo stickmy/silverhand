@@ -88,8 +88,6 @@
   --card-radius: 12px;
   --pane-radius: 16px;
   --floating-radius: 16px;
-  /* Not squircle: on this theme's borderless, transparent panes Chromium stops
-     painting parts of a long message list clipped by a superellipse corner. */
   --corner-shape: normal;
   --pane-gap: 8px;
   --pane-border: none;
@@ -99,11 +97,6 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --font-display: var(--font-sans);
-}
-
-/* Regular: content panes are frosted so the window gradient reads through. */
-[data-theme="glass"][data-layout="regular"] {
-  --pane-bg: rgba(255, 255, 255, 0.8);
 }
 
 /* Compact: next to iOS's capsule chrome the geometry rounds up a step. */

@@ -1,12 +1,15 @@
-/* glass hooks: one frosted material for navigation and control layers. */
+/* glass hooks: frosted material for floating layers and glass controls; content panes stay opaque. */
 
-[data-theme="glass"][data-layout="regular"] [data-panel]:not(.sidebar-slot [data-panel]) {
-  -webkit-backdrop-filter: blur(20px) saturate(1.6);
-  backdrop-filter: blur(20px) saturate(1.6);
-}
-
-/* Controls sit on the page; only floating surfaces (menus, popovers) lift. */
-[data-theme="glass"] :is([data-radix-menu-content], [data-popover-frame], [role="listbox"]) {
+/* Only lightweight floating surfaces (menus, dropdowns, info popovers) take
+   frosted glass. Content panes, modals, search palette, inline toolbars, and
+   the composer activity capsule stay opaque for legibility. */
+[data-theme="glass"]
+  :is(
+    [data-radix-menu-content],
+    [data-dropdown-frame],
+    [data-popover-frame="menu"],
+    [data-popover-frame="info"]:not([data-modal-shell])
+  ) {
   background-color: rgba(255, 255, 255, 0.72);
   -webkit-backdrop-filter: blur(20px) saturate(1.8);
   backdrop-filter: blur(20px) saturate(1.8);
@@ -31,11 +34,6 @@
 
 [data-theme="glass"] [data-modal-shell] {
   border-width: 0;
-}
-
-[data-theme="glass"] [data-composer-stack] > [data-composer-activity] {
-  background: rgba(255, 255, 255, 0.62);
-  backdrop-filter: blur(16px) saturate(1.4);
 }
 
 /* Compact: next to iOS's capsule chrome, single-line controls become
@@ -74,7 +72,13 @@
 /* With Reduce Transparency the glass turns solid; layout stays put. */
 @media (prefers-reduced-transparency: reduce) {
   [data-theme="glass"]
-    :is([data-radix-menu-content], [data-popover-frame], [role="listbox"], .glass-surface) {
+    :is(
+      [data-radix-menu-content],
+      [data-dropdown-frame],
+      [data-popover-frame="menu"],
+      [data-popover-frame="info"]:not([data-modal-shell]),
+      .glass-surface
+    ) {
     background: var(--bg-base);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
