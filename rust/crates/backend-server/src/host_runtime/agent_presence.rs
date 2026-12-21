@@ -1,25 +1,16 @@
-//! Authenticated cold face for `GET /api/agents/{id}/presence`: one agent's Away
-//! deadline. Presence is public: any signed-in human reads it for an active agent
-//! ([`agent_read_tier`]). An absent row, and a pending or failed one, are one
-//! `404 {"error":"agent not found"}`; presence never widens the stage.
+//! Authenticated cold face for `GET /api/agents/{id}/presence`: whether this
+//! agent currently has at least one live running runtime slot (`starting` or
+//! `active`). Presence is public: any signed-in human reads it for an active
+//! agent ([`agent_read_tier`]). An absent row, and a pending or failed one, are
+//! one `404 {"error":"agent not found"}`; presence never widens the stage.
 //!
-//! The resolved row is bound to the requested id before the tier is decided: a bundle
-//! decoded for another agent is a resolver defect and takes the lane's safe `500`.
-//!
-//! ## Two clocks that never touch
-//!
-//! `away_at` is CLOCK-FREE: the stored `last_activity_at` run through the shared
-//! [`silverhand_backend_core::host_runtime::agent_presence`] policy the runtime-delivery
-//! writer also uses, so a write that calls an agent present and this read that reports
-//! it away agree by construction. `server_now` is a SEPARATE emit-only stamp the route
-//! reads from its injected [`ProcessClock`] so the renderer can calibrate client↔server
-//! skew; it is not a stored fact and never enters the deadline arithmetic. The clock is
-//! injected (not read from `SystemTime` here) so a test pins a fixed `server_now`.
+//! The resolved row is bound to the requested id before the tier is decided: a
+//! bundle decoded for another agent is a resolver defect and takes the lane's
+//! safe `500`.
 //!
 //! Like availability and detail, the human principal is proof the authenticating
-//! perimeter ran; its ABSENCE is a composition fault, not a product request, so it
-//! takes a fail-closed `500` reading nothing. Mounting the real bearer perimeter is the
-//! composition root's job (#task:2197), not this factory's.
+//! perimeter ran; its ABSENCE is a composition fault, not a product request, so
+//! it takes a fail-closed `500` reading nothing.
 
 use axum::{
     Json, Router,
@@ -35,58 +26,50 @@ use silverhand_backend_core::{
     identity_access::capability::{agent_view::VisibleStages, read_tier::agent_read_tier},
 };
 
-use crate::{foundation::clock::ProcessClock, foundation::error};
+use crate::foundation::error;
 
 /// The product route template, in axum's `{id}` capture syntax.
 pub const AGENT_PRESENCE_PATH: &str = "/api/agents/{id}/presence";
 
 /// The not-found refusal string, pinned to the TypeScript handler
-/// (`c.json({ error: 'agent not found' }, 404)`) so a fixture drift shows here.
+/// (`c.json({ error: 'agent not found' }, 404)`).
 const AGENT_NOT_FOUND: &str = "agent not found";
 
-/// The unmapped-error body: the product route registers no `onError`, so an
-/// unexpected failure falls to the framework default — a `500` with a bare
-/// `text/plain` `Internal Server Error`, never a JSON envelope.
+/// The unmapped-error body: a `500` with a bare `text/plain`
+/// `Internal Server Error`, never a JSON envelope.
 const INTERNAL_ERROR_BODY: &str = "Internal Server Error";
 
 #[derive(Clone)]
-struct PresenceState<R, C> {
+struct PresenceState<R> {
     cold_read: R,
-    clock: C,
 }
 
-pub fn router<R, C>(cold_read: R, clock: C) -> Router
+pub fn router<R>(cold_read: R) -> Router
 where
     R: AgentPresenceReadModel + Clone + Send + Sync + 'static,
-    C: ProcessClock,
 {
     Router::new()
-        .route(AGENT_PRESENCE_PATH, get(agent_presence::<R, C>))
-        .with_state(PresenceState { cold_read, clock })
+        .route(AGENT_PRESENCE_PATH, get(agent_presence::<R>))
+        .with_state(PresenceState { cold_read })
 }
 
-async fn agent_presence<R, C>(
+async fn agent_presence<R>(
     Path(agent_id): Path<String>,
     viewer: Option<Extension<UserId>>,
-    State(state): State<PresenceState<R, C>>,
+    State(state): State<PresenceState<R>>,
 ) -> Response
 where
     R: AgentPresenceReadModel,
-    C: ProcessClock,
 {
     let Some(Extension(viewer)) = viewer else {
         tracing::error!("agent-presence route reached without its human principal fact");
         return internal_error();
     };
 
-    // A malformed id names no agent — the same 404 an absent row gets, so the surface
-    // never distinguishes "unparseable" from "not there".
     let Ok(agent) = AgentId::parse(agent_id) else {
         return not_found();
     };
 
-    // The agent row's activity stamp and its ACL arms on ONE snapshot, read BEFORE the
-    // gate.
     let presence = match state.cold_read.read_agent_presence(&agent).await {
         Ok(presence) => presence,
         Err(cause) => {
@@ -99,10 +82,6 @@ where
         }
     };
 
-    // Bind the resolved row to the request before consulting the ACL: a bundle whose
-    // decoded id is not the one asked for is a resolver defect — the gate would judge
-    // one row and the wire report another — so it takes the lane's safe 500. A short
-    // read (no row) has nothing to bind; it is the ACL's absence arm.
     if let Some(presence) = presence.as_ref()
         && presence.source() != &agent
     {
@@ -114,7 +93,6 @@ where
         return internal_error();
     }
 
-    // Absence and a hidden stage are one 404. Active-only: presence never widens.
     let readable = agent_read_tier(
         &viewer,
         &agent,
@@ -127,22 +105,18 @@ where
     };
 
     Json(AgentPresenceResponse {
-        away_at: presence.away_at(),
-        server_now: state.clock.now_unix_millis(),
+        running: presence.running(),
     })
     .into_response()
 }
 
-/// The wire body: `{ "away_at": number|null, "server_now": number }`, field-for-field
-/// the TypeScript `AgentPresenceDto`. `away_at` serializes as an explicit `null` for a
-/// never-active agent (never skipped).
+/// The wire body: `{ "running": boolean }`, field-for-field the TypeScript
+/// `AgentPresenceDto`.
 #[derive(Serialize)]
 struct AgentPresenceResponse {
-    away_at: Option<i64>,
-    server_now: i64,
+    running: bool,
 }
 
-/// The flat refusal body, mirroring the product `{ "error": ... }`.
 #[derive(Serialize)]
 struct ErrorBody {
     error: &'static str,
@@ -180,18 +154,13 @@ mod tests {
     use silverhand_backend_core::{
         foundation::identity::{AgentId, UserId},
         foundation::persistence::PersistenceFailure,
-        host_runtime::agent_presence,
         host_runtime::agent_presence_read::{AgentPresenceFacts, AgentPresenceReadModel},
         identity_access::agent_lifecycle::MaterializationStatus,
         identity_access::capability::agent_view::{AgentViewerArms, AgentVisibility},
     };
     use tower::ServiceExt;
 
-    use super::{ProcessClock, router};
-
-    /// The fixed `server_now` a test pins so the emitted value proves the route reads
-    /// its injected clock, never a wall clock.
-    const FIXED_NOW: i64 = 9_000_000;
+    use super::router;
 
     fn user(id: &str) -> UserId {
         UserId::parse(id).expect("user id")
@@ -201,18 +170,6 @@ mod tests {
         AgentId::parse(id).expect("agent id")
     }
 
-    /// A clock frozen at [`FIXED_NOW`], so `server_now` is deterministic and clearly not
-    /// a `SystemTime` reading.
-    #[derive(Clone, Copy)]
-    struct FixedClock;
-
-    impl ProcessClock for FixedClock {
-        fn now_unix_millis(&self) -> i64 {
-            FIXED_NOW
-        }
-    }
-
-    /// Which ACL arm should admit `viewer-1`, plus one that admits only OTHER people.
     enum Arm {
         Creator,
         DirectPair,
@@ -220,10 +177,6 @@ mod tests {
         NobodyRelevant,
     }
 
-    /// `(creator, direct_pair_human_endpoints, shared_workspace_members)` for the arm.
-    /// The creator is always some human; an arm that tests a non-creator path gives the
-    /// creator a DISTINCT id so a test can tell the row's creator apart from the admitted
-    /// viewer.
     fn arms(arm: Arm) -> (UserId, Vec<UserId>, Vec<UserId>) {
         match arm {
             Arm::Creator => (user("viewer-1"), vec![], vec![]),
@@ -241,7 +194,7 @@ mod tests {
         source: &str,
         arm: Arm,
         status: MaterializationStatus,
-        last_activity_at: Option<i64>,
+        running: bool,
     ) -> AgentPresenceFacts {
         let (creator, direct_pair, workspace) = arms(arm);
         AgentPresenceFacts::from_source(
@@ -250,21 +203,12 @@ mod tests {
                 viewers: AgentViewerArms::new(Some(creator), direct_pair, workspace),
                 materialization_status: status,
             },
-            last_activity_at.map(|value| {
-                agent_presence::ActivityInstant::new(value).expect("fixture stamp is in range")
-            }),
+            running,
         )
     }
 
-    /// The ordinary admitting bundle: agent `a1`, creator arm, active stage, active at
-    /// `1000`.
     fn admitting() -> AgentPresenceFacts {
-        facts_with(
-            "a1",
-            Arm::Creator,
-            MaterializationStatus::Active,
-            Some(1_000),
-        )
+        facts_with("a1", Arm::Creator, MaterializationStatus::Active, true)
     }
 
     #[derive(Clone)]
@@ -311,8 +255,6 @@ mod tests {
         get_for(view, "a1", with_principal).await
     }
 
-    /// Drive the route for `/api/agents/{path_id}/presence`; `path_id` lets a test ask
-    /// about a different id than the resolver returns (the source-bind case).
     async fn get_for(view: ViewOutcome, path_id: &str, with_principal: bool) -> Reply {
         let calls = Arc::new(AtomicUsize::new(0));
         let reads = FakePresence {
@@ -324,7 +266,7 @@ mod tests {
         if with_principal {
             request = request.extension(user("viewer-1"));
         }
-        let response = router(reads, FixedClock)
+        let response = router(reads)
             .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -347,17 +289,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_admitted_caller_gets_the_away_deadline_and_the_injected_now() {
+    async fn an_admitted_caller_gets_running_true() {
         let reply = get(present(admitting()), true).await;
         assert_eq!(reply.status, StatusCode::OK);
         assert_eq!(reply.content_type.as_deref(), Some("application/json"));
-        assert_eq!(
-            parsed(&reply.body),
-            json!({
-                "away_at": 1_000 + agent_presence::AWAY_TTL_MS,
-                "server_now": FIXED_NOW,
-            })
-        );
+        assert_eq!(parsed(&reply.body), json!({ "running": true }));
         assert_eq!(reply.calls, 1);
     }
 
@@ -365,12 +301,7 @@ mod tests {
     async fn each_visibility_arm_admits_the_viewer_on_its_own() {
         for arm in [Arm::Creator, Arm::DirectPair, Arm::Workspace] {
             let reply = get(
-                present(facts_with(
-                    "a1",
-                    arm,
-                    MaterializationStatus::Active,
-                    Some(1_000),
-                )),
+                present(facts_with("a1", arm, MaterializationStatus::Active, true)),
                 true,
             )
             .await;
@@ -379,22 +310,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_never_active_agent_projects_a_null_deadline_not_a_fabricated_one() {
+    async fn an_idle_agent_projects_running_false() {
         let reply = get(
             present(facts_with(
                 "a1",
                 Arm::Creator,
                 MaterializationStatus::Active,
-                None,
+                false,
             )),
             true,
         )
         .await;
         assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(
-            parsed(&reply.body),
-            json!({ "away_at": Value::Null, "server_now": FIXED_NOW })
-        );
+        assert_eq!(parsed(&reply.body), json!({ "running": false }));
     }
 
     #[tokio::test]
@@ -404,16 +332,13 @@ mod tests {
                 "a1",
                 Arm::NobodyRelevant,
                 MaterializationStatus::Active,
-                None,
+                false,
             )),
             true,
         )
         .await;
         assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(
-            parsed(&reply.body),
-            json!({ "away_at": Value::Null, "server_now": FIXED_NOW })
-        );
+        assert_eq!(parsed(&reply.body), json!({ "running": false }));
     }
 
     #[tokio::test]
@@ -423,7 +348,7 @@ mod tests {
                 "a1",
                 Arm::NobodyRelevant,
                 MaterializationStatus::Failed,
-                Some(1_000),
+                true,
             )),
             true,
         )
@@ -443,17 +368,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_hidden_stage_is_the_same_404_under_the_active_only_view() {
-        // Presence carries no stage-widening flags, so a pending or failed row 404s even
-        // for its own creator.
         for status in [
             MaterializationStatus::PendingMaterialization,
             MaterializationStatus::Failed,
         ] {
-            let reply = get(
-                present(facts_with("a1", Arm::Creator, status, Some(1_000))),
-                true,
-            )
-            .await;
+            let reply = get(present(facts_with("a1", Arm::Creator, status, true)), true).await;
             assert_eq!(reply.status, StatusCode::NOT_FOUND);
             assert_eq!(parsed(&reply.body), json!({ "error": "agent not found" }));
         }
@@ -476,16 +395,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_bundle_resolved_for_another_agent_is_a_safe_500() {
-        // The URL asks about `a1`, but the resolver returns a bundle whose decoded id is
-        // `a2`: the gate would judge one row and the wire report another. The source-bind
-        // refuses it as a composition defect, even though the creator arm would admit the
-        // caller.
-        let spliced = facts_with(
-            "a2",
-            Arm::Creator,
-            MaterializationStatus::Active,
-            Some(1_000),
-        );
+        let spliced = facts_with("a2", Arm::Creator, MaterializationStatus::Active, true);
         let reply = get_for(present(spliced), "a1", true).await;
         assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(reply.body, "Internal Server Error");

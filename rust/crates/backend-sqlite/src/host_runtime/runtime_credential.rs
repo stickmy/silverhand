@@ -5,14 +5,17 @@
 
 use std::{path::Path, time::Duration};
 
-use crate::foundation::agent_lifecycle_sql::agent_transition_clear;
+use crate::{
+    foundation::agent_lifecycle_sql::agent_transition_clear,
+    host_runtime::agent_presence_read::{agent_has_running_slot, read_agent_presence_viewers},
+};
 use silverhand_backend_core::{
     foundation::identity::{AgentId, ConversationId, DaemonInstanceId},
     foundation::persistence::PersistenceFailure,
     host_runtime::runtime_credential::{
-        ClaimRuntimeCustody, ClaimedRuntime, FinalizeRuntimeCustody, RuntimeCredentialHash,
-        RuntimeCustody, RuntimeCustodyPort, RuntimeFinalStatus, RuntimeGeneration,
-        RuntimePrincipal, RuntimeScope,
+        ClaimRuntimeCustody, ClaimedRuntime, FinalizeRuntimeCustody, FinalizedRuntime,
+        RuntimeCredentialHash, RuntimeCustody, RuntimeCustodyPort, RuntimeFinalStatus,
+        RuntimeGeneration, RuntimePrincipal, RuntimeScope,
     },
 };
 use sqlx::{Row, SqliteConnection};
@@ -80,6 +83,9 @@ impl SqliteRuntimeCustodyStore {
             return Ok(Some(ClaimedRuntime::new(principal, false)));
         }
 
+        let was_running = agent_has_running_slot(&mut transaction, claim.scope().agent())
+            .await
+            .map_err(persistence)?;
         let next_generation = slot
             .generation
             .checked_next()
@@ -130,15 +136,23 @@ impl SqliteRuntimeCustodyStore {
             },
         )
         .await?;
+        let presence_viewers = if !was_running {
+            read_agent_presence_viewers(&mut transaction, claim.scope().agent()).await?
+        } else {
+            Vec::new()
+        };
         transaction.commit().await.map_err(persistence)?;
 
-        Ok(Some(ClaimedRuntime::new(
-            RuntimePrincipal::for_scope(
-                claim.scope().clone(),
-                RuntimeCustody::new(next_generation, claim.daemon_instance().clone()),
-            ),
-            true,
-        )))
+        Ok(Some(
+            ClaimedRuntime::new(
+                RuntimePrincipal::for_scope(
+                    claim.scope().clone(),
+                    RuntimeCustody::new(next_generation, claim.daemon_instance().clone()),
+                ),
+                true,
+            )
+            .with_presence_viewers(presence_viewers),
+        ))
     }
 
     async fn current_principal(
@@ -176,7 +190,7 @@ impl SqliteRuntimeCustodyStore {
     async fn finalize_transaction(
         &self,
         finalization: FinalizeRuntimeCustody,
-    ) -> Result<bool, PersistenceFailure> {
+    ) -> Result<FinalizedRuntime, PersistenceFailure> {
         let mut transaction = self
             .pool
             .begin_with(ROOT_WRITE_BEGIN)
@@ -190,15 +204,18 @@ impl SqliteRuntimeCustodyStore {
         };
         let Some(slot) = read_slot(&mut transaction, &scope).await? else {
             transaction.commit().await.map_err(persistence)?;
-            return Ok(false);
+            return Ok(FinalizedRuntime::stale());
         };
         let slot = decode_slot(slot)?;
         if slot.generation != principal.custody().generation()
             || slot.daemon_instance.as_ref() != Some(principal.custody().daemon_instance())
         {
             transaction.commit().await.map_err(persistence)?;
-            return Ok(false);
+            return Ok(FinalizedRuntime::stale());
         }
+        let was_running = agent_has_running_slot(&mut transaction, principal.agent())
+            .await
+            .map_err(persistence)?;
         let row = sqlx::query(
             "UPDATE agent_runtime_slots
                 SET claimed_by_daemon_instance_id = NULL,
@@ -233,8 +250,16 @@ impl SqliteRuntimeCustodyStore {
             },
         )
         .await?;
+        let is_running = agent_has_running_slot(&mut transaction, principal.agent())
+            .await
+            .map_err(persistence)?;
+        let presence_viewers = if was_running != is_running {
+            read_agent_presence_viewers(&mut transaction, principal.agent()).await?
+        } else {
+            Vec::new()
+        };
         transaction.commit().await.map_err(persistence)?;
-        Ok(true)
+        Ok(FinalizedRuntime::applied(presence_viewers))
     }
 
     async fn authenticate_credential(
@@ -381,7 +406,7 @@ impl RuntimeCustodyPort for SqliteRuntimeCustodyStore {
     async fn finalize(
         &self,
         finalization: FinalizeRuntimeCustody,
-    ) -> Result<bool, PersistenceFailure> {
+    ) -> Result<FinalizedRuntime, PersistenceFailure> {
         self.finalize_transaction(finalization).await
     }
 

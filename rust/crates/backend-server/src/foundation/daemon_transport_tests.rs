@@ -2002,8 +2002,15 @@ impl silverhand_backend_core::host_runtime::runtime_credential::RuntimeCustodyPo
     async fn finalize(
         &self,
         _finalization: silverhand_backend_core::host_runtime::runtime_credential::FinalizeRuntimeCustody,
-    ) -> Result<bool, PersistenceFailure> {
-        Ok(true)
+    ) -> Result<
+        silverhand_backend_core::host_runtime::runtime_credential::FinalizedRuntime,
+        PersistenceFailure,
+    > {
+        Ok(
+            silverhand_backend_core::host_runtime::runtime_credential::FinalizedRuntime::applied(
+                Vec::new(),
+            ),
+        )
     }
 
     async fn authenticate(
@@ -2442,8 +2449,15 @@ impl silverhand_backend_core::host_runtime::runtime_credential::RuntimeCustodyPo
     async fn finalize(
         &self,
         _finalization: silverhand_backend_core::host_runtime::runtime_credential::FinalizeRuntimeCustody,
-    ) -> Result<bool, PersistenceFailure> {
-        Ok(true)
+    ) -> Result<
+        silverhand_backend_core::host_runtime::runtime_credential::FinalizedRuntime,
+        PersistenceFailure,
+    > {
+        Ok(
+            silverhand_backend_core::host_runtime::runtime_credential::FinalizedRuntime::applied(
+                Vec::new(),
+            ),
+        )
     }
 
     async fn authenticate(

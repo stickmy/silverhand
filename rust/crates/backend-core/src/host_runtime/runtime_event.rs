@@ -456,6 +456,7 @@ pub struct RuntimeExitCommitResult {
     disposition: RuntimeExitDisposition,
     activity_id: Option<i64>,
     status_targets: Vec<RuntimeStatusTarget>,
+    presence_viewers: Vec<UserId>,
 }
 
 impl RuntimeExitCommitResult {
@@ -468,7 +469,13 @@ impl RuntimeExitCommitResult {
             disposition,
             activity_id,
             status_targets,
+            presence_viewers: Vec::new(),
         }
+    }
+
+    pub fn with_presence_viewers(mut self, presence_viewers: Vec<UserId>) -> Self {
+        self.presence_viewers = presence_viewers;
+        self
     }
 
     pub fn disposition(&self) -> RuntimeExitDisposition {
@@ -479,6 +486,9 @@ impl RuntimeExitCommitResult {
     }
     pub fn status_targets(&self) -> &[RuntimeStatusTarget] {
         &self.status_targets
+    }
+    pub fn presence_viewers(&self) -> &[UserId] {
+        &self.presence_viewers
     }
 }
 
@@ -508,15 +518,28 @@ impl RuntimeStatusTarget {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RuntimeStatusCommitResult {
     targets: Vec<RuntimeStatusTarget>,
+    presence_viewers: Vec<UserId>,
 }
 
 impl RuntimeStatusCommitResult {
     pub fn new(targets: Vec<RuntimeStatusTarget>) -> Self {
-        Self { targets }
+        Self {
+            targets,
+            presence_viewers: Vec::new(),
+        }
+    }
+
+    pub fn with_presence_viewers(mut self, presence_viewers: Vec<UserId>) -> Self {
+        self.presence_viewers = presence_viewers;
+        self
     }
 
     pub fn targets(&self) -> &[RuntimeStatusTarget] {
         &self.targets
+    }
+
+    pub fn presence_viewers(&self) -> &[UserId] {
+        &self.presence_viewers
     }
 }
 

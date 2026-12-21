@@ -3,7 +3,10 @@
 use crate::foundation::conversation_lifecycle_sql::conversation_open;
 use std::{collections::HashSet, path::Path, time::Duration};
 
-use crate::foundation::agent_lifecycle_sql::{agent_materialized, agent_transition_clear};
+use crate::{
+    foundation::agent_lifecycle_sql::agent_transition_clear,
+    host_runtime::agent_presence_read::{agent_has_running_slot, read_agent_presence_viewers},
+};
 use serde::Serialize;
 use silverhand_backend_core::conversation_messaging::messaging::collaboration::message_options::{
     MessageOptionsState, OptionMode,
@@ -466,7 +469,7 @@ impl SqliteRuntimeDeliveryStore {
         }
         let (activity_id, presence_viewers) =
             if commit_activity && matches!(outcome, Settlement::Consumed) {
-                let viewers = stamp_agent_presence(
+                stamp_agent_last_activity(
                     &mut tx,
                     principal.agent(),
                     presence_at_ms.unwrap_or(observed_at_ms),
@@ -483,7 +486,7 @@ impl SqliteRuntimeDeliveryStore {
                     principal.custody().generation().as_i64(),
                 )
                 .await?;
-                (Some(id), viewers)
+                (Some(id), Vec::new())
             } else {
                 (None, Vec::new())
             };
@@ -1265,6 +1268,9 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
                 Vec::new(),
             ));
         }
+        let was_running = agent_has_running_slot(&mut tx, principal.agent())
+            .await
+            .map_err(persistence)?;
         let changed = sqlx::query(
             "UPDATE agent_runtime_slots
                 SET claimed_by_daemon_instance_id = NULL,
@@ -1330,12 +1336,21 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
         };
         let status_targets =
             status_targets_for(&mut tx, principal, event.origin_conversation()).await?;
+        let is_running = agent_has_running_slot(&mut tx, principal.agent())
+            .await
+            .map_err(persistence)?;
+        let presence_viewers = if was_running != is_running {
+            read_agent_presence_viewers(&mut tx, principal.agent()).await?
+        } else {
+            Vec::new()
+        };
         tx.commit().await.map_err(persistence)?;
         Ok(RuntimeExitCommitResult::new(
             RuntimeExitDisposition::Applied,
             activity_id,
             status_targets,
-        ))
+        )
+        .with_presence_viewers(presence_viewers))
     }
 
     async fn commit_consumed(
@@ -1391,6 +1406,9 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
             tx.commit().await.map_err(persistence)?;
             return Ok(None);
         }
+        let was_running = agent_has_running_slot(&mut tx, event.agent())
+            .await
+            .map_err(persistence)?;
         let changed = sqlx::query(
             "UPDATE agent_runtime_slots
                 SET observed_status = 'active', cli_session_id = ?
@@ -1417,9 +1435,16 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
             event.observed_at().as_unix_millis(),
         )
         .await?;
-        let presence_viewers =
-            stamp_agent_presence(&mut tx, event.agent(), event.presence_at().as_unix_millis())
-                .await?;
+        stamp_agent_last_activity(&mut tx, event.agent(), event.presence_at().as_unix_millis())
+            .await?;
+        let is_running = agent_has_running_slot(&mut tx, event.agent())
+            .await
+            .map_err(persistence)?;
+        let presence_viewers = if was_running != is_running {
+            read_agent_presence_viewers(&mut tx, event.agent()).await?
+        } else {
+            Vec::new()
+        };
         let activity = RuntimeActivityFact::new(
             event.conversation().clone(),
             event.agent().clone(),
@@ -1472,6 +1497,10 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
             tx.commit().await.map_err(persistence)?;
             return Ok(None);
         }
+        let agent = event.admission().principal().agent();
+        let was_running = agent_has_running_slot(&mut tx, agent)
+            .await
+            .map_err(persistence)?;
         let changed = sqlx::query(
             "UPDATE agent_runtime_slots
                 SET observed_status = ?,
@@ -1513,8 +1542,18 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
             event.origin_conversation(),
         )
         .await?;
+        let is_running = agent_has_running_slot(&mut tx, agent)
+            .await
+            .map_err(persistence)?;
+        let presence_viewers = if was_running != is_running {
+            read_agent_presence_viewers(&mut tx, agent).await?
+        } else {
+            Vec::new()
+        };
         tx.commit().await.map_err(persistence)?;
-        Ok(Some(RuntimeStatusCommitResult::new(targets)))
+        Ok(Some(
+            RuntimeStatusCommitResult::new(targets).with_presence_viewers(presence_viewers),
+        ))
     }
 
     async fn record_activity(
@@ -1532,8 +1571,7 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
             tx.commit().await.map_err(persistence)?;
             return Ok(None);
         }
-        let viewers =
-            stamp_agent_presence(&mut tx, event.agent(), presence_at.as_unix_millis()).await?;
+        stamp_agent_last_activity(&mut tx, event.agent(), presence_at.as_unix_millis()).await?;
         let id = insert_activity(
             &mut tx,
             &event,
@@ -1541,7 +1579,7 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
         )
         .await?;
         tx.commit().await.map_err(persistence)?;
-        Ok(Some(RuntimeActivityCommitResult::new(id, viewers)))
+        Ok(Some(RuntimeActivityCommitResult::new(id, Vec::new())))
     }
 
     async fn upsert_text_activity(
@@ -1557,7 +1595,7 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
             tx.commit().await.map_err(persistence)?;
             return Ok(None);
         }
-        let viewers = stamp_agent_presence(
+        stamp_agent_last_activity(
             &mut tx,
             event.event().agent(),
             event.presence_at().as_unix_millis(),
@@ -1597,7 +1635,7 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
             .await?
         };
         tx.commit().await.map_err(persistence)?;
-        Ok(Some(RuntimeActivityCommitResult::new(id, viewers)))
+        Ok(Some(RuntimeActivityCommitResult::new(id, Vec::new())))
     }
 
     async fn refine_tool_call_input(
@@ -1613,9 +1651,8 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
             tx.commit().await.map_err(persistence)?;
             return Ok(None);
         }
-        let viewers =
-            stamp_agent_presence(&mut tx, event.agent(), event.observed_at().as_unix_millis())
-                .await?;
+        stamp_agent_last_activity(&mut tx, event.agent(), event.observed_at().as_unix_millis())
+            .await?;
         let Some(row) = sqlx::query(
             "SELECT id, payload, created_at
                FROM conversation_events
@@ -1643,7 +1680,10 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
         .map_err(persistence)?
         else {
             tx.commit().await.map_err(persistence)?;
-            return Ok(Some(RuntimeToolCallInputCommitResult::new(None, viewers)));
+            return Ok(Some(RuntimeToolCallInputCommitResult::new(
+                None,
+                Vec::new(),
+            )));
         };
         let id: i64 = row.try_get("id").map_err(persistence)?;
         let created_at: i64 = row.try_get("created_at").map_err(persistence)?;
@@ -1688,7 +1728,7 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
                     created_at,
                 ),
             )),
-            viewers,
+            Vec::new(),
         )))
     }
 
@@ -1705,11 +1745,10 @@ impl DaemonEventDurablePort for SqliteRuntimeDeliveryStore {
             tx.commit().await.map_err(persistence)?;
             return Ok(None);
         }
-        let viewers =
-            stamp_agent_presence(&mut tx, event.agent(), event.observed_at().as_unix_millis())
-                .await?;
+        stamp_agent_last_activity(&mut tx, event.agent(), event.observed_at().as_unix_millis())
+            .await?;
         tx.commit().await.map_err(persistence)?;
-        Ok(Some(viewers))
+        Ok(Some(Vec::new()))
     }
 
     async fn record_start_failure(
@@ -1830,31 +1869,12 @@ async fn principal_is_current_in_tx(
         && daemon.as_ref() == Some(admission.principal().custody().daemon_instance()))
 }
 
-async fn stamp_agent_presence(
+async fn stamp_agent_last_activity(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &AgentId,
     observed_at: i64,
-) -> Result<Vec<UserId>, PersistenceFailure> {
-    // The observation about to be written must itself be a usable instant: a stamp
-    // whose away deadline could leave the wire-safe range must never enter the DB,
-    // or a later presence read would inherit a value it is bound to reject.
-    // Validated BEFORE the UPDATE, so a bad observation aborts the whole transaction
-    // and fires no presence viewers.
+) -> Result<(), PersistenceFailure> {
     let observed = agent_presence::ActivityInstant::new(observed_at)
-        .map_err(PersistenceFailure::from_source)?;
-    let previous =
-        sqlx::query_scalar::<_, Option<i64>>("SELECT last_activity_at FROM agents WHERE id = ?")
-            .bind(agent.as_str())
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(persistence)?
-            .ok_or_else(|| PersistenceFailure::from_source(RuntimeActivityInvariant))?;
-    // A corrupt previous stamp must NOT be silently judged "still online": decode it
-    // through the SAME authority the read uses, so a committed value out of domain is
-    // a fault, not a washed-away boundary that suppresses the viewers.
-    let previous = previous
-        .map(agent_presence::ActivityInstant::new)
-        .transpose()
         .map_err(PersistenceFailure::from_source)?;
     let changed = sqlx::query(
         "UPDATE agents
@@ -1873,56 +1893,7 @@ async fn stamp_agent_presence(
     if changed != 1 {
         return Err(PersistenceFailure::from_source(RuntimeActivityInvariant));
     }
-    let was_online = previous.is_some_and(|previous| observed.get() < previous.away_at());
-    if was_online {
-        return Ok(Vec::new());
-    }
-    let rows = sqlx::query(concat!(
-        "SELECT viewer_id FROM (
-             SELECT created_by_user_id AS viewer_id
-               FROM agents
-              WHERE id = ? AND ",
-        agent_materialized!(""),
-        "
-                AND created_by_user_id IS NOT NULL
-             UNION
-             SELECT CASE
-                        WHEN endpoint_a_kind = 'agent' AND endpoint_a_id = ?
-                         AND endpoint_b_kind = 'human' THEN endpoint_b_id
-                        WHEN endpoint_b_kind = 'agent' AND endpoint_b_id = ?
-                         AND endpoint_a_kind = 'human' THEN endpoint_a_id
-                    END AS viewer_id
-               FROM conversations
-              WHERE placement_kind = 'direct_pair'
-                AND ((endpoint_a_kind = 'agent' AND endpoint_a_id = ?
-                      AND endpoint_b_kind = 'human')
-                  OR (endpoint_b_kind = 'agent' AND endpoint_b_id = ?
-                      AND endpoint_a_kind = 'human'))
-             UNION
-             SELECT wu.user_id AS viewer_id
-               FROM workspace_members wm
-               JOIN workspace_users wu ON wu.workspace_id = wm.workspace_id
-               JOIN agents a ON a.id = wm.agent_id
-              WHERE wm.agent_id = ? AND ",
-        agent_materialized!("a."),
-        "
-         ) WHERE viewer_id IS NOT NULL ORDER BY viewer_id",
-    ))
-    .bind(agent.as_str())
-    .bind(agent.as_str())
-    .bind(agent.as_str())
-    .bind(agent.as_str())
-    .bind(agent.as_str())
-    .bind(agent.as_str())
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(persistence)?;
-    rows.into_iter()
-        .map(|row| {
-            UserId::parse(row.try_get::<String, _>("viewer_id").map_err(persistence)?)
-                .map_err(PersistenceFailure::from_source)
-        })
-        .collect()
+    Ok(())
 }
 
 async fn status_targets_for(

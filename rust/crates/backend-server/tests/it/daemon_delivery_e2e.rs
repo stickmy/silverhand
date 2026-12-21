@@ -296,7 +296,8 @@ async fn build_fixture(name: &str, seed_inbox: bool) -> Fixture {
     let hosts = SqliteHostRuntimeStore::open(&path).await.unwrap();
     let event_hub = ScopeEventHub::production().unwrap();
     let runtime = Runtime::production(
-        RuntimeCredentialAuthority::production(custody),
+        RuntimeCredentialAuthority::production(custody)
+            .with_presence_publisher(event_hub.agent_presence_publisher()),
         data,
         hosts,
         event_hub.runtime_activity_publisher(),
@@ -4995,6 +4996,10 @@ async fn hydrated_product_frames_reach_durable_live_and_coordinator_owners_once(
     )
     .await;
     start.await.unwrap().unwrap();
+    let start_presence = next_json(&mut presence).await;
+    assert_eq!(start_presence["kind"], "agent_presence_changed");
+    assert_eq!(start_presence["payload"], json!({ "agent_id": AGENT }));
+    assert_eq!(start_presence["scope"], "viewer:user-1");
 
     let run_state = json!({
         "runId": "run-1",
@@ -5071,6 +5076,10 @@ async fn hydrated_product_frames_reach_durable_live_and_coordinator_owners_once(
     assert_eq!(cooldown_live["kind"], "agent_status");
     assert_eq!(cooldown_live["payload"]["status"], "crashed");
     assert_eq!(cooldown_live["payload"]["reason"], "init_cooldown");
+    assert_eq!(
+        next_json(&mut presence).await["kind"],
+        "agent_presence_changed"
+    );
 
     // A later daemon run-state snapshot is the positive recovery gate: it
     // clears the exhausted-init marker, so the final unintentional exit below
@@ -5107,12 +5116,6 @@ async fn hydrated_product_frames_reach_durable_live_and_coordinator_owners_once(
             ),
         )
         .await;
-        if ts == 14 {
-            let presence_frame = next_json(&mut presence).await;
-            assert_eq!(presence_frame["kind"], "agent_presence_changed");
-            assert_eq!(presence_frame["payload"], json!({ "agent_id": AGENT }));
-            assert_eq!(presence_frame["scope"], "viewer:user-1");
-        }
         assert_eq!(next_json(&mut live).await["kind"], "agent_event");
         assert_eq!(next_json(&mut live).await["kind"], "conversation_activity");
     }
@@ -5172,11 +5175,6 @@ async fn hydrated_product_frames_reach_durable_live_and_coordinator_owners_once(
         "command"
     );
     let tool_id = tool_activity["payload"]["id"].as_i64().unwrap();
-    sqlx::query("UPDATE agents SET last_activity_at = NULL WHERE id = ?")
-        .bind(AGENT)
-        .execute(&mut db)
-        .await
-        .unwrap();
     send_product(
         &mut daemon,
         product_frame(
@@ -5194,10 +5192,6 @@ async fn hydrated_product_frames_reach_durable_live_and_coordinator_owners_once(
         ),
     )
     .await;
-    assert_eq!(
-        next_json(&mut presence).await["kind"],
-        "agent_presence_changed"
-    );
     assert_eq!(next_json(&mut live).await["kind"], "agent_event");
     let refined = next_json(&mut live).await;
     assert_eq!(refined["kind"], "conversation_activity");
@@ -5221,11 +5215,6 @@ async fn hydrated_product_frames_reach_durable_live_and_coordinator_owners_once(
         ),
     )
     .await;
-    sqlx::query("UPDATE agents SET last_activity_at = NULL WHERE id = ?")
-        .bind(AGENT)
-        .execute(&mut db)
-        .await
-        .unwrap();
     send_product(
         &mut daemon,
         product_frame(
@@ -5238,10 +5227,6 @@ async fn hydrated_product_frames_reach_durable_live_and_coordinator_owners_once(
         ),
     )
     .await;
-    assert_eq!(
-        next_json(&mut presence).await["kind"],
-        "agent_presence_changed"
-    );
     assert_eq!(next_json(&mut live).await["kind"], "agent_event");
     send_product(
         &mut daemon,
@@ -5268,6 +5253,10 @@ async fn hydrated_product_frames_reach_durable_live_and_coordinator_owners_once(
     let ready_live = next_json(&mut live).await;
     assert_eq!(ready_live["kind"], "agent_status");
     assert_eq!(ready_live["payload"]["status"], "active");
+    assert_eq!(
+        next_json(&mut presence).await["kind"],
+        "agent_presence_changed"
+    );
     let drain = next_json(&mut daemon).await;
     assert_eq!(drain["kind"], "runtime_deliver");
     respond(
@@ -5282,6 +5271,10 @@ async fn hydrated_product_frames_reach_durable_live_and_coordinator_owners_once(
     assert_eq!(exit_live["kind"], "agent_status");
     assert_eq!(exit_live["payload"]["status"], "crashed");
     assert_eq!(exit_live["payload"]["run_state"]["runId"], "run-1");
+    assert_eq!(
+        next_json(&mut presence).await["kind"],
+        "agent_presence_changed"
+    );
     let respawn = next_json(&mut daemon).await;
     assert_eq!(respawn["kind"], "runtime_deliver");
     assert_eq!(respawn["params"]["runtime_generation"], generation + 1);
@@ -5291,6 +5284,10 @@ async fn hydrated_product_frames_reach_durable_live_and_coordinator_owners_once(
         json!({ "disposition": "admitted", "pid": 8, "started_at": 200 }),
     )
     .await;
+    assert_eq!(
+        next_json(&mut presence).await["kind"],
+        "agent_presence_changed"
+    );
 
     let statuses =
         sqlx::query_scalar::<_, String>("SELECT event_kind FROM agent_runtime_events ORDER BY id")

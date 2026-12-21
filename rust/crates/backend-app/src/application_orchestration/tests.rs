@@ -504,6 +504,7 @@ async fn seed_presence_agents(path: &Path) {
         name = "agent-presence",
         runtime = "qoder",
         host_id = "h-presence",
+        session_scope = "agent",
         created_by_user_id = "user-1",
         last_activity_at = 1000,
     ))
@@ -10409,14 +10410,8 @@ async fn the_composition_serves_agent_presence_behind_the_perimeter() {
     let (status, body) = request(&router, "POST", absent, Some(&bearer)).await;
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{body}");
 
-    // Admitted creator: the mounted leaf projects the real seeded stamp off the live
-    // SQLite adapter to the shared away deadline (`away_at` is the shared TTL policy
-    // applied to 1000, not a literal — drift in adapter or policy fails here), and
-    // `server_now` is a live wall-clock stamp from the injected production clock.
-    let before = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64;
+    // Admitted creator: an idle agent reports `running: false`, and flipping
+    // its runtime slot to `active` immediately projects `running: true`.
     let (status, body) = request(
         &router,
         "GET",
@@ -10424,24 +10419,35 @@ async fn the_composition_serves_agent_presence_behind_the_perimeter() {
         Some(&bearer),
     )
     .await;
-    let after = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let presence = serde_json::from_str::<serde_json::Value>(&body).unwrap();
     assert_eq!(
-        presence["away_at"],
-        serde_json::json!(
-            1_000 + silverhand_backend_core::host_runtime::agent_presence::AWAY_TTL_MS
-        )
+        serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({ "running": false })
     );
-    let server_now = presence["server_now"]
-        .as_i64()
-        .expect("server_now must be an integer stamp from the injected clock");
-    assert!(
-        before <= server_now && server_now <= after,
-        "server_now {server_now} not bracketed by wall clock [{before}, {after}]"
+
+    let pool = SqlitePoolOptions::new()
+        .connect(fixture.path.to_str().unwrap())
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE agent_runtime_slots SET observed_status = 'active' WHERE agent_id = 'a-presence'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let (status, body) = request(
+        &router,
+        "GET",
+        "/api/agents/a-presence/presence",
+        Some(&bearer),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({ "running": true })
     );
 }
 

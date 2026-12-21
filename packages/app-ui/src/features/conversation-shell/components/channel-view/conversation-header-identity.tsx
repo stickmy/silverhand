@@ -218,7 +218,7 @@ function CounterpartPresenceDot({
 }): JSX.Element | null {
   if (counterpart.status !== "active") return null;
   return counterpart.kind === "agent" ? (
-    <AgentPresenceDot agentId={counterpart.id} />
+    <AgentPresenceDot key={counterpart.id} agentId={counterpart.id} />
   ) : (
     <HumanPresenceDot userId={counterpart.id} />
   );

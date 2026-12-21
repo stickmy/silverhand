@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::{
-    foundation::identity::{AgentId, ConversationId, DaemonInstanceId},
+    foundation::identity::{AgentId, ConversationId, DaemonInstanceId, UserId},
     foundation::persistence::PersistenceFailure,
 };
 
@@ -223,6 +223,7 @@ impl ClaimRuntimeCustody {
 pub struct ClaimedRuntime {
     principal: RuntimePrincipal,
     newly_claimed: bool,
+    presence_viewers: Vec<UserId>,
 }
 
 impl ClaimedRuntime {
@@ -230,7 +231,13 @@ impl ClaimedRuntime {
         Self {
             principal,
             newly_claimed,
+            presence_viewers: Vec::new(),
         }
+    }
+
+    pub fn with_presence_viewers(mut self, presence_viewers: Vec<UserId>) -> Self {
+        self.presence_viewers = presence_viewers;
+        self
     }
 
     pub fn principal(&self) -> &RuntimePrincipal {
@@ -243,6 +250,40 @@ impl ClaimedRuntime {
 
     pub fn is_newly_claimed(&self) -> bool {
         self.newly_claimed
+    }
+
+    pub fn presence_viewers(&self) -> &[UserId] {
+        &self.presence_viewers
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FinalizedRuntime {
+    applied: bool,
+    presence_viewers: Vec<UserId>,
+}
+
+impl FinalizedRuntime {
+    pub fn applied(presence_viewers: Vec<UserId>) -> Self {
+        Self {
+            applied: true,
+            presence_viewers,
+        }
+    }
+
+    pub fn stale() -> Self {
+        Self {
+            applied: false,
+            presence_viewers: Vec::new(),
+        }
+    }
+
+    pub fn is_applied(&self) -> bool {
+        self.applied
+    }
+
+    pub fn presence_viewers(&self) -> &[UserId] {
+        &self.presence_viewers
     }
 }
 
@@ -314,11 +355,11 @@ pub trait RuntimeCustodyPort: Clone + Send + Sync + 'static {
 
     /// Clears one exact generation+daemon custody, revokes its credentials and
     /// appends its finalization event in the same transaction. A stale principal
-    /// returns `false` and cannot mutate its successor.
+    /// returns `FinalizedRuntime::stale()` and cannot mutate its successor.
     fn finalize(
         &self,
         finalization: FinalizeRuntimeCustody,
-    ) -> impl Future<Output = Result<bool, PersistenceFailure>> + Send;
+    ) -> impl Future<Output = Result<FinalizedRuntime, PersistenceFailure>> + Send;
 
     /// Resolves a credential to the principal of its slot, only while that slot
     /// is still claimed at the credential's generation.

@@ -4,6 +4,7 @@ import { useViewerWorkspacesSync } from "@/features/workspaces/hooks";
 import { useDirectPairsSync } from "@/features/direct-pairs/hooks";
 import { usePresenceSync } from "@/features/users/presence";
 import { useAgentSync } from "@/features/agents/model/agent-sync";
+import { useAgentPresenceSync } from "@/features/agents/model/agent-presence-sync";
 import { useUserSync } from "@/features/users/user-sync";
 import { useHostConnectionSync } from "@/features/computers/model/host-connection-sync";
 import { useConversationIngestor } from "@/features/realtime/conversation-ingestor";
@@ -62,6 +63,9 @@ export function useAppShellGlobalSync(): void {
   // Keep channel runtime `host_attached` flags live across host connect/detach
   // without coupling `useChannelAgentRuntime` to `onWsFrame` (#task:3334).
   useChannelRuntimeAvailabilitySync();
+  // Keep every cached agent's global availability and presence entries live
+  // across view/DM switches without per-hook WS listeners (#task:3335).
+  useAgentPresenceSync();
 }
 
 /**

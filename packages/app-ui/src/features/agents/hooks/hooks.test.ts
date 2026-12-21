@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
-import { AGENT_AVAILABILITY_CHANGED_EVENT, AGENT_PRESENCE_CHANGED_EVENT } from "@silverhand/shared";
 import { ApiError } from "@/lib/api";
 import { agentRunStatesKey } from "@/features/agents/model/agent-run-state-cache";
 import {
   agentAvailabilityRetry,
   applySwitchAgentRuntimeSideEffects,
-  calibratePresenceDeadline,
-  decideAgentAvailabilityInvalidation,
-  decideAgentPresenceInvalidation,
   projectAgentAvailability,
   projectGlobalPresence,
   projectRosterMembership,
@@ -102,178 +98,33 @@ describe("agentAvailabilityRetry", () => {
 });
 
 /**
- * The pure invalidation decision for the viewer-scoped availability event. The
- * caller has already gated `isCurrentViewerScope(frame.scope)`, so this only has
- * to match the kind, validate the payload, and fence the event to THIS agent —
- * the frame is per-viewer, not per-agent.
- */
-describe("decideAgentAvailabilityInvalidation", () => {
-  const AGENT = "agent-1";
-
-  it("invalidates on a matching agent_availability_changed event", () => {
-    expect(
-      decideAgentAvailabilityInvalidation(
-        { type: "event", kind: AGENT_AVAILABILITY_CHANGED_EVENT, payload: { agent_id: AGENT } },
-        AGENT,
-      ),
-    ).toBe(true);
-  });
-
-  it("ignores the event for a DIFFERENT agent (per-viewer, not per-agent fan-out)", () => {
-    expect(
-      decideAgentAvailabilityInvalidation(
-        { type: "event", kind: AGENT_AVAILABILITY_CHANGED_EVENT, payload: { agent_id: "other" } },
-        AGENT,
-      ),
-    ).toBe(false);
-  });
-
-  it("ignores an unrelated event kind", () => {
-    expect(
-      decideAgentAvailabilityInvalidation(
-        { type: "event", kind: "agent_changed", payload: { agent_id: AGENT } },
-        AGENT,
-      ),
-    ).toBe(false);
-  });
-
-  it("ignores a malformed payload even on the right kind", () => {
-    expect(
-      decideAgentAvailabilityInvalidation(
-        { type: "event", kind: AGENT_AVAILABILITY_CHANGED_EVENT, payload: { wrong: 1 } },
-        AGENT,
-      ),
-    ).toBe(false);
-  });
-
-  it("invalidates unconditionally on snapshot_required (a replay gap may have dropped the frame)", () => {
-    expect(decideAgentAvailabilityInvalidation({ type: "snapshot_required" }, AGENT)).toBe(true);
-  });
-});
-
-/**
- * The pure invalidation decision for the viewer-scoped PRESENCE event. Mirror of
- * `decideAgentAvailabilityInvalidation` on `agent_presence_changed`: the caller
- * has already gated `isCurrentViewerScope(frame.scope)`, so this only matches the
- * kind, validates the payload, and fences the event to THIS agent (the frame is
- * per-viewer, not per-agent). It must NOT fire on `agent_availability_changed` —
- * the two axes have distinct read faces (#task:2049).
- */
-describe("decideAgentPresenceInvalidation", () => {
-  const AGENT = "agent-1";
-
-  it("invalidates on a matching agent_presence_changed event", () => {
-    expect(
-      decideAgentPresenceInvalidation(
-        { type: "event", kind: AGENT_PRESENCE_CHANGED_EVENT, payload: { agent_id: AGENT } },
-        AGENT,
-      ),
-    ).toBe(true);
-  });
-
-  it("ignores the event for a DIFFERENT agent (per-viewer, not per-agent fan-out)", () => {
-    expect(
-      decideAgentPresenceInvalidation(
-        { type: "event", kind: AGENT_PRESENCE_CHANGED_EVENT, payload: { agent_id: "other" } },
-        AGENT,
-      ),
-    ).toBe(false);
-  });
-
-  it("ignores the availability event — distinct axis, distinct read face", () => {
-    expect(
-      decideAgentPresenceInvalidation(
-        { type: "event", kind: AGENT_AVAILABILITY_CHANGED_EVENT, payload: { agent_id: AGENT } },
-        AGENT,
-      ),
-    ).toBe(false);
-  });
-
-  it("ignores a malformed payload even on the right kind", () => {
-    expect(
-      decideAgentPresenceInvalidation(
-        { type: "event", kind: AGENT_PRESENCE_CHANGED_EVENT, payload: { wrong: 1 } },
-        AGENT,
-      ),
-    ).toBe(false);
-  });
-
-  it("invalidates unconditionally on snapshot_required (a replay gap may have dropped the frame)", () => {
-    expect(decideAgentPresenceInvalidation({ type: "snapshot_required" }, AGENT)).toBe(true);
-  });
-});
-
-/**
- * The skew calibration that keeps a server-epoch deadline comparable to a client
- * clock (#task:2049). `offset = dataUpdatedAt − server_now` is the client↔server
- * skew measured at the SAME response; the deadline shifts by it. The pairing is
- * the whole point — both inputs come from one fetch — which is why the presence
- * cache is refetch-only and never `setQueryData`'d (an optimistic write would
- * advance `dataUpdatedAt` while `server_now` stayed old, poisoning the offset
- * with the entry's age). `null` (never active) has no deadline to shift.
- */
-describe("calibratePresenceDeadline", () => {
-  it("shifts the deadline by the client↔server offset", () => {
-    // Client clock is 1000ms AHEAD of the server (dataUpdatedAt 6000 vs
-    // server_now 5000) → offset +1000 → a server deadline of 8000 lands at 9000
-    // on the client clock.
-    expect(calibratePresenceDeadline(8000, 5000, 6000)).toBe(9000);
-  });
-
-  it("shifts backward when the client clock trails the server", () => {
-    // Client 2000ms BEHIND (dataUpdatedAt 3000 vs server_now 5000) → offset -2000.
-    expect(calibratePresenceDeadline(8000, 5000, 3000)).toBe(6000);
-  });
-
-  it("is identity when the clocks agree", () => {
-    expect(calibratePresenceDeadline(8000, 5000, 5000)).toBe(8000);
-  });
-
-  it("passes null (never active) through — no deadline to shift", () => {
-    expect(calibratePresenceDeadline(null, 5000, 6000)).toBeNull();
-  });
-});
-
-/**
- * The composition #task:2049 turns on: Offline is read from AVAILABILITY ALONE,
- * and Online requires POSITIVE evidence — an away deadline (in the CLIENT clock
- * domain) still in the future against the injected `now`. Liveness is no longer
- * an input. Every truth-table cell is pinned so a later edit cannot let a stale /
- * absent deadline paint Online, nor let availability's Offline leak from the
- * deadline axis. `now` is injected (the hook owns the clock), so this stays pure.
+ * Global presence composition (#task:3337): Offline comes from AVAILABILITY
+ * ALONE (host reachability), and Online requires POSITIVE evidence of a live
+ * running process (`running === true`) on a reachable host.
  */
 describe("projectGlobalPresence", () => {
-  const NOW = 1_000;
-
-  it("availability unknown → no status regardless of deadline", () => {
-    for (const d of [500, 2_000, null, "unknown"] as const) {
-      expect(projectGlobalPresence("unknown", d, NOW)).toBeNull();
+  it("availability unknown → no status regardless of running", () => {
+    for (const running of [true, false, "unknown"] as const) {
+      expect(projectGlobalPresence("unknown", running)).toBeNull();
     }
   });
 
-  it("availability offline → Offline regardless of any deadline", () => {
-    for (const d of [500, 2_000, null, "unknown"] as const) {
-      expect(projectGlobalPresence("offline", d, NOW)).toBe("offline");
+  it("availability offline → Offline regardless of running (host reachability vetoes)", () => {
+    for (const running of [true, false, "unknown"] as const) {
+      expect(projectGlobalPresence("offline", running)).toBe("offline");
     }
   });
 
-  it("available + a future deadline → Online", () => {
-    expect(projectGlobalPresence("online", NOW + 1, NOW)).toBe("online");
+  it("available + running true → Online", () => {
+    expect(projectGlobalPresence("online", true)).toBe("online");
   });
 
-  it("available + a past-or-now deadline → Away (the boundary is inclusive of Away)", () => {
-    expect(projectGlobalPresence("online", NOW - 1, NOW)).toBe("away");
-    expect(projectGlobalPresence("online", NOW, NOW)).toBe("away");
+  it("available + running false (stopped / idle) → Away", () => {
+    expect(projectGlobalPresence("online", false)).toBe("away");
   });
 
-  it("available + null deadline (never active) → Away, NEVER Online", () => {
-    // v82 has no backfill, so null is the DOMINANT post-deploy state; Online here
-    // would be a deploy-day mass lie.
-    expect(projectGlobalPresence("online", null, NOW)).toBe("away");
-  });
-
-  it("available + unknown deadline (presence read pending / errored) → Away", () => {
-    expect(projectGlobalPresence("online", "unknown", NOW)).toBe("away");
+  it("available + running unknown (presence read pending / errored) → Away", () => {
+    expect(projectGlobalPresence("online", "unknown")).toBe("away");
   });
 });
 

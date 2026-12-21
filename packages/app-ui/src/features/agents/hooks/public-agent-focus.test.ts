@@ -56,7 +56,7 @@ describe("event-driven agent reads on window focus", () => {
 
   it("re-read presence for a public agent", async () => {
     seedAgentRead("public");
-    vi.mocked(api).mockResolvedValue({ away_at: null, server_now: 1 });
+    vi.mocked(api).mockResolvedValue({ running: false });
     const observer = new QueryObserver(client, agentPresenceQueryOptions(client, "a1"));
     const unsubscribe = observer.subscribe(() => {});
     await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true));

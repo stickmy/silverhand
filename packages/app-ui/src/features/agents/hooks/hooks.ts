@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type {
   AgentAvailability,
@@ -21,19 +20,12 @@ import type {
   UpdateAgentInput,
 } from "@silverhand/shared";
 import { AgentGetResponseSchema, AVATAR_DESIGN_FIELD, apiPaths } from "@silverhand/shared";
-import {
-  AGENT_AVAILABILITY_CHANGED_EVENT,
-  AgentAvailabilityChangedEventSchema,
-  AGENT_PRESENCE_CHANGED_EVENT,
-  AgentPresenceChangedEventSchema,
-} from "@silverhand/shared";
 import { api, apiUpload, ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { formatStopAgentError } from "@/features/channels/message-errors";
 import { avatarDesignKey } from "@/features/avatar-maker/hooks/use-avatar-design";
 import { randomAvatarConfig } from "@/features/avatar-maker/model/avatar-config";
 import { uploadComposedAvatar } from "@/features/avatar-maker/model/upload-composed-avatar";
-import { isCurrentViewerScope, onWsFrame, subscribeViewerScope } from "@/lib/ws-client";
 
 const agentsKey = ["agents"] as const;
 const agentKey = (id: string) => ["agents", id] as const;
@@ -132,123 +124,31 @@ export function useAgent(agentId: string | null) {
   });
 }
 
-const agentPresenceKey = (id: string) => ["agents", id, "presence"] as const;
+export const agentPresenceKey = (id: string) => ["agents", id, "presence"] as const;
 
 /**
- * The activity deadline in the CLIENT's wall-clock domain, or a sentinel when
- * there is none:
- *  - a `number` — the calibrated instant (client clock) the agent crosses to
- *    Away; the projection compares it against the same clock's `now`.
- *  - `null` — the backend reported `away_at === null` (never active).
- *  - `'unknown'` — the `/presence` read is pending / cold-errored (no deadline).
- * The RAW server-epoch `away_at` deliberately is NOT this type and never leaves
- * {@link useAgentPresence}: comparing a server-epoch deadline against a client
- * `now` silently misprojects under clock skew (#task:2049).
- */
-export type PresenceDeadline = number | null | "unknown";
-
-/**
- * Shift the backend's ABSOLUTE server-epoch `away_at` into the CLIENT's
- * wall-clock domain so a local `now` / timer comparison doesn't misfire under
- * client↔server clock skew (#task:2049). The backend emits `server_now` (its
- * clock at response time) beside `away_at`; the client measures skew as
- * `offset = dataUpdatedAt − server_now` (its own clock at the SAME response)
- * and adds it to the deadline. `null` (never active) has no deadline to shift
- * and passes through unchanged.
- *
- * `dataUpdatedAt` and `server_now` MUST come from the SAME fetch — this is the
- * reason the `['agents', id, 'presence']` cache is refetch-ONLY and NEVER
- * written by `setQueryData` (see {@link useAgentPresence}): an optimistic write
- * or an id-only-frame back-fill would advance `dataUpdatedAt` to now while
- * `server_now` stayed at the prior fetch, poisoning `offset` with the cache
- * entry's AGE — reviving skew, not staleness. This is the same discipline as
- * "an id-only invalidation frame carries no value, so apply it only as a
- * refetch, never as a snapshot". Pure — exported for unit tests.
- *
- * Residual (accepted, #task:2049): the offset is recomputed only on each fetch,
- * so across a long-lived cache entry an NTP correction or sleep/wake drifts the
- * deadline until the next refetch — a second reason nav/mount must truly refetch
- * `/presence`, not merely read a warm entry.
- */
-export function calibratePresenceDeadline(
-  awayAt: number | null,
-  serverNow: number,
-  dataUpdatedAt: number,
-): number | null {
-  if (awayAt === null) return null;
-  return awayAt + (dataUpdatedAt - serverNow);
-}
-
-/**
- * Pure decision: does this frame invalidate the given agent's presence read?
- * Same shape as {@link decideAgentAvailabilityInvalidation} on the presence
- * event: `snapshot_required` counts unconditionally (a replay gap may have
- * swallowed the id-only `agent_presence_changed` frame, and the only recovery
- * for a dropped viewer-scoped delta is to refetch), and an
- * `agent_presence_changed` event counts only when its validated `agent_id`
- * matches this agent (the frame is per-viewer, not per-agent). The caller gates
- * `isCurrentViewerScope(frame.scope)` first. Pure — exported for unit tests.
- */
-export function decideAgentPresenceInvalidation(
-  frame: AgentAvailabilitySyncFrame,
-  agentId: string,
-): boolean {
-  if (frame.type === "snapshot_required") return true;
-  if (frame.type !== "event" || frame.kind !== AGENT_PRESENCE_CHANGED_EVENT) {
-    return false;
-  }
-  const parsed = AgentPresenceChangedEventSchema.safeParse(frame.payload);
-  return parsed.success && parsed.data.agent_id === agentId;
-}
-
-/**
- * The agent's user-facing presence (Online / Away / Offline / no-status),
- * composed from the two orthogonal reads this hook owns (#task:2049):
+ * The agent's user-facing global presence (Online / Away / Offline / no-status),
+ * composed from two orthogonal reads (#task:3337):
  *  - availability ({@link useAgentAvailability}) — host reachable × agent valid,
  *    the PRIMARY axis and the only source of Offline;
- *  - the presence CLOCK (`GET /api/agents/:id/presence` → `{ away_at, server_now }`)
- *    — the absolute deadline past which a reachable agent reads Away.
+ *  - process running (`GET /api/agents/:id/presence` → `{ running: boolean }`) —
+ *    whether this agent currently has at least one live running runtime slot
+ *    (`starting` or `active`), matching channel runtime and computer liveness.
  *
- * Liveness is NO LONGER an input (the old availability × liveness composition is
- * gone): a one-shot runtime that replies and then cleanly exits is not evidence
- * it crossed the inactivity boundary, so presence is judged by the durable
- * `away_at` deadline, not by "is a process alive this instant".
- *
- * Two things this hook OWNS so every consumer stays a one-liner:
- *  1. Clock-domain calibration ({@link calibratePresenceDeadline}) — done ONCE
- *     here; the raw server-epoch `away_at` never leaves this hook, so no second
- *     site can compare it against a local clock and silently misfire under skew.
- *  2. The boundary re-render: the backend emits `agent_presence_changed` only on
- *     an Away→ONLINE crossing (real activity), NEVER when an idle agent passively
- *     crosses its deadline to Away — so a resident surface would sit on a stale
- *     Online forever without a client timer. A single `setTimeout` at the
- *     calibrated deadline bumps a tick to re-project exactly once, at the flip.
- *
- * The presence cache is refetch-ONLY (`staleTime: Infinity`, event-invalidated,
- * NEVER written by `setQueryData`). Beyond the usual "don't apply an id-only
- * frame as a snapshot" rule, an optimistic write here would also poison the skew
- * offset — see {@link calibratePresenceDeadline}. A retained value (invalidated
- * but not yet refetched) is used as-is rather than folded to unknown: its
- * `away_at`/`server_now` are still a matched pair, and the deadline degrades
- * safely (a past deadline reads Away; the availability axis, which folds stale →
- * unknown, is the safety valve for "should we claim anything at all").
+ * Realtime invalidation (`agent_availability_changed`, `agent_presence_changed`,
+ * `snapshot_required`) lives ONCE in the app shell (`useAgentPresenceSync`), so
+ * both hooks stay pure cache readers with zero timers or per-component WS
+ * subscriptions.
  */
 export function agentPresenceQueryOptions(qc: QueryClient, agentId: string | null | undefined) {
   return {
     queryKey: agentId ? agentPresenceKey(agentId) : ["agents", "none", "presence"],
     enabled: !!agentId,
-    // Route is the single source of the value; `agent_presence_changed` drives
-    // every refresh, so no timer-based staleness (the boundary timer below
-    // re-PROJECTS, it never refetches). Same retry ceiling as availability.
+    // Route is the single source of the value; app-shell `useAgentPresenceSync`
+    // drives every refresh, so no timer-based staleness.
     staleTime: Infinity,
-    // …but a mount MUST hit the wire, not read a warm entry. The WS listener is
-    // unbuffered and lives on this hook's effect, so any `agent_presence_changed`
-    // / reconnect `snapshot_required` that arrives while every presence surface
-    // is unmounted is dropped with no compensation; within the default gcTime a
-    // remount would otherwise reuse a never-stale warm entry and paint a working
-    // agent Away for as long as its next real crossing is away. `'always'` closes
-    // that gap and re-pairs `(dataUpdatedAt, server_now)` each mount, bounding the
-    // skew residual (see {@link calibratePresenceDeadline}) to mount granularity.
+    // Fresh mounts still hit the wire to recover cold-start races before WS
+    // auth and to refresh public-tier reads that receive no realtime frames.
     refetchOnMount: "always" as const,
     refetchOnWindowFocus: refetchOnFocusWhenPublic(qc, agentId),
     retry: agentAvailabilityRetry,
@@ -263,61 +163,12 @@ export function useAgentPresence(agentId: string | null | undefined): GlobalPres
   const qc = useQueryClient();
   const availability = useAgentAvailability(agentId);
   const query = useQuery(agentPresenceQueryOptions(qc, agentId));
-  useEffect(() => {
-    if (!agentId) return;
-    const sub = subscribeViewerScope();
-    const unsub = onWsFrame((frame) => {
-      if (
-        (frame.type !== "event" && frame.type !== "snapshot_required") ||
-        !isCurrentViewerScope(frame.scope)
-      ) {
-        return;
-      }
-      if (decideAgentPresenceInvalidation(frame, agentId)) {
-        void qc.invalidateQueries({ queryKey: agentPresenceKey(agentId) });
-      }
-    });
-    return () => {
-      sub.unsubscribe();
-      unsub();
-    };
-  }, [agentId, qc]);
-
-  const deadline: PresenceDeadline =
-    query.data === undefined
-      ? "unknown"
-      : calibratePresenceDeadline(query.data.away_at, query.data.server_now, query.dataUpdatedAt);
-
-  // Re-project once at the deadline: `agent_presence_changed` fires only for an
-  // Away→Online crossing, never for the passive Online→Away one, so without a
-  // timer a resident Online would stick past the deadline. A single timer per
-  // mount; every mount shares the one presence cache entry, computes the same
-  // deadline, and flips together. A deadline already in the past needs no timer
-  // (the projection already reads Away).
-  const [, forceTick] = useState(0);
-  useEffect(() => {
-    if (typeof deadline !== "number") return;
-    let timer: ReturnType<typeof setTimeout>;
-    // `setTimeout` may fire a hair EARLY under engine clock granularity; a
-    // forceTick then would re-render while `Date.now() < deadline` still reads
-    // Online, and `deps: [deadline]` wouldn't re-arm — stranding this mount on a
-    // stale Online. So the callback re-checks: only flip once the deadline has
-    // truly passed, otherwise re-arm for the remainder.
-    const tick = (): void => {
-      if (Date.now() >= deadline) {
-        forceTick((t) => t + 1);
-        return;
-      }
-      timer = setTimeout(tick, deadline - Date.now());
-    };
-    timer = setTimeout(tick, deadline - Date.now());
-    return () => clearTimeout(timer);
-  }, [deadline]);
-
-  return projectGlobalPresence(availability, deadline, Date.now());
+  const running: boolean | "unknown" =
+    query.data === undefined ? "unknown" : query.data.running === true;
+  return projectGlobalPresence(availability, running);
 }
 
-const agentAvailabilityKey = (id: string) => ["agents", id, "availability"] as const;
+export const agentAvailabilityKey = (id: string) => ["agents", id, "availability"] as const;
 
 /**
  * Transport / 5xx retries for the availability read are BOUNDED, and a 4xx is
@@ -398,41 +249,6 @@ export function projectRosterMembership(
   return members.some((m) => m.agent_id === agentId) ? "member" : "not_here";
 }
 
-/** Minimal WS frame shape {@link decideAgentAvailabilityInvalidation} consumes,
- *  so the decision is exercised without React or a socket (mirrors
- *  `DirectPairsSyncFrame`). */
-export interface AgentAvailabilitySyncFrame {
-  type: string;
-  kind?: string;
-  payload?: unknown;
-}
-
-/**
- * Pure decision: does this frame invalidate the given agent's availability?
- *
- * `snapshot_required` counts unconditionally (for the one mounted agent): a
- * replay gap may have swallowed the `agent_availability_changed` frame, and the
- * only recovery for a dropped viewer-scoped delta is to refetch — same reasoning
- * as every other viewer-scoped list (see `decideDirectPairsInvalidation`).
- * An `agent_availability_changed` event counts only when its validated
- * `agent_id` matches — the event is per-viewer but not per-agent, so a mounted
- * surface refetches solely its own agent.
- *
- * The caller gates `isCurrentViewerScope(frame.scope)` first — kept out of here
- * so the decision stays dependency-free and unit-testable.
- */
-export function decideAgentAvailabilityInvalidation(
-  frame: AgentAvailabilitySyncFrame,
-  agentId: string,
-): boolean {
-  if (frame.type === "snapshot_required") return true;
-  if (frame.type !== "event" || frame.kind !== AGENT_AVAILABILITY_CHANGED_EVENT) {
-    return false;
-  }
-  const parsed = AgentAvailabilityChangedEventSchema.safeParse(frame.payload);
-  return parsed.success && parsed.data.agent_id === agentId;
-}
-
 /**
  * The agent's reachability — the ONE viewer-authorized bit
  * `GET /api/agents/:id/availability` answers (#task:2043). TWO values on the
@@ -440,29 +256,19 @@ export function decideAgentAvailabilityInvalidation(
  * own `unknown` (query pending / errored with no prior value). Composes with the
  * presence deadline via {@link projectGlobalPresence}.
  *
- * This endpoint HAS a push channel: the viewer-scoped
- * `agent_availability_changed {agent_id}` frame is a pure invalidation signal, so
- * the query is `staleTime: Infinity` with NO polling — a mounted surface
- * subscribes the `viewer:<userId>` scope and refetches only when a matching event
- * (or a `snapshot_required` replay recovery) arrives. The subscription lives with
- * the hook, not app-shell-global: availability only matters while a presence line
- * for that agent is on screen, so there is nothing to keep live for an agent no
- * view is reading (contrast `useDirectPairsSync`, which must catch a stranger's
- * first DM while the viewer looks elsewhere). That "no keep-alive while unmounted"
- * stance is only sound because a mount truly refetches (`refetchOnMount: 'always'`
- * below) — any frame dropped while every surface was unmounted is recovered on the
- * next mount rather than left painting a stale value from a never-stale warm entry.
+ * Realtime invalidation (`agent_availability_changed` / `snapshot_required`) is
+ * owned ONCE by app-shell `useAgentPresenceSync`, so this hook stays a pure
+ * cache reader with zero per-component WS subscriptions (#task:3335).
  */
 export function agentAvailabilityQueryOptions(qc: QueryClient, agentId: string | null | undefined) {
   return {
     queryKey: agentId ? agentAvailabilityKey(agentId) : ["agents", "none", "availability"],
     enabled: !!agentId,
-    // The route is the single source of the value; the event drives every
-    // refresh, so there is no timer-based staleness (no poll, no age-out).
+    // The route is the single source of the value; app-shell `useAgentPresenceSync`
+    // drives every refresh, so there is no timer-based staleness (no poll, no age-out).
     staleTime: Infinity,
-    // A mount must hit the wire (see docblock): the unbuffered WS listener lives
-    // on this hook, so a frame dropped while unmounted is only recovered by a
-    // real mount refetch — never by rereading a never-stale warm entry.
+    // Fresh mounts still hit the wire to recover cold-start races before WS
+    // auth and to refresh public-tier reads that receive no realtime frames.
     refetchOnMount: "always" as const,
     refetchOnWindowFocus: refetchOnFocusWhenPublic(qc, agentId),
     retry: agentAvailabilityRetry,
@@ -478,66 +284,31 @@ export function useAgentAvailability(
 ): AgentAvailability | "unknown" {
   const qc = useQueryClient();
   const query = useQuery(agentAvailabilityQueryOptions(qc, agentId));
-  useEffect(() => {
-    if (!agentId) return;
-    const sub = subscribeViewerScope();
-    const unsub = onWsFrame((frame) => {
-      if (
-        (frame.type !== "event" && frame.type !== "snapshot_required") ||
-        !isCurrentViewerScope(frame.scope)
-      ) {
-        return;
-      }
-      if (decideAgentAvailabilityInvalidation(frame, agentId)) {
-        void qc.invalidateQueries({ queryKey: agentAvailabilityKey(agentId) });
-      }
-    });
-    return () => {
-      sub.unsubscribe();
-      unsub();
-    };
-  }, [agentId, qc]);
   return projectAgentAvailability({ data: query.data, isStale: query.isStale });
 }
 
-/** The user-facing presence a consumer draws once availability and the presence
- *  deadline are composed. */
+/** The user-facing presence a consumer draws once availability and running
+ *  process status are composed. */
 export type GlobalPresence = "online" | "away" | "offline";
 
 /**
- * Compose the agent's availability with its (client-domain) presence deadline
- * into the one word the UI shows (#task:2049, frozen — supersedes the old
- * availability × liveness composition). Availability is the PRIMARY axis and the
- * only source of Offline; Online requires POSITIVE evidence — an away deadline
- * still in the future:
- *  - availability `unknown` (read pending / errored) → `null`: no presence to
- *    claim yet, so draw nothing — never a speculative status.
- *  - availability `offline` → Offline: host unreachable / agent invalid — the
- *    honest Offline regardless of any deadline (a reaped process on a reachable
- *    host is NOT offline; that path reads Away below).
- *  - availability `online` + deadline a FUTURE instant (`now < deadline`) →
- *    Online.
- *  - availability `online` + deadline in the PAST (`now >= deadline`) → Away.
- *  - availability `online` + deadline `null` (never active) → Away. v82 has NO
- *    backfill, so null is the DOMINANT post-deploy state; Online-on-null would be
- *    a deploy-day mass lie.
- *  - availability `online` + deadline `'unknown'` (presence read pending/errored)
- *    → Away.
- *
- * `now` is INJECTED (the hook owns the clock + the boundary timer), so this stays
- * a pure, testable time function with no `Date.now()` inside. The transitions it
- * admits move one way only (no-status → Away → Online), never a backward flip to
- * a louder claim.
+ * Compose the agent's host availability with its live running-process status
+ * into the one word the UI shows (#task:3337):
+ *  - availability `unknown` (read pending / errored / stale) → `null`: draw
+ *    nothing rather than assert a speculative status.
+ *  - availability `offline` → Offline: host disconnected / revoked / invalid —
+ *    vetoes any persisted slot status.
+ *  - availability `online` + `running === true` → Online (green dot).
+ *  - availability `online` + `running === false | "unknown"` → Away (grey dot;
+ *    stopped or idle on a connected host — ready to wake on the next message).
  */
 export function projectGlobalPresence(
   availability: AgentAvailability | "unknown",
-  deadline: PresenceDeadline,
-  now: number,
+  running: boolean | "unknown",
 ): GlobalPresence | null {
   if (availability === "unknown") return null;
   if (availability === "offline") return "offline";
-  if (deadline === "unknown" || deadline === null) return "away";
-  return now < deadline ? "online" : "away";
+  return running === true ? "online" : "away";
 }
 
 const agentProfileMcpKey = (id: string) => ["agents", id, "profile-mcp"] as const;

@@ -237,6 +237,7 @@ async fn stale_finalize_cannot_clear_a_successor_and_exact_finalize_commits_its_
             ))
             .await
             .unwrap()
+            .is_applied()
     );
     assert!(store.is_current(successor.clone()).await.unwrap());
     assert!(
@@ -248,6 +249,7 @@ async fn stale_finalize_cannot_clear_a_successor_and_exact_finalize_commits_its_
             ))
             .await
             .unwrap()
+            .is_applied()
     );
     assert!(!store.is_current(successor).await.unwrap());
 
@@ -538,6 +540,7 @@ async fn credentials_follow_exactly_the_current_generation() {
             ))
             .await
             .unwrap()
+            .is_applied()
     );
     assert_eq!(
         store.authenticate(successor_credential).await.unwrap(),

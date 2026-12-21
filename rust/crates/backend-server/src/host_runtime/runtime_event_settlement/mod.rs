@@ -163,6 +163,7 @@ pub(crate) struct RuntimeExitPostCommit {
     conversation: ConversationId,
     agent: AgentId,
     status_targets: Vec<RuntimeStatusTarget>,
+    presence_viewers: Vec<silverhand_backend_core::foundation::identity::UserId>,
     status: RuntimeObservedStatus,
     code: Option<i64>,
     intentional: bool,
@@ -886,15 +887,16 @@ where
                         entry.touch_activity(event.ts);
                     }
                 }
-                let post_commit_failure = self
-                    .publish_status(
-                        projected.targets(),
-                        &event.coordinate.agent()?,
-                        RuntimeStatusProjectionUpdate::Active {
-                            cli_session_id: None,
-                        },
-                    )
-                    .err();
+                let agent = event.coordinate.agent()?;
+                let presence = self.publish_presence(projected.presence_viewers(), &agent);
+                let status = self.publish_status(
+                    projected.targets(),
+                    &agent,
+                    RuntimeStatusProjectionUpdate::Active {
+                        cli_session_id: None,
+                    },
+                );
+                let post_commit_failure = finish_live_effects([presence, status]).err();
                 Ok(RuntimeEventDirective::Drain {
                     conversation: event.coordinate.conversation()?,
                     agent: event.coordinate.agent()?,
@@ -965,15 +967,18 @@ where
                     ))
                     .await?
                 {
-                    self.publish_status(
+                    let agent = event.coordinate.agent()?;
+                    let presence = self.publish_presence(projected.presence_viewers(), &agent);
+                    let status = self.publish_status(
                         projected.targets(),
-                        &event.coordinate.agent()?,
+                        &agent,
                         RuntimeStatusProjectionUpdate::StartingRetry {
                             retry_attempt: event.retry_attempt,
                             max_retries: event.max_retries,
                             timeout_reason: timeout,
                         },
-                    )?;
+                    );
+                    finish_live_effects([presence, status])?;
                 }
                 Ok(RuntimeEventDirective::None)
             }
@@ -1008,14 +1013,17 @@ where
                     ))
                     .await?
                 {
-                    self.publish_status(
+                    let agent = event.coordinate.agent()?;
+                    let presence = self.publish_presence(projected.presence_viewers(), &agent);
+                    let status = self.publish_status(
                         projected.targets(),
-                        &event.coordinate.agent()?,
+                        &agent,
                         RuntimeStatusProjectionUpdate::CrashedCooldown {
                             cooldown_until: event.cooldown_until,
                             attempts_exhausted: event.attempts_exhausted,
                         },
-                    )?;
+                    );
+                    finish_live_effects([presence, status])?;
                 }
                 Ok(RuntimeEventDirective::None)
             }
@@ -1218,6 +1226,7 @@ where
             conversation,
             agent: admission.principal().agent().clone(),
             status_targets: result.status_targets().to_vec(),
+            presence_viewers: result.presence_viewers().to_vec(),
             status,
             code,
             intentional,
@@ -1266,6 +1275,7 @@ where
                 }
             }
         }
+        let presence = self.publish_presence(&effect.presence_viewers, &effect.agent);
         let status = self.publish_status(
             &effect.status_targets,
             &effect.agent,
@@ -1277,7 +1287,8 @@ where
                 run_state: status_run.map(Box::new),
             },
         );
-        finish_live_effects([activity_failure.map_or(Ok(()), Err), status]).map_err(Into::into)
+        finish_live_effects([activity_failure.map_or(Ok(()), Err), presence, status])
+            .map_err(Into::into)
     }
 
     async fn handle_parsed(

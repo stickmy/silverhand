@@ -134,7 +134,8 @@ pub(super) async fn compose_after_audit(
     // aftermath's runtime stop — the SAME `RuntimeControlSeatPort` the membership
     // runtime stop reads, cloned before `daemon_runtime` moves the original.
     let workspace_delete_runtime_seats = delivery_store.clone();
-    let runtime_credentials = RuntimeCredentialAuthority::production(custody_store);
+    let runtime_credentials = RuntimeCredentialAuthority::production(custody_store)
+        .with_presence_publisher(hub.agent_presence_publisher());
     let daemon_runtime = DaemonDeliveryRuntime::production(
         runtime_credentials.clone(),
         delivery_store,
@@ -968,10 +969,7 @@ pub(super) async fn compose_after_audit(
             ))
             .merge(agent_detail::router(agent_detail_cold_read.clone()))
             .merge(agent_list::router(agent_list_cold_read))
-            .merge(agent_presence::router(
-                agent_presence_cold_read,
-                SystemProcessClock,
-            ))
+            .merge(agent_presence::router(agent_presence_cold_read))
             // #2234 CP2 — the thin public-agent write faces (#2225), behind the SAME
             // `require_human_session` perimeter as the agent read routes above. PATCH and
             // both avatar writes share ONE `SqliteAgentProfileWrite` authority and the ONE

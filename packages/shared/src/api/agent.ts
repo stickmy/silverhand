@@ -513,34 +513,19 @@ export const AgentAvailabilityDtoSchema = z.object({
 });
 export type AgentAvailabilityDto = z.infer<typeof AgentAvailabilityDtoSchema>;
 
-// GET /api/agents/:id/presence (#task:2049). The activity-deadline axis, kept
-// SEPARATE from availability on purpose: availability's invalidation contract
-// (below) explicitly excludes runtime-liveness edges, so folding `away_at` onto
-// that DTO would re-weld the two axes #task:2043 split. `away_at` is the
-// absolute epoch-ms deadline at which a currently-available agent projects to
-// Away: last_activity_at + PRESENCE_AWAY_TTL_MS, or null when never active (no
-// fabricated deadline — see below, null projects to Away, NOT Online). The
-// renderer projects presence = availability × away_at, and Online requires
-// POSITIVE evidence of a live window (an away_at number still in the future):
-//   offline                                    ⇒ Offline
-//   online + away_at is number ∧ now <  away_at ⇒ Online
-//   online + away_at is number ∧ now >= away_at ⇒ Away
-//   online + away_at === null                  ⇒ Away   (never active; v82 has
-//       no backfill, so this is the DOMINANT post-deploy state — Online here
-//       would be a deploy-day mass lie)
-//   online + away_at unknown (fetch pending/errored) ⇒ Away
-// This read face is invalidated ONLY by
-// `agent_presence_changed`, NEVER by `agent_availability_changed`.
+// GET /api/agents/:id/presence (#task:3337). The process-running axis, kept
+// SEPARATE from availability on purpose: availability answers host reachability
+// (`online` | `offline`, invalidated by `agent_availability_changed`), while
+// presence answers whether this agent currently has at least one live running
+// runtime slot (`observed_status IN ('starting', 'active')`, invalidated by
+// `agent_presence_changed` whenever `running` flips `false ↔ true`).
 //
-// `server_now` is the backend clock at response time. Because `away_at` is an
-// ABSOLUTE server-epoch deadline, a renderer comparing it against its own wall
-// clock would misproject under client/server skew; the consumer calibrates at
-// the read boundary (offset = dataUpdatedAt − server_now; away_at_client =
-// away_at + offset). The backend's whole skew responsibility is to EMIT
-// `server_now` alongside `away_at` — no calibration logic lives here.
+// The renderer composes `availability × running` into the shared IM vocabulary:
+//   offline                                  ⇒ Offline (computer disconnected)
+//   online + running === true                ⇒ Online  (green dot)
+//   online + running === false | unknown     ⇒ Away    (grey dot; stopped/idle)
 export const AgentPresenceDtoSchema = z.object({
-  away_at: z.number().nullable(),
-  server_now: z.number(),
+  running: z.boolean(),
 });
 export type AgentPresenceDto = z.infer<typeof AgentPresenceDtoSchema>;
 
@@ -567,33 +552,18 @@ export const AgentAvailabilityChangedEventSchema = z.object({
 });
 export type AgentAvailabilityChangedEvent = z.infer<typeof AgentAvailabilityChangedEventSchema>;
 
-// Invalidation event for GET /api/agents/:id/presence (#task:2049). A pure,
+// Invalidation event for GET /api/agents/:id/presence (#task:3337). A pure,
 // id-only CACHE-INVALIDATION frame — same discipline as
 // `agent_availability_changed` above: the wire never ships the new value, only
 // the agent id whose derived `/presence` read is now stale, so a subscriber's
 // SOLE reaction is to refetch `/presence` for that id.
 //
-// Fires on an Away→Online transition, judged at the presence-clock write edge,
-// in TWO cases: (a) an agent already past its away deadline (a currently-Away
-// projection) producing real runtime activity again; and (b) a never-active
-// agent (prev null — which the projection renders Away, NOT Online) producing
-// its first-ever activity. Both are real Away→Online crossings a
-// cross-conversation viewer cannot observe on its own — a viewer not on the
-// active conversation has no other signal that the silent (or never-yet-seen)
-// agent came alive — so both are worth a per-viewer push. With v82's
-// no-backfill, case (b) is the DOMINANT post-deploy transition, not an edge
-// case. No frame is emitted while the agent stays within its window (continuous
-// activity inside the deadline).
+// Fires whenever an agent's aggregate running bit flips `false ↔ true` across
+// its runtime slots (`starting` / `active` vs `idle` / `crashed`), e.g. start,
+// explicit Stop, clean exit, idle reap, or crash/finalization.
 //
 // Fan-out is per-VIEWER via the SAME `agentViewerUserIds` set availability uses
-// (creator ∪ DirectPair human endpoints ∪ shared-workspace members, each
-// through `canViewAgent`): publish to `viewer:{userId}` for exactly the users
-// who can currently see the agent.
-//
-// This must NOT reuse `agent_availability_changed`: that event's contract
-// explicitly FORBIDS runtime-liveness triggers (it fires only on
-// transport-reachability transitions), whereas this event's whole purpose is a
-// runtime-activity edge. They are distinct axes with distinct read faces.
+// (creator ∪ DirectPair human endpoints ∪ shared-workspace members).
 export const AGENT_PRESENCE_CHANGED_EVENT = 'agent_presence_changed';
 export const AgentPresenceChangedEventSchema = z.object({
   agent_id: z.string(),

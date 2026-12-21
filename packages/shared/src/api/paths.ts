@@ -103,12 +103,10 @@ export const apiPaths = {
    *  fault is 5xx, and "cannot tell" is a renderer query-projection state, never
    *  a backend value. */
   agentAvailability: (id: string) => `/api/agents/${id}/availability`,
-  /** VIEWER-authorized activity deadline (#task:2049), the axis composed WITH
-   *  availability into Online/Away. Returns `{ away_at, server_now }`: `away_at`
-   *  is the absolute epoch-ms instant a currently-available agent crosses to
-   *  Away (or `null` = never active → Away, not Online); `server_now` is the
-   *  backend clock at response time, so the renderer can calibrate the deadline
-   *  against its own wall clock. Invalidated ONLY by `agent_presence_changed`. */
+  /** VIEWER-authorized process-running status (#task:3337), composed WITH
+   *  availability into Online/Away. Returns `{ running: boolean }`: `true` when
+   *  the agent has at least one live runtime slot (`starting` or `active`),
+   *  `false` otherwise. Invalidated ONLY by `agent_presence_changed`. */
   agentPresence: (id: string) => `/api/agents/${id}/presence`,
   agentRuntime: (id: string) => `/api/agents/${id}/runtime`,
   agentEnv: (id: string) => `/api/agents/${id}/env`,

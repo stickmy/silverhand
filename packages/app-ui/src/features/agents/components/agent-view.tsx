@@ -153,6 +153,7 @@ export function AgentView({
       header={
         ready ? (
           <AgentHeader
+            key={agent.id}
             mode={mode}
             agent={agent}
             runtimeState={runtimeQuery.data}

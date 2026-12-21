@@ -1197,27 +1197,43 @@ async fn presence_audience_includes_the_human_endpoint_of_a_direct_pair() {
     .await
     .unwrap();
     connection.close().await.unwrap();
-    let principal = claim_runtime(&fixture, "daemon-presence").await;
-    let recorded = fixture
-        .delivery
-        .record_activity(
-            RuntimeEventAdmission::new("host-1".into(), principal),
-            RuntimeActivityFact::new(
-                ConversationId::parse(CONVERSATION).unwrap(),
-                AgentId::parse(AGENT).unwrap(),
-                RuntimeActivityKind::Text,
-                RuntimeActivityPayload::Text {
-                    text: "presence".into(),
-                },
-                RuntimeEventTime::from_unix_millis(1_000),
-            ),
+    let claimed = fixture
+        .custody
+        .claim_or_current(ClaimRuntimeCustody::new(
+            RuntimeScope::ConversationSlot {
+                agent: AgentId::parse(AGENT).unwrap(),
+                source: ConversationId::parse(CONVERSATION).unwrap(),
+            },
+            DaemonInstanceId::parse("daemon-presence").unwrap(),
+            RuntimeCredentialHash::of_plaintext("presence-token"),
             RuntimeEventTime::from_unix_millis(1_000),
-        )
+        ))
         .await
         .unwrap()
         .unwrap();
     assert_eq!(
-        recorded
+        claimed
+            .presence_viewers()
+            .iter()
+            .map(|viewer| viewer.as_str())
+            .collect::<Vec<_>>(),
+        ["user-1", "user-2"]
+    );
+    let principal = claimed.into_principal();
+    let exited = fixture
+        .delivery
+        .commit_exit(CommitRuntimeExit::new(
+            RuntimeEventAdmission::new("host-1".into(), principal),
+            ConversationId::parse(CONVERSATION).unwrap(),
+            RuntimeObservedStatus::Idle,
+            false,
+            RuntimeEventTime::from_unix_millis(2_000),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        exited
             .presence_viewers()
             .iter()
             .map(|viewer| viewer.as_str())
@@ -1227,65 +1243,84 @@ async fn presence_audience_includes_the_human_endpoint_of_a_direct_pair() {
 }
 
 #[tokio::test]
-async fn presence_audience_is_emitted_only_on_deterministic_away_to_online_edges() {
+async fn presence_audience_is_emitted_only_on_running_state_edges() {
     let fixture = fixture().await;
-    let principal = claim_runtime(&fixture, "daemon-presence").await;
-    let fact = |created_at| {
-        RuntimeActivityFact::new(
-            ConversationId::parse(CONVERSATION).unwrap(),
-            AgentId::parse(AGENT).unwrap(),
-            RuntimeActivityKind::Text,
-            RuntimeActivityPayload::Text {
-                text: format!("presence-{created_at}"),
+    // Claim transitions idle → starting (false → true): emits viewer audience.
+    let claimed = fixture
+        .custody
+        .claim_or_current(ClaimRuntimeCustody::new(
+            RuntimeScope::ConversationSlot {
+                agent: AgentId::parse(AGENT).unwrap(),
+                source: ConversationId::parse(CONVERSATION).unwrap(),
             },
-            RuntimeEventTime::from_unix_millis(created_at),
-        )
-    };
-
-    let first = fixture
-        .delivery
-        .record_activity(
-            RuntimeEventAdmission::new("host-1".into(), principal.clone()),
-            fact(1_000),
+            DaemonInstanceId::parse("daemon-presence").unwrap(),
+            RuntimeCredentialHash::of_plaintext("presence-edge-token"),
             RuntimeEventTime::from_unix_millis(1_000),
-        )
+        ))
         .await
         .unwrap()
         .unwrap();
     assert_eq!(
-        first
+        claimed
             .presence_viewers()
             .iter()
             .map(|viewer| viewer.as_str())
             .collect::<Vec<_>>(),
         ["user-1"]
     );
+    let principal = claimed.into_principal();
 
-    let continuous = fixture
+    // Activity while already running does not emit agent_presence_changed.
+    let activity = fixture
         .delivery
         .record_activity(
             RuntimeEventAdmission::new("host-1".into(), principal.clone()),
-            fact(2_000),
-            RuntimeEventTime::from_unix_millis(2_000),
+            RuntimeActivityFact::new(
+                ConversationId::parse(CONVERSATION).unwrap(),
+                AgentId::parse(AGENT).unwrap(),
+                RuntimeActivityKind::Text,
+                RuntimeActivityPayload::Text {
+                    text: "working".into(),
+                },
+                RuntimeEventTime::from_unix_millis(1_500),
+            ),
+            RuntimeEventTime::from_unix_millis(1_500),
         )
         .await
         .unwrap()
         .unwrap();
-    assert!(continuous.presence_viewers().is_empty());
+    assert!(activity.presence_viewers().is_empty());
 
-    let recovered_at = 2_000 + agent_presence::AWAY_TTL_MS;
-    let recovered = fixture
+    // starting → active stays running (true → true): emits nothing.
+    let active = fixture
         .delivery
-        .record_activity(
-            RuntimeEventAdmission::new("host-1".into(), principal),
-            fact(recovered_at),
-            RuntimeEventTime::from_unix_millis(recovered_at),
-        )
+        .project_status(ProjectRuntimeStatus::new(
+            RuntimeEventAdmission::new("host-1".into(), principal.clone()),
+            ConversationId::parse(CONVERSATION).unwrap(),
+            RuntimeObservedStatus::Active,
+            None,
+            RuntimeEventTime::from_unix_millis(2_000),
+        ))
         .await
         .unwrap()
+        .unwrap();
+    assert!(active.presence_viewers().is_empty());
+
+    // active → idle (Stop / clean exit) flips running true → false: emits viewer audience.
+    let exited = fixture
+        .delivery
+        .commit_exit(CommitRuntimeExit::new(
+            RuntimeEventAdmission::new("host-1".into(), principal),
+            ConversationId::parse(CONVERSATION).unwrap(),
+            RuntimeObservedStatus::Idle,
+            false,
+            RuntimeEventTime::from_unix_millis(3_000),
+            None,
+        ))
+        .await
         .unwrap();
     assert_eq!(
-        recovered
+        exited
             .presence_viewers()
             .iter()
             .map(|viewer| viewer.as_str())
@@ -1362,56 +1397,7 @@ async fn set_stamp(fixture: &Fixture, stamp: i64) {
 }
 
 #[tokio::test]
-async fn a_corrupt_previous_activity_stamp_faults_instead_of_being_judged_online() {
-    // The saturation the fix removes would have washed a corrupt committed stamp into
-    // i64::MAX and judged the agent "still online", silently suppressing the away→online
-    // presence edge. Seed exactly such a value — a raw stamp inside the JS-safe range
-    // whose away deadline overflows it — and prove the writer now FAULTS on it through
-    // the SAME authority the read uses: the NAMED refusal (not any driver error) fires,
-    // the transaction does not commit, and a subsequent LEGAL write still succeeds so the
-    // fault was the corruption, not an unconditional failure faking green.
-    let fixture = fixture().await;
-    let principal = claim_runtime(&fixture, "daemon-presence").await;
-
-    let corrupt = agent_presence::MAX_SAFE_INTEGER;
-    set_stamp(&fixture, corrupt).await;
-
-    let error = record_presence(&fixture, &principal, 1_000)
-        .await
-        .expect_err("a corrupt previous stamp must fault, not be judged still-online");
-    assert_eq!(
-        activity_out_of_range(&error),
-        Some(corrupt),
-        "the fault must be the NAMED ActivityInstantOutOfRange carrying the corrupt value"
-    );
-    assert_eq!(
-        stored_stamp(&fixture).await,
-        Some(corrupt),
-        "the faulting write must not commit, leaving the committed row untouched"
-    );
-
-    // Repair positive control: with a legal previous stamp the SAME call path commits.
-    set_stamp(&fixture, 1_000).await;
-    record_presence(&fixture, &principal, 2_000)
-        .await
-        .expect("a legal previous stamp must let the write commit")
-        .expect("the principal is current, so the activity is recorded");
-    assert_eq!(
-        stored_stamp(&fixture).await,
-        Some(2_000),
-        "the repaired write must advance the committed stamp"
-    );
-}
-
-#[tokio::test]
 async fn an_invalid_observed_stamp_faults_before_it_can_be_written() {
-    // The load-bearing guard: the writer must refuse to WRITE a stamp the read side is
-    // bound to reject. With a perfectly legal previous stamp, an observation one past the
-    // accepted domain (its away deadline would overflow the wire ceiling) must fault
-    // through the NAMED authority BEFORE the UPDATE — nothing committed, no audience — and
-    // the SAME fixture must accept a legal observation right after. Were the writer's
-    // `ActivityInstant::new(observed_at)` guard dropped, this observation would be written
-    // and this test would go red.
     let fixture = fixture().await;
     let principal = claim_runtime(&fixture, "daemon-presence").await;
     set_stamp(&fixture, 1_000).await;
@@ -1432,8 +1418,6 @@ async fn an_invalid_observed_stamp_faults_before_it_can_be_written() {
         "the rejected observation must not be written: the legal previous stamp stands"
     );
 
-    // Repair: a legal observation on the SAME fixture commits, proving the fault was the
-    // observation's value and not an unconditional failure.
     record_presence(&fixture, &principal, 2_000)
         .await
         .expect("a legal observation must let the write commit")

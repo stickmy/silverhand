@@ -18,7 +18,7 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use silverhand_backend_core::{
-    foundation::identity::{AgentId, ConversationId, DaemonInstanceId},
+    foundation::identity::{AgentId, ConversationId, DaemonInstanceId, UserId},
     foundation::persistence::PersistenceFailure,
     host_runtime::runtime_credential::{
         AgentSlotPresentationFocusPort, ClaimRuntimeCustody, FinalizeRuntimeCustody,
@@ -37,6 +37,7 @@ use crate::{
         bearer::strict_bearer_credential,
         clock::{ProcessClock, SystemProcessClock},
     },
+    host_runtime::runtime_event_settlement::AgentPresenceEffectPort,
 };
 
 const TOKEN_BYTES: usize = 32;
@@ -171,6 +172,7 @@ pub struct RuntimeStartHandoff {
     principal: RuntimePrincipal,
     bearer: RuntimeBearer,
     newly_claimed: bool,
+    presence_viewers: Vec<UserId>,
 }
 
 impl RuntimeStartHandoff {
@@ -199,6 +201,7 @@ pub struct RuntimeCredentialAuthority<C, E = SystemRuntimeEntropy, K = SystemPro
     custody: C,
     presentation_focus: Arc<RwLock<HashMap<RuntimePrincipal, ConversationId>>>,
     scope_guards: Arc<ScopeGuards>,
+    presence_effect: Option<Arc<dyn AgentPresenceEffectPort>>,
     entropy: E,
     /// Neutral wall clock. Custody stamps are runtime-event instants, so the branding
     /// happens here — where a stamp means something — rather than in the shared clock.
@@ -225,8 +228,36 @@ where
             custody,
             presentation_focus: Arc::new(RwLock::new(HashMap::new())),
             scope_guards: Arc::new(ScopeGuards::default()),
+            presence_effect: None,
             entropy,
             clock,
+        }
+    }
+
+    pub fn with_presence_publisher(
+        mut self,
+        publisher: crate::viewer_read_model::agent_presence_publisher::AgentPresencePublisher<
+            crate::host_runtime::scope_event_publishers::HubAgentPresenceChangedEdge,
+        >,
+    ) -> Self {
+        self.presence_effect = Some(Arc::new(publisher));
+        self
+    }
+
+    fn publish_presence(&self, viewers: &[UserId], agent: &AgentId) {
+        if viewers.is_empty() {
+            return;
+        }
+        let Some(effect) = &self.presence_effect else {
+            return;
+        };
+        if let Err(cause) = effect.publish(viewers, agent) {
+            tracing::error!(
+                error_chain =
+                    crate::foundation::safe_log_field::safe_display(&(error::describe(&cause))),
+                agent_id = agent.as_str(),
+                "runtime custody presence publication failed after durable commit"
+            );
         }
     }
 
@@ -257,6 +288,7 @@ where
             principal: claimed.principal().clone(),
             bearer,
             newly_claimed: claimed.is_newly_claimed(),
+            presence_viewers: claimed.presence_viewers().to_vec(),
         }))
     }
 
@@ -278,7 +310,7 @@ where
         status: RuntimeFinalStatus,
     ) -> Result<bool, PersistenceFailure> {
         let _scope_guard = self.scope_guards.acquire(&principal.scope()).await;
-        self.finalize_locked(principal, status).await
+        self.finalize_locked(principal, status, true).await
     }
 
     pub(crate) async fn commit_daemon_exit<P>(
@@ -302,6 +334,7 @@ where
         &self,
         principal: RuntimePrincipal,
         status: RuntimeFinalStatus,
+        publish_presence: bool,
     ) -> Result<bool, PersistenceFailure> {
         let finalized = self
             .custody
@@ -311,10 +344,13 @@ where
                 self.event_time(),
             ))
             .await?;
-        if finalized {
+        if finalized.is_applied() {
             self.presentation_focus.write().await.remove(&principal);
+            if publish_presence {
+                self.publish_presence(finalized.presence_viewers(), principal.agent());
+            }
         }
-        Ok(finalized)
+        Ok(finalized.is_applied())
     }
 
     pub async fn current(
@@ -360,15 +396,17 @@ where
                     });
                     focus.insert(principal.clone(), presentation_origin);
                 }
+                self.publish_presence(&handoff.presence_viewers, principal.agent());
                 Ok(principal)
             }
             Err(RuntimeDispatchFailure::Ambiguous(source)) => {
+                self.publish_presence(&handoff.presence_viewers, principal.agent());
                 Err(RuntimeStartFailure::Ambiguous(source))
             }
             Err(RuntimeDispatchFailure::ProvenNotDispatched(source)) => {
                 let compensated = if handoff.newly_claimed {
                     match self
-                        .finalize_locked(principal, RuntimeFinalStatus::Crashed)
+                        .finalize_locked(principal, RuntimeFinalStatus::Crashed, false)
                         .await
                     {
                         Ok(true) => Ok(()),
@@ -419,7 +457,7 @@ where
             .await
             .map_err(HydrateCredentialFailure::Stop)?;
         let finalized = self
-            .finalize_locked(principal, RuntimeFinalStatus::Crashed)
+            .finalize_locked(principal, RuntimeFinalStatus::Crashed, true)
             .await
             .map_err(HydrateCredentialFailure::Persistence)?;
         Ok(if finalized {
@@ -861,13 +899,23 @@ mod tests {
         async fn finalize(
             &self,
             finalization: FinalizeRuntimeCustody,
-        ) -> Result<bool, PersistenceFailure> {
+        ) -> Result<
+            silverhand_backend_core::host_runtime::runtime_credential::FinalizedRuntime,
+            PersistenceFailure,
+        > {
             let mut current = self.current.lock().unwrap();
             if current.as_ref() != Some(finalization.principal()) {
-                return Ok(false);
+                return Ok(
+                    silverhand_backend_core::host_runtime::runtime_credential::FinalizedRuntime::stale(
+                    ),
+                );
             }
             *current = None;
-            Ok(true)
+            Ok(
+                silverhand_backend_core::host_runtime::runtime_credential::FinalizedRuntime::applied(
+                    Vec::new(),
+                ),
+            )
         }
 
         async fn authenticate(
