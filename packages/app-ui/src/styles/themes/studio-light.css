@@ -11,7 +11,7 @@
   --text-nav-rail: var(--text-muted);
 
   /* Paper */
-  --bg-app: #f0f0f2;
+  --bg-app: #eef0f4;
   --app-paper: none;
   --bg-base: #ffffff;
   --bg-elevated: #e6ebf3;
@@ -70,7 +70,7 @@
   --border-avatar: var(--border-subtle);
   /* A framed message row: its edge, and the wash inside it. */
   --border-row-hover: transparent;
-  --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 6%);
+  --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 3%);
   --selection-strength: 7%;
   --floating-border: 0 solid transparent;
   --shadow-base: 17, 23, 37;
