@@ -8,14 +8,14 @@ import { useStreamCover } from "@/lib/stream-cover-scope";
 import type { MenuSections } from "./menu-model";
 
 const MENU_CONTENT_CLASS =
-  "z-[var(--z-popover)] min-w-[180px] rounded-md border border-border bg-bg-floating p-1 text-xs text-text-primary shadow-popover outline-none";
+  "z-[var(--z-popover)] min-w-[180px] rounded-(--floating-radius) border border-border bg-bg-floating p-1 text-xs text-text-primary shadow-popover outline-none";
 
 const MENU_ITEM_CLASS = cn(
   // `cursor-pointer` on hover so the menu reads as actionable; Radix's
   // default `cursor: default` made these feel like read-only labels.
   // Disabled items downgrade to `not-allowed` via the data-disabled
   // selector below so the affordance still tracks the actual state.
-  "flex select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none transition-colors",
+  "flex select-none items-center gap-2 rounded-(--floating-item-radius) px-2 py-1.5 outline-none transition-colors",
   "cursor-pointer data-disabled:cursor-not-allowed",
   "data-disabled:pointer-events-none data-disabled:opacity-50",
   "data-highlighted:bg-bg-hover data-highlighted:text-text-primary",

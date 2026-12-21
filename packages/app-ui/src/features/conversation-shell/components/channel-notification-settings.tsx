@@ -58,7 +58,12 @@ export function ChannelNotificationSettings({
           </Select.Icon>
         </Select.Trigger>
         <Select.Portal>
-          <Select.Content position="popper" sideOffset={4} className={FILTER_SELECT_CONTENT_CLASS}>
+          <Select.Content
+            position="popper"
+            sideOffset={4}
+            data-dropdown-frame
+            className={FILTER_SELECT_CONTENT_CLASS}
+          >
             <Select.Viewport className="p-1">
               {attentionOptions().map((option) => (
                 <FilterSelectItem

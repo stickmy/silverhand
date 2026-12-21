@@ -25,7 +25,7 @@ export const SEARCH_FILTER_TRIGGER_CLASS =
   "flex h-7 w-auto items-center justify-between gap-1.5 rounded-[var(--chip-radius)] px-2 text-xs outline-none transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-border-focus";
 
 export const FILTER_SELECT_CONTENT_CLASS =
-  "z-[var(--z-in-dialog)] max-h-[42vh] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[var(--select-content-radius)] border border-border bg-bg-floating shadow-popover";
+  "z-[var(--z-in-dialog)] max-h-[42vh] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-(--select-content-radius) [border:var(--floating-border)] bg-bg-floating shadow-popover";
 
 export const FILTER_SELECT_ITEM_CLASS =
   "relative flex cursor-default select-none items-center gap-2 rounded-[var(--select-item-radius)] px-2 py-1.5 pr-7 text-xs text-text-primary outline-none data-[highlighted]:bg-bg-hover data-[highlighted]:text-text-primary data-[disabled]:cursor-not-allowed data-[disabled]:text-text-muted data-[disabled]:opacity-60 data-[disabled]:data-[highlighted]:bg-transparent";

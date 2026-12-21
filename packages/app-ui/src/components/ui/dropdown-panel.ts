@@ -26,12 +26,14 @@ import { cn } from "@/lib/cn";
 export type DropdownPanelVariant = "poster" | "soft";
 
 const DROPDOWN_PANEL_FRAME =
-  "rounded-[var(--select-content-radius)] border border-border bg-bg-floating shadow-popover";
+  "rounded-(--select-content-radius) [border:var(--floating-border)] bg-bg-floating shadow-popover";
 
 export function dropdownPanelProps(
   variant: DropdownPanelVariant,
   layoutClassName: string,
-): { className: string; "data-field-dropdown"?: "" } {
+): { className: string; "data-dropdown-frame": ""; "data-field-dropdown"?: "" } {
   const className = cn(DROPDOWN_PANEL_FRAME, layoutClassName);
-  return variant === "poster" ? { className, "data-field-dropdown": "" } : { className };
+  return variant === "poster"
+    ? { className, "data-dropdown-frame": "", "data-field-dropdown": "" }
+    : { className, "data-dropdown-frame": "" };
 }

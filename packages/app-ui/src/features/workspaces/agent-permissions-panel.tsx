@@ -161,14 +161,15 @@ function AgentSelect({
         <Select.Content
           position="popper"
           sideOffset={4}
-          className="z-(--z-dialog) min-w-(--radix-select-trigger-width) rounded-(--control-radius) border-(length:--control-border-width) border-border bg-bg-floating p-1 text-sm shadow-popover"
+          data-dropdown-frame
+          className="z-(--z-dialog) min-w-(--radix-select-trigger-width) rounded-(--select-content-radius) [border:var(--floating-border)] bg-bg-floating p-1 text-sm shadow-popover"
         >
           <Select.Viewport>
             {agents.map((agent) => (
               <Select.Item
                 key={agent.id}
                 value={agent.id}
-                className="flex cursor-default items-center gap-2 rounded-(--control-radius) px-2 py-1.5 text-text-primary outline-none data-highlighted:bg-bg-hover"
+                className="flex cursor-default items-center gap-2 rounded-(--select-item-radius) px-2 py-1.5 text-text-primary outline-none data-highlighted:bg-bg-hover"
               >
                 <AgentAvatar
                   runtime={agent.runtime}

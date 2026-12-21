@@ -808,6 +808,7 @@ function RuntimeSelect({
         <Select.Content
           position="popper"
           sideOffset={4}
+          data-dropdown-frame
           data-panel-control="select-content"
           className={contentClass()}
         >
@@ -882,6 +883,7 @@ function ChoicePickerSelect({
         <Select.Content
           position="popper"
           sideOffset={4}
+          data-dropdown-frame
           data-panel-control="select-content"
           className={contentClass()}
         >
@@ -1007,9 +1009,9 @@ function triggerClass(): string {
 }
 
 function contentClass(): string {
-  return "z-[var(--z-in-dialog)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[var(--control-radius)] border-[length:var(--control-border-width)] border-border bg-bg-floating p-1 shadow-popover";
+  return "z-[var(--z-in-dialog)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-(--select-content-radius) [border:var(--floating-border)] bg-bg-floating p-1 shadow-popover";
 }
 
 function itemClass(): string {
-  return "flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-text-primary outline-none data-[highlighted]:bg-bg-hover data-[disabled]:cursor-not-allowed data-[disabled]:text-text-muted data-[disabled]:data-[highlighted]:bg-transparent";
+  return "flex cursor-default items-center gap-2 rounded-(--select-item-radius) px-2 py-1.5 text-sm text-text-primary outline-none data-[highlighted]:bg-bg-hover data-[disabled]:cursor-not-allowed data-[disabled]:text-text-muted data-[disabled]:data-[highlighted]:bg-transparent";
 }

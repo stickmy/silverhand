@@ -674,9 +674,6 @@
 :where([data-layout="compact"]) [data-project-settings-nav] > ul > li > button > span:nth-child(2) {
   flex: 0 1 auto;
 }
-:where([data-layout="compact"]) [data-project-settings-body] > :last-child {
-  padding-right: 0;
-}
 /* A side-by-side panel would squeeze its caption into a column of single words. */
 :where([data-layout="compact"]) [data-project-settings-panel] {
   flex-direction: column;

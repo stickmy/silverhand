@@ -89,10 +89,13 @@
   --radius-xl: calc(var(--control-radius) + 6 * var(--radius-step));
   --chip-radius: var(--radius-sm);
   --inline-code-radius: var(--radius-sm);
-  --select-item-radius: var(--radius-sm);
   --tab-segment-radius: var(--radius-sm);
-  --floating-item-radius: var(--radius-sm);
+  /* Floating menus and select popovers pad items by `p-1` (--space-tight = 4px),
+     so item corners stay concentric with their container (`max(0px, outer - inset)`)
+     rather than drifting with --control-radius across themes. */
+  --floating-item-radius: max(0px, calc(var(--floating-radius) - var(--space-tight)));
   --select-content-radius: max(0px, calc(var(--floating-radius) - var(--radius-step)));
+  --select-item-radius: max(0px, calc(var(--select-content-radius) - var(--space-tight)));
   --task-ref-radius: var(--control-radius);
   --task-ref-cube-radius: min(2px, var(--radius-step));
   --message-activity-radius: calc(var(--radius-step) * 1.5);

@@ -196,7 +196,7 @@ function WebWorkspaceSettingsDialog({
             </ul>
           </nav>
 
-          <div className="scrollbar-hide flex min-w-0 flex-1 flex-col overflow-y-auto pr-1">
+          <div className="scrollbar-hide -mx-3 -my-1 flex min-w-0 flex-1 flex-col overflow-y-auto px-3 py-1">
             {activeSection === "general" ? (
               <GeneralSection
                 key={workspaceId}

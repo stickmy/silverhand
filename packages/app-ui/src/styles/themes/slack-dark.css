@@ -84,7 +84,7 @@
   --row-radius: 10px;
   --card-radius: 8px;
   --pane-radius: 8px;
-  --floating-radius: 6px;
+  --floating-radius: 8px;
   --corner-shape: normal;
   --pane-gap: 8px;
   --pane-border: 1px solid rgba(255, 255, 255, 0.06);

@@ -236,14 +236,15 @@ function RoleSelect({
           position="popper"
           align="end"
           sideOffset={4}
-          className="z-(--z-in-dialog) min-w-40 rounded-(--control-radius) border-(length:--control-border-width) border-border bg-bg-floating p-1 text-sm shadow-popover"
+          data-dropdown-frame
+          className="z-(--z-in-dialog) min-w-40 rounded-(--select-content-radius) [border:var(--floating-border)] bg-bg-floating p-1 text-sm shadow-popover"
         >
           <Select.Viewport>
             {ASSIGNABLE_ROLES.map((role) => (
               <Select.Item
                 key={role}
                 value={role}
-                className="flex cursor-default items-center gap-2 rounded-(--control-radius) px-2 py-1.5 text-text-primary outline-none data-highlighted:bg-bg-hover"
+                className="flex cursor-default items-center gap-2 rounded-(--select-item-radius) px-2 py-1.5 text-text-primary outline-none data-highlighted:bg-bg-hover"
               >
                 <span className="flex w-3.5 shrink-0 justify-center">
                   <Select.ItemIndicator>
@@ -258,7 +259,7 @@ function RoleSelect({
             <Select.Separator className="my-1 h-px bg-border-subtle" />
             <Select.Item
               value={TRANSFER_OWNER}
-              className="flex cursor-default items-center gap-2 rounded-(--control-radius) px-2 py-1.5 text-text-primary outline-none data-highlighted:bg-bg-hover"
+              className="flex cursor-default items-center gap-2 rounded-(--select-item-radius) px-2 py-1.5 text-text-primary outline-none data-highlighted:bg-bg-hover"
             >
               <span className="w-3.5 shrink-0" />
               <Select.ItemText asChild>

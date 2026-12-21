@@ -267,18 +267,61 @@ describe("CSS three-layer theme architecture contract", () => {
     const values = ladder.map((token) => {
       const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const match = clean.match(new RegExp(`${escaped}\\s*:\\s*(\\d+)px\\s*;`));
-      expect(match, `${token} must be declared with an integer px value in tokens.css`).not.toBeNull();
+      expect(
+        match,
+        `${token} must be declared with an integer px value in tokens.css`,
+      ).not.toBeNull();
       return Number(match![1]);
     });
 
     for (const [index, value] of values.entries()) {
-      expect(value > 0 && value % 4 === 0, `${ladder[index]} (${value}px) must be a positive multiple of 4px`).toBe(true);
+      expect(
+        value > 0 && value % 4 === 0,
+        `${ladder[index]} (${value}px) must be a positive multiple of 4px`,
+      ).toBe(true);
       if (index > 0) {
         expect(
           value,
           `${ladder[index]} (${value}px) must be strictly greater than ${ladder[index - 1]} (${values[index - 1]}px)`,
         ).toBeGreaterThan(values[index - 1]!);
       }
+    }
+  });
+
+  it("derives floating and select item radii concentrically from their container radius", () => {
+    const clean = stripComments(tokensCss);
+    expect(clean).toMatch(
+      /--floating-item-radius\s*:\s*max\(\s*0px\s*,\s*calc\(\s*var\(--floating-radius\)\s*-\s*var\(--space-tight\)\s*\)\s*\)\s*;/,
+    );
+    expect(clean).toMatch(
+      /--select-item-radius\s*:\s*max\(\s*0px\s*,\s*calc\(\s*var\(--select-content-radius\)\s*-\s*var\(--space-tight\)\s*\)\s*\)\s*;/,
+    );
+
+    const tightMatch = clean.match(/--space-tight\s*:\s*(\d+)px\s*;/);
+    expect(tightMatch).not.toBeNull();
+    const inset = Number(tightMatch![1]);
+
+    for (const id of THEME_IDS) {
+      const theme = stripComments(themeCss(id));
+      const floatingMatch = theme.match(/--floating-radius\s*:\s*(\d+)px\s*;/);
+      const stepMatch = theme.match(/--radius-step\s*:\s*(\d+)px\s*;/);
+      expect(floatingMatch, `${id}.css must declare integer px --floating-radius`).not.toBeNull();
+      expect(stepMatch, `${id}.css must declare integer px --radius-step`).not.toBeNull();
+
+      const floating = Number(floatingMatch![1]);
+      const step = Number(stepMatch![1]);
+      if (floating === 0) continue;
+
+      const floatingItem = floating - inset;
+      const selectItem = floating - step - inset;
+      expect(
+        floatingItem,
+        `${id}: --floating-radius (${floating}px) minus ${inset}px inset must stay positive`,
+      ).toBeGreaterThan(0);
+      expect(
+        selectItem,
+        `${id}: --select-content-radius (${floating - step}px) minus ${inset}px inset must stay positive`,
+      ).toBeGreaterThan(0);
     }
   });
 });

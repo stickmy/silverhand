@@ -72,12 +72,14 @@
   --border-row-hover: transparent;
   --row-frame-hover-bg: color-mix(in srgb, var(--bg-base), var(--text-primary) 6%);
   --selection-strength: 7%;
-  --floating-border: 1px solid var(--border);
+  --floating-border: 0 solid transparent;
   --shadow-base: 17, 23, 37;
   --card-shadow: 0 1px 3px rgba(var(--shadow-base), 0.08);
   --shadow-button: none;
-  --shadow-popover: 0 4px 12px -4px rgba(var(--shadow-base), 0.14);
-  --shadow-modal: 0 6px 20px -8px rgba(var(--shadow-base), 0.18);
+  --shadow-popover:
+    0 4px 12px -4px rgba(var(--shadow-base), 0.14), 0 0 0 0.5px rgba(var(--shadow-base), 0.08);
+  --shadow-modal:
+    0 6px 20px -8px rgba(var(--shadow-base), 0.18), 0 0 0 0.5px rgba(var(--shadow-base), 0.08);
 
   /* Geometry */
   --line: 1px;
