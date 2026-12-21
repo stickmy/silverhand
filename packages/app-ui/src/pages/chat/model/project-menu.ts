@@ -86,7 +86,7 @@ export function projectMenuSections(input: {
         ? [
             {
               id: "settings",
-              label: t("chat.projectSettings"),
+              label: t("chat.settings"),
               Icon: SettingsIcon,
               run: input.onOpenSettings,
             },

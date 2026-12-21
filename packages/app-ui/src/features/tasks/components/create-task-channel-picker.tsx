@@ -168,7 +168,7 @@ export function CreateTaskChannelPicker({
       <div
         role="listbox"
         id={listId}
-        className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        className="scrollbar-hide mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain"
       >
         {groups.map((g, gi) => (
           <div key={g.items[0]?.workspaceId ?? gi}>

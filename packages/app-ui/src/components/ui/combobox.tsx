@@ -144,7 +144,7 @@ export function Combobox({
           onOpenAutoFocus={(e) => e.preventDefault()}
           {...dropdownPanelProps(
             "poster",
-            "z-[var(--z-in-dialog)] max-h-[42vh] min-w-[var(--radix-popover-trigger-width)] overflow-y-auto p-1",
+            "scrollbar-hide z-[var(--z-in-dialog)] max-h-[42vh] min-w-[var(--radix-popover-trigger-width)] overflow-y-auto p-1",
           )}
         >
           {suggestions.map((s) => (

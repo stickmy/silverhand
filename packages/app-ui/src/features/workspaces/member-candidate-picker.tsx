@@ -283,7 +283,11 @@ export function MemberCandidatePicker({
       </label>
 
       {inline ? (
-        <div ref={listRef} role="listbox" className="flex max-h-[40vh] flex-col overflow-y-auto">
+        <div
+          ref={listRef}
+          role="listbox"
+          className="scrollbar-hide flex max-h-[40vh] flex-col overflow-y-auto"
+        >
           {rows}
         </div>
       ) : open ? (
@@ -292,7 +296,7 @@ export function MemberCandidatePicker({
           role="listbox"
           {...dropdownPanelProps(
             "poster",
-            "absolute left-0 right-0 top-[calc(100%+4px)] z-[var(--z-raised)] max-h-[220px] overflow-y-auto p-1",
+            "scrollbar-hide absolute left-0 right-0 top-[calc(100%+4px)] z-[var(--z-raised)] max-h-[220px] overflow-y-auto p-1",
           )}
         >
           {rows}

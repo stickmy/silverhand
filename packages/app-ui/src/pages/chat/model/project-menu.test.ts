@@ -23,6 +23,7 @@ describe("projectMenuSections", () => {
       "sort",
       "settings",
     ]);
+    expect(sections[0]![3]!.label).toBe("Settings");
     expect(sections[1]!.map((entry) => entry.id)).toEqual(["leave"]);
     expect(sections[1]![0]!.destructive).toBe(true);
   });

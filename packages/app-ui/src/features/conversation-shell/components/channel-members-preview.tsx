@@ -105,7 +105,7 @@ export function ChannelMembersPreview({
             onClick={onAdd}
             aria-label={t("conversationShell.addMember")}
             title={t("conversationShell.addMember")}
-            className="flex size-8 items-center justify-center bg-bg-hover border-dashed border-(length:--border-avatar-width) border-border-avatar text-text-secondary hover:text-text-primary transition-colors"
+            className="flex size-8 items-center justify-center rounded-(--avatar-radius) border-(length:--border-avatar-width) border-dashed border-border-avatar bg-bg-hover text-text-secondary transition-colors hover:text-text-primary focus-outline"
           >
             <PlusIcon className="size-4" />
           </button>
