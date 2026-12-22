@@ -35,5 +35,5 @@ export function AgentDetailPage({
     );
   }
 
-  return <DirectoryPlaceholder>{t("agentPage.selectAnAgentTo")}</DirectoryPlaceholder>;
+  return <DirectoryPlaceholder title={t("agentPage.selectAnAgentTo")} />;
 }

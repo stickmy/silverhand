@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { SectionLayer } from "./section-layer";
 import { Sidebar } from "./sidebar";
 import { SidebarSlot } from "./sidebar-slot";
+import { EmptyState, type EmptyStateAction } from "@/components/ui/empty-state";
 import { paneChrome } from "./pane-chrome";
 
 export interface DirectoryLifecycle {
@@ -63,14 +64,20 @@ export function DirectorySidebar({ children }: { children: ReactNode }): JSX.Ele
   return <nav className="scrollbar-hide flex-1 overflow-y-auto py-1.5">{children}</nav>;
 }
 
-export function DirectoryPlaceholder({ children }: { children: ReactNode }): JSX.Element {
+export function DirectoryPlaceholder({
+  title,
+  action,
+}: {
+  title: ReactNode;
+  action?: EmptyStateAction | ReactNode;
+}): JSX.Element {
   return (
     <main
       data-panel="detail"
-      className="flex h-full flex-1 items-center justify-center text-sm text-text-muted"
+      className="flex h-full flex-1 flex-col"
       style={{ ...paneChrome, overflow: "hidden" }}
     >
-      {children}
+      <EmptyState fill title={title} action={action} />
     </main>
   );
 }

@@ -90,7 +90,7 @@ export const conversationShell = {
   scrollToBottom: "Scroll to bottom",
   couldntLoadThisConversation: "Couldn't load this conversation — reopen it to retry.",
   thisConversationIsntAvailable: "This conversation isn't available to you.",
-  selectAChannel: "Select a channel",
+  selectAChannel: "Select a conversation",
   closeThread: "Close thread",
   opensActivity: "Opens activity",
   opensProfile: "Opens profile",

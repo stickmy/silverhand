@@ -12,6 +12,7 @@ import {
   ThreadIcon,
 } from "@/icons";
 import { AppDropdownMenu, AppDropdownMenuItem } from "@/components/menus/app-context-menu";
+import { EmptyState } from "@/components/ui/empty-state";
 import { useChannelNativeHeaders } from "./channel-view/use-channel-native-headers";
 import { Composer } from "@/features/messages/components/composer";
 import { SelectionQuoteToolbar } from "@/features/messages/components/selection-quote-toolbar";
@@ -214,24 +215,24 @@ export const ChannelView = memo(function ChannelView(props: ChannelViewProps): J
       return (
         <main
           data-panel="chat"
-          className="flex h-full min-w-0 flex-1 items-center justify-center text-sm text-text-muted"
+          className="flex h-full min-w-0 flex-1 flex-col overflow-hidden"
           style={paneChrome}
         >
-          {t("conversationShell.couldntLoadThisConversation")}
+          <EmptyState fill title={t("conversationShell.couldntLoadThisConversation")} />
         </main>
       );
     }
     if (props.notFound) {
       // Resolved to an ANSWERED absence: the route names a conversation and the
       // authority says this viewer cannot open it. Neither the loader nor
-      // "Select a channel" is true here.
+      // "Select a conversation" is true here.
       return (
         <main
           data-panel="chat"
-          className="flex h-full min-w-0 flex-1 items-center justify-center text-sm text-text-muted"
+          className="flex h-full min-w-0 flex-1 flex-col overflow-hidden"
           style={paneChrome}
         >
-          {t("conversationShell.thisConversationIsntAvailable")}
+          <EmptyState fill title={t("conversationShell.thisConversationIsntAvailable")} />
         </main>
       );
     }
@@ -257,10 +258,10 @@ function EmptyChannelStage(): JSX.Element {
   return (
     <main
       data-panel="chat"
-      className="flex h-full min-w-0 flex-1 items-center justify-center text-sm text-text-muted"
+      className="flex h-full min-w-0 flex-1 flex-col overflow-hidden"
       style={paneChrome}
     >
-      {t("conversationShell.selectAChannel")}
+      <EmptyState fill title={t("conversationShell.selectAChannel")} />
     </main>
   );
 }

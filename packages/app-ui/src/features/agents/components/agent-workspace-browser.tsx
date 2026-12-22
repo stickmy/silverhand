@@ -1,4 +1,5 @@
 import { DocumentSkeleton } from "@/components/layout/document-skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 import { FileTreeSkeleton } from "./agent-loading";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -486,8 +487,8 @@ function WorkspaceFilePreview({
 }): JSX.Element {
   if (path === null) {
     return (
-      <div className="flex h-full items-center justify-center text-xs text-text-muted">
-        {t("agents.selectAFileTo")}
+      <div className="flex h-full flex-col">
+        <EmptyState fill title={t("agents.selectAFileTo")} />
       </div>
     );
   }

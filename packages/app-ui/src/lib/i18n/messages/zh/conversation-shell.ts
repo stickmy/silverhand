@@ -93,7 +93,7 @@ export const conversationShell: Translation<typeof en> = {
   scrollToBottom: "滚动到底部",
   couldntLoadThisConversation: "无法加载对话，请重新打开重试。",
   thisConversationIsntAvailable: "无法访问对话。",
-  selectAChannel: "选择频道",
+  selectAChannel: "选择对话",
   closeThread: "关闭话题",
   opensActivity: "打开动态",
   opensProfile: "打开资料",
