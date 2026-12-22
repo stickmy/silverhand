@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { LinkIcon, PlusIcon } from "@/icons";
+import { InviteLinkIcon, PlusIcon } from "@/icons";
 import type { AgentDto, MemberDto, UserDto, WorkspaceRole } from "@silverhand/shared";
 import { ApiError } from "@/lib/api";
 import { MemberCandidatePicker } from "../workspaces/member-candidate-picker";
@@ -123,7 +123,7 @@ export function AddConversationMemberPopover({
                   }}
                   className="flex w-full items-center gap-2 rounded-(--floating-item-radius) px-2 py-1.5 text-left text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
                 >
-                  <LinkIcon className="size-3.5 shrink-0 text-text-muted" />
+                  <InviteLinkIcon className="size-3.5 shrink-0 text-text-muted" />
                   <span>{t("invites.title")}</span>
                 </button>
               </div>

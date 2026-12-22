@@ -7,6 +7,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use silverhand_backend_core::{
+    conversation_messaging::messaging::AvatarRevision,
     foundation::{
         identity::{ConversationId, UserId, WorkspaceId},
         persistence::PersistenceFailure,
@@ -758,7 +759,9 @@ where
                     c.workspace_id AS conv_workspace_id, c.title AS conv_title, c.visibility AS conv_visibility, \
                     c.placement_kind AS conv_placement_kind, c.roster_policy AS conv_roster_policy, \
                     c.archived_at AS conv_archived_at, \
-                    u.display_name AS inviter_display_name \
+                    u.id AS inviter_user_id, u.display_name AS inviter_display_name, \
+                    u.avatar_storage_key AS inviter_avatar_storage_key, \
+                    u.updated_at AS inviter_updated_at \
                FROM invite_links i \
                JOIN workspaces w ON w.id = i.workspace_id \
                LEFT JOIN conversations c ON c.id = i.conversation_id \
@@ -814,6 +817,22 @@ where
         let parsed_code =
             InviteCode::parse(&raw_code).map_err(|()| failure(StoreError::Corrupt("code")))?;
 
+        let raw_inviter_id: Option<String> = row.try_get("inviter_user_id").map_err(failure)?;
+        let inviter_user_id = match raw_inviter_id {
+            Some(v) => Some(
+                UserId::parse(v).map_err(|_| failure(StoreError::Corrupt("inviter_user_id")))?,
+            ),
+            None => None,
+        };
+        let inviter_avatar_key: Option<String> =
+            row.try_get("inviter_avatar_storage_key").map_err(failure)?;
+        let inviter_updated_at: Option<i64> =
+            row.try_get("inviter_updated_at").map_err(failure)?;
+        let inviter_avatar = match (inviter_avatar_key.as_deref(), inviter_updated_at) {
+            (Some(key), Some(ts)) if !key.is_empty() => Some(AvatarRevision::at(ts)),
+            _ => None,
+        };
+
         Ok(Ok(InvitePreview {
             code: parsed_code,
             scope_kind,
@@ -822,7 +841,9 @@ where
             conversation_id,
             conversation_title: row.try_get("conv_title").map_err(failure)?,
             conversation_visibility: row.try_get("conv_visibility").map_err(failure)?,
+            inviter_user_id,
             inviter_display_name: row.try_get("inviter_display_name").map_err(failure)?,
+            inviter_avatar,
             expires_at: validation.expires_at,
             max_uses: validation.max_uses,
             use_count: validation.use_count,

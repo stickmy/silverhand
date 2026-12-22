@@ -69,6 +69,7 @@ export const InvitePreviewDtoSchema = z.object({
   inviter: z
     .object({
       display_name: z.string(),
+      avatar_url: z.string().nullable().optional(),
     })
     .nullable(),
   expires_at: z.number().int().nullable(),

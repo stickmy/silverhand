@@ -4,9 +4,12 @@
 
 use std::future::Future;
 
-use crate::foundation::{
-    identity::{ConversationId, UserId, WorkspaceId},
-    persistence::PersistenceFailure,
+use crate::{
+    conversation_messaging::messaging::AvatarRevision,
+    foundation::{
+        identity::{ConversationId, UserId, WorkspaceId},
+        persistence::PersistenceFailure,
+    },
 };
 
 /// Opaque 128-bit URL-safe invite code (`[A-Za-z0-9_-]`, 8..=128 chars).
@@ -93,7 +96,9 @@ pub struct InvitePreview {
     pub conversation_id: Option<ConversationId>,
     pub conversation_title: Option<String>,
     pub conversation_visibility: Option<String>,
+    pub inviter_user_id: Option<UserId>,
     pub inviter_display_name: Option<String>,
+    pub inviter_avatar: Option<AvatarRevision>,
     pub expires_at: Option<i64>,
     pub max_uses: Option<i64>,
     pub use_count: i64,

@@ -1,6 +1,6 @@
 import { ServerAddressControl, ServerConnectionStatus } from "./server-address-control";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CloseIcon, LinkIcon, SpinnerIcon } from "@/icons";
+import { CloseIcon, InviteLinkIcon, SpinnerIcon } from "@/icons";
 import { suggestParticipantNameFromEmail } from "@silverhand/shared";
 import { authErrorMessage, type AuthError } from "./auth-error";
 import { Input, Label } from "@/components/ui/input";
@@ -207,7 +207,7 @@ function RegistrationForm({
             className="mb-5 flex items-center justify-between gap-2 rounded-(--card-radius) border border-border-subtle bg-bg-floating px-3 py-2 text-xs text-text-primary"
           >
             <div className="flex min-w-0 items-center gap-2">
-              <LinkIcon className="size-3.5 shrink-0 text-text-secondary" />
+              <InviteLinkIcon className="size-3.5 shrink-0 text-text-secondary" />
               <span className="truncate">
                 {pendingInvite.preview.scope_kind === "conversation" &&
                 pendingInvite.preview.conversation

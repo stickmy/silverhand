@@ -4,6 +4,7 @@ import {
   BookmarkIcon,
   ChatsIcon,
   ComputerIcon,
+  InviteLinkIcon,
   MembersIcon,
   SettingsIcon,
   TaskIcon,
@@ -43,6 +44,8 @@ interface NavRailProps {
   dots?: Partial<Record<AppSection, boolean>>;
   /** Saved messages entry placed below Computers. */
   saved?: { active: boolean; onSelect: () => void };
+  /** Global "Join via invite link" action placed in the bottom utility stack above Settings. */
+  onJoinByInvite?: () => void;
   /** Hover of a section button; drives the hidden sidebar's peek. */
   onHoverSection?: (section: AppSection) => void;
   onHoverEnd?: () => void;
@@ -114,6 +117,7 @@ export function NavRail({
   onChange,
   dots,
   saved,
+  onJoinByInvite,
   onHoverSection,
   onHoverEnd,
   peeking = false,
@@ -191,6 +195,26 @@ export function NavRail({
         ) : null}
 
         <div className="mt-auto flex flex-col items-center gap-2">
+          {onJoinByInvite ? (
+            <Tooltip open={peeking ? false : undefined}>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={t("invites.joinAction")}
+                  onClick={onJoinByInvite}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType !== "touch") {
+                      onHoverEnd?.();
+                    }
+                  }}
+                  className="nav-rail__item flex size-(--nav-rail-width) shrink-0 items-center justify-center transition-colors"
+                >
+                  <InviteLinkIcon className="size-[18px]" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">{t("invites.joinAction")}</TooltipContent>
+            </Tooltip>
+          ) : null}
           <button
             type="button"
             title={t("ui.settings")}

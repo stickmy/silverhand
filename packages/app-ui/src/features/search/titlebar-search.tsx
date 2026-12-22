@@ -9,8 +9,8 @@ import {
   CloseIcon,
   EnterIcon,
   HashIcon,
+  InviteLinkIcon,
   LayersIcon,
-  LinkIcon,
   LockIcon,
   MembersIcon,
   MessageResultIcon,
@@ -1077,7 +1077,7 @@ function TitlebarSearchResults({
             onClick={() => search.openParsedInvite()}
             className="flex w-full items-center gap-2.5 rounded-(--control-radius) px-2.5 py-2 text-left text-sm transition-colors hover:bg-bg-hover focus-outline"
           >
-            <LinkIcon className="size-4 shrink-0 text-text-secondary" />
+            <InviteLinkIcon className="size-4 shrink-0 text-text-secondary" />
             <div className="min-w-0 flex-1">
               <div className="font-medium text-text-primary">{t("invites.searchJoinRow")}</div>
               <div className="truncate text-xs text-text-muted">

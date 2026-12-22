@@ -85,6 +85,7 @@ import {
   SquareMousePointer,
   Terminal,
   TextQuote,
+  Ticket,
   Timer,
   TriangleAlert,
   Unlink,
@@ -371,6 +372,7 @@ export const HistoryIcon = icon("history", RotateCcwClock);
 export const InboxIcon = icon("inbox", Inbox);
 export const InfoIcon = icon("info", Info);
 export const IntegrationIcon = icon("integration", Plug);
+export const InviteLinkIcon = icon("invite-link", Ticket);
 export const LayersIcon = icon("layers", Layers);
 export const LinkIcon = icon("link", Link2);
 export const FilterIcon = icon("filter", ListFilter);

@@ -25,6 +25,9 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { UserAvatar } from "@/components/user-avatar";
+import { AVATAR_PX } from "@/components/avatar-scale";
+import { getAvatarBlobUrl, loadAvatarBlobUrl } from "@/features/identity/avatar-blob-cache";
 import { getPlatform } from "@/platform";
 import { useServerEnvironment } from "@/features/session/server-environment";
 import { saveServerAddress } from "@/features/app-shell/server-address-control";
@@ -427,6 +430,35 @@ export function InviteCoordinatorProvider({
   );
 
   const preview = activeTarget?.preview ?? null;
+  const inviterRawAvatarUrl = preview?.inviter?.avatar_url ?? null;
+  const [inviterAvatarUrl, setInviterAvatarUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!dialogOpen || !inviterRawAvatarUrl) {
+      setInviterAvatarUrl(null);
+      return;
+    }
+    if (needsServerSwitch && activeTarget?.serverUrl) {
+      try {
+        setInviterAvatarUrl(new URL(inviterRawAvatarUrl, activeTarget.serverUrl).toString());
+      } catch {
+        setInviterAvatarUrl(null);
+      }
+      return;
+    }
+    const cached = getAvatarBlobUrl(inviterRawAvatarUrl);
+    if (cached) {
+      setInviterAvatarUrl(cached);
+      return;
+    }
+    let cancelled = false;
+    void loadAvatarBlobUrl(inviterRawAvatarUrl).then((url) => {
+      if (!cancelled) setInviterAvatarUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dialogOpen, inviterRawAvatarUrl, needsServerSwitch, activeTarget?.serverUrl]);
 
   return (
     <InviteCoordinatorContext.Provider value={contextValue}>
@@ -485,9 +517,15 @@ export function InviteCoordinatorProvider({
                   </div>
                 )}
                 {preview.inviter ? (
-                  <p className="text-xs text-text-muted">
-                    {t("invites.invitedBy", { name: preview.inviter.display_name })}
-                  </p>
+                  <div className="flex items-center gap-2 pt-0.5 text-xs text-text-muted">
+                    <UserAvatar
+                      size={AVATAR_PX.sm}
+                      avatarObjectUrl={inviterAvatarUrl}
+                      alt={preview.inviter.display_name}
+                      className="border-(length:--border-avatar-width) border-border-avatar"
+                    />
+                    <span>{t("invites.invitedBy", { name: preview.inviter.display_name })}</span>
+                  </div>
                 ) : null}
               </div>
 

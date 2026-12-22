@@ -61,6 +61,7 @@ import { AppUpdateDialog } from "@/features/app-update/app-update-dialog";
 import {
   InviteCoordinatorProvider,
   InviteNavigationBridge,
+  useOptionalInviteCoordinator,
 } from "@/features/invites/invite-coordinator";
 import { t } from "@/lib/i18n";
 
@@ -273,6 +274,7 @@ function RegisteredAppShell({
     max: 400,
     cssVar: "--sidebar-width",
   });
+  const inviteCoordinator = useOptionalInviteCoordinator();
   const sidebarPeek = useSidebarPeek(
     sidebarToggle && !workspaceSidebarVisible && !compact && hoverCapable,
   );
@@ -375,6 +377,9 @@ function RegisteredAppShell({
                   current={appSection}
                   dots={navRailDots}
                   saved={{ active: savedActive, onSelect: nav.toChatSaved }}
+                  onJoinByInvite={
+                    inviteCoordinator ? () => inviteCoordinator.openJoinByLinkDialog() : undefined
+                  }
                   onHoverSection={sidebarPeek.hover}
                   onHoverEnd={sidebarPeek.leave}
                   peeking={sidebarPeek.section !== null}
