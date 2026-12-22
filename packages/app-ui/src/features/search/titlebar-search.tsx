@@ -716,10 +716,22 @@ function useTitlebarSearchModel({
   const senderQuery = useMemo(() => parseSenderFilter(filters.sender), [filters.sender]);
   const timeQuery = useMemo(() => timeRangeBounds(filters.time), [filters.time]);
 
+  const inviteCoordinator = useOptionalInviteCoordinator();
+  const parsedInviteUrl = useMemo(
+    () =>
+      inviteCoordinator &&
+      (trimmed.startsWith("https://") ||
+        trimmed.startsWith("http://") ||
+        trimmed.toLowerCase().startsWith("silverhand://"))
+        ? parseInviteInput(trimmed, { allowInsecureRemote: true })
+        : null,
+    [inviteCoordinator, trimmed],
+  );
+
   const hasFilters =
     (!scope && filters.workspace !== "all") || filters.sender !== "all" || filters.time !== "all";
   const hasIntent = trimmed.length > 0 || hasFilters;
-  const searchEnabled = !queryPending && hasIntent;
+  const searchEnabled = !queryPending && hasIntent && !parsedInviteUrl;
 
   const { data, isLoading, isFetching, isError, refetch } = useMessageSearch(
     {
@@ -900,8 +912,18 @@ function useTitlebarSearchModel({
     finish();
   };
 
+  const openParsedInvite = (): void => {
+    if (!parsedInviteUrl || !inviteCoordinator) return;
+    inviteCoordinator.openJoinByLinkDialog(trimmed);
+    finish();
+  };
+
   /** Moves the cursor, switches the result type or opens the active row. */
   const press = (key: SearchKey): boolean => {
+    if (key === "enter" && parsedInviteUrl && inviteCoordinator) {
+      openParsedInvite();
+      return true;
+    }
     if (key === "enter" && queryPending) {
       setSubmittedQuery(trimmed);
       return true;
@@ -1001,6 +1023,8 @@ function useTitlebarSearchModel({
     isFetching,
     isError,
     refetch,
+    parsedInviteUrl,
+    openParsedInvite,
     runRow,
     press,
     avatars: {
@@ -1025,16 +1049,7 @@ function TitlebarSearchResults({
   mode: "popover" | "page";
 }): JSX.Element {
   const listRef = useRef<HTMLDivElement>(null);
-  const inviteCoordinator = useOptionalInviteCoordinator();
-  const { activeIndex, flatRows, identities, sections, hasIntent, scope } = search;
-  const trimmedQuery = search.query.trim();
-  const parsedInviteUrl =
-    inviteCoordinator &&
-    (trimmedQuery.startsWith("https://") ||
-      trimmedQuery.startsWith("http://") ||
-      trimmedQuery.toLowerCase().startsWith("silverhand://"))
-      ? parseInviteInput(trimmedQuery, { allowInsecureRemote: true })
-      : null;
+  const { activeIndex, flatRows, identities, sections, hasIntent, scope, parsedInviteUrl } = search;
 
   useEffect(() => {
     if (mode !== "popover") {
@@ -1044,20 +1059,22 @@ function TitlebarSearchResults({
     active?.scrollIntoView({ block: "nearest" });
   }, [activeIndex, mode]);
 
-  const showTypeTabs = !scope && hasIntent;
-  const hideEmptyList = !hasIntent && (Boolean(scope) || sections.length === 0);
+  const showTypeTabs = !scope && hasIntent && !parsedInviteUrl;
+  const hideEmptyList =
+    Boolean(parsedInviteUrl) || (!hasIntent && (Boolean(scope) || sections.length === 0));
 
   return (
     <>
-      {parsedInviteUrl && inviteCoordinator ? (
-        <div data-search-divider="b" className="shrink-0 border-b border-border-subtle px-2 py-2">
+      {parsedInviteUrl ? (
+        <div
+          data-search-divider={hideEmptyList ? undefined : "b"}
+          className={cn("shrink-0 px-2 py-2", !hideEmptyList && "border-b border-border-subtle")}
+        >
           <button
             type="button"
             data-search-row=""
-            onClick={() => {
-              inviteCoordinator.openJoinByLinkDialog(trimmedQuery);
-              search.setQuery("");
-            }}
+            data-active={mode === "popover" ? "" : undefined}
+            onClick={() => search.openParsedInvite()}
             className="flex w-full items-center gap-2.5 rounded-(--control-radius) px-2.5 py-2 text-left text-sm transition-colors hover:bg-bg-hover focus-outline"
           >
             <LinkIcon className="size-4 shrink-0 text-text-secondary" />
