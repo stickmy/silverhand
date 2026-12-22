@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { AvatarCategory, AvatarLibrary } from "./avatar-library";
 import { AVATAR_LIBRARY } from "./avatar-library";
 import {
+  avatarCategoryRows,
+  avatarConfigEquals,
   composeAvatarSvg,
   defaultAvatarConfig,
+  isOptionalCategoryEquipped,
   normalizeAvatarConfig,
   randomAvatarConfig,
 } from "./avatar-config";
@@ -97,5 +100,36 @@ describe("randomAvatarConfig", () => {
 
       expect(normalizeAvatarConfig(config, AVATAR_LIBRARY)).toEqual(config);
     }
+  });
+});
+
+describe("avatar studio helpers", () => {
+  it("groups all library categories into two curated rows without dropping any", () => {
+    const [row1, row2] = avatarCategoryRows(AVATAR_LIBRARY);
+    expect(row1).toEqual(["hair", "eyes", "eyebrows", "nose", "mouth"]);
+    expect(row2).toEqual(["glasses", "headwear", "status", "gesture", "buddy"]);
+    expect(new Set([...row1, ...row2])).toEqual(
+      new Set(AVATAR_LIBRARY.categories.map((c) => c.id)),
+    );
+  });
+
+  it("flags only default-empty optional categories when equipped", () => {
+    const base = defaultAvatarConfig(LIBRARY);
+    expect(isOptionalCategoryEquipped(base, LIBRARY.categories[0]!)).toBe(false);
+    expect(isOptionalCategoryEquipped(base, LIBRARY.categories[1]!)).toBe(false);
+    expect(
+      isOptionalCategoryEquipped(
+        { ...base, parts: { ...base.parts, headwear: 0 } },
+        LIBRARY.categories[1]!,
+      ),
+    ).toBe(true);
+  });
+
+  it("compares configs by background and part indices", () => {
+    const a = defaultAvatarConfig(LIBRARY);
+    const b = { bg: a.bg, parts: { ...a.parts } };
+    expect(avatarConfigEquals(a, b)).toBe(true);
+    expect(avatarConfigEquals(a, { ...b, bg: 1 })).toBe(false);
+    expect(avatarConfigEquals(a, { ...b, parts: { ...b.parts, headwear: 0 } })).toBe(false);
   });
 });

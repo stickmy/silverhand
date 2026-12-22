@@ -72,16 +72,24 @@ enum SilverhandAvatarMaker {
   }
 }
 
-private let backgroundTab = "background"
-
+private let maxUndoHistory = 30
+private let curatedRow1 = ["hair", "eyes", "eyebrows", "nose", "mouth"]
+private let curatedRow2 = ["glasses", "headwear", "status", "gesture", "buddy"]
 
 private struct AvatarMakerView: View {
   let library: AvatarLibrary
   let onCancel: () -> Void
   let onSave: (AvatarConfig) -> Void
 
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
   @State private var config: AvatarConfig
+  @State private var history: [AvatarConfig] = []
   @State private var tab: String
+  @State private var previewPop = false
+
+  private let haptic = UIImpactFeedbackGenerator(style: .light)
 
   init(
     library: AvatarLibrary, initial: AvatarConfig, onCancel: @escaping () -> Void,
@@ -91,39 +99,102 @@ private struct AvatarMakerView: View {
     self.onCancel = onCancel
     self.onSave = onSave
     _config = State(initialValue: initial)
-    _tab = State(initialValue: library.categories.first?.id ?? backgroundTab)
+    let available = Set(library.categories.map(\.id))
+    let firstTab = curatedRow1.first(where: { available.contains($0) }) ?? library.categories.first?.id ?? "hair"
+    _tab = State(initialValue: firstTab)
   }
 
-  private var tabs: [String] { library.categories.map(\.id) + [backgroundTab] }
+  private var categoryRows: ([String], [String]) {
+    let available = Set(library.categories.map(\.id))
+    let row1 = curatedRow1.filter { available.contains($0) }
+    var row2 = curatedRow2.filter { available.contains($0) }
+    let placed = Set(row1 + row2)
+    for category in library.categories where !placed.contains(category.id) {
+      row2.append(category.id)
+    }
+    return (row1, row2)
+  }
+
+  private var activeBgColor: Color {
+    let index = min(max(config.bg, 0), max(0, library.backgrounds.count - 1))
+    guard library.backgrounds.indices.contains(index) else { return Color.clear }
+    return Color(library.backgrounds[index])
+  }
+
+  private var stageBackground: Color {
+    colorScheme == .dark
+      ? Color(UIColor.secondarySystemBackground)
+      : Color(UIColor.secondarySystemGroupedBackground)
+  }
+
+  private var tileRestFill: Color {
+    colorScheme == .dark
+      ? Color(red: 0.86, green: 0.86, blue: 0.84)
+      : Color(UIColor.secondarySystemFill)
+  }
+
+  private var tileSelectedFill: Color {
+    colorScheme == .dark
+      ? Color(red: 0.97, green: 0.96, blue: 0.95)
+      : Color(UIColor.systemBackground)
+  }
+
+  private func applyConfig(_ next: AvatarConfig) {
+    guard next != config else { return }
+    if history.count >= maxUndoHistory {
+      history.removeFirst()
+    }
+    history.append(config)
+    config = next
+    haptic.impactOccurred()
+    triggerPop()
+  }
+
+  private func undo() {
+    guard let previous = history.popLast() else { return }
+    config = previous
+    haptic.impactOccurred()
+    triggerPop()
+  }
+
+  private func triggerPop() {
+    withAnimation(.spring(response: 0.16, dampingFraction: 0.72)) {
+      previewPop = true
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+      withAnimation(.spring(response: 0.24, dampingFraction: 0.75)) {
+        previewPop = false
+      }
+    }
+  }
+
+  private func isEquipped(_ categoryId: String) -> Bool {
+    guard let category = library.categories.first(where: { $0.id == categoryId }) else {
+      return false
+    }
+    return category.optional && category.defaultIndex == -1 && (config.parts[categoryId] ?? -1) != -1
+  }
 
   var body: some View {
     NavigationView {
-      VStack(spacing: 16) {
-        AvatarCanvas { context, side in library.draw(config, in: context, side: side) }
-          .frame(width: 160, height: 160)
-          .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-          .accessibilityLabel(NativeCopy.avatarPreview)
-
-        HStack(spacing: 12) {
-          Button {
-            config = library.randomConfig()
-          } label: {
-            Label(NativeCopy.random, systemImage: "shuffle")
+      Group {
+        if horizontalSizeClass == .regular {
+          HStack(spacing: 0) {
+            studioStage(previewSide: 180, showScaleStrip: true)
+              .frame(width: 268)
+              .frame(maxHeight: .infinity)
+            Divider()
+            workshopPane
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
           }
-          Button {
-            config = library.defaultConfig()
-          } label: {
-            Label(NativeCopy.reset, systemImage: "arrow.counterclockwise")
+        } else {
+          VStack(spacing: 0) {
+            studioStage(previewSide: 144, showScaleStrip: false)
+            Divider()
+            workshopPane
           }
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .tint(.primary)
-
-        tabStrip
-        grid
       }
-      .padding(.top, 8)
       .navigationTitle(NativeCopy.makeAvatar)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -141,70 +212,256 @@ private struct AvatarMakerView: View {
     .navigationViewStyle(.stack)
   }
 
-  private var tabStrip: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 6) {
-        ForEach(tabs, id: \.self) { id in
-          let selected = id == tab
-          Button {
-            tab = id
-          } label: {
-            Text(NativeCopy.avatarCategory(id))
-              .font(.subheadline.weight(selected ? .semibold : .regular))
-              .foregroundColor(selected ? .primary : .secondary)
-              .padding(.horizontal, 12)
-              .padding(.vertical, 6)
-              .background(Capsule().fill(selected ? Color(UIColor.tertiarySystemFill) : Color.clear))
-          }
-          .buttonStyle(.plain)
-          .accessibilityAddTraits(selected ? .isSelected : [])
+  private func studioStage(previewSide: CGFloat, showScaleStrip: Bool) -> some View {
+    VStack(spacing: 0) {
+      ZStack {
+        Circle()
+          .fill(activeBgColor)
+          .frame(width: previewSide * 1.4, height: previewSide * 1.4)
+          .blur(radius: 42)
+          .opacity(colorScheme == .dark ? 0.18 : 0.36)
+          .allowsHitTesting(false)
+
+        VStack(spacing: showScaleStrip ? 18 : 14) {
+          AvatarCanvas { context, side in library.draw(config, in: context, side: side) }
+            .frame(width: previewSide, height: previewSide)
+            .clipShape(RoundedRectangle(cornerRadius: previewSide * 0.22, style: .continuous))
+            .overlay(
+              RoundedRectangle(cornerRadius: previewSide * 0.22, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.08), lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.32 : 0.12), radius: 14, y: 6)
+            .scaleEffect(previewPop ? 0.96 : 1.0)
+            .accessibilityLabel(NativeCopy.avatarPreview)
+
+          swatchStrip
+          toolStrip
         }
       }
       .padding(.horizontal, 16)
+      .padding(.vertical, showScaleStrip ? 24 : 14)
+
+      if showScaleStrip {
+        Spacer(minLength: 12)
+        Divider()
+        scaleStrip
+          .padding(.vertical, 14)
+      }
     }
-    // A scroll view draws past its frame into the safe area; on Duo that runs the
-    // strip under the camera column, out of line with the content above and below.
+    .frame(maxWidth: .infinity)
+    .background(stageBackground)
     .clipped()
   }
 
-  private var grid: some View {
-    ScrollView {
-      LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 12)], spacing: 12) {
-        if tab == backgroundTab {
-          ForEach(library.backgrounds.indices, id: \.self) { index in
-            tile(label: "\(NativeCopy.avatarCategory(backgroundTab)) \(index + 1)", selected: config.bg == index) {
-              config.bg = index
-            } content: {
+  private var swatchStrip: some View {
+    HStack(spacing: 10) {
+      ForEach(library.backgrounds.indices, id: \.self) { index in
+        let selected = config.bg == index
+        Button {
+          var next = config
+          next.bg = index
+          applyConfig(next)
+        } label: {
+          Circle()
+            .fill(Color(library.backgrounds[index]))
+            .frame(width: 22, height: 22)
+            .overlay(Circle().strokeBorder(Color.black.opacity(0.14), lineWidth: 0.75))
+            .overlay(
               Circle()
-                .fill(Color(library.backgrounds[index]))
-                .overlay(Circle().strokeBorder(Color(UIColor.separator)))
-                .padding(18)
+                .strokeBorder(Color.primary, lineWidth: 1.75)
+                .padding(-3.5)
+                .opacity(selected ? 1 : 0)
+            )
+            .scaleEffect(selected ? 1.08 : 1.0)
+            .animation(.spring(response: 0.2, dampingFraction: 0.75), value: selected)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(NativeCopy.avatarCategory("background")) \(index + 1)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+      }
+    }
+  }
+
+  private var toolStrip: some View {
+    HStack(spacing: 8) {
+      Button {
+        applyConfig(library.randomConfig())
+      } label: {
+        Label(NativeCopy.random, systemImage: "shuffle")
+          .font(.subheadline.weight(.medium))
+          .frame(maxWidth: .infinity)
+          .frame(height: 34)
+          .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+              .fill(Color(UIColor.systemBackground))
+          )
+          .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+              .strokeBorder(Color(UIColor.separator).opacity(0.6), lineWidth: 0.75)
+          )
+      }
+      .buttonStyle(.plain)
+      .foregroundColor(.primary)
+
+      Button {
+        undo()
+      } label: {
+        Image(systemName: "arrow.uturn.backward")
+          .font(.subheadline.weight(.medium))
+          .frame(width: 34, height: 34)
+          .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+              .fill(Color(UIColor.tertiarySystemFill).opacity(0.7))
+          )
+      }
+      .buttonStyle(.plain)
+      .foregroundColor(.primary)
+      .disabled(history.isEmpty)
+      .opacity(history.isEmpty ? 0.35 : 1)
+      .accessibilityLabel(NativeCopy.undo)
+
+      Button {
+        applyConfig(library.defaultConfig())
+      } label: {
+        Image(systemName: "arrow.counterclockwise")
+          .font(.subheadline.weight(.medium))
+          .frame(width: 34, height: 34)
+          .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+              .fill(Color(UIColor.tertiarySystemFill).opacity(0.7))
+          )
+      }
+      .buttonStyle(.plain)
+      .foregroundColor(.primary)
+      .accessibilityLabel(NativeCopy.reset)
+    }
+    .frame(maxWidth: 224)
+  }
+
+  private var scaleStrip: some View {
+    HStack(spacing: 10) {
+      HStack(spacing: 8) {
+        AvatarCanvas { context, side in library.draw(config, in: context, side: side) }
+          .frame(width: 30, height: 30)
+          .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+          .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+              .strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5)
+          )
+        VStack(alignment: .leading, spacing: 4) {
+          Capsule().fill(Color.primary.opacity(0.14)).frame(width: 48, height: 5)
+          Capsule().fill(Color.primary.opacity(0.08)).frame(width: 74, height: 5)
+        }
+      }
+      .padding(.horizontal, 8)
+      .padding(.vertical, 5)
+      .background(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .fill(Color(UIColor.systemBackground))
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .strokeBorder(Color(UIColor.separator).opacity(0.4), lineWidth: 0.5)
+      )
+
+      AvatarCanvas { context, side in library.draw(config, in: context, side: side) }
+        .frame(width: 20, height: 20)
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .overlay(
+          RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5)
+        )
+    }
+    .accessibilityHidden(true)
+  }
+
+  private var workshopPane: some View {
+    VStack(spacing: 0) {
+      categoryGrid
+      Divider()
+      partGrid
+    }
+    .background(Color(UIColor.systemBackground))
+  }
+
+  private var categoryGrid: some View {
+    let (row1, row2) = categoryRows
+    return VStack(spacing: 6) {
+      categoryRow(row1)
+      categoryRow(row2)
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 10)
+  }
+
+  private func categoryRow(_ ids: [String]) -> some View {
+    HStack(spacing: 4) {
+      ForEach(ids, id: \.self) { id in
+        let selected = id == tab
+        let equipped = isEquipped(id)
+        Button {
+          tab = id
+        } label: {
+          HStack(spacing: 3) {
+            Text(NativeCopy.avatarCategory(id))
+              .font(.caption.weight(selected ? .semibold : .medium))
+              .lineLimit(1)
+              .minimumScaleFactor(0.85)
+            if equipped {
+              Circle()
+                .fill(Color.accentColor)
+                .frame(width: 4.5, height: 4.5)
             }
           }
-        } else if let category = library.categories.first(where: { $0.id == tab }) {
+          .foregroundColor(selected ? Color.accentColor : .secondary)
+          .frame(maxWidth: .infinity)
+          .frame(height: 30)
+          .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+              .fill(selected ? Color.accentColor.opacity(0.12) : Color.clear)
+          )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+      }
+    }
+  }
+
+  private var partGrid: some View {
+    ScrollView {
+      LazyVGrid(
+        columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
+        spacing: 10
+      ) {
+        if let category = library.categories.first(where: { $0.id == tab }) {
           let label = NativeCopy.avatarCategory(category.id)
           if category.optional {
             tile(label: NativeCopy.none, selected: config.parts[category.id] == -1) {
-              config.parts[category.id] = -1
+              var next = config
+              next.parts[category.id] = -1
+              applyConfig(next)
             } content: {
-              Image(systemName: "nosign").font(.title3).foregroundColor(Color(white: 0.55))
+              Image(systemName: "nosign")
+                .font(.title3)
+                .foregroundColor(Color(white: 0.52))
             }
           }
           ForEach(category.parts.indices, id: \.self) { index in
             tile(label: "\(label) \(index + 1)", selected: config.parts[category.id] == index) {
-              config.parts[category.id] = index
+              var next = config
+              next.parts[category.id] = index
+              applyConfig(next)
             } content: {
               AvatarCanvas { context, side in
                 library.drawPart(category: category.id, index: index, in: context, side: side)
               }
-              .padding(6)
+              .padding(8)
             }
           }
         }
       }
-      .padding(.horizontal, 16)
-      .padding(.vertical, 4)
-      .padding(.bottom, 12)
+      .padding(.horizontal, 14)
+      .padding(.vertical, 12)
     }
   }
 
@@ -216,15 +473,26 @@ private struct AvatarMakerView: View {
       Color.clear
         .aspectRatio(1, contentMode: .fit)
         .overlay(content())
-        // Library art is black ink drawn for a light ground, so tiles stay light in a
-        // dark sheet; the selection ring sits outside the tile to read on either.
+        // Library art is black ink drawn for a light ground, so tiles stay calibrated paper
+        // in dark mode; selection uses a crisp accent border and subtle corner check badge.
         .background(
-          RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(Color(white: selected ? 1 : 0.95)))
+          RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(selected ? tileSelectedFill : tileRestFill)
+        )
         .overlay(
-          RoundedRectangle(cornerRadius: 17, style: .continuous)
-            .strokeBorder(selected ? Color.primary : .clear, lineWidth: 2)
-            .padding(-3))
+          RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+        )
+        .overlay(alignment: .topTrailing) {
+          if selected {
+            Image(systemName: "checkmark")
+              .font(.system(size: 8.5, weight: .bold))
+              .foregroundColor(.white)
+              .frame(width: 16, height: 16)
+              .background(Circle().fill(Color.accentColor))
+              .padding(5)
+          }
+        }
     }
     .buttonStyle(.plain)
     .accessibilityLabel(label)

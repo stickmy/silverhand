@@ -1,5 +1,6 @@
 import {
   AVATAR_LIBRARY,
+  type AvatarCategory,
   type AvatarLibrary,
   type AvatarNode,
   type AvatarPart,
@@ -10,6 +11,42 @@ import {
 export interface AvatarConfig {
   parts: Record<string, number>;
   bg: number;
+}
+
+/** Curated two-row studio ordering: impactful face & hair choices first, optional
+ *  accessories & expressions on the second row. Any future library category not
+ *  listed here is appended to the second row so nothing is silently hidden. */
+export const AVATAR_CATEGORY_ROWS: readonly [readonly string[], readonly string[]] = [
+  ["hair", "eyes", "eyebrows", "nose", "mouth"],
+  ["glasses", "headwear", "status", "gesture", "buddy"],
+];
+
+export function avatarCategoryRows(library: AvatarLibrary = AVATAR_LIBRARY): [string[], string[]] {
+  const available = new Set(library.categories.map((category) => category.id));
+  const row1 = AVATAR_CATEGORY_ROWS[0].filter((id) => available.has(id));
+  const row2 = AVATAR_CATEGORY_ROWS[1].filter((id) => available.has(id));
+  const placed = new Set([...row1, ...row2]);
+  for (const category of library.categories) {
+    if (!placed.has(category.id)) {
+      row2.push(category.id);
+    }
+  }
+  return [row1, row2];
+}
+
+export function isOptionalCategoryEquipped(
+  config: AvatarConfig,
+  category: Pick<AvatarCategory, "id" | "optional" | "default">,
+): boolean {
+  return category.optional && category.default === -1 && (config.parts[category.id] ?? -1) !== -1;
+}
+
+export function avatarConfigEquals(a: AvatarConfig, b: AvatarConfig): boolean {
+  if (a.bg !== b.bg) return false;
+  const aKeys = Object.keys(a.parts);
+  const bKeys = Object.keys(b.parts);
+  if (aKeys.length !== bKeys.length) return false;
+  return aKeys.every((key) => a.parts[key] === b.parts[key]);
 }
 
 export function defaultAvatarConfig(library: AvatarLibrary = AVATAR_LIBRARY): AvatarConfig {

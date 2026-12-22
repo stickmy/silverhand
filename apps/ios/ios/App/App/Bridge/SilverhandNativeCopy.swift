@@ -30,6 +30,7 @@ enum NativeCopy {
   static var makeAvatar: String { pick("Make an avatar", "制作头像") }
   static var avatarPreview: String { pick("Avatar preview", "头像预览") }
   static var random: String { pick("Random", "随机") }
+  static var undo: String { pick("Undo", "撤销") }
   static var reset: String { pick("Reset", "重置") }
   static var cancel: String { pick("Cancel", "取消") }
   static var back: String { pick("Back", "返回") }

@@ -39,6 +39,15 @@
   --empty-state-overlap-cut: rgba(0, 0, 0, 0.32);
 }
 
+[data-theme="slack-dark"] [data-avatar-maker] {
+  --avatar-maker-stage-bg: #1b1e22;
+  --avatar-maker-wash-opacity: 0.16;
+  /* Warm-neutral paper for black-ink parts: legible without harsh pure-white glare. */
+  --avatar-maker-tile-bg: #dcdbd7;
+  --avatar-maker-tile-hover: #ecebe7;
+  --avatar-maker-tile-selected: #f7f6f3;
+}
+
 /* Native iPad shell: the outer canvas stays the desktop's near-black.
    `:root` outranks chrome.css's every-theme canvas rule. */
 :root[data-layout="regular"]:not([data-vertical-bar]):has(

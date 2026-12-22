@@ -16,6 +16,7 @@ export const avatarMaker: Translation<typeof en> = {
   couldntSaveTheAvatar: "无法保存头像，请重试。",
   makeAnAvatar: "制作头像",
   random: "随机",
+  undo: "撤销",
   reset: "重置",
   avatarParts: "头像部件",
   none: "无",

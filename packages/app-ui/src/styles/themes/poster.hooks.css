@@ -674,6 +674,15 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   --empty-state-front-border: rgba(245, 242, 234, 0.055);
   --empty-state-overlap-cut: rgba(0, 0, 0, 0.35);
 }
+
+[data-theme="poster"] [data-avatar-maker] {
+  --avatar-maker-wash-opacity: 0;
+  --avatar-maker-preview-shadow: none;
+  --avatar-maker-preview-ring: inset 0 0 0 1.5px var(--poster-ink);
+  --avatar-maker-cat-active-bg: var(--text-primary);
+  --avatar-maker-cat-active-fg: var(--bg-floating);
+  --avatar-maker-check-radius: 0px;
+}
 html[data-layout="regular"]:not([data-vertical-bar]):not(
     :has([data-native-nav-rail])
   )[data-theme="poster"]

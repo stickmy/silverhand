@@ -13,6 +13,7 @@ export const avatarMaker = {
   couldntSaveTheAvatar: "Couldn't save the avatar. Try again.",
   makeAnAvatar: "Make an avatar",
   random: "Random",
+  undo: "Undo",
   reset: "Reset",
   avatarParts: "Avatar parts",
   none: "None",
