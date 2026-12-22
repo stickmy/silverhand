@@ -369,6 +369,7 @@ async fn project_and_channel_invite_lifecycle_atomic_join_and_idempotency() {
     assert!(!html.contains("/api/users/"));
     assert!(html.contains(&code));
     assert!(html.contains("Alpha Project"));
+    assert!(html.contains("bottom-left corner"));
 
     // Accept-Language: zh-CN serves Chinese copy directly on the landing page.
     let zh_req = Request::builder()
@@ -386,6 +387,7 @@ async fn project_and_channel_invite_lifecycle_atomic_join_and_idempotency() {
     assert!(zh_html.contains("频道邀请"));
     assert!(zh_html.contains("在 Silverhand 中打开"));
     assert!(zh_html.contains("由 Owner Alice 邀请"));
+    assert!(zh_html.contains("在应用左下角选择「通过邀请链接加入」"));
 
     // Owner edits invite to max_uses = 1, expires_at = 50_000.
     let (status, body) = h

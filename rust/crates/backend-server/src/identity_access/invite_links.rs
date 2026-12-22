@@ -905,8 +905,8 @@ fn render_invite_html(
     let open_zh = "在 Silverhand 中打开";
     let copy_en = "Copy Invite Link";
     let copy_zh = "复制邀请链接";
-    let hint_en = "If Silverhand didn&#39;t open automatically, copy this link and choose Join via invite link inside the app.";
-    let hint_zh = "如果未自动打开 Silverhand，可复制链接后在应用内选择「通过邀请链接加入」。";
+    let hint_en = "If Silverhand didn&#39;t open automatically, copy this link and choose Join via invite link in the bottom-left corner of the app.";
+    let hint_zh = "如果未自动打开 Silverhand，可复制链接后在应用左下角选择「通过邀请链接加入」。";
     let toggle_label = match lang {
         LandingLang::En => "中文",
         LandingLang::Zh => "EN",
