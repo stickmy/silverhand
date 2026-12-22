@@ -243,18 +243,26 @@ export function InviteLinkManager({
       )}
 
       {invitesQuery.isLoading ? (
-        <div data-settings-group className={GROUP_SURFACE_CLASS}>
-          <div className="flex min-h-10 items-center justify-center gap-2 px-3 py-2 text-xs text-text-muted">
-            <SpinnerIcon className="size-3.5 shrink-0 animate-spin text-text-secondary" />
-            <span>{t("common.loading")}</span>
-          </div>
+        <div
+          className={
+            hideHeader
+              ? "flex items-center justify-center gap-2 py-4 text-xs text-text-muted/70"
+              : "flex items-center gap-2 py-1 text-xs text-text-muted/70"
+          }
+        >
+          <SpinnerIcon className="size-3.5 shrink-0 animate-spin text-text-muted" />
+          <span>{t("common.loading")}</span>
         </div>
       ) : invites.length === 0 ? (
-        <div data-settings-group className={GROUP_SURFACE_CLASS}>
-          <div className="flex min-h-10 items-center justify-center px-3 py-3 text-center text-xs text-text-muted">
-            {t("invites.noActiveLinks")}
-          </div>
-        </div>
+        <p
+          className={
+            hideHeader
+              ? "py-4 text-center text-xs text-text-muted/70"
+              : "text-xs text-text-muted/70"
+          }
+        >
+          {t("invites.noActiveLinks")}
+        </p>
       ) : (
         <div data-settings-group className={GROUP_SURFACE_CLASS}>
           {invites.map((invite) => {

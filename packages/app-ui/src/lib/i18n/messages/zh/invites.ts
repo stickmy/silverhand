@@ -6,7 +6,7 @@ export const invites: Translation<typeof enInvites> = {
   projectTitle: "项目邀请链接",
   channelTitle: "频道邀请链接",
   createNew: "创建",
-  noActiveLinks: "暂无有效邀请链接",
+  noActiveLinks: "暂无邀请链接",
   copyLink: "复制",
   copied: "已复制邀请链接",
   editLimits: "修改",

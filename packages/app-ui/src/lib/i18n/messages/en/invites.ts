@@ -3,7 +3,7 @@ export const invites = {
   projectTitle: "Project invite link",
   channelTitle: "Channel invite link",
   createNew: "New link",
-  noActiveLinks: "No active invite links",
+  noActiveLinks: "No invite links",
   copyLink: "Copy",
   copied: "Invite link copied",
   editLimits: "Edit",
