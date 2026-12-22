@@ -5,6 +5,7 @@ import { ChevronDownIcon, DeleteIcon, EditIcon, PlusIcon, SpinnerIcon } from "@/
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SkeletonBlock, SkeletonRegion } from "@/components/layout/skeleton";
 import {
   FILTER_SELECT_CONTENT_CLASS,
   FILTER_SELECT_TRIGGER_CLASS,
@@ -243,16 +244,18 @@ export function InviteLinkManager({
       )}
 
       {invitesQuery.isLoading ? (
-        <div
-          className={
-            hideHeader
-              ? "flex items-center justify-center gap-2 py-4 text-xs text-text-muted/70"
-              : "flex items-center gap-2 py-1 text-xs text-text-muted/70"
-          }
-        >
-          <SpinnerIcon className="size-3.5 shrink-0 animate-spin text-text-muted" />
-          <span>{t("common.loading")}</span>
-        </div>
+        <SkeletonRegion label={t("common.loading")}>
+          <div className="flex items-center justify-between gap-3 py-1">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <SkeletonBlock className="h-3 w-44 max-w-[75%]" />
+              <SkeletonBlock className="h-2.5 w-24" />
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <SkeletonBlock className="size-5" />
+              <SkeletonBlock className="size-5" />
+            </div>
+          </div>
+        </SkeletonRegion>
       ) : invites.length === 0 ? (
         <p
           className={
