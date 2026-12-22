@@ -163,8 +163,12 @@ export function resolveChatPlaceRestore(inputs: {
   /** The recorded arm, or null when nothing was recorded (cold start / logout). */
   place: ChatPlace | null;
   pairs: DirectPairAuthority;
+  /** Direct pairs this viewer explicitly closed (`hidden === true`, #task:3301).
+   *  Still reachable via explicit jumps, but never passively restored from place
+   *  memory — restoring one would trigger `useAutoUnhideDirectPair`. */
+  hiddenIds?: ReadonlySet<string>;
 }): ChatPlaceRestore {
-  const { place, pairs } = inputs;
+  const { place, pairs, hiddenIds } = inputs;
   // No memory, or memory that names the workspace arm: the existing path decides,
   // and it does so without consulting the pair list at all.
   if (place === null || place.kind === "workspace_channel") {
@@ -183,7 +187,8 @@ export function resolveChatPlaceRestore(inputs: {
     case "failed":
       return { kind: "workspace" };
     case "ready":
-      return pairs.conversationIds.has(place.conversationId)
+      return pairs.conversationIds.has(place.conversationId) &&
+        !hiddenIds?.has(place.conversationId)
         ? { kind: "open-direct", conversationId: place.conversationId }
         : { kind: "workspace" };
   }

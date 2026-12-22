@@ -183,6 +183,19 @@ describe("resolveChatPlaceRestore", () => {
     ).toEqual({ kind: "open-direct", conversationId: "c-dm" });
   });
 
+  it("never passively restores a DM the viewer explicitly hid (#task:3350)", () => {
+    // Hidden pairs remain in `directPairAuthority` so explicit jumps still reach
+    // them, but passive place-memory restore must not reopen one (which would
+    // trigger `useAutoUnhideDirectPair` and undo the close).
+    expect(
+      resolveChatPlaceRestore({
+        place: { kind: "direct_pair", conversationId: "c-dm" },
+        pairs: ready("c-other", "c-dm"),
+        hiddenIds: new Set(["c-dm"]),
+      }),
+    ).toEqual({ kind: "workspace" });
+  });
+
   it("waits while the pair list has not answered", () => {
     // Falling through to the workspace arm here would navigate, and a
     // navigation cannot be taken back once the answer arrives.

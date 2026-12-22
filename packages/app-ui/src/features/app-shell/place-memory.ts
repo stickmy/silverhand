@@ -174,6 +174,58 @@ export function recordLastChatPlace(place: ChatPlace): void {
   saveStringValue(LAST_CHAT_PLACE_KEY, JSON.stringify(place));
 }
 
+/** Forget a remembered direct line when the viewer explicitly closes it so
+ *  re-entering `/chat` (or restarting the app) does not restore and auto-unhide it. */
+export function clearLastChatPlaceIfDirectPair(conversationId: string): void {
+  if (lastChatPlace?.kind === "direct_pair" && lastChatPlace.conversationId === conversationId) {
+    lastChatPlace = null;
+    try {
+      localStorage.removeItem(LAST_CHAT_PLACE_KEY);
+    } catch {
+      // Quota / disabled storage — in-memory state is already cleared.
+    }
+  }
+}
+
+/**
+ * In-memory hold that keeps bare `/chat` on the empty stage after the viewer
+ * explicitly closes the currently selected DM, instead of letting
+ * `useChatRouteRecovery` bounce back into the closing DM or jump to an
+ * unrelated workspace channel.
+ *
+ * Three states:
+ *  - `null` : not held (normal startup / Chat-rail restore applies).
+ *  - `<id>` : close of DM `<id>` was just triggered; stay held even if a
+ *             pre-navigation render still sees `directConversationId === <id>`.
+ *  - `""`   : landed on bare `/chat`; stay held until the viewer navigates away
+ *             from bare `/chat` (any channel, DM, section, or view).
+ */
+let emptyChatHold: string | null = null;
+
+export function holdEmptyChatRoute(closingDirectPairId: string): void {
+  emptyChatHold = closingDirectPairId;
+}
+
+export function isEmptyChatRouteHeld(): boolean {
+  return emptyChatHold !== null;
+}
+
+export function settleEmptyChatRouteHold(route: {
+  isBareChat: boolean;
+  directConversationId: string | null;
+}): boolean {
+  if (emptyChatHold === null) return false;
+  if (route.isBareChat) {
+    emptyChatHold = "";
+    return true;
+  }
+  if (emptyChatHold.length > 0 && route.directConversationId === emptyChatHold) {
+    return true;
+  }
+  emptyChatHold = null;
+  return false;
+}
+
 /** Legacy mixed orders retain attachment positions; functional entries are shared. */
 function loadTabsMap(key: string): Map<string, Tab[]> {
   try {
@@ -331,6 +383,7 @@ export function recordConversationTabs(conversationId: string, tabs: Tab[]): voi
 export function clearPlaceMemory(): void {
   lastWorkspaceId = null;
   lastChatPlace = null;
+  emptyChatHold = null;
   lastChannelByWorkspace.clear();
   clearPaneMemory();
   tabsByConversation.clear();

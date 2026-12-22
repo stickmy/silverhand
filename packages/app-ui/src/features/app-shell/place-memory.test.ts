@@ -39,15 +39,19 @@ const {
   getConversationActiveTab,
   recordConversationActiveTab,
   subscribeConversationTabs,
+  clearLastChatPlaceIfDirectPair,
   clearPlaceMemory,
   getConversationTabs,
   getLastChatPlace,
   getLastWorkspaceId,
+  holdEmptyChatRoute,
+  isEmptyChatRouteHeld,
   lastChannelByWorkspace,
   persistLastChannel,
   recordConversationTabs,
   recordLastChatPlace,
   recordLastWorkspace,
+  settleEmptyChatRouteHold,
   tabsByConversation,
 } = await import("./place-memory");
 
@@ -178,6 +182,42 @@ describe("place-memory", () => {
 
       expect(getLastChatPlace()).toBeNull();
       expect(localStorage.getItem(LAST_CHAT_PLACE_KEY)).toBeNull();
+    });
+
+    it("clearLastChatPlaceIfDirectPair clears only the closed DM", () => {
+      recordLastChatPlace({ kind: "direct_pair", conversationId: "c-dm" });
+      clearLastChatPlaceIfDirectPair("c-other");
+      expect(getLastChatPlace()).toEqual({ kind: "direct_pair", conversationId: "c-dm" });
+
+      clearLastChatPlaceIfDirectPair("c-dm");
+      expect(getLastChatPlace()).toBeNull();
+      expect(localStorage.getItem(LAST_CHAT_PLACE_KEY)).toBeNull();
+
+      recordLastChatPlace({ kind: "workspace_channel" });
+      clearLastChatPlaceIfDirectPair("c-dm");
+      expect(getLastChatPlace()).toEqual({ kind: "workspace_channel" });
+    });
+
+    it("empty chat route hold survives pre-nav frames and bare /chat, then releases on departure", () => {
+      expect(isEmptyChatRouteHeld()).toBe(false);
+      expect(settleEmptyChatRouteHold({ isBareChat: true, directConversationId: null })).toBe(
+        false,
+      );
+
+      holdEmptyChatRoute("c-dm");
+      expect(isEmptyChatRouteHeld()).toBe(true);
+      // Pre-navigation render still on the closing DM does not release the hold prematurely.
+      expect(settleEmptyChatRouteHold({ isBareChat: false, directConversationId: "c-dm" })).toBe(
+        true,
+      );
+      // Landing on bare `/chat` keeps the hold active across subsequent refetches.
+      expect(settleEmptyChatRouteHold({ isBareChat: true, directConversationId: null })).toBe(true);
+      expect(settleEmptyChatRouteHold({ isBareChat: true, directConversationId: null })).toBe(true);
+      // Explicitly navigating away (even reopening the same DM) releases the hold.
+      expect(settleEmptyChatRouteHold({ isBareChat: false, directConversationId: "c-dm" })).toBe(
+        false,
+      );
+      expect(isEmptyChatRouteHeld()).toBe(false);
     });
 
     it("hydrates the place from localStorage on module load", async () => {

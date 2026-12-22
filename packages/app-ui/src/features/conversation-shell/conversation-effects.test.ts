@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   toWorkspace: vi.fn(),
   persist: vi.fn(),
   memory: new Map<string, string>(),
+  emptyChatHeld: false,
 }));
 vi.mock("@/navigation/layout", () => ({ useCompactLayout: () => h.compact }));
 vi.mock("react", async (importOriginal) => ({
@@ -49,6 +50,7 @@ vi.mock("@/features/app-shell/place-memory", () => ({
   persistLastChannel: h.persist,
   getLastWorkspaceId: () => null,
   getLastChatPlace: () => null,
+  settleEmptyChatRouteHold: () => h.emptyChatHeld,
 }));
 import { useConversationInvalidation } from "./use-conversation-invalidation";
 import { useChatRouteRecovery } from "@/features/app-shell/use-chat-route-recovery";
@@ -107,6 +109,7 @@ function recover(
 }
 beforeEach(() => {
   h.compact = false;
+  h.emptyChatHeld = false;
   vi.clearAllMocks();
   h.effects = [];
   h.removal = undefined;
@@ -173,5 +176,13 @@ describe("Chat recovery boundary", () => {
       { kind: "conversation", workspaceId: "w", conversationId: "c" },
       { replace: true },
     );
+  });
+  it("keeps bare /chat on the empty stage while an explicit DM close holds it (#task:3350)", () => {
+    Object.assign(h.route, makeRouteState("/chat"));
+    h.emptyChatHeld = true;
+    recover({ current: null });
+    h.effects.forEach((e) => e());
+    expect(h.go).not.toHaveBeenCalled();
+    expect(h.navigate).not.toHaveBeenCalled();
   });
 });

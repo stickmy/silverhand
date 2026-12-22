@@ -9,6 +9,7 @@ import type {
   SetDirectPairVisibilityResponse,
 } from "@silverhand/shared";
 import { apiPaths } from "@silverhand/shared";
+import { clearLastChatPlaceIfDirectPair } from "@/features/app-shell/place-memory";
 import { attentionBadgesKey } from "@/features/attention/hooks";
 import { favoritesKey } from "@/features/workspaces/favorites";
 import {
@@ -464,7 +465,10 @@ export function useSetDirectPairHidden() {
         body: JSON.stringify({ hidden }),
       }),
     onMutate: async ({ conversationId, hidden }) => {
-      if (hidden) closingDirectPairIds.add(conversationId);
+      if (hidden) {
+        closingDirectPairIds.add(conversationId);
+        clearLastChatPlaceIfDirectPair(conversationId);
+      }
       await qc.cancelQueries({ queryKey: directPairsKey });
       const prevPairs = qc.getQueryData<DirectPairListResponse>(directPairsKey);
       const prevFavorites = qc.getQueryData<ListFavoritesDto>(favoritesKey);

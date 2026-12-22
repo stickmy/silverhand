@@ -15,7 +15,8 @@ import type { DirectMessageTarget } from "@/features/direct-pairs/target";
 import { useDraftCounterpart } from "@/features/direct-pairs/use-draft-counterpart";
 import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
-import { useDirectPairsList, useSetDirectPairHidden } from "@/features/direct-pairs/hooks";
+import { useDirectPairsList } from "@/features/direct-pairs/hooks";
+import { useCloseDirectPair } from "@/features/direct-pairs/use-close-direct-pair";
 import { collectCounterpartAvatarSources } from "@/features/direct-pairs/counterpart-presentation";
 import { mergeDirectLineRows, type DirectLineRow } from "@/features/direct-pairs/direct-line-rows";
 import { SidebarSection, SidebarEmptyRow } from "../../../components/layout/sidebar-shared";
@@ -26,7 +27,6 @@ import {
   type TreeLine,
 } from "../model/tree-sections";
 import { filterUnreadRows } from "../model/use-sidebar-unread-filter";
-import { useNav } from "@/router";
 import { t } from "@/lib/i18n";
 
 export function DirectMessagesGroup(props: {
@@ -43,10 +43,9 @@ export function DirectMessagesGroup(props: {
   /** Re-open the draft pane — the transient row's only action. */
   onSelectDirectDraft?: (target: DirectMessageTarget) => void;
 }): JSX.Element | null {
-  const nav = useNav();
   const pairsQuery = useDirectPairsList();
   const favorites = useFavoritesList();
-  const setDirectPairHidden = useSetDirectPairHidden();
+  const closePair = useCloseDirectPair();
   // A starred pair moves to STARRED, like a starred channel leaves its parent.
   const pairs = useMemo(
     () => unstarredPairs(pairsQuery.data?.direct_pairs ?? [], favorites.data),
@@ -76,11 +75,6 @@ export function DirectMessagesGroup(props: {
   const { agents, users } = useMemo(() => collectCounterpartAvatarSources(rows), [rows]);
   const agentAvatarUrls = useAgentAvatarObjectUrls(agents);
   const humanAvatarUrls = useUserAvatarObjectUrls(users);
-
-  const closePair = (conversationId: string, selected: boolean) => {
-    if (selected) nav.toChat();
-    setDirectPairHidden.mutate({ conversationId, hidden: true });
-  };
 
   const urls = { agentAvatarUrls, humanAvatarUrls };
   const conversationOf = (row: DirectLineRow, line: TreeLine): SidebarConversation =>
@@ -247,20 +241,15 @@ export function DirectPairStarMenuItem(props: {
   conversationId: string;
   starred: boolean;
   /** Optional explicit close callback; defaults to hiding this pair (and
-   *  departing via `nav.toChat()` when `selected` is true). */
+   *  departing to the empty chat stage when `selected` is true). */
   onClose?: () => void;
   selected?: boolean;
 }): JSX.Element {
-  const nav = useNav();
   const star = useStarDirectPair();
-  const setHidden = useSetDirectPairHidden();
+  const closePair = useCloseDirectPair();
 
   const handleClose =
-    props.onClose ??
-    (() => {
-      if (props.selected) nav.toChat();
-      setHidden.mutate({ conversationId: props.conversationId, hidden: true });
-    });
+    props.onClose ?? (() => closePair(props.conversationId, props.selected === true));
 
   return (
     <AppContextMenuEntries

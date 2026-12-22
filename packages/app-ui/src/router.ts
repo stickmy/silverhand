@@ -561,6 +561,7 @@ export function useNavActions() {
     };
     return {
       go: (url: string) => navigate({ kind: "url", url }),
+      toChat: () => navigate({ kind: "section", tab: "chat" }),
       openAgentPanel: (agentId: string) => navigate({ kind: "agent", agentId }),
       openHumanPanel: (userId: string) => navigate({ kind: "human", userId }),
       /** A channel takes its workspace; a direct message has none. */

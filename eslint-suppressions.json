@@ -97,11 +97,6 @@
       "count": 1
     }
   },
-  "packages/app-ui/src/features/conversation-shell/use-conversation-read-model.ts": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
   "packages/app-ui/src/features/conversation-shell/use-conversation-shell.ts": {
     "react-hooks/exhaustive-deps": {
       "count": 3

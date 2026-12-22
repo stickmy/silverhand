@@ -22,10 +22,9 @@ import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
 import { AuthorAvatarView } from "@/features/messages/components/author-avatar-view";
 import { ChannelAvatar } from "@/features/conversations/components/channel-avatar";
 import { useArchiveChannel, useStarChannel } from "@/features/workspaces/hooks";
-import { useSetDirectPairHidden } from "@/features/direct-pairs/hooks";
+import { useCloseDirectPair } from "@/features/direct-pairs/use-close-direct-pair";
 import { AppContextMenu } from "@/components/menus/app-context-menu";
 import { DirectPairCloseButton, DirectPairStarMenuItem } from "./direct-messages-panel";
-import { useNav } from "@/router";
 import { ChannelRowMenuItems } from "./channel-row-menu-items";
 import { ProjectFilterStrip } from "./project-filter-strip";
 import { UnreadEmptyState } from "./unread-empty-state";
@@ -62,8 +61,7 @@ export function RecentList(props: {
   ownerAgentAvatarUrls: ReadonlyMap<string, string | null>;
 }): JSX.Element {
   const [workspaceFilter, setWorkspaceFilter] = useState<string | null>(null);
-  const nav = useNav();
-  const setDirectPairHidden = useSetDirectPairHidden();
+  const closeDirectPair = useCloseDirectPair();
 
   const liveWorkspaces = useMemo(
     () => props.workspaces.filter((w) => !w.archived),
@@ -135,12 +133,7 @@ export function RecentList(props: {
         {displayed.map((row, index) => {
           const isSelected = row.id === props.selectedConversationId;
           const handleCloseDirect =
-            row.kind === "direct"
-              ? () => {
-                  if (isSelected) nav.toChat();
-                  setDirectPairHidden.mutate({ conversationId: row.id, hidden: true });
-                }
-              : undefined;
+            row.kind === "direct" ? () => closeDirectPair(row.id, isSelected) : undefined;
           return (
             <li key={row.id}>
               <RecentRowMenu row={row} onCloseDirect={handleCloseDirect}>

@@ -11,6 +11,7 @@ import {
   getLastChatPlace,
   getLastWorkspaceId,
   lastChannelByWorkspace,
+  settleEmptyChatRouteHold,
 } from "@/features/app-shell/place-memory";
 import {
   resolveChatPlaceRestore,
@@ -28,6 +29,7 @@ export function useChatRouteRecovery({
   channels,
   memberActiveChannels,
   directPairAuthority,
+  hiddenDirectPairIds,
   jumpTarget,
   recentlyRemovedPrimaryRef,
   compact,
@@ -36,6 +38,7 @@ export function useChatRouteRecovery({
   channels: ChannelListItem[];
   memberActiveChannels: ChannelListItem[];
   directPairAuthority: DirectPairAuthority;
+  hiddenDirectPairIds?: ReadonlySet<string>;
   jumpTarget: MessageJumpTarget | null;
   recentlyRemovedPrimaryRef: RefObject<RemovedPrimary | null>;
   /** Compact keeps the conversation list as the Chats root, so no selection is restored. */
@@ -54,28 +57,25 @@ export function useChatRouteRecovery({
   } = route;
   const lastSelectedWorkspaceId = useRef<string | null>(getLastWorkspaceId());
   useEffect(() => {
-    if (compact || appSection !== "chat" || view !== "channel") {
+    // `/chat/d/:id` and `/chat/d/new/:target` are workspace-less routes on
+    // purpose (#task:2035/#task:2039), so only bare `/chat` (with no workspace,
+    // no direct conversation, and no direct draft) is eligible for place restore.
+    const isBareChat =
+      appSection === "chat" &&
+      view === "channel" &&
+      !directConversationId &&
+      !directDraftTarget &&
+      !selectedWorkspaceId;
+    if (settleEmptyChatRouteHold({ isBareChat, directConversationId })) {
       return;
     }
-    // `/chat/d/:id` is a chat-channel URL with NO workspace on purpose
-    // (#task:2035) — a `direct_pair` has no workspace to auto-pick, so this
-    // restore would navigate the user straight out of the DM they just opened.
-    // The absent workspace is the route's meaning here, not a gap to fill.
-    if (directConversationId) {
-      return;
-    }
-    // Same for the pre-mint draft `/chat/d/new/:agentId` (#task:2039): a line that
-    // does not exist yet has no workspace either, and the pair it mints will not
-    // have one.
-    if (directDraftTarget) {
-      return;
-    }
-    if (selectedWorkspaceId) {
+    if (compact || !isBareChat) {
       return;
     }
     const restore = resolveChatPlaceRestore({
       place: getLastChatPlace(),
       pairs: directPairAuthority,
+      hiddenIds: hiddenDirectPairIds,
     });
     // Hold the bare route: the pair list is still answering whether that line is
     // still the viewer's. One extra render of `/chat` is cheaper than a
@@ -105,6 +105,7 @@ export function useChatRouteRecovery({
     directDraftTarget,
     selectedWorkspaceId,
     directPairAuthority,
+    hiddenDirectPairIds,
     workspaces,
     nav.go,
     nav.navigate,

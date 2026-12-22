@@ -28,7 +28,7 @@ import {
 } from "@/features/app-shell/chat-place-restore";
 import type { ConversationPointer } from "./conversation-shell-models";
 import { useRouteState } from "@/router";
-import { isWorkspacePlaced } from "@silverhand/shared";
+import { isWorkspacePlaced, type DirectPairListItem } from "@silverhand/shared";
 import { useCallback, useDeferredValue, useMemo } from "react";
 import { useCompactLayout } from "@/navigation/layout";
 
@@ -36,6 +36,7 @@ import { useCompactLayout } from "@/navigation/layout";
 // reads stay disabled): a fresh `[]` per render would recompute every memo below.
 const NO_WORKSPACES: WorkspaceListPayload["items"] = [];
 const NO_CHANNELS: ChannelListItem[] = [];
+const NO_DIRECT_PAIRS: DirectPairListItem[] = [];
 
 /** Carrier authority only; navigation and read-cursor writes belong to the coordinators. */
 export function useConversationReadModel() {
@@ -106,7 +107,7 @@ export function useConversationReadModel() {
 
   const directPairsQuery = useDirectPairsList();
 
-  const directPairs = directPairsQuery.data?.direct_pairs ?? [];
+  const directPairs = directPairsQuery.data?.direct_pairs ?? NO_DIRECT_PAIRS;
 
   const directPairPane = directPairPaneProps(useDirectPairPane(directConversationId));
 
@@ -120,6 +121,11 @@ export function useConversationReadModel() {
 
   const directPairIds = useMemo(
     () => new Set(directPairs.map((p) => p.conversation_id)),
+    [directPairs],
+  );
+
+  const hiddenDirectPairIds = useMemo(
+    () => new Set(directPairs.filter((p) => p.hidden === true).map((p) => p.conversation_id)),
     [directPairs],
   );
 
@@ -344,6 +350,7 @@ export function useConversationReadModel() {
     directPairNotFound,
     primaryPointer,
     directPairAuthority,
+    hiddenDirectPairIds,
     selectedChannel,
     parentMembership,
     parentChannelMembership,

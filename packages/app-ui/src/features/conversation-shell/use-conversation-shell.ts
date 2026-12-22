@@ -100,6 +100,7 @@ export function useConversationShell({
     channels: read.channels,
     memberActiveChannels: read.memberActiveChannels,
     directPairAuthority: read.directPairAuthority,
+    hiddenDirectPairIds: read.hiddenDirectPairIds,
     jumpTarget,
     recentlyRemovedPrimaryRef,
     compact,
