@@ -1,9 +1,15 @@
 import { useState } from "react";
+import * as Select from "@radix-ui/react-select";
 import { buildInviteUrl, type InviteLinkDto } from "@silverhand/shared";
-import { EditIcon, LinkIcon, PlusIcon, SpinnerIcon, UnlinkIcon } from "@/icons";
+import { ChevronDownIcon, LinkIcon, PlusIcon, SpinnerIcon } from "@/icons";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  FILTER_SELECT_CONTENT_CLASS,
+  FILTER_SELECT_TRIGGER_CLASS,
+  FilterSelectItem,
+} from "@/components/ui/filter-select";
 import { CopyFeedbackIcon } from "@/features/messages/components/copy-feedback-icon";
 import { useServerEnvironment } from "@/features/session/server-environment";
 import { toast } from "@/lib/toast";
@@ -20,6 +26,12 @@ const EMPTY_INVITES: InviteLinkDto[] = [];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type ExpiryPreset = "never" | "1d" | "7d" | "30d";
+type MaxUsesPreset = "unlimited" | "1" | "5" | "25" | "custom";
+
+const GROUP_SURFACE_CLASS =
+  "flex flex-col divide-y divide-border-subtle overflow-hidden rounded-(--card-radius) border border-border-subtle bg-bg-floating";
+const ACTION_ROW_CLASS =
+  "flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-text-primary transition-colors hover:bg-bg-hover focus-outline disabled:pointer-events-none disabled:text-text-muted";
 
 function formatInviteUrl(serverUrl: string | undefined, code: string): string {
   if (!serverUrl) return code;
@@ -28,6 +40,11 @@ function formatInviteUrl(serverUrl: string | undefined, code: string): string {
   } catch {
     return code;
   }
+}
+
+function formatDisplayInviteUrl(url: string, code: string): string {
+  const stripped = url.replace(/^https?:\/\//i, "");
+  return stripped || code;
 }
 
 function formatExpiryMeta(
@@ -77,12 +94,15 @@ export interface InviteLinkManagerProps {
   conversationId?: string | null;
   /** Compact heading omitted when hosted inside a dedicated dialog that already has a title. */
   hideHeader?: boolean;
+  /** Matches the host's section heading scale: `panel` for Channel Settings, `compact` for Workspace Members. */
+  headerVariant?: "panel" | "compact";
 }
 
 export function InviteLinkManager({
   workspaceId,
   conversationId = null,
   hideHeader = false,
+  headerVariant = "panel",
 }: InviteLinkManagerProps): JSX.Element {
   const locale = useLocale();
   const env = useServerEnvironment();
@@ -94,7 +114,7 @@ export function InviteLinkManager({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("never");
-  const [maxUsesMode, setMaxUsesMode] = useState<"unlimited" | "custom">("unlimited");
+  const [maxUsesPreset, setMaxUsesPreset] = useState<MaxUsesPreset>("unlimited");
   const [maxUsesDraft, setMaxUsesDraft] = useState("10");
   const [revokeTarget, setRevokeTarget] = useState<InviteLinkDto | null>(null);
 
@@ -139,12 +159,27 @@ export function InviteLinkManager({
       else setExpiryPreset("30d");
     }
     if (invite.max_uses === null) {
-      setMaxUsesMode("unlimited");
+      setMaxUsesPreset("unlimited");
       setMaxUsesDraft("10");
+    } else if (invite.max_uses === 1 || invite.max_uses === 5 || invite.max_uses === 25) {
+      setMaxUsesPreset(String(invite.max_uses) as MaxUsesPreset);
+      setMaxUsesDraft(String(invite.max_uses));
     } else {
-      setMaxUsesMode("custom");
+      setMaxUsesPreset("custom");
       setMaxUsesDraft(String(invite.max_uses));
     }
+  };
+
+  const resolveMaxUses = (): { valid: boolean; value: number | null } => {
+    if (maxUsesPreset === "unlimited") return { valid: true, value: null };
+    if (maxUsesPreset === "1" || maxUsesPreset === "5" || maxUsesPreset === "25") {
+      return { valid: true, value: Number.parseInt(maxUsesPreset, 10) };
+    }
+    const parsed = Number.parseInt(maxUsesDraft.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      return { valid: false, value: null };
+    }
+    return { valid: true, value: parsed };
   };
 
   const saveEdit = async (invite: InviteLinkDto): Promise<void> => {
@@ -158,21 +193,15 @@ export function InviteLinkManager({
             ? now + 7 * DAY_MS
             : now + 30 * DAY_MS;
 
-    let nextMaxUses: number | null = null;
-    if (maxUsesMode === "custom") {
-      const parsed = Number.parseInt(maxUsesDraft.trim(), 10);
-      if (!Number.isFinite(parsed) || parsed < 1) {
-        return;
-      }
-      nextMaxUses = parsed;
-    }
+    const maxUses = resolveMaxUses();
+    if (!maxUses.valid) return;
 
     try {
       await updateInvite.mutateAsync({
         inviteId: invite.id,
         patch: {
           expires_at: nextExpiresAt,
-          max_uses: nextMaxUses,
+          max_uses: maxUses.value,
         },
       });
       setEditingId(null);
@@ -193,229 +222,271 @@ export function InviteLinkManager({
     }
   };
 
-  const heading = conversationId ? t("invites.channelTitle") : t("invites.projectTitle");
+  const headingClass =
+    headerVariant === "compact"
+      ? "text-(length:--text-badge) font-medium uppercase tracking-wider text-text-muted"
+      : "text-xs font-semibold uppercase tracking-wide text-text-secondary";
+  const sectionGapClass = headerVariant === "compact" ? "gap-1.5" : "gap-3";
+  const maxUsesValidity = resolveMaxUses();
 
   return (
-    <section className="flex flex-col gap-2">
+    <section className={`flex flex-col ${sectionGapClass}`}>
       {!hideHeader ? (
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-(length:--text-meta) font-semibold tracking-wider text-text-muted uppercase">
-            <LinkIcon className="size-3.5" />
-            <span>{heading}</span>
-          </div>
+          <h3 className={headingClass}>{t("invites.title")}</h3>
           {invites.length > 0 ? (
-            <Button
-              variant="ghost"
-              size="sm"
+            <button
+              type="button"
               disabled={createInvite.isPending}
               onClick={() => void handleCreate()}
-              className="h-6 px-2 text-xs"
+              className="inline-flex items-center gap-1 text-xs font-medium text-text-muted transition-colors hover:text-text-primary focus-outline disabled:pointer-events-none disabled:opacity-50"
             >
-              <PlusIcon className="size-3" />
-              {t("invites.createNew")}
-            </Button>
+              {createInvite.isPending ? (
+                <SpinnerIcon className="size-3 animate-spin" />
+              ) : (
+                <PlusIcon className="size-3" />
+              )}
+              <span>{t("invites.createNew")}</span>
+            </button>
           ) : null}
         </div>
       ) : null}
 
-      {invitesQuery.isLoading ? (
-        <div className="flex h-10 items-center gap-2 text-xs text-text-muted">
-          <SpinnerIcon className="size-3.5 animate-spin" />
-          <span>{t("common.loading")}</span>
-        </div>
-      ) : invites.length === 0 ? (
-        <div className="flex items-center justify-between gap-3 rounded-(--control-radius) border-(length:--control-border-width) border-border-subtle bg-bg-inset px-3 py-2.5">
-          <p className="text-xs text-text-muted">{t("invites.emptyHint")}</p>
-          <Button
-            variant="primary"
-            size="sm"
+      <div data-settings-group className={GROUP_SURFACE_CLASS}>
+        {invitesQuery.isLoading ? (
+          <div className="flex min-h-10 items-center gap-2.5 px-3 py-2 text-xs text-text-muted">
+            <SpinnerIcon className="size-3.5 shrink-0 animate-spin text-text-secondary" />
+            <span>{t("common.loading")}</span>
+          </div>
+        ) : invites.length === 0 ? (
+          <button
+            type="button"
             disabled={createInvite.isPending}
             onClick={() => void handleCreate()}
-            className="shrink-0"
+            className={ACTION_ROW_CLASS}
           >
-            {createInvite.isPending ? t("invites.creating") : t("invites.create")}
-          </Button>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {invites.map((invite) => {
-            const url = formatInviteUrl(serverUrl, invite.code);
-            const expiryMeta = formatExpiryMeta(invite.expires_at, locale);
-            const usesMeta = formatUsesMeta(invite.use_count, invite.max_uses);
-            const isEditing = editingId === invite.id;
-            const inactive = expiryMeta.expired || usesMeta.exhausted;
+            {createInvite.isPending ? (
+              <SpinnerIcon className="size-3.5 shrink-0 animate-spin text-text-secondary" />
+            ) : (
+              <LinkIcon className="size-3.5 shrink-0 text-text-secondary" />
+            )}
+            <span className="min-w-0 flex-1">
+              {createInvite.isPending ? t("invites.creating") : t("invites.create")}
+            </span>
+            <PlusIcon className="size-3.5 shrink-0 text-text-muted" />
+          </button>
+        ) : (
+          <>
+            {invites.map((invite) => {
+              const url = formatInviteUrl(serverUrl, invite.code);
+              const displayUrl = formatDisplayInviteUrl(url, invite.code);
+              const expiryMeta = formatExpiryMeta(invite.expires_at, locale);
+              const usesMeta = formatUsesMeta(invite.use_count, invite.max_uses);
+              const isEditing = editingId === invite.id;
 
-            return (
-              <div
-                key={invite.id}
-                className="flex flex-col gap-2 rounded-(--control-radius) border-(length:--control-border-width) border-border-subtle bg-bg-base p-2.5"
-              >
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    readOnly
-                    value={url}
-                    aria-label={heading}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="h-7 min-w-0 flex-1 truncate rounded-(--control-radius) border-(length:--control-border-width) border-border-subtle bg-bg-inset px-2 font-mono text-xs text-text-primary focus-outline"
-                  />
-                  <Button
-                    variant="neutral"
-                    size="sm"
-                    onClick={() => void copyLink(invite)}
-                    className="h-7 shrink-0 px-2.5 text-xs"
-                  >
-                    <CopyFeedbackIcon copied={copiedId === invite.id} />
-                    <span>{t("invites.copyLink")}</span>
-                  </Button>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={inactive ? "text-error" : undefined}>{expiryMeta.label}</span>
-                    <span aria-hidden>·</span>
-                    <span className={usesMeta.exhausted ? "text-error" : undefined}>
-                      {usesMeta.label}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => beginEdit(invite)}
-                      className="inline-flex h-6 items-center gap-1 rounded-(--control-radius) px-1.5 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
-                    >
-                      <EditIcon className="size-3" />
-                      <span>{t("invites.editLimits")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRevokeTarget(invite)}
-                      className="inline-flex h-6 items-center gap-1 rounded-(--control-radius) px-1.5 text-xs text-text-muted transition-colors hover:bg-bg-hover hover:text-error focus-outline"
-                    >
-                      <UnlinkIcon className="size-3" />
-                      <span>{t("invites.revoke")}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {isEditing ? (
-                  <div className="mt-1 flex flex-col gap-3 border-t border-border-subtle pt-2.5">
-                    <div className="flex flex-col gap-1.5">
-                      <Label>{t("invites.expiryLabel")}</Label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(
-                          [
-                            ["never", t("invites.expiryNever")],
-                            ["1d", t("invites.expiry1d")],
-                            ["7d", t("invites.expiry7d")],
-                            ["30d", t("invites.expiry30d")],
-                          ] as const
-                        ).map(([value, label]) => (
-                          <button
-                            key={value}
-                            type="button"
-                            onClick={() => setExpiryPreset(value)}
-                            className={`h-7 rounded-(--control-radius) border-(length:--control-border-width) px-2.5 text-xs transition-colors focus-outline ${
-                              expiryPreset === value
-                                ? "border-text-primary bg-bg-selected font-medium text-text-primary"
-                                : "border-border-subtle bg-bg-base text-text-secondary hover:border-border"
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
+              return (
+                <div key={invite.id} className="flex flex-col">
+                  <div className="flex flex-col gap-1.5 px-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <LinkIcon className="size-3.5 shrink-0 text-text-secondary" />
+                      <button
+                        type="button"
+                        title={url}
+                        onClick={() => void copyLink(invite)}
+                        className="min-w-0 flex-1 truncate text-left font-mono text-xs text-text-primary hover:underline focus-outline"
+                      >
+                        {displayUrl}
+                      </button>
+                      <Button
+                        type="button"
+                        variant="neutral"
+                        size="sm"
+                        onClick={() => void copyLink(invite)}
+                        className="shrink-0 gap-1.5 text-xs"
+                      >
+                        <CopyFeedbackIcon copied={copiedId === invite.id} />
+                        <span>{t("invites.copyLink")}</span>
+                      </Button>
                     </div>
 
-                    <div className="flex flex-col gap-1.5">
-                      <Label>{t("invites.maxUsesLabel")}</Label>
-                      <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pl-5.5 text-[11px] leading-tight text-text-muted">
+                      <div className="flex flex-wrap items-center gap-x-1.5">
+                        <span className={expiryMeta.expired ? "text-error" : undefined}>
+                          {expiryMeta.label}
+                        </span>
+                        <span aria-hidden>·</span>
+                        <span className={usesMeta.exhausted ? "text-error" : undefined}>
+                          {usesMeta.label}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2.5">
                         <button
                           type="button"
-                          onClick={() => setMaxUsesMode("unlimited")}
-                          className={`h-7 rounded-(--control-radius) border-(length:--control-border-width) px-2.5 text-xs transition-colors focus-outline ${
-                            maxUsesMode === "unlimited"
-                              ? "border-text-primary bg-bg-selected font-medium text-text-primary"
-                              : "border-border-subtle bg-bg-base text-text-secondary hover:border-border"
+                          onClick={() => beginEdit(invite)}
+                          className={`transition-colors focus-outline ${
+                            isEditing
+                              ? "font-medium text-text-primary"
+                              : "text-text-secondary hover:text-text-primary"
                           }`}
                         >
-                          {t("invites.maxUsesUnlimited")}
+                          {t("invites.editLimits")}
                         </button>
-                        {([1, 5, 25] as const).map((preset) => {
-                          const selected =
-                            maxUsesMode === "custom" && maxUsesDraft === String(preset);
-                          return (
-                            <button
-                              key={preset}
-                              type="button"
-                              onClick={() => {
-                                setMaxUsesMode("custom");
-                                setMaxUsesDraft(String(preset));
-                              }}
-                              className={`h-7 rounded-(--control-radius) border-(length:--control-border-width) px-2.5 text-xs transition-colors focus-outline ${
-                                selected
-                                  ? "border-text-primary bg-bg-selected font-medium text-text-primary"
-                                  : "border-border-subtle bg-bg-base text-text-secondary hover:border-border"
-                              }`}
+                        <button
+                          type="button"
+                          onClick={() => setRevokeTarget(invite)}
+                          className="text-text-muted transition-colors hover:text-error focus-outline"
+                        >
+                          {t("invites.revoke")}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {isEditing ? (
+                    <div className="flex flex-col gap-2.5 border-t border-border-subtle px-3 py-2.5">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="flex min-w-0 flex-col gap-1">
+                          <Label>{t("invites.expiryLabel")}</Label>
+                          <Select.Root
+                            value={expiryPreset}
+                            onValueChange={(value) => setExpiryPreset(value as ExpiryPreset)}
+                          >
+                            <Select.Trigger
+                              className={FILTER_SELECT_TRIGGER_CLASS}
+                              aria-label={t("invites.expiryLabel")}
                             >
-                              {preset}
-                            </button>
-                          );
-                        })}
+                              <Select.Value />
+                              <Select.Icon>
+                                <ChevronDownIcon className="size-3.5" />
+                              </Select.Icon>
+                            </Select.Trigger>
+                            <Select.Portal>
+                              <Select.Content
+                                position="popper"
+                                sideOffset={4}
+                                data-dropdown-frame
+                                className={FILTER_SELECT_CONTENT_CLASS}
+                              >
+                                <Select.Viewport className="p-1">
+                                  <FilterSelectItem value="never">
+                                    {t("invites.expiryNever")}
+                                  </FilterSelectItem>
+                                  <FilterSelectItem value="1d">
+                                    {t("invites.expiry1d")}
+                                  </FilterSelectItem>
+                                  <FilterSelectItem value="7d">
+                                    {t("invites.expiry7d")}
+                                  </FilterSelectItem>
+                                  <FilterSelectItem value="30d">
+                                    {t("invites.expiry30d")}
+                                  </FilterSelectItem>
+                                </Select.Viewport>
+                              </Select.Content>
+                            </Select.Portal>
+                          </Select.Root>
+                        </div>
+
+                        <div className="flex min-w-0 flex-col gap-1">
+                          <Label>{t("invites.maxUsesLabel")}</Label>
+                          <Select.Root
+                            value={maxUsesPreset}
+                            onValueChange={(value) => {
+                              const next = value as MaxUsesPreset;
+                              setMaxUsesPreset(next);
+                              if (next === "1" || next === "5" || next === "25") {
+                                setMaxUsesDraft(next);
+                              }
+                            }}
+                          >
+                            <Select.Trigger
+                              className={FILTER_SELECT_TRIGGER_CLASS}
+                              aria-label={t("invites.maxUsesLabel")}
+                            >
+                              <Select.Value />
+                              <Select.Icon>
+                                <ChevronDownIcon className="size-3.5" />
+                              </Select.Icon>
+                            </Select.Trigger>
+                            <Select.Portal>
+                              <Select.Content
+                                position="popper"
+                                sideOffset={4}
+                                data-dropdown-frame
+                                className={FILTER_SELECT_CONTENT_CLASS}
+                              >
+                                <Select.Viewport className="p-1">
+                                  <FilterSelectItem value="unlimited">
+                                    {t("invites.maxUsesUnlimited")}
+                                  </FilterSelectItem>
+                                  <FilterSelectItem value="1">1</FilterSelectItem>
+                                  <FilterSelectItem value="5">5</FilterSelectItem>
+                                  <FilterSelectItem value="25">25</FilterSelectItem>
+                                  <FilterSelectItem value="custom">
+                                    {t("invites.maxUsesCustom")}
+                                  </FilterSelectItem>
+                                </Select.Viewport>
+                              </Select.Content>
+                            </Select.Portal>
+                          </Select.Root>
+                        </div>
+                      </div>
+
+                      {maxUsesPreset === "custom" ? (
                         <Input
                           type="number"
                           min={1}
-                          value={maxUsesMode === "custom" ? maxUsesDraft : ""}
+                          value={maxUsesDraft}
                           placeholder={t("invites.maxUsesCustomPlaceholder")}
-                          onFocus={() => setMaxUsesMode("custom")}
-                          onChange={(e) => {
-                            setMaxUsesMode("custom");
-                            setMaxUsesDraft(e.target.value);
-                          }}
-                          className="h-7 w-24 text-xs"
+                          onChange={(e) => setMaxUsesDraft(e.target.value)}
+                          className="h-8 text-xs"
                         />
+                      ) : null}
+
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="cancel"
+                          size="sm"
+                          className="text-xs"
+                          onClick={() => setEditingId(null)}
+                        >
+                          {t("common.cancel")}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          className="text-xs"
+                          disabled={updateInvite.isPending || !maxUsesValidity.valid}
+                          onClick={() => void saveEdit(invite)}
+                        >
+                          {updateInvite.isPending ? t("invites.saving") : t("invites.save")}
+                        </Button>
                       </div>
                     </div>
+                  ) : null}
+                </div>
+              );
+            })}
 
-                    <div className="flex items-center justify-end gap-2">
-                      <Button variant="cancel" size="sm" onClick={() => setEditingId(null)}>
-                        {t("common.cancel")}
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        disabled={
-                          updateInvite.isPending ||
-                          (maxUsesMode === "custom" &&
-                            (!Number.isFinite(Number.parseInt(maxUsesDraft.trim(), 10)) ||
-                              Number.parseInt(maxUsesDraft.trim(), 10) < 1))
-                        }
-                        onClick={() => void saveEdit(invite)}
-                      >
-                        {updateInvite.isPending ? t("invites.saving") : t("invites.save")}
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-
-          {hideHeader ? (
-            <div className="flex justify-end">
-              <Button
-                variant="ghost"
-                size="sm"
+            {hideHeader ? (
+              <button
+                type="button"
                 disabled={createInvite.isPending}
                 onClick={() => void handleCreate()}
+                className={ACTION_ROW_CLASS}
               >
-                <PlusIcon className="size-3.5" />
-                {t("invites.createNew")}
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      )}
+                {createInvite.isPending ? (
+                  <SpinnerIcon className="size-3.5 shrink-0 animate-spin text-text-secondary" />
+                ) : (
+                  <PlusIcon className="size-3.5 shrink-0 text-text-secondary" />
+                )}
+                <span className="min-w-0 flex-1">{t("invites.createNew")}</span>
+              </button>
+            ) : null}
+          </>
+        )}
+      </div>
 
       <ConfirmDialog
         open={revokeTarget !== null}

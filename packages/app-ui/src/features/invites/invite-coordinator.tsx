@@ -14,7 +14,7 @@ import {
   parseSilverhandDeepLink,
   type InviteJoinedSummary,
 } from "@silverhand/shared";
-import { HashIcon, LinkIcon, LockIcon, ServerIcon, SpinnerIcon } from "@/icons";
+import { HashIcon, LockIcon, ServerIcon, SpinnerIcon } from "@/icons";
 import {
   Dialog,
   DialogContent,
@@ -455,15 +455,15 @@ export function InviteCoordinatorProvider({
               <span>{t("invites.checking")}</span>
             </div>
           ) : preview ? (
-            <div className="flex flex-col gap-4 pt-1">
-              <div className="flex flex-col gap-2 rounded-(--control-radius) border-(length:--control-border-width) border-border-subtle bg-bg-inset p-3.5">
-                <div className="flex items-center gap-1.5 text-(length:--text-meta) font-semibold tracking-wider text-text-muted uppercase">
-                  <LinkIcon className="size-3.5" />
-                  <span>
-                    {preview.scope_kind === "conversation"
-                      ? t("invites.channelBadge")
-                      : t("invites.projectBadge")}
-                  </span>
+            <div className="flex flex-col gap-4">
+              <div
+                data-settings-group
+                className="flex flex-col gap-2 rounded-(--card-radius) border border-border-subtle bg-bg-floating p-3.5"
+              >
+                <div className="text-xs font-semibold tracking-wide text-text-secondary uppercase">
+                  {preview.scope_kind === "conversation"
+                    ? t("invites.channelBadge")
+                    : t("invites.projectBadge")}
                 </div>
                 {preview.scope_kind === "conversation" && preview.conversation ? (
                   <>
@@ -492,8 +492,8 @@ export function InviteCoordinatorProvider({
               </div>
 
               {needsServerSwitch ? (
-                <div className="flex items-start gap-2 rounded-(--control-radius) border-(length:--control-border-width) border-border bg-bg-base p-3 text-xs text-text-secondary">
-                  <ServerIcon className="mt-0.5 size-4 shrink-0 text-text-muted" />
+                <div className="flex items-start gap-2 rounded-(--control-radius) bg-(--warning-surface) px-3 py-2.5 text-xs text-text-primary">
+                  <ServerIcon className="mt-0.5 size-4 shrink-0 text-text-secondary" />
                   <p>
                     {currentMode === "embedded"
                       ? t("invites.switchEmbeddedWarning", { server: targetHostLabel })
@@ -538,7 +538,7 @@ export function InviteCoordinatorProvider({
               </DialogFooter>
             </div>
           ) : (
-            <form onSubmit={(e) => void handleSubmitInput(e)} className="flex flex-col gap-3 pt-1">
+            <form onSubmit={(e) => void handleSubmitInput(e)} className="flex flex-col gap-3">
               <Input
                 autoFocus
                 value={inputDraft}

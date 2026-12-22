@@ -121,10 +121,10 @@ export function AddConversationMemberPopover({
                     setOpen(false);
                     setInviteDialogOpen(true);
                   }}
-                  className="flex w-full items-center gap-2 rounded-(--control-radius) px-2 py-1.5 text-left text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+                  className="flex w-full items-center gap-2 rounded-(--floating-item-radius) px-2 py-1.5 text-left text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
                 >
                   <LinkIcon className="size-3.5 shrink-0 text-text-muted" />
-                  <span>{t("invites.channelTitle")}</span>
+                  <span>{t("invites.title")}</span>
                 </button>
               </div>
             ) : null}

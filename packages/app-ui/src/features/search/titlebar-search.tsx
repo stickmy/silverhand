@@ -1050,9 +1050,10 @@ function TitlebarSearchResults({
   return (
     <>
       {parsedInviteUrl && inviteCoordinator ? (
-        <div className="shrink-0 border-b border-border-subtle px-2 py-2">
+        <div data-search-divider="b" className="shrink-0 border-b border-border-subtle px-2 py-2">
           <button
             type="button"
+            data-search-row=""
             onClick={() => {
               inviteCoordinator.openJoinByLinkDialog(trimmedQuery);
               search.setQuery("");

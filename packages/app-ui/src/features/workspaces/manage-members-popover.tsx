@@ -127,7 +127,9 @@ export function WorkspaceMembersPanel({
         />
       ) : null}
 
-      {canManageInvites ? <InviteLinkManager workspaceId={workspaceId} /> : null}
+      {canManageInvites ? (
+        <InviteLinkManager workspaceId={workspaceId} headerVariant="compact" />
+      ) : null}
 
       <Section title={`MEMBERS ${members.length}`}>
         {membersLoading ? (

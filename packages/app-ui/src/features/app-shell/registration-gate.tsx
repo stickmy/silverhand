@@ -202,9 +202,12 @@ function RegistrationForm({
         </h1>
 
         {pendingInvite?.preview ? (
-          <div className="mb-5 flex items-center justify-between gap-2 rounded-(--control-radius) border-(length:--control-border-width) border-border-subtle bg-bg-inset px-3 py-2 text-xs text-text-secondary">
+          <div
+            data-settings-group
+            className="mb-5 flex items-center justify-between gap-2 rounded-(--card-radius) border border-border-subtle bg-bg-floating px-3 py-2 text-xs text-text-primary"
+          >
             <div className="flex min-w-0 items-center gap-2">
-              <LinkIcon className="size-3.5 shrink-0 text-text-muted" />
+              <LinkIcon className="size-3.5 shrink-0 text-text-secondary" />
               <span className="truncate">
                 {pendingInvite.preview.scope_kind === "conversation" &&
                 pendingInvite.preview.conversation
