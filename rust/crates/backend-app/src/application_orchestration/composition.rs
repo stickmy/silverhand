@@ -640,6 +640,7 @@ pub(super) async fn compose_after_audit(
         },
         sessions.clone(),
     );
+    let avatar_blobs = SingleKindAvatarBlobs::new(blob_store.clone(), StorageKind::Local);
     let invite_deps = silverhand_backend_server::identity_access::invite_links::InviteLinksDeps {
         store: invite_store,
         clock: SystemSessionClock,
@@ -655,7 +656,11 @@ pub(super) async fn compose_after_audit(
             invite_deps.clone(),
         );
     let invite_public_router =
-        silverhand_backend_server::identity_access::invite_links::public_router(invite_deps);
+        silverhand_backend_server::identity_access::invite_links::public_router(
+            invite_deps,
+            user_store.clone(),
+            avatar_blobs.clone(),
+        );
     // The human-directory + avatar family. All four routes (`GET /api/users`,
     // `POST`/`DELETE /api/me/avatar`, `GET /api/users/{id}/avatar`) resolve every
     // identity capability — directory read, avatar serve-ref read, profile read, and the
@@ -667,7 +672,6 @@ pub(super) async fn compose_after_audit(
     // contract names. Like `human_auth`, `users::router` self-applies
     // `require_human_session` (all four routes are behind it), so it mounts at the TOP
     // LEVEL, not inside `human_products`.
-    let avatar_blobs = SingleKindAvatarBlobs::new(blob_store.clone(), StorageKind::Local);
     // The ONE avatar-blob root the three agent-avatar faces share (GET
     // serve, POST upload, DELETE clear), over the SAME `LocalBlobStore` the human
     // avatar family uses, under the ambient `StorageKind::Local`. Cloned (not moved) so

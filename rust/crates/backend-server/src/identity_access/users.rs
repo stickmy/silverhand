@@ -490,7 +490,7 @@ fn log_blob_cleanup(cleanup: &BlobCleanup, origin: &str) {
 /// both an ASCII and a UTF-8 filename, and `Cache-Control: private, no-store`. Our
 /// filename is always `avatar.<subtype>` (pure ASCII), so the two disposition
 /// filenames coincide.
-fn serve_avatar(bytes: Vec<u8>, content_type: AvatarContentType, filename: &str) -> Response {
+pub(crate) fn serve_avatar(bytes: Vec<u8>, content_type: AvatarContentType, filename: &str) -> Response {
     let disposition = format!("inline; filename=\"{filename}\"; filename*=UTF-8''{filename}");
     let content_length = bytes.len();
     (

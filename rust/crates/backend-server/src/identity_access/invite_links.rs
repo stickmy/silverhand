@@ -16,11 +16,11 @@ use axum::{
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 use silverhand_backend_core::{
-    conversation_messaging::messaging::PrincipalKind,
     foundation::identity::{ConversationId, UserId, WorkspaceId},
     identity_access::{
         access::WorkspaceRole,
         auth::SessionClock,
+        avatar::{AvatarBlobStore, AvatarFetchOutcome, AvatarStorageRefRead, fetch_avatar},
         invite_links::{
             InviteAcceptance, InviteCode, InviteCreateRequest, InviteFailure, InviteFieldEdit,
             InviteLinkRecord, InviteLinkStore, InviteListFilter, InviteManageRefusal, InvitePatch,
@@ -30,7 +30,6 @@ use silverhand_backend_core::{
 };
 
 use crate::{
-    conversation_messaging::messaging::author_wire::principal_avatar_url,
     foundation::{
         error,
         http_error::{coded_error, json_error, logged_500},
@@ -38,11 +37,13 @@ use crate::{
         wire_admission::{self, ValidatedJson, ValidatedJsonRejection},
         wire_patch::PatchField,
     },
+    identity_access::users::serve_avatar,
 };
 
 pub const WORKSPACE_INVITES_PATH: &str = "/api/workspaces/{workspace_id}/invites";
 pub const WORKSPACE_INVITE_PATH: &str = "/api/workspaces/{workspace_id}/invites/{invite_id}";
 pub const INVITE_PREVIEW_PATH: &str = "/api/invites/{code}";
+pub const INVITE_AVATAR_PATH: &str = "/api/invites/{code}/avatar";
 pub const INVITE_ACCEPT_PATH: &str = "/api/invites/{code}/accept";
 pub const INVITE_LANDING_PATH: &str = "/invite/{code}";
 
@@ -60,8 +61,10 @@ pub struct InviteLinksDeps<S, C> {
 }
 
 #[derive(Clone)]
-struct PublicState<S, C> {
+struct PublicState<S, C, Refs, Blob> {
     deps: InviteLinksDeps<S, C>,
+    avatar_refs: Refs,
+    blobs: Blob,
     rate_limiter: Arc<IpRateLimiter>,
 }
 
@@ -117,18 +120,33 @@ where
 }
 
 /// Anonymous public invite routes — mounted at top level in `compose_after_audit`.
-pub fn public_router<S, C>(deps: InviteLinksDeps<S, C>) -> Router
+pub fn public_router<S, C, Refs, Blob>(
+    deps: InviteLinksDeps<S, C>,
+    avatar_refs: Refs,
+    blobs: Blob,
+) -> Router
 where
     S: InviteLinkStore,
     C: SessionClock,
+    Refs: AvatarStorageRefRead,
+    Blob: AvatarBlobStore,
 {
     let state = PublicState {
         deps,
+        avatar_refs,
+        blobs,
         rate_limiter: Arc::new(IpRateLimiter::new()),
     };
     Router::new()
-        .route(INVITE_PREVIEW_PATH, get(preview_invite::<S, C>))
-        .route(INVITE_LANDING_PATH, get(invite_landing_page::<S, C>))
+        .route(INVITE_PREVIEW_PATH, get(preview_invite::<S, C, Refs, Blob>))
+        .route(
+            INVITE_AVATAR_PATH,
+            get(invite_inviter_avatar::<S, C, Refs, Blob>),
+        )
+        .route(
+            INVITE_LANDING_PATH,
+            get(invite_landing_page::<S, C, Refs, Blob>),
+        )
         .with_state(state)
 }
 
@@ -444,14 +462,16 @@ fn client_rate_key(headers: &HeaderMap) -> String {
         .to_owned()
 }
 
-async fn preview_invite<S, C>(
-    State(state): State<PublicState<S, C>>,
+async fn preview_invite<S, C, Refs, Blob>(
+    State(state): State<PublicState<S, C, Refs, Blob>>,
     headers: HeaderMap,
     Path(code_raw): Path<String>,
 ) -> Response
 where
     S: InviteLinkStore,
     C: SessionClock,
+    Refs: AvatarStorageRefRead,
+    Blob: AvatarBlobStore,
 {
     if !state.rate_limiter.admit(&client_rate_key(&headers)) {
         return coded_error(
@@ -475,14 +495,71 @@ where
     }
 }
 
-async fn invite_landing_page<S, C>(
-    State(state): State<PublicState<S, C>>,
+/// Capability-scoped public inviter avatar fetch (`GET /api/invites/{code}/avatar`).
+/// Requires an active, valid invite code — never leaks arbitrary user avatars or user IDs,
+/// and automatically stops serving once the invite is revoked or expired.
+async fn invite_inviter_avatar<S, C, Refs, Blob>(
+    State(state): State<PublicState<S, C, Refs, Blob>>,
     headers: HeaderMap,
     Path(code_raw): Path<String>,
 ) -> Response
 where
     S: InviteLinkStore,
     C: SessionClock,
+    Refs: AvatarStorageRefRead,
+    Blob: AvatarBlobStore,
+{
+    if !state.rate_limiter.admit(&client_rate_key(&headers)) {
+        return coded_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many invite requests; try again later",
+            "rate_limited",
+        );
+    }
+    let Ok(code) = InviteCode::parse(&code_raw) else {
+        return json_error(StatusCode::NOT_FOUND, "avatar not found");
+    };
+    let now_ms = state.deps.clock.now_unix_millis();
+    let preview = match state.deps.store.preview_invite(&code, now_ms).await {
+        Ok(Ok(preview)) => preview,
+        Ok(Err(_)) => return json_error(StatusCode::NOT_FOUND, "avatar not found"),
+        Err(cause) => return logged_500(cause, "resolve invite avatar failed"),
+    };
+    let Some(user_id) = preview.inviter_user_id else {
+        return json_error(StatusCode::NOT_FOUND, "avatar not found");
+    };
+    match fetch_avatar(&state.avatar_refs, &state.blobs, &user_id).await {
+        Ok(AvatarFetchOutcome::Found {
+            bytes,
+            content_type,
+            filename,
+        }) => serve_avatar(bytes, content_type, &filename),
+        Ok(AvatarFetchOutcome::NotFound) => json_error(StatusCode::NOT_FOUND, "avatar not found"),
+        Ok(AvatarFetchOutcome::StorageUnavailable { cause }) => {
+            if let Some(failure) = cause {
+                tracing::error!(
+                    error_chain = %error::describe(&failure),
+                    "invite inviter avatar blob read failed"
+                );
+            } else {
+                tracing::error!("invite inviter avatar row points at missing blob");
+            }
+            (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+        }
+        Err(cause) => logged_500(cause, "fetch invite inviter avatar failed"),
+    }
+}
+
+async fn invite_landing_page<S, C, Refs, Blob>(
+    State(state): State<PublicState<S, C, Refs, Blob>>,
+    headers: HeaderMap,
+    Path(code_raw): Path<String>,
+) -> Response
+where
+    S: InviteLinkStore,
+    C: SessionClock,
+    Refs: AvatarStorageRefRead,
+    Blob: AvatarBlobStore,
 {
     let (lang, has_accept_lang) = detect_landing_lang(&headers);
     if !state.rate_limiter.admit(&client_rate_key(&headers)) {
@@ -729,6 +806,16 @@ fn percent_encode_query_value(input: &str) -> String {
     out
 }
 
+fn inviter_avatar_url(preview: &InvitePreview) -> Option<String> {
+    let rev = preview.inviter_avatar?;
+    preview.inviter_user_id.as_ref()?;
+    Some(format!(
+        "/api/invites/{}/avatar?v={}",
+        preview.code.as_str(),
+        rev.cache_buster()
+    ))
+}
+
 fn render_invite_html(
     preview: &InvitePreview,
     origin: Option<&str>,
@@ -778,9 +865,7 @@ fn render_invite_html(
             ),
         };
 
-    let inviter_avatar_url = preview.inviter_user_id.as_ref().and_then(|uid| {
-        principal_avatar_url(PrincipalKind::Human, uid.as_str(), preview.inviter_avatar)
-    });
+    let inviter_avatar_url = inviter_avatar_url(preview);
     let inviter_html = match &preview.inviter_display_name {
         Some(name) if !name.trim().is_empty() => {
             let esc_name = escape_html(name);
@@ -1312,6 +1397,7 @@ struct InvitePreviewDto {
 
 impl InvitePreviewDto {
     fn from_preview(p: InvitePreview, signup_enabled: bool) -> Self {
+        let avatar_url = inviter_avatar_url(&p);
         let conversation = match (p.conversation_id, p.conversation_title, p.conversation_visibility) {
             (Some(id), Some(title), Some(visibility)) => Some(InvitePreviewConversationDto {
                 id: id.as_str().to_owned(),
@@ -1320,10 +1406,6 @@ impl InvitePreviewDto {
             }),
             _ => None,
         };
-        let avatar_url = p
-            .inviter_user_id
-            .as_ref()
-            .and_then(|uid| principal_avatar_url(PrincipalKind::Human, uid.as_str(), p.inviter_avatar));
         let inviter = p
             .inviter_display_name
             .filter(|s| !s.trim().is_empty())

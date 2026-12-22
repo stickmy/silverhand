@@ -107,6 +107,50 @@ impl UserChangedSink for NoopUserSink {
     }
 }
 
+#[derive(Clone)]
+struct FakeAvatarBlobs;
+
+impl silverhand_backend_core::identity_access::avatar::AvatarBlobRead for FakeAvatarBlobs {
+    async fn read(
+        &self,
+        pointer: &silverhand_backend_core::identity_access::avatar::AvatarBlobPointer,
+    ) -> Result<
+        silverhand_backend_core::identity_access::avatar::AvatarBlobReadOutcome,
+        silverhand_backend_core::identity_access::avatar::AvatarStorageFailure,
+    > {
+        if pointer.as_str() == "users/u-owner/avatars/test.png" {
+            Ok(
+                silverhand_backend_core::identity_access::avatar::AvatarBlobReadOutcome::Found(
+                    b"\x89PNG\r\n\x1a\nfake".to_vec(),
+                ),
+            )
+        } else {
+            Ok(silverhand_backend_core::identity_access::avatar::AvatarBlobReadOutcome::Missing)
+        }
+    }
+}
+
+impl silverhand_backend_core::identity_access::avatar::AvatarBlobStore for FakeAvatarBlobs {
+    async fn put(
+        &self,
+        _user_id: &silverhand_backend_core::foundation::identity::UserId,
+        _content_type: silverhand_backend_core::identity_access::avatar::AvatarContentType,
+        _bytes: Vec<u8>,
+    ) -> Result<
+        silverhand_backend_core::identity_access::avatar::AvatarBlobPointer,
+        silverhand_backend_core::identity_access::avatar::AvatarStorageFailure,
+    > {
+        unreachable!("invite_links_e2e does not upload avatars")
+    }
+
+    async fn delete(
+        &self,
+        _pointer: &silverhand_backend_core::identity_access::avatar::AvatarBlobPointer,
+    ) -> Result<(), silverhand_backend_core::identity_access::avatar::AvatarStorageFailure> {
+        Ok(())
+    }
+}
+
 struct Harness {
     _dir: TempDir,
     router: Router,
@@ -123,10 +167,10 @@ impl Harness {
         let path = dir.path().join("invites.db");
         let mut conn = crate::current_schema::create_current_schema(&path).await;
         conn.execute(sqlx::raw_sql(
-            "INSERT INTO users (id, name, display_name, email, created_at, updated_at) VALUES \
-               ('u-owner', 'owner', 'Owner Alice', 'owner@example.com', 1000, 1000), \
-               ('u-member', 'member', 'Member Bob', 'member@example.com', 1000, 1000), \
-               ('u-outsider', 'outsider', 'Outsider Eve', 'eve@example.com', 1000, 1000); \
+            "INSERT INTO users (id, name, display_name, email, avatar_storage_key, avatar_content_type, created_at, updated_at) VALUES \
+               ('u-owner', 'owner', 'Owner Alice', 'owner@example.com', 'users/u-owner/avatars/test.png', 'image/png', 1000, 1000), \
+               ('u-member', 'member', 'Member Bob', 'member@example.com', NULL, NULL, 1000, 1000), \
+               ('u-outsider', 'outsider', 'Outsider Eve', 'eve@example.com', NULL, NULL, 1000, 1000); \
              INSERT INTO workspaces (id, name, name_key, owner_user_id, created_at, updated_at) VALUES \
                ('ws-1', 'Alpha Project', 'alpha project', 'u-owner', 1000, 1000); \
              INSERT INTO workspace_users (workspace_id, user_id, joined_at, role) VALUES \
@@ -205,7 +249,7 @@ impl Harness {
                 revoke: sessions,
                 credentials: SqliteCredentialStore::from_pool(pool.clone()),
                 reads: users.clone(),
-                writes: users,
+                writes: users.clone(),
                 user_changed: NoopUserSink,
                 clock: clock.clone(),
                 signup_enabled,
@@ -222,7 +266,11 @@ impl Harness {
 
         let router = Router::new()
             .merge(protected)
-            .merge(invite_links::public_router(invite_deps))
+            .merge(invite_links::public_router(
+                invite_deps,
+                users.clone(),
+                FakeAvatarBlobs,
+            ))
             .merge(auth_router);
 
         Self {
@@ -305,13 +353,39 @@ async fn project_and_channel_invite_lifecycle_atomic_join_and_idempotency() {
     assert_eq!(preview["workspace"]["name"], "Alpha Project");
     assert_eq!(preview["conversation"]["title"], "secret");
     assert_eq!(preview["inviter"]["display_name"], "Owner Alice");
+    let expected_avatar_url = format!("/api/invites/{code}/avatar?v=1000");
+    assert_eq!(preview["inviter"]["avatar_url"], expected_avatar_url);
 
-    // Static HTML landing page contains deep link and escaped title.
+    // Capability-scoped inviter avatar works anonymously (200 OK) without leaking /api/users/:id.
+    let (status, avatar_body) = h.call("GET", &expected_avatar_url, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(avatar_body.starts_with("\u{89}PNG") || !avatar_body.is_empty());
+
+    // Static HTML landing page contains deep link, invite-scoped avatar, and escaped title.
     let (status, html) = h.call("GET", &format!("/invite/{code}"), None, None).await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("silverhand://invite?server="));
+    assert!(html.contains(&expected_avatar_url));
+    assert!(!html.contains("/api/users/"));
     assert!(html.contains(&code));
     assert!(html.contains("Alpha Project"));
+
+    // Accept-Language: zh-CN serves Chinese copy directly on the landing page.
+    let zh_req = Request::builder()
+        .method("GET")
+        .uri(&format!("/invite/{code}"))
+        .header("accept-language", "zh-CN,zh;q=0.9,en;q=0.8")
+        .body(Body::empty())
+        .unwrap();
+    let zh_resp = h.router.clone().oneshot(zh_req).await.unwrap();
+    assert_eq!(zh_resp.status(), StatusCode::OK);
+    let zh_bytes = axum::body::to_bytes(zh_resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let zh_html = String::from_utf8_lossy(&zh_bytes);
+    assert!(zh_html.contains("频道邀请"));
+    assert!(zh_html.contains("在 Silverhand 中打开"));
+    assert!(zh_html.contains("由 Owner Alice 邀请"));
 
     // Owner edits invite to max_uses = 1, expires_at = 50_000.
     let (status, body) = h
@@ -423,6 +497,14 @@ async fn project_and_channel_invite_lifecycle_atomic_join_and_idempotency() {
         .await;
     assert_eq!(status, StatusCode::GONE);
     assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["code"], "invite_revoked");
+
+    // Revoked invite stops serving inviter avatar (404) and renders concise revoked copy.
+    let (status, _) = h.call("GET", &expected_avatar_url, None, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, revoked_html) = h.call("GET", &format!("/invite/{code}"), None, None).await;
+    assert_eq!(status, StatusCode::GONE);
+    assert!(revoked_html.contains("This invite link has been revoked."));
+    assert!(!revoked_html.contains("by a project admin"));
 }
 
 #[tokio::test]
