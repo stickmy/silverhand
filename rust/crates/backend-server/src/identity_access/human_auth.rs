@@ -78,6 +78,7 @@ use silverhand_backend_core::{
         HandleNamespaceRead, HumanRegistrationUnitOfWork, Login, LoginCommand, LoginPorts, Signup,
         SignupCommand, SignupPorts, log_in, log_out, sign_up,
     },
+    identity_access::invite_links::{InviteAcceptance, InviteCode},
     identity_access::user_identity::{
         DisplayName, EmailAddress, ParticipantHandle, UserChangedAnnounce, UserChangedSink,
         UserEmailLookup, UserProfileRead, UserProfileUpdate, UserProfileWriteUnitOfWork,
@@ -88,9 +89,13 @@ use silverhand_backend_core::{
 use crate::conversation_messaging::messaging::author_wire::principal_avatar_url;
 use crate::foundation::bearer::strict_bearer_credential;
 use crate::foundation::error;
+use crate::foundation::scope_event_transport::ScopeEventHub;
 use crate::foundation::wire_admission::{self, ValidatedJson, ValidatedJsonRejection};
 use crate::foundation::wire_patch::RequiredPatchField;
 use crate::identity_access::auth::{PublicJsonUnauthorized, require_human_session};
+use crate::identity_access::invite_links::{
+    InviteJoinedSummaryDto, announce_invite_acceptance, invite_failure_response,
+};
 
 /// `authPaths.signup`.
 pub const SIGNUP_PATH: &str = "/auth/signup";
@@ -155,9 +160,11 @@ pub struct HumanAuthDeps<Ha, El, Hr, Reg, Mint, Iss, Rev, Cred, Rd, Wr, Sink, Cl
     /// rather than minting a second time authority.
     pub clock: Clk,
     /// Whether `POST /auth/signup` is enabled. `false` answers the typed `403`
-    /// before the body is read, so Desktop/ops can tell disabled signup from a
-    /// missing route.
+    /// before the body is read unless a valid `invite_code` is supplied.
     pub signup_enabled: bool,
+    /// Optional realtime event hub used to publish workspace/channel membership
+    /// events after an invite-assisted signup commits.
+    pub invite_hub: Option<ScopeEventHub>,
 }
 
 /// Mounts all five routes generic over their ports. The public trio
@@ -236,23 +243,20 @@ where
     Sink: UserChangedSink,
     Clk: SessionClock,
 {
-    // The typed 403 is decided BEFORE the body verdict is consulted: disabled
-    // signup must not let a caller probe body shape. Wrapping the extractor in a
-    // `Result` lets the body decode (native structural / garde semantic) resolve
-    // during extraction WITHOUT failing the request, so this gate still answers
-    // first for any body.
-    if !deps.signup_enabled {
-        return signup_disabled();
-    }
-
     // Audit breadcrumbs come from the headers, extracted before the body.
     let audit = capture_audit(&headers);
     let raw = match body {
         Ok(ValidatedJson(raw)) => raw,
+        // When public signup is disabled, preserve the typed 403 before exposing
+        // body-shape rejections for callers not presenting an invite.
+        Err(_) if !deps.signup_enabled => return signup_disabled(),
         // A structural fault keeps its native rejection; a garde-rule fault is the
         // minimal semantic 422 — both handled by the shared rejection renderer.
         Err(rejection) => return rejection.into_response(),
     };
+    if !deps.signup_enabled && matches!(raw.invite_code, RequiredPatchField::Missing) {
+        return signup_disabled();
+    }
     let Ok(command) = raw.into_command(audit) else {
         return wire_admission::invalid_input();
     };
@@ -272,12 +276,17 @@ where
             user,
             secret,
             announce,
+            joined_invite,
         }) => {
             log_lost_announce(&announce, "signup");
-            session_response(secret, &user)
+            if let (Some(hub), Some(accepted)) = (&deps.invite_hub, &joined_invite) {
+                announce_invite_acceptance(hub, &user.id, accepted);
+            }
+            session_response_with_invite(secret, &user, joined_invite.as_ref())
         }
         Ok(Signup::HandleTaken) => handle_taken(),
         Ok(Signup::AuthFailed) => auth_failed(),
+        Ok(Signup::InviteRefused(refusal)) => invite_failure_response(refusal),
         Err(cause) => {
             tracing::error!(
                 error_chain =
@@ -528,6 +537,9 @@ struct SignupRaw {
     #[serde(default)]
     #[garde(skip)]
     display_name: RequiredPatchField<String>,
+    #[serde(default)]
+    #[garde(skip)]
+    invite_code: RequiredPatchField<String>,
 }
 
 impl SignupRaw {
@@ -543,11 +555,16 @@ impl SignupRaw {
             RequiredPatchField::Missing => None,
             RequiredPatchField::Value(raw) => Some(DisplayName::parse(&raw).map_err(|_| ())?),
         };
+        let invite_code = match self.invite_code {
+            RequiredPatchField::Missing => None,
+            RequiredPatchField::Value(raw) => Some(InviteCode::parse(&raw)?),
+        };
         Ok(SignupCommand {
             email,
             handle,
             password: self.password,
             display_name,
+            invite_code,
             audit,
         })
     }
@@ -681,11 +698,13 @@ impl UserDto {
     }
 }
 
-/// `AuthSessionResponseSchema`: `{ user_token, user }`.
+/// `AuthSessionResponseSchema`: `{ user_token, user, joined_invite? }`.
 #[derive(Serialize)]
 struct AuthSessionResponse {
     user_token: String,
     user: UserDto,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    joined_invite: Option<InviteJoinedSummaryDto>,
 }
 
 /// `AuthLogoutResponseSchema`: `{ ok: true }`.
@@ -715,9 +734,18 @@ struct SignupDisabledBody {
 
 /// `c.json({ user_token, user })` at `200`, consuming the one-time secret.
 fn session_response(secret: IssuedSessionSecret, user: &UserRecord) -> Response {
+    session_response_with_invite(secret, user, None)
+}
+
+fn session_response_with_invite(
+    secret: IssuedSessionSecret,
+    user: &UserRecord,
+    joined_invite: Option<&InviteAcceptance>,
+) -> Response {
     Json(AuthSessionResponse {
         user_token: secret.into_wire(),
         user: UserDto::from_record(user),
+        joined_invite: joined_invite.map(InviteJoinedSummaryDto::from_acceptance),
     })
     .into_response()
 }

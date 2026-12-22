@@ -1,6 +1,6 @@
 import { ServerAddressControl, ServerConnectionStatus } from "./server-address-control";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { SpinnerIcon } from "@/icons";
+import { CloseIcon, LinkIcon, SpinnerIcon } from "@/icons";
 import { suggestParticipantNameFromEmail } from "@silverhand/shared";
 import { authErrorMessage, type AuthError } from "./auth-error";
 import { Input, Label } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import { useLoginUser, useSignupUser, useUploadDraftViewerAvatar } from "../sess
 import { PasswordRecoveryForm } from "./password-recovery-form";
 import { t } from "@/lib/i18n";
 import { getPlatform } from "@/platform";
+import { useOptionalInviteCoordinator } from "@/features/invites/invite-coordinator";
 import { NativeAuthScreen } from "./native-auth-screen";
 
 export interface RegistrationGateProps {
@@ -66,7 +67,12 @@ function RegistrationForm({
   const login = useLoginUser();
   const uploadDraftAvatar = useUploadDraftViewerAvatar();
   const draftAvatar = useDraftAvatar();
-  const [mode, setMode] = useState<AuthMode>(signupEnabled && !preferLogin ? "signup" : "login");
+  const inviteCoordinator = useOptionalInviteCoordinator();
+  const pendingInvite = inviteCoordinator?.pendingInvite ?? null;
+  const effectiveSignupEnabled = signupEnabled || Boolean(pendingInvite);
+  const [mode, setMode] = useState<AuthMode>(
+    effectiveSignupEnabled && !preferLogin ? "signup" : "login",
+  );
   const [email, setEmail] = useState("");
   const [handle, setHandle] = useState("");
   const [handleEdited, setHandleEdited] = useState(false);
@@ -81,8 +87,8 @@ function RegistrationForm({
   const handleInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (!signupEnabled) setMode("login");
-  }, [signupEnabled]);
+    if (!effectiveSignupEnabled) setMode("login");
+  }, [effectiveSignupEnabled]);
 
   useEffect(() => {
     if (autoFocus) emailInputRef.current?.focus();
@@ -121,12 +127,19 @@ function RegistrationForm({
     setNotice(null);
     try {
       if (isSignup) {
-        await signup.mutateAsync({
+        const result = await signup.mutateAsync({
           email: emailTrimmed,
           password,
           name: handleTrimmed,
           display_name: displayNameTrimmed.length > 0 ? displayNameTrimmed : undefined,
+          invite_code: pendingInvite?.code,
         });
+        if (pendingInvite) {
+          inviteCoordinator?.clearPendingInvite();
+          if (result.joined_invite) {
+            inviteCoordinator?.recordJoinedInvite(result.joined_invite);
+          }
+        }
         uploadDraftAvatar(draftAvatar);
       } else {
         await login.mutateAsync({ email: emailTrimmed, password });
@@ -187,6 +200,33 @@ function RegistrationForm({
         <h1 className="mb-7 text-3xl font-semibold tracking-tight">
           {isSignup ? t("appShell.auth.signUp") : t("appShell.auth.logIn")}
         </h1>
+
+        {pendingInvite?.preview ? (
+          <div className="mb-5 flex items-center justify-between gap-2 rounded-(--control-radius) border-(length:--control-border-width) border-border-subtle bg-bg-inset px-3 py-2 text-xs text-text-secondary">
+            <div className="flex min-w-0 items-center gap-2">
+              <LinkIcon className="size-3.5 shrink-0 text-text-muted" />
+              <span className="truncate">
+                {pendingInvite.preview.scope_kind === "conversation" &&
+                pendingInvite.preview.conversation
+                  ? t("invites.signedOutBannerChannel", {
+                      workspace: pendingInvite.preview.workspace.name,
+                      channel: pendingInvite.preview.conversation.title,
+                    })
+                  : t("invites.signedOutBannerProject", {
+                      workspace: pendingInvite.preview.workspace.name,
+                    })}
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-label={t("invites.dismissInvite")}
+              onClick={() => inviteCoordinator?.clearPendingInvite()}
+              className="inline-flex size-5 shrink-0 items-center justify-center rounded-(--control-radius) text-text-muted hover:bg-bg-hover hover:text-text-primary focus-outline"
+            >
+              <CloseIcon className="size-3" />
+            </button>
+          </div>
+        ) : null}
 
         <div data-auth-fields className="flex flex-col gap-4">
           {isSignup ? <DraftAvatarCard draft={draftAvatar} disabled={submitting} /> : null}
@@ -321,7 +361,7 @@ function RegistrationForm({
           ) : null}
           {formError ? <p className="text-xs text-error">{formError}</p> : null}
           {notice && !formError ? <p className="text-xs text-text-muted">{notice}</p> : null}
-          {signupEnabled ? (
+          {effectiveSignupEnabled ? (
             <p className="text-sm text-text-muted">
               {isSignup ? t("appShell.auth.haveAccount") : t("appShell.auth.noAccount")}{" "}
               <button
@@ -334,6 +374,18 @@ function RegistrationForm({
                 }}
               >
                 {isSignup ? t("appShell.auth.logIn") : t("appShell.auth.signUp")}
+              </button>
+            </p>
+          ) : null}
+          {!pendingInvite && inviteCoordinator ? (
+            <p className="text-xs text-text-muted">
+              <button
+                type="button"
+                disabled={submitting}
+                className="underline underline-offset-3 hover:text-text-secondary focus-outline"
+                onClick={() => inviteCoordinator.openJoinByLinkDialog()}
+              >
+                {t("invites.haveInviteLink")}
               </button>
             </p>
           ) : null}

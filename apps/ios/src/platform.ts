@@ -185,6 +185,16 @@ export function createIOSPlatform(
         resetApplication();
         return { ok: true };
       },
+      previewInvite: async (input) => {
+        try {
+          return await bridge.previewInvite(input);
+        } catch (error) {
+          return {
+            status: 0,
+            bodyText: JSON.stringify({ error: "backend_unreachable", message: String(error) }),
+          };
+        }
+      },
       backendRequest: async (input) => {
         const response = await bridge.request(input);
         if (
@@ -240,6 +250,38 @@ export function createIOSPlatform(
       openEventSocket: (url) => new NativeEventSocket(bridge, url),
     },
     files: createIOSFiles(bridge),
+    deepLink: {
+      onDeepLink: (handler) => {
+        let active = true;
+        let removeHandle: (() => void) | undefined;
+        void bridge
+          .addListener("deepLink", ({ url }) => {
+            if (active && typeof url === "string" && url.length > 0) {
+              handler(url);
+            }
+          })
+          .then((handle) => {
+            if (active) {
+              removeHandle = () => {
+                void handle.remove();
+              };
+            } else {
+              void handle.remove();
+            }
+          });
+        return () => {
+          active = false;
+          removeHandle?.();
+        };
+      },
+      consumePendingDeepLink: async () => {
+        const res = await bridge.consumePendingDeepLink();
+        return typeof res.url === "string" && res.url.length > 0 ? res.url : null;
+      },
+      setPendingDeepLink: async (url) => {
+        await bridge.setPendingDeepLink({ url });
+      },
+    },
     storeUrl: "https://apps.apple.com/app/id6817665320",
     appPlatform: "ios",
     getAppVersion: async () => (await bridge.appVersion()).version,

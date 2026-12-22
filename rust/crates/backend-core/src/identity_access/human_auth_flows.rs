@@ -33,6 +33,7 @@ use crate::{
     identity_access::credential::{
         LoginCredentialLookup, PasswordHashError, PasswordHasher, PreparedPasswordCredential,
     },
+    identity_access::invite_links::{InviteAcceptance, InviteCode, InviteFailure},
     identity_access::user_identity::{
         DisplayName, EmailAddress, ParticipantHandle, UserChangedAnnounce, UserChangedSink,
         UserEmailLookup, UserProfileRead, UserRecord,
@@ -70,6 +71,37 @@ pub trait HumanRegistrationUnitOfWork: Clone + Send + Sync + 'static {
         credential: &PreparedPasswordCredential,
         now_ms: i64,
     ) -> impl Future<Output = Result<HumanRegistration, PersistenceFailure>> + Send;
+
+    /// Atomic signup + invite redemption in ONE transaction. Default delegates to
+    /// [`Self::register`] when no invite code is supplied and rejects an invite code
+    /// when the adapter does not support invites.
+    fn register_with_invite(
+        &self,
+        handle: &ParticipantHandle,
+        display_name: &DisplayName,
+        email: &EmailAddress,
+        credential: &PreparedPasswordCredential,
+        invite_code: Option<&InviteCode>,
+        now_ms: i64,
+    ) -> impl Future<Output = Result<HumanRegistration, PersistenceFailure>> + Send {
+        async move {
+            if invite_code.is_some() {
+                return Ok(HumanRegistration::InviteRefused(InviteFailure::NotFound));
+            }
+            self.register(handle, display_name, email, credential, now_ms)
+                .await
+        }
+    }
+
+    /// Pre-check invite validity before running handle/email probes so a bogus invite code
+    /// cannot probe existing handles or emails on a closed-signup server.
+    fn verify_invite_for_signup(
+        &self,
+        _invite_code: &InviteCode,
+        _now_ms: i64,
+    ) -> impl Future<Output = Result<Result<(), InviteFailure>, PersistenceFailure>> + Send {
+        async { Ok(Err(InviteFailure::NotFound)) }
+    }
 }
 
 /// The raw outcome of the registration write. The application flow maps the two
@@ -77,12 +109,17 @@ pub trait HumanRegistrationUnitOfWork: Clone + Send + Sync + 'static {
 /// decide that ordering.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum HumanRegistration {
-    /// A brand-new identity committed; carries the created row.
-    Registered { user: UserRecord },
+    /// A brand-new identity committed; carries the created row and any invite redeemed atomically.
+    Registered {
+        user: UserRecord,
+        joined_invite: Option<InviteAcceptance>,
+    },
     /// The chosen handle is taken (in either half of the namespace) at insert time.
     HandleConflict,
     /// The email is taken at insert time.
     EmailConflict,
+    /// The supplied invite code could not be redeemed; no user row was created.
+    InviteRefused(InviteFailure),
 }
 
 // ===========================================================================
@@ -130,24 +167,29 @@ pub struct SignupCommand {
     pub password: String,
     /// `None` means "derive a default from the email local part".
     pub display_name: Option<DisplayName>,
+    /// Optional invite code to redeem atomically in the signup transaction.
+    pub invite_code: Option<InviteCode>,
     pub audit: SessionAudit,
 }
 
 /// The closed outcome of [`sign_up`].
 pub enum Signup {
     /// A new identity was registered and a session issued. Carries the created
-    /// profile, the one-time bearer plaintext, and the `user_changed` announce
-    /// fate.
+    /// profile, the one-time bearer plaintext, the `user_changed` announce
+    /// fate, and any invite atomically joined during signup.
     Registered {
         user: UserRecord,
         secret: IssuedSessionSecret,
         announce: UserChangedAnnounce,
+        joined_invite: Option<InviteAcceptance>,
     },
     /// The chosen handle is taken — the one actionable rejection (a handle is
     /// public by construction, so reporting it leaks no credential fact).
     HandleTaken,
     /// The uniform credential failure (unknown/duplicate email, etc.).
     AuthFailed,
+    /// The supplied invite code is invalid, revoked, expired, exhausted, or its target is gone.
+    InviteRefused(InviteFailure),
 }
 
 /// Register a brand-new email+password identity and issue its first session.
@@ -170,6 +212,17 @@ where
     // a cheap probe.
     let credential = ports.hasher.hash(&command.password).await?;
 
+    // When an invite code is supplied, verify it BEFORE handle/email probes so a
+    // bogus invite cannot be used as an oracle on a closed-signup server.
+    if let Some(code) = &command.invite_code
+        && let Err(refusal) = ports
+            .registration
+            .verify_invite_for_signup(code, now_ms)
+            .await?
+    {
+        return Ok(Signup::InviteRefused(refusal));
+    }
+
     // Decided on the handle alone, across both halves of the mention namespace.
     if ports.handles.is_handle_taken(&command.handle).await? {
         return Ok(Signup::HandleTaken);
@@ -189,16 +242,20 @@ where
 
     match ports
         .registration
-        .register(
+        .register_with_invite(
             &command.handle,
             &display_name,
             &command.email,
             &credential,
+            command.invite_code.as_ref(),
             now_ms,
         )
         .await?
     {
-        HumanRegistration::Registered { user } => {
+        HumanRegistration::Registered {
+            user,
+            joined_invite,
+        } => {
             let announce = announce_user_changed(ports.user_changed, &user.id).await;
             let secret =
                 issue_session(ports.mint, ports.sessions, &user.id, &command.audit, now_ms).await?;
@@ -206,6 +263,7 @@ where
                 user,
                 secret,
                 announce,
+                joined_invite,
             })
         }
         // A taken handle is always reported as such: the world moved under the
@@ -221,6 +279,7 @@ where
                 Ok(Signup::AuthFailed)
             }
         }
+        HumanRegistration::InviteRefused(failure) => Ok(Signup::InviteRefused(failure)),
     }
 }
 
@@ -594,6 +653,7 @@ mod tests {
             handle: ParticipantHandle::parse("alice").unwrap(),
             password: "correct horse".to_owned(),
             display_name: None,
+            invite_code: None,
             audit: SessionAudit::capture(Some("agent"), Some("1.2.3.4")),
         }
     }
@@ -632,7 +692,10 @@ mod tests {
         let handles = FakeHandles(false);
         let emails = FakeEmails(false);
         let hasher = FakeHasher::new(true);
-        let registration = FakeRegistration(HumanRegistration::Registered { user: record("u1") });
+        let registration = FakeRegistration(HumanRegistration::Registered {
+            user: record("u1"),
+            joined_invite: None,
+        });
         let mint = FakeMint;
         let issue = RecordingIssue {
             issued: Arc::new(Mutex::new(Vec::new())),
@@ -659,6 +722,7 @@ mod tests {
             user,
             secret,
             announce,
+            joined_invite: _,
         } = outcome
         else {
             panic!("expected Registered");
@@ -727,6 +791,7 @@ mod tests {
                     hasher: &probes,
                     registration: &FakeRegistration(HumanRegistration::Registered {
                         user: record("u1"),
+                        joined_invite: None,
                     }),
                     mint: &FakeMint,
                     sessions: &issue,

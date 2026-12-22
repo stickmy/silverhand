@@ -3,13 +3,49 @@ import SilverhandNative
 import UIKit
 import WebKit
 
+@MainActor
+final class SilverhandDeepLinkQueue {
+  static let shared = SilverhandDeepLinkQueue()
+
+  private var pendingURL: String?
+  private var subscribed = false
+  var onURL: ((String) -> Void)?
+
+  func enqueue(_ url: String) {
+    let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    if subscribed, let onURL {
+      onURL(trimmed)
+    } else {
+      pendingURL = trimmed
+    }
+  }
+
+  func consume() -> String? {
+    subscribed = true
+    let next = pendingURL
+    pendingURL = nil
+    return next
+  }
+
+  func setPending(_ url: String?) {
+    if let url = url?.trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty {
+      subscribed = false
+      pendingURL = url
+    } else {
+      pendingURL = nil
+    }
+  }
+}
+
 @objc(SilverhandClientPlugin)
 public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
   public let identifier = "SilverhandClientPlugin"
   public let jsName = "SilverhandClient"
   public let pluginMethods: [CAPPluginMethod] = [
     "getProfile", "saveProfile", "clearProfile", "authState", "serverInfo", "authenticate",
-    "passwordRecovery", "logout", "request",
+    "passwordRecovery", "previewInvite", "consumePendingDeepLink", "setPendingDeepLink",
+    "logout", "request",
     "upload",
     "openSocket", "sendSocket", "closeSocket", "openExternal", "appVersion",
     "navigationCommand", "navigationDidCommitPage", "navigationReset",
@@ -80,6 +116,11 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
 
   public override func load() {
     StagedUploadStore.shared.cleanupAll()
+    Task { @MainActor [weak self] in
+      SilverhandDeepLinkQueue.shared.onURL = { [weak self] url in
+        self?.notifyListeners("deepLink", data: ["url": url])
+      }
+    }
     observers.append(
       NotificationCenter.default.addObserver(
         forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
@@ -309,6 +350,29 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
       }
       let opened = await UIApplication.shared.open(url, options: [:])
       if opened { call.resolve() } else { call.reject("Unable to open this URL") }
+    }
+  }
+
+  @objc public func previewInvite(_ call: CAPPluginCall) {
+    run(call) {
+      try await $0.previewInvite(
+        code: call.getString("code") ?? "",
+        serverURL: call.getString("serverUrl"))
+    }
+  }
+
+  @objc public func consumePendingDeepLink(_ call: CAPPluginCall) {
+    onMain {
+      let url = SilverhandDeepLinkQueue.shared.consume()
+      call.resolve(["url": url ?? NSNull()])
+    }
+  }
+
+  @objc public func setPendingDeepLink(_ call: CAPPluginCall) {
+    let url = call.getString("url")
+    onMain {
+      SilverhandDeepLinkQueue.shared.setPending(url)
+      call.resolve()
     }
   }
 }

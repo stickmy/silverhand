@@ -1,4 +1,4 @@
-import type { UserDto } from "@silverhand/shared";
+import type { InviteJoinedSummary, UserDto } from "@silverhand/shared";
 
 export type ClientAuthState =
   | { status: "authenticated"; user: UserDto }
@@ -26,6 +26,16 @@ export interface PasswordRecoveryResult {
   bodyText: string;
 }
 
+/** An anonymous invite preview call against the current server or an explicit target server origin. */
+export interface InvitePreviewCall {
+  code: string;
+  serverUrl?: string;
+}
+export interface InvitePreviewCallResult {
+  status: number;
+  bodyText: string;
+}
+
 export type ClientAuthResult =
-  | { ok: true; user: UserDto }
+  | { ok: true; user: UserDto; joined_invite?: InviteJoinedSummary }
   | { ok: false; status: number; statusText: string; bodyText: string };

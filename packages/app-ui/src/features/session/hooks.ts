@@ -253,10 +253,13 @@ export function authResultToUser(result: ClientAuthResult): UserDto {
 export function useSignupUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: AuthSignupInput) =>
-      authResultToUser(await getPlatform().client.signup(input)),
-    onSuccess: (dto) => {
-      cacheViewer(qc, dto);
+    mutationFn: async (input: AuthSignupInput) => {
+      const result = await getPlatform().client.signup(input);
+      const user = authResultToUser(result);
+      return { user, joined_invite: result.ok ? result.joined_invite : undefined };
+    },
+    onSuccess: ({ user }) => {
+      cacheViewer(qc, user);
     },
   });
 }

@@ -4576,6 +4576,39 @@ export const migrations: Migration[] = [
         ON changelogs(status, platform, published_at DESC, created_at DESC);
     `,
   },
+  {
+    version: 114,
+    name: 'invite_links',
+    // Project (workspace) and Channel (conversation) invite links (#task:3355).
+    // Stores 128-bit opaque random URL-safe codes; default permanent (expires_at NULL)
+    // and unlimited (max_uses NULL), editable and revocable in place.
+    up: `
+      CREATE TABLE invite_links (
+        id                 TEXT PRIMARY KEY,
+        code               TEXT NOT NULL UNIQUE,
+        scope_kind         TEXT NOT NULL CHECK (scope_kind IN ('workspace', 'conversation')),
+        workspace_id       TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        conversation_id    TEXT REFERENCES conversations(id) ON DELETE CASCADE,
+        created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        max_uses           INTEGER CHECK (max_uses IS NULL OR max_uses >= 1),
+        use_count          INTEGER NOT NULL DEFAULT 0 CHECK (use_count >= 0),
+        expires_at         INTEGER,
+        revoked_at         INTEGER,
+        revoked_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at         INTEGER NOT NULL,
+        updated_at         INTEGER NOT NULL,
+        CHECK (
+          (scope_kind = 'workspace' AND conversation_id IS NULL)
+          OR (scope_kind = 'conversation' AND conversation_id IS NOT NULL)
+        )
+      );
+      CREATE INDEX idx_invite_links_workspace_active
+        ON invite_links(workspace_id, revoked_at, created_at DESC);
+      CREATE INDEX idx_invite_links_conversation_active
+        ON invite_links(conversation_id, revoked_at, created_at DESC)
+        WHERE conversation_id IS NOT NULL;
+    `,
+  },
 ];
 
 /**

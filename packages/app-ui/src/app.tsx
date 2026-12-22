@@ -58,6 +58,10 @@ import { MeShell } from "@/pages/me/me-shell";
 import { LAST_CHANNEL_KEY, clearPlaceMemory } from "@/features/app-shell/place-memory";
 import { toasterTypedIcons } from "@/lib/toast-icons";
 import { AppUpdateDialog } from "@/features/app-update/app-update-dialog";
+import {
+  InviteCoordinatorProvider,
+  InviteNavigationBridge,
+} from "@/features/invites/invite-coordinator";
 import { t } from "@/lib/i18n";
 
 export { LAST_CHANNEL_KEY, clearPlaceMemory };
@@ -115,76 +119,85 @@ export function App({
   // A relaunch (the OS reclaims the WebView in the background) starts with no
   // session answer. Until it arrives, paint the bare canvas the native launch
   // screen already shows: a signed-in user must not see the login form flash.
-  if (loginFirst && !viewer.data) {
-    return <div className="h-screen w-screen bg-bg-base" />;
-  }
-  if (!viewer.data) {
-    return (
-      <div className="grid h-screen w-screen place-items-center bg-bg-base text-xs text-text-muted">
-        {t("common.loading")}
-      </div>
-    );
-  }
-
-  // Reached only before anyone signed in this session: a signed-in viewer keeps
-  // the app and the status banner reports the connection instead.
-  if (isBackendUnreachable(viewer.data)) {
-    return (
-      <RegistrationGate
-        signupEnabled={false}
-        preferLogin
-        autoFocus={!loginFirst}
-        connectionStatus={viewer.data.message}
-        connectionChecking={viewer.isFetching}
-        connectionReady={false}
-        showServerAddress
-        onRetry={retry}
-      />
-    );
-  }
-
-  if (isUpdateRequired(viewer.data)) {
-    return (
-      <UpdateRequiredGate
-        direction={viewer.data.direction}
-        serverApiEpoch={viewer.data.server_api_epoch}
-        onRetry={() => {
-          void viewer.refetch();
-        }}
-      />
-    );
-  }
-  if (isRegistrationRequired(viewer.data)) {
-    // Signup or login is chosen once on mount, so wait for the server's answer.
-    if (environment.isPending) {
+  const renderBody = (): JSX.Element => {
+    if (loginFirst && !viewer.data) {
       return <div className="h-screen w-screen bg-bg-base" />;
     }
+    if (!viewer.data) {
+      return (
+        <div className="grid h-screen w-screen place-items-center bg-bg-base text-xs text-text-muted">
+          {t("common.loading")}
+        </div>
+      );
+    }
+
+    // Reached only before anyone signed in this session: a signed-in viewer keeps
+    // the app and the status banner reports the connection instead.
+    if (isBackendUnreachable(viewer.data)) {
+      return (
+        <RegistrationGate
+          signupEnabled={false}
+          preferLogin
+          autoFocus={!loginFirst}
+          connectionStatus={viewer.data.message}
+          connectionChecking={viewer.isFetching}
+          connectionReady={false}
+          showServerAddress
+          onRetry={retry}
+        />
+      );
+    }
+
+    if (isUpdateRequired(viewer.data)) {
+      return (
+        <UpdateRequiredGate
+          direction={viewer.data.direction}
+          serverApiEpoch={viewer.data.server_api_epoch}
+          onRetry={() => {
+            void viewer.refetch();
+          }}
+        />
+      );
+    }
+    if (isRegistrationRequired(viewer.data)) {
+      // Signup or login is chosen once on mount, so wait for the server's answer.
+      if (environment.isPending) {
+        return <div className="h-screen w-screen bg-bg-base" />;
+      }
+      return (
+        <RegistrationGate
+          signupEnabled={signupEnabled}
+          passwordRecovery={passwordRecovery}
+          preferLogin={loginFirst || hasSignedIn}
+          autoFocus={!loginFirst}
+          connectionChecking={viewer.isFetching}
+          showServerAddress={showServerAddress}
+          onRetry={retry}
+        />
+      );
+    }
+    // slack-dark is our only dark theme; studio-light / poster are light. sonner
+    // then picks the matching default scale for the parts our token overrides in
+    // chrome.css don't cover (e.g. any action/close button greys).
     return (
-      <RegistrationGate
-        signupEnabled={signupEnabled}
-        passwordRecovery={passwordRecovery}
-        preferLogin={loginFirst || hasSignedIn}
-        autoFocus={!loginFirst}
-        connectionChecking={viewer.isFetching}
-        showServerAddress={showServerAddress}
-        onRetry={retry}
-      />
+      <EmbeddedProfileSetupGate key={viewer.data.id} viewerId={viewer.data.id}>
+        <NavigationProvider launch={navigationLaunch} dark={appearance.theme === "slack-dark"}>
+          <InviteNavigationBridge />
+          <PageBarHost>
+            <RegisteredAppShell
+              toasterTheme={appearance.theme === "slack-dark" ? "dark" : "light"}
+              darkFrame={appearance.theme === "poster"}
+            />
+          </PageBarHost>
+        </NavigationProvider>
+      </EmbeddedProfileSetupGate>
     );
-  }
-  // slack-dark is our only dark theme; studio-light / poster are light. sonner
-  // then picks the matching default scale for the parts our token overrides in
-  // chrome.css don't cover (e.g. any action/close button greys).
+  };
+
   return (
-    <EmbeddedProfileSetupGate key={viewer.data.id} viewerId={viewer.data.id}>
-      <NavigationProvider launch={navigationLaunch} dark={appearance.theme === "slack-dark"}>
-        <PageBarHost>
-          <RegisteredAppShell
-            toasterTheme={appearance.theme === "slack-dark" ? "dark" : "light"}
-            darkFrame={appearance.theme === "poster"}
-          />
-        </PageBarHost>
-      </NavigationProvider>
-    </EmbeddedProfileSetupGate>
+    <InviteCoordinatorProvider authenticated={authenticated}>
+      {renderBody()}
+    </InviteCoordinatorProvider>
   );
 }
 

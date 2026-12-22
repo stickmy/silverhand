@@ -7,6 +7,8 @@ import type {
 import type {
   ClientAuthState as DesktopAuthState,
   ClientAuthResult as DesktopAuthResult,
+  InvitePreviewCall,
+  InvitePreviewCallResult,
   PasswordRecoveryCall,
   PasswordRecoveryResult,
   BackendProxyRequest,
@@ -33,10 +35,10 @@ import {
 } from "electron";
 import { execFileSync, spawn as spawnChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm as fsRm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import {
   AuthSessionResponseSchema,
   CLIENT_INFO_HEADER,
@@ -848,6 +850,122 @@ async function passwordRecovery(input: PasswordRecoveryCall): Promise<PasswordRe
   }
 }
 
+async function previewInvite(input: InvitePreviewCall): Promise<InvitePreviewCallResult> {
+  const rawCode = typeof input?.code === "string" ? input.code.trim() : "";
+  if (!rawCode) {
+    return { status: 400, bodyText: JSON.stringify({ error: "invalid input" }) };
+  }
+  const path = apiPaths.invitePreview(rawCode);
+  let targetUrl: string;
+  if (input.serverUrl && input.serverUrl.trim().length > 0) {
+    const classified = classifyServerUrl(input.serverUrl.trim(), {
+      allowInsecureRemote: desktopAllowsInsecureRemote(),
+    });
+    if (!classified.ok) {
+      return {
+        status: 400,
+        bodyText: JSON.stringify({ error: "invalid server url", code: classified.reason }),
+      };
+    }
+    targetUrl = `${classified.url.origin}${path}`;
+  } else {
+    if (!backend) {
+      return { status: 0, bodyText: JSON.stringify({ error: "backend_unreachable" }) };
+    }
+    targetUrl = backendUrl(path);
+  }
+  try {
+    const res = await backendFetch(targetUrl, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+    const bodyText = await res.text();
+    return { status: res.status, bodyText };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { status: 0, bodyText: JSON.stringify({ error: "backend_unreachable", message }) };
+  }
+}
+
+const PENDING_DEEP_LINK_TTL_MS = 10 * 60 * 1000;
+let pendingDeepLinkUrl: string | null = null;
+let deepLinkRendererSubscribed = false;
+
+function pendingDeepLinkFilePath(): string {
+  return join(dirname(desktopAppPaths().desktop.serverProfile), "pending-deep-link.json");
+}
+
+function readPersistedPendingDeepLink(): string | null {
+  try {
+    const file = pendingDeepLinkFilePath();
+    if (!existsSync(file)) return null;
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { url?: unknown; savedAt?: unknown };
+    rmSync(file, { force: true });
+    if (
+      typeof raw.url === "string" &&
+      raw.url.toLowerCase().startsWith("silverhand://") &&
+      typeof raw.savedAt === "number" &&
+      Date.now() - raw.savedAt <= PENDING_DEEP_LINK_TTL_MS
+    ) {
+      return raw.url;
+    }
+  } catch {
+    // ignore corrupt pending-deep-link scratch file
+  }
+  return null;
+}
+
+function persistPendingDeepLink(url: string | null): void {
+  const file = pendingDeepLinkFilePath();
+  if (!url) {
+    pendingDeepLinkUrl = null;
+    try {
+      rmSync(file, { force: true });
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  const trimmed = url.trim();
+  if (!trimmed.toLowerCase().startsWith("silverhand://")) return;
+  pendingDeepLinkUrl = trimmed;
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ url: trimmed, savedAt: Date.now() }), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+  } catch {
+    // best-effort persistence across relaunch
+  }
+}
+
+function consumePendingDeepLink(): string | null {
+  deepLinkRendererSubscribed = true;
+  const inMem = pendingDeepLinkUrl;
+  pendingDeepLinkUrl = null;
+  const persisted = readPersistedPendingDeepLink();
+  return inMem ?? persisted;
+}
+
+function deliverIncomingDeepLink(rawUrl: string): void {
+  const trimmed = rawUrl.trim();
+  if (!trimmed.toLowerCase().startsWith("silverhand://")) return;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    showMainWindow();
+  }
+  if (
+    deepLinkRendererSubscribed &&
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    !mainWindow.webContents.isLoading()
+  ) {
+    mainWindow.webContents.send("deepLink:open", trimmed);
+    return;
+  }
+  pendingDeepLinkUrl = trimmed;
+}
+
 async function postAuthSession(
   path: typeof authPaths.signup | typeof authPaths.login,
   input: AuthSignupInput | AuthLoginInput,
@@ -901,7 +1019,7 @@ async function postAuthSession(
   if (!isCurrent()) {
     return { ok: false, status: 409, statusText: "Conflict", bodyText: "Session changed" };
   }
-  return { ok: true, user: parsed.data.user };
+  return { ok: true, user: parsed.data.user, joined_invite: parsed.data.joined_invite };
 }
 
 async function bootstrapEmbeddedUserSession(): Promise<boolean> {
@@ -2277,6 +2395,14 @@ guardedIpc.handle("auth:passwordRecovery", (_event, input: PasswordRecoveryCall)
   passwordRecovery(input),
 );
 
+guardedIpc.handle("invite:preview", (_event, input: InvitePreviewCall) => previewInvite(input));
+
+guardedIpc.handle("deepLink:consumePending", () => consumePendingDeepLink());
+
+guardedIpc.handle("deepLink:setPending", (_event, url: string | null) => {
+  persistPendingDeepLink(typeof url === "string" ? url : null);
+});
+
 guardedIpc.handle("backend:request", (_event, input: BackendProxyRequest) =>
   proxyBackendRequest(input),
 );
@@ -2589,6 +2715,30 @@ registerSelectionExportIpcHandlers(guardedIpc);
 // time. A second instance exits immediately; the first keeps working.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
+}
+
+// Capture OS-level `silverhand://` URL launches (macOS `open-url` can fire before
+// `app.whenReady()`, and Windows/Linux pass the URI via `second-instance` / argv).
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  deliverIncomingDeepLink(url);
+});
+
+app.on("second-instance", (_event, argv) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    showMainWindow();
+  }
+  const deepUrl = argv.find((arg) => arg.toLowerCase().startsWith("silverhand://"));
+  if (deepUrl) deliverIncomingDeepLink(deepUrl);
+});
+
+{
+  const coldArg = process.argv.find((arg) => arg.toLowerCase().startsWith("silverhand://"));
+  if (coldArg) deliverIncomingDeepLink(coldArg);
+}
+
+if (app.isPackaged) {
+  app.setAsDefaultProtocolClient("silverhand");
 }
 
 // Register the authenticated attachment media scheme before `app.whenReady()`

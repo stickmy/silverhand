@@ -202,6 +202,7 @@ async fn backend(signup_enabled: bool) -> Backend {
         user_changed: sink.clone(),
         clock: FixedClock,
         signup_enabled,
+        invite_hub: None,
     };
 
     let authority = HumanSessionAuthenticator::new(

@@ -25,6 +25,7 @@ import { attention } from "./attention";
 import { appUpdate } from "./app-update";
 import { avatarMaker } from "./avatar-maker";
 import { onboarding } from "./onboarding";
+import { invites } from "./invites";
 
 export const zh: Translation<typeof en> = {
   common,
@@ -52,4 +53,5 @@ export const zh: Translation<typeof en> = {
   appUpdate,
   avatarMaker,
   onboarding,
+  invites,
 };

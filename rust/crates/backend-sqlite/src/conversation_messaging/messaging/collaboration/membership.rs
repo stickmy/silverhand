@@ -324,7 +324,7 @@ async fn membership_audit(
     })
 }
 
-async fn seed_human_entry(
+pub(crate) async fn seed_human_entry(
     executor: &mut SqliteConnection,
     id: &ConversationId,
     user: &UserId,

@@ -11,10 +11,24 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window?.rootViewController = SilverhandNavigationController()
         window?.makeKeyAndVisible()
 
+        // Capture cold-start silverhand:// URLs directly because SilverhandNavigationController
+        // hosts CAPBridgeViewController's view without calling addChild, so Capacitor's
+        // viewDidAppear-based URL replay does not run.
+        for context in connectionOptions.urlContexts {
+            if context.url.scheme?.lowercased() == "silverhand" {
+                SilverhandDeepLinkQueue.shared.enqueue(context.url.absoluteString)
+            }
+        }
+
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        for context in URLContexts {
+            if context.url.scheme?.lowercased() == "silverhand" {
+                SilverhandDeepLinkQueue.shared.enqueue(context.url.absoluteString)
+            }
+        }
         SceneDelegateProxy.shared.scene(scene, openURLContexts: URLContexts)
     }
 

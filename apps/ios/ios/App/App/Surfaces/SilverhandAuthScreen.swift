@@ -27,6 +27,7 @@ struct AuthScreenState {
   var serverURL, serverLabel: String?
   var connection: Connection?
   var enabled: Bool
+  var inviteBanner: String?
   var sheet: AuthSheet?
 
   init?(_ raw: [String: Any]) {
@@ -64,6 +65,7 @@ struct AuthScreenState {
       }
     }
     enabled = raw["enabled"] as? Bool ?? false
+    inviteBanner = raw["inviteBanner"] as? String
     sheet = (raw["sheet"] as? [String: Any]).flatMap(AuthSheet.init)
   }
 
@@ -551,6 +553,24 @@ struct WelcomeView: View {
         .padding(.top, 18)
         .padding(.bottom, 32)
         .accessibilityAddTraits(.isHeader)
+
+      if let inviteBanner = state.inviteBanner, !inviteBanner.isEmpty {
+        HStack(spacing: 8) {
+          Image(systemName: "link")
+            .font(.footnote.weight(.semibold))
+            .foregroundColor(.secondary)
+          Text(inviteBanner)
+            .font(.footnote.weight(.medium))
+            .foregroundColor(.primary)
+            .lineLimit(2)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.12))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.bottom, 14)
+      }
 
       VStack(spacing: 10) {
         action(state.logInLabel, primary: true, enabled: state.enabled) {

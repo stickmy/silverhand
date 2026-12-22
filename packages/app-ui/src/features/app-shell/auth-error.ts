@@ -1,5 +1,6 @@
-import { AUTH_HANDLE_TAKEN_CODE } from "@silverhand/shared";
+import { AUTH_HANDLE_TAKEN_CODE, INVITE_ERROR_CODES } from "@silverhand/shared";
 import { t } from "@/lib/i18n";
+import { describeInviteErrorCode } from "@/features/invites/hooks";
 
 /** A submit failure that belongs to ONE field rather than to the form. Only the
  *  handle has such a case today (`handle_taken`): every other auth failure is
@@ -9,6 +10,8 @@ export interface AuthError {
   field: "handle" | null;
   message: string;
 }
+
+const INVITE_CODES = new Set<string>(Object.values(INVITE_ERROR_CODES));
 
 /**
  * Classify a submit failure into (field, message). The field is what decides
@@ -24,11 +27,15 @@ export function authErrorMessage(err: unknown): AuthError {
   } catch {
     // not JSON — fall through.
   }
-  if (parsed.error_code === AUTH_HANDLE_TAKEN_CODE || parsed.code === AUTH_HANDLE_TAKEN_CODE) {
+  const code = parsed.error_code ?? parsed.code;
+  if (code === AUTH_HANDLE_TAKEN_CODE) {
     return { field: "handle", message: t("appShell.handleTaken") };
   }
-  if (parsed.error_code === "auth_failed" || parsed.code === "auth_failed") {
+  if (code === "auth_failed") {
     return { field: null, message: t("appShell.auth.incorrect") };
+  }
+  if (code && INVITE_CODES.has(code)) {
+    return { field: null, message: describeInviteErrorCode(code) };
   }
   if (parsed.error === "invalid input") {
     return { field: null, message: t("appShell.checkFields") };

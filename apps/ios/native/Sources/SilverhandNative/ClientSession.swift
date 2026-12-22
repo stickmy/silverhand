@@ -304,7 +304,35 @@ public final class ClientSession {
       SessionRecord(serverURL: record.serverURL, updatedAt: record.updatedAt, token: token))
     let fields = ["id", "name", "display_name", "avatar_url", "created_at", "updated_at"]
     let safeUser = user.filter { fields.contains($0.key) }
-    return ["ok": true, "user": safeUser]
+    var result: [String: Any] = ["ok": true, "user": safeUser]
+    if let joined = body["joined_invite"] as? [String: Any] {
+      result["joined_invite"] = joined
+    }
+    return result
+  }
+
+  /// Anonymous invite preview against the current server or an explicit HTTPS target origin.
+  public func previewInvite(code: String, serverURL: String?) async throws -> [String: Any] {
+    let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedCode.isEmpty,
+      let encoded = trimmedCode.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+    else {
+      throw ClientError.invalidPath
+    }
+    let targetOrigin: String
+    if let rawServer = serverURL?.trimmingCharacters(in: .whitespacesAndNewlines), !rawServer.isEmpty {
+      targetOrigin = try Self.origin(rawServer)
+    } else {
+      try checkStorage()
+      ensureDefaultRecordIfNeeded()
+      guard let record else { throw ClientError.noServer }
+      targetOrigin = record.serverURL
+    }
+    let response = try await fetch(request(origin: targetOrigin, path: "/api/invites/\(encoded)"))
+    return [
+      "status": response.status,
+      "bodyText": String(data: response.data, encoding: .utf8) ?? "",
+    ]
   }
 
   /// Anonymous recovery call on the selected server. It never touches the stored

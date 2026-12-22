@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { PlusIcon } from "@/icons";
+import { LinkIcon, PlusIcon } from "@/icons";
 import type { AgentDto, MemberDto, UserDto, WorkspaceRole } from "@silverhand/shared";
 import { ApiError } from "@/lib/api";
 import { MemberCandidatePicker } from "../workspaces/member-candidate-picker";
@@ -11,6 +11,8 @@ import { useAddConversationMember } from "./use-add-conversation-member";
 import { useAgents } from "@/features/agents/hooks/hooks";
 import { useUsers } from "@/features/users/hooks";
 import { canAddForeignConversationMembers } from "./conversation-permissions";
+import { canManageChannelInvites } from "@/features/invites/invite-permissions";
+import { InviteLinkDialog } from "@/features/invites/invite-link-dialog";
 import { t, useLocale } from "@/lib/i18n";
 import { useStreamCover } from "@/lib/stream-cover-scope";
 
@@ -81,35 +83,63 @@ export function AddConversationMemberPopover({
   widthClass = "w-[260px]",
 }: AddConversationMemberPopoverOptions): JSX.Element {
   const [open, setOpen] = useState(false);
-  useStreamCover(open);
+  const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
+  const memberLists = useWorkspaceMemberLists(workspaceId);
+  const canManageInvites = canManageChannelInvites(memberLists.data?.viewerRole ?? null);
+  useStreamCover(open || inviteDialogOpen);
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen} modal={modal}>
-      <Popover.Trigger asChild>
-        {trigger ?? (
-          <button
-            type="button"
-            aria-label={t("conversations.addMemberToThis")}
-            title={t("conversations.addMember")}
-            data-member-chip="add"
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-(--control-radius) border-0 bg-transparent p-0 text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+    <>
+      <Popover.Root open={open} onOpenChange={setOpen} modal={modal}>
+        <Popover.Trigger asChild>
+          {trigger ?? (
+            <button
+              type="button"
+              aria-label={t("conversations.addMemberToThis")}
+              title={t("conversations.addMember")}
+              data-member-chip="add"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-(--control-radius) border-0 bg-transparent p-0 text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+            >
+              <PlusIcon className="size-3.5" />
+            </button>
+          )}
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            align={align}
+            sideOffset={6}
+            collisionPadding={8}
+            data-popover-frame="info"
+            className={`${widthClass} z-(--z-dialog) rounded-md border border-border bg-bg-floating p-3 shadow-popover outline-none`}
           >
-            <PlusIcon className="size-3.5" />
-          </button>
-        )}
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align={align}
-          sideOffset={6}
-          collisionPadding={8}
-          data-popover-frame="info"
-          className={`${widthClass} z-(--z-dialog) rounded-md border border-border bg-bg-floating p-3 shadow-popover outline-none`}
-        >
-          <ConversationMemberSearch workspaceId={workspaceId} conversationId={conversationId} />
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+            <ConversationMemberSearch workspaceId={workspaceId} conversationId={conversationId} />
+            {canManageInvites ? (
+              <div className="mt-2.5 border-t border-border-subtle pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setInviteDialogOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-(--control-radius) px-2 py-1.5 text-left text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+                >
+                  <LinkIcon className="size-3.5 shrink-0 text-text-muted" />
+                  <span>{t("invites.channelTitle")}</span>
+                </button>
+              </div>
+            ) : null}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      {canManageInvites ? (
+        <InviteLinkDialog
+          open={inviteDialogOpen}
+          onOpenChange={setInviteDialogOpen}
+          workspaceId={workspaceId}
+          conversationId={conversationId}
+        />
+      ) : null}
+    </>
   );
 }
 

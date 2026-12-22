@@ -873,3 +873,23 @@ export interface ChangelogRow {
   created_at: number;
   updated_at: number;
 }
+
+export const InviteLinkScopeKindSchema = z.enum(['workspace', 'conversation']);
+export type InviteLinkScopeKind = z.infer<typeof InviteLinkScopeKindSchema>;
+
+/** Project or channel invite link row (v114, #task:3355). */
+export interface InviteLinkRow {
+  id: string;
+  code: string;
+  scope_kind: InviteLinkScopeKind;
+  workspace_id: string;
+  conversation_id: string | null;
+  created_by_user_id: string | null;
+  max_uses: number | null;
+  use_count: number;
+  expires_at: number | null;
+  revoked_at: number | null;
+  revoked_by_user_id: string | null;
+  created_at: number;
+  updated_at: number;
+}

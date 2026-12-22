@@ -34,6 +34,7 @@ mod host_runtime_e2e;
 mod human_auth_e2e;
 mod human_search_router;
 mod human_session_e2e;
+mod invite_links_e2e;
 mod message_unread;
 mod messaging_send_door;
 mod password_recovery_e2e;

@@ -36,6 +36,8 @@ import type {
   BackendProxyRequest,
   BackendProxyResponse,
   ClientAuthResult,
+  InvitePreviewCall,
+  InvitePreviewCallResult,
   PasswordRecoveryCall,
   PasswordRecoveryResult,
   NativeNavigationCommand,
@@ -148,6 +150,9 @@ export interface NativeBridge {
   serverInfo(): Promise<BackendProxyResponse>;
   authenticate(input: { action: "login" | "signup"; body: string }): Promise<ClientAuthResult>;
   passwordRecovery(input: PasswordRecoveryCall): Promise<PasswordRecoveryResult>;
+  previewInvite(input: InvitePreviewCall): Promise<InvitePreviewCallResult>;
+  consumePendingDeepLink(): Promise<{ url: string | null }>;
+  setPendingDeepLink(input: { url: string | null }): Promise<void>;
   logout(): Promise<void>;
   request(input: BackendProxyRequest): Promise<BackendProxyResponse & { bodyBase64?: string }>;
   upload(input: {
@@ -280,6 +285,10 @@ export interface NativeBridge {
   addListener(
     event: "barMetrics",
     handler: (metrics: { bottom: number; tabs: number; vertical: boolean }) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: "deepLink",
+    handler: (payload: { url: string }) => void,
   ): Promise<PluginListenerHandle>;
 }
 export const nativeBridge = registerPlugin<NativeBridge>("SilverhandClient");

@@ -9,6 +9,8 @@ import type {
   LocalHostInfo,
   ClientAuthState,
   ClientAuthResult,
+  InvitePreviewCall,
+  InvitePreviewCallResult,
   PasswordRecoveryCall,
   PasswordRecoveryResult,
   BackendProxyRequest,
@@ -41,6 +43,10 @@ export interface DesktopBridge {
   login(input: AuthLoginInput): Promise<ClientAuthResult>;
   logout(): Promise<{ ok: true }>;
   passwordRecovery(input: PasswordRecoveryCall): Promise<PasswordRecoveryResult>;
+  previewInvite(input: InvitePreviewCall): Promise<InvitePreviewCallResult>;
+  consumePendingDeepLink(): Promise<string | null>;
+  setPendingDeepLink(url: string | null): Promise<void>;
+  onDeepLink(handler: (url: string) => void): () => void;
   backendRequest(input: BackendProxyRequest): Promise<BackendProxyResponse>;
   backendUpload(input: BackendUploadRequest): Promise<BackendProxyResponse>;
   recordEventWsDiagnostic(input: EventWsDiagnostic): Promise<void>;

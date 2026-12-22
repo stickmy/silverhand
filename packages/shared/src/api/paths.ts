@@ -247,6 +247,11 @@ export const apiPaths = {
     `/api/workspaces/${id}/agents/${agentId}/capabilities`,
   workspaceChannels: (id: string) => `/api/workspaces/${id}/channels`,
   workspaceArchivedChannels: (id: string) => `/api/workspaces/${id}/channels/archived`,
+  workspaceInvites: (id: string) => `/api/workspaces/${id}/invites`,
+  workspaceInvite: (id: string, inviteId: string) => `/api/workspaces/${id}/invites/${inviteId}`,
+  invitePreview: (code: string) => `/api/invites/${encodeURIComponent(code)}`,
+  inviteAccept: (code: string) => `/api/invites/${encodeURIComponent(code)}/accept`,
+  inviteLanding: (code: string) => `/invite/${encodeURIComponent(code)}`,
   /** Global flat archived-channel list across every workspace the
    *  caller can view. Backs the "Archived" chat-tool page (filters:
    *  workspace, archived date). Per-workspace endpoint above is still

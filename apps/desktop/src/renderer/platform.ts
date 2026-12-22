@@ -14,6 +14,7 @@ export function createDesktopPlatform(
       login: (input) => bridge.login(input),
       logout: () => bridge.logout(),
       passwordRecovery: (input) => bridge.passwordRecovery(input),
+      previewInvite: (input) => bridge.previewInvite(input),
       backendRequest: (input) => bridge.backendRequest(input),
       backendUpload: (input) => bridge.backendUpload(input),
       getAttachmentMediaUrl: (attachmentId, revision) => {
@@ -47,6 +48,11 @@ export function createDesktopPlatform(
       saveAttachment: (input) => bridge.saveAttachment(input),
       savePngExport: (input) => bridge.savePngExport(input),
       copyPngExport: (input) => bridge.copyPngExport(input),
+    },
+    deepLink: {
+      onDeepLink: (handler) => bridge.onDeepLink(handler),
+      consumePendingDeepLink: () => bridge.consumePendingDeepLink(),
+      setPendingDeepLink: (url) => bridge.setPendingDeepLink(url),
     },
     localHost: {
       getSnapshot: async () => {

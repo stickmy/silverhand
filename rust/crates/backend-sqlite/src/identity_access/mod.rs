@@ -39,6 +39,7 @@ pub mod avatar_design;
 pub mod credential;
 pub mod handle_namespace;
 pub mod human_registration;
+pub mod invite_links;
 pub mod user_identity;
 pub mod workspace_audience_read;
 pub mod workspace_cold_read;

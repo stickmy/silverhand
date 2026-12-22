@@ -7,6 +7,8 @@ import type {
 import type {
   ClientAuthState,
   ClientAuthResult,
+  InvitePreviewCall,
+  InvitePreviewCallResult,
   PasswordRecoveryCall,
   PasswordRecoveryResult,
   BackendProxyRequest,
@@ -87,6 +89,17 @@ const api: DesktopBridge = {
   logout: (): Promise<{ ok: true }> => ipcRenderer.invoke("auth:logout"),
   passwordRecovery: (input: PasswordRecoveryCall): Promise<PasswordRecoveryResult> =>
     ipcRenderer.invoke("auth:passwordRecovery", input),
+  previewInvite: (input: InvitePreviewCall): Promise<InvitePreviewCallResult> =>
+    ipcRenderer.invoke("invite:preview", input),
+  consumePendingDeepLink: (): Promise<string | null> =>
+    ipcRenderer.invoke("deepLink:consumePending"),
+  setPendingDeepLink: (url: string | null): Promise<void> =>
+    ipcRenderer.invoke("deepLink:setPending", url),
+  onDeepLink: (handler: (url: string) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, url: string) => handler(url);
+    ipcRenderer.on("deepLink:open", listener);
+    return () => ipcRenderer.off("deepLink:open", listener);
+  },
   backendRequest: (input: BackendProxyRequest): Promise<BackendProxyResponse> =>
     ipcRenderer.invoke("backend:request", input),
   backendUpload: (input: BackendUploadRequest): Promise<BackendProxyResponse> =>

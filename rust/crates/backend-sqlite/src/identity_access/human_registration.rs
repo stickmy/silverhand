@@ -24,12 +24,16 @@ use silverhand_backend_core::{
     host_runtime::environment::{EntropySource, OsEntropy},
     identity_access::credential::PreparedPasswordCredential,
     identity_access::human_auth_flows::{HumanRegistration, HumanRegistrationUnitOfWork},
+    identity_access::invite_links::{InviteAcceptance, InviteCode, InviteFailure},
     identity_access::user_identity::{DisplayName, EmailAddress, ParticipantHandle, UserRecord},
 };
 use sqlx::Row;
 use thiserror::Error;
 
-use crate::identity_access::credential::serialize_password_hash_params;
+use crate::identity_access::{
+    credential::serialize_password_hash_params,
+    invite_links::{check_invite_redeemable_for_new_user_in_tx, redeem_invite_in_tx},
+};
 
 const ROOT_WRITE_BEGIN: &str = "BEGIN IMMEDIATE";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -74,6 +78,8 @@ pub enum SqliteHumanRegistrationError {
 enum RegistrationFailure {
     #[error(transparent)]
     Sql(#[from] sqlx::Error),
+    #[error(transparent)]
+    Persistence(#[from] PersistenceFailure),
     #[error("secure random source failed")]
     Entropy(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("a committed users row holds an unusable identifier")]
@@ -95,9 +101,10 @@ enum UsersConflict {
 
 /// The outcome of one atomic attempt.
 enum Attempt {
-    Registered(UserRecord),
+    Registered(UserRecord, Option<InviteAcceptance>),
     HandleConflict,
     EmailConflict,
+    InviteRefused(InviteFailure),
     RetryNewId,
 }
 
@@ -105,6 +112,7 @@ impl<E> SqliteHumanRegistration<E>
 where
     E: EntropySource,
 {
+    #[allow(clippy::too_many_arguments)]
     async fn attempt(
         &self,
         id: &str,
@@ -112,9 +120,16 @@ where
         display_name: &DisplayName,
         email: &EmailAddress,
         credential: &PreparedPasswordCredential,
+        invite_code: Option<&InviteCode>,
         now_ms: i64,
     ) -> Result<Attempt, RegistrationFailure> {
         let mut tx = self.pool.begin_with(ROOT_WRITE_BEGIN).await?;
+
+        if let Some(code) = invite_code
+            && let Err(refusal) = check_invite_redeemable_for_new_user_in_tx(&mut tx, code, now_ms).await?
+        {
+            return Ok(Attempt::InviteRefused(refusal));
+        }
 
         let user_row = match sqlx::query(INSERT_USER)
             .bind(id)
@@ -152,8 +167,16 @@ where
             .await?;
 
         let user = decode_user(&user_row)?;
+        let joined_invite = if let Some(code) = invite_code {
+            match redeem_invite_in_tx(&mut tx, &user.id, code, now_ms).await? {
+                Ok(accepted) => Some(accepted),
+                Err(refusal) => return Ok(Attempt::InviteRefused(refusal)),
+            }
+        } else {
+            None
+        };
         tx.commit().await?;
-        Ok(Attempt::Registered(user))
+        Ok(Attempt::Registered(user, joined_invite))
     }
 
     fn allocate_id(&self) -> Result<String, RegistrationFailure> {
@@ -170,17 +193,34 @@ where
         display_name: &DisplayName,
         email: &EmailAddress,
         credential: &PreparedPasswordCredential,
+        invite_code: Option<&InviteCode>,
         now_ms: i64,
     ) -> Result<HumanRegistration, RegistrationFailure> {
         for _ in 0..ID_ALLOCATION_ATTEMPTS {
             let id = self.allocate_id()?;
             match self
-                .attempt(&id, handle, display_name, email, credential, now_ms)
+                .attempt(
+                    &id,
+                    handle,
+                    display_name,
+                    email,
+                    credential,
+                    invite_code,
+                    now_ms,
+                )
                 .await?
             {
-                Attempt::Registered(user) => return Ok(HumanRegistration::Registered { user }),
+                Attempt::Registered(user, joined_invite) => {
+                    return Ok(HumanRegistration::Registered {
+                        user,
+                        joined_invite,
+                    });
+                }
                 Attempt::HandleConflict => return Ok(HumanRegistration::HandleConflict),
                 Attempt::EmailConflict => return Ok(HumanRegistration::EmailConflict),
+                Attempt::InviteRefused(refusal) => {
+                    return Ok(HumanRegistration::InviteRefused(refusal));
+                }
                 Attempt::RetryNewId => continue,
             }
         }
@@ -277,9 +317,36 @@ where
         credential: &PreparedPasswordCredential,
         now_ms: i64,
     ) -> Result<HumanRegistration, PersistenceFailure> {
-        self.register_inner(handle, display_name, email, credential, now_ms)
+        self.register_inner(handle, display_name, email, credential, None, now_ms)
             .await
             .map_err(PersistenceFailure::from_source)
+    }
+
+    async fn register_with_invite(
+        &self,
+        handle: &ParticipantHandle,
+        display_name: &DisplayName,
+        email: &EmailAddress,
+        credential: &PreparedPasswordCredential,
+        invite_code: Option<&InviteCode>,
+        now_ms: i64,
+    ) -> Result<HumanRegistration, PersistenceFailure> {
+        self.register_inner(handle, display_name, email, credential, invite_code, now_ms)
+            .await
+            .map_err(PersistenceFailure::from_source)
+    }
+
+    async fn verify_invite_for_signup(
+        &self,
+        invite_code: &InviteCode,
+        now_ms: i64,
+    ) -> Result<Result<(), InviteFailure>, PersistenceFailure> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN DEFERRED")
+            .await
+            .map_err(|err| PersistenceFailure::from_source(RegistrationFailure::Sql(err)))?;
+        check_invite_redeemable_for_new_user_in_tx(&mut tx, invite_code, now_ms).await
     }
 }
 
@@ -406,7 +473,11 @@ mod tests {
             )
             .await
             .unwrap();
-        let HumanRegistration::Registered { user } = outcome else {
+        let HumanRegistration::Registered {
+            user,
+            joined_invite: _,
+        } = outcome
+        else {
             panic!("expected Registered, got {outcome:?}");
         };
         assert_eq!(user.id.as_str(), "0001020304050607");
@@ -521,7 +592,11 @@ mod tests {
             )
             .await
             .unwrap();
-        let HumanRegistration::Registered { user } = outcome else {
+        let HumanRegistration::Registered {
+            user,
+            joined_invite: _,
+        } = outcome
+        else {
             panic!("expected Registered after retry");
         };
         assert_eq!(user.id.as_str(), "3132333435363738");

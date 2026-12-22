@@ -8,6 +8,11 @@ appId: com.silverhand.desktop
 productName: Silverhand
 copyright: Copyright © 2026 Silverhand
 
+protocols:
+  - name: Silverhand
+    schemes:
+      - silverhand
+
 directories:
   # Where electron-builder looks for icons / entitlements / dmg
   # background. Default is `build/`; spell it out for clarity.

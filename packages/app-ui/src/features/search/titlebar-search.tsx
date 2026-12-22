@@ -10,6 +10,7 @@ import {
   EnterIcon,
   HashIcon,
   LayersIcon,
+  LinkIcon,
   LockIcon,
   MembersIcon,
   MessageResultIcon,
@@ -17,7 +18,14 @@ import {
   ThreadIcon,
 } from "@/icons";
 import type { TitlebarCapability } from "@silverhand/client";
-import type { AgentDto, SearchIdentity, SearchResultDto, UserDto } from "@silverhand/shared";
+import {
+  parseInviteInput,
+  type AgentDto,
+  type SearchIdentity,
+  type SearchResultDto,
+  type UserDto,
+} from "@silverhand/shared";
+import { useOptionalInviteCoordinator } from "@/features/invites/invite-coordinator";
 
 import { AVATAR_PX } from "@/components/avatar-scale";
 import { ChannelIcon } from "@/components/channel-icon";
@@ -1017,7 +1025,16 @@ function TitlebarSearchResults({
   mode: "popover" | "page";
 }): JSX.Element {
   const listRef = useRef<HTMLDivElement>(null);
+  const inviteCoordinator = useOptionalInviteCoordinator();
   const { activeIndex, flatRows, identities, sections, hasIntent, scope } = search;
+  const trimmedQuery = search.query.trim();
+  const parsedInviteUrl =
+    inviteCoordinator &&
+    (trimmedQuery.startsWith("https://") ||
+      trimmedQuery.startsWith("http://") ||
+      trimmedQuery.toLowerCase().startsWith("silverhand://"))
+      ? parseInviteInput(trimmedQuery, { allowInsecureRemote: true })
+      : null;
 
   useEffect(() => {
     if (mode !== "popover") {
@@ -1032,6 +1049,29 @@ function TitlebarSearchResults({
 
   return (
     <>
+      {parsedInviteUrl && inviteCoordinator ? (
+        <div className="shrink-0 border-b border-border-subtle px-2 py-2">
+          <button
+            type="button"
+            onClick={() => {
+              inviteCoordinator.openJoinByLinkDialog(trimmedQuery);
+              search.setQuery("");
+            }}
+            className="flex w-full items-center gap-2.5 rounded-(--control-radius) px-2.5 py-2 text-left text-sm transition-colors hover:bg-bg-hover focus-outline"
+          >
+            <LinkIcon className="size-4 shrink-0 text-text-secondary" />
+            <div className="min-w-0 flex-1">
+              <div className="font-medium text-text-primary">{t("invites.searchJoinRow")}</div>
+              <div className="truncate text-xs text-text-muted">
+                {t("invites.searchJoinSubtitle", {
+                  target: parsedInviteUrl.serverUrl ?? parsedInviteUrl.code,
+                })}
+              </div>
+            </div>
+          </button>
+        </div>
+      ) : null}
+
       {showTypeTabs ? <SearchTypeTabs search={search} mode={mode} /> : null}
 
       {search.isError ? (

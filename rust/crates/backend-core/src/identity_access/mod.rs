@@ -27,6 +27,7 @@ pub mod capability;
 pub mod credential;
 pub mod human_auth_flows;
 pub mod internal_profile_write;
+pub mod invite_links;
 pub mod mcp_config;
 pub mod participant_handle_availability;
 pub mod user_identity;

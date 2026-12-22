@@ -251,6 +251,7 @@ async fn backend() -> Backend {
         user_changed: sink.clone(),
         clock: FixedClock,
         signup_enabled: true,
+        invite_hub: None,
     };
     let users_deps: UsersDepsT = UsersDeps {
         directory: users_store.clone(),

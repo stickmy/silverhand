@@ -1,6 +1,7 @@
 // AUTO-SPLIT from the former monolithic api/dto.ts (#task:963).
 // Bounded context: user. Re-exported via api/index.ts → @silverhand/shared.
 import { z } from 'zod';
+import { InviteJoinedSummarySchema } from './invite.js';
 import { ParticipantNameSchema } from './name.js';
 
 // Profile-only "human" identity. Auth/credentials live in a separate
@@ -146,6 +147,7 @@ export const AuthSignupInputSchema = z.object({
   password: NewPasswordSchema,
   name: ParticipantNameSchema,
   display_name: DisplayNameSchema.optional(),
+  invite_code: z.string().trim().min(1).max(128).optional(),
 });
 export type AuthSignupInput = z.infer<typeof AuthSignupInputSchema>;
 
@@ -171,6 +173,7 @@ export type AuthLoginInput = z.infer<typeof AuthLoginInputSchema>;
 export const AuthSessionResponseSchema = z.object({
   user_token: z.string().min(1),
   user: UserDtoSchema,
+  joined_invite: InviteJoinedSummarySchema.optional(),
 });
 export type AuthSessionResponse = z.infer<typeof AuthSessionResponseSchema>;
 

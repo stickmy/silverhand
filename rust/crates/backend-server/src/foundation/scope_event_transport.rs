@@ -150,6 +150,10 @@ impl AllowedOrigin {
         }
         Ok(Self(raw.into()))
     }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 #[derive(Debug)]

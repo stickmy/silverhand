@@ -17,6 +17,7 @@ import { authScene } from "./auth-scene-model";
 import { authErrorMessage, type AuthError } from "./auth-error";
 import { callPasswordRecovery, recoveryFailureMessage } from "./password-recovery";
 import { describeConnectionFailure, saveServerAddress } from "./server-address-control";
+import { useOptionalInviteCoordinator } from "@/features/invites/invite-coordinator-context";
 import type { RegistrationGateProps } from "./registration-gate";
 
 type Sheet = "login" | "signup" | "recovery" | "server";
@@ -41,6 +42,19 @@ export function NativeAuthScreen({
   const login = useLoginUser();
   const uploadDraftAvatar = useUploadDraftViewerAvatar();
   const draftAvatar = useDraftAvatar();
+  const inviteCoordinator = useOptionalInviteCoordinator();
+  const pendingInvite = inviteCoordinator?.pendingInvite ?? null;
+  const effectiveSignupEnabled = signupEnabled || Boolean(pendingInvite);
+  const inviteBanner = pendingInvite?.preview
+    ? pendingInvite.preview.scope_kind === "conversation" && pendingInvite.preview.conversation
+      ? t("invites.signedOutBannerChannel", {
+          workspace: pendingInvite.preview.workspace.name,
+          channel: pendingInvite.preview.conversation.title,
+        })
+      : t("invites.signedOutBannerProject", {
+          workspace: pendingInvite.preview.workspace.name,
+        })
+    : undefined;
   const environment = useServerEnvironment();
   const { appearance } = useAppearance();
   const locale = useLocale();
@@ -75,11 +89,18 @@ export function NativeAuthScreen({
     setNotice(null);
     try {
       if (sheet === "signup") {
-        await signup.mutateAsync({
+        const result = await signup.mutateAsync({
           email: input.email,
           password: input.password,
           name: input.handle ?? "",
+          invite_code: pendingInvite?.code,
         });
+        if (pendingInvite) {
+          inviteCoordinator?.clearPendingInvite();
+          if (result.joined_invite) {
+            inviteCoordinator?.recordJoinedInvite(result.joined_invite);
+          }
+        }
         uploadDraftAvatar(draftAvatar);
       } else {
         await login.mutateAsync({ email: input.email, password: input.password });
@@ -262,6 +283,7 @@ export function NativeAuthScreen({
           busy: submitting,
           error: error?.field === null ? error.message : undefined,
           notice: notice ?? undefined,
+          inviteBanner,
         };
       }
       case "recovery": {
@@ -311,7 +333,8 @@ export function NativeAuthScreen({
     headlineAccent: t("appShell.welcome.headlineAccent"),
     scene: authScene(),
     logInLabel: t("appShell.auth.logIn"),
-    createAccountLabel: signupEnabled ? t("appShell.auth.createAccountButton") : undefined,
+    createAccountLabel: effectiveSignupEnabled ? t("appShell.auth.createAccountButton") : undefined,
+    inviteBanner,
     privacy: { label: t("appShell.privacyPolicy"), url: PRIVACY_POLICY_URL },
     server: showServerAddress
       ? {

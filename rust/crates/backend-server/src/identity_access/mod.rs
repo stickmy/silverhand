@@ -27,6 +27,7 @@ pub mod avatar_design;
 pub(crate) mod daemon_profile_mcp_codec;
 pub mod embedded_profile;
 pub mod human_auth;
+pub mod invite_links;
 pub mod password_hasher;
 pub mod peer_profile;
 pub mod public_profile_mcp;

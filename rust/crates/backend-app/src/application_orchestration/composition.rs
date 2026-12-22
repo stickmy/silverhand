@@ -83,6 +83,7 @@ pub(super) async fn compose_after_audit(
                 store: embedded_bootstrap_store,
             },
         changelog_store,
+        invite_store,
         blob_store,
     } = resources;
 
@@ -635,9 +636,26 @@ pub(super) async fn compose_after_audit(
             user_changed: hub.user_changed_sink(),
             clock: SystemSessionClock,
             signup_enabled: config.signup_enabled,
+            invite_hub: Some(hub.clone()),
         },
         sessions.clone(),
     );
+    let invite_deps = silverhand_backend_server::identity_access::invite_links::InviteLinksDeps {
+        store: invite_store,
+        clock: SystemSessionClock,
+        hub: hub.clone(),
+        signup_enabled: config.signup_enabled,
+        fallback_origin: config
+            .allowed_origins
+            .first()
+            .map(|origin| origin.as_str().to_owned()),
+    };
+    let invite_authenticated_router =
+        silverhand_backend_server::identity_access::invite_links::authenticated_router(
+            invite_deps.clone(),
+        );
+    let invite_public_router =
+        silverhand_backend_server::identity_access::invite_links::public_router(invite_deps);
     // The human-directory + avatar family. All four routes (`GET /api/users`,
     // `POST`/`DELETE /api/me/avatar`, `GET /api/users/{id}/avatar`) resolve every
     // identity capability — directory read, avatar serve-ref read, profile read, and the
@@ -1214,6 +1232,7 @@ pub(super) async fn compose_after_audit(
                 writer: sort_mutation_writer,
                 hub: hub.clone(),
             }))
+            .merge(invite_authenticated_router)
             .merge(favorites_router(FavoritesState {
                 reads: sort_favorites,
             }))
@@ -1564,6 +1583,7 @@ pub(super) async fn compose_after_audit(
             .merge(event_router)
             .merge(daemon_router)
             .merge(server_info_router)
+            .merge(invite_public_router)
             .merge(health_router)
             // #2219: the connect-token resolve door is allowlisted past the bearer gate
             // (daemon-authenticated in-handler), so it mounts here at the top level ahead

@@ -13,6 +13,8 @@ import type { MemberCandidate, MemberCandidateGroup } from "./member-search";
 import type { WorkspaceHumanMember } from "./hooks";
 import { useWorkspaceMembersModel } from "./workspace-settings-model";
 import { canRemoveWorkspaceHumanMember } from "./workspace-permissions";
+import { canManageWorkspaceInvites } from "@/features/invites/invite-permissions";
+import { InviteLinkManager } from "@/features/invites/invite-link-manager";
 import { t, useLocale } from "@/lib/i18n";
 
 type Candidate = MemberCandidate;
@@ -34,6 +36,7 @@ export function WorkspaceMembersPanel({
   const membersLoading = model.membersQuery.isLoading;
   const { agentMembers, humanMembers, availableAgents, availableHumans, canRemoveAgent } = model;
   const { canAddAny, canAddHumans } = model.permissions;
+  const canManageInvites = canManageWorkspaceInvites(model.membersQuery.data?.viewerRole ?? null);
   const agentAvatarUrls = useAgentAvatarObjectUrls(agentMembers);
   const humanAvatarUrls = useUserAvatarObjectUrls(humanMembers);
   const [error, setError] = useState<string | null>(null);
@@ -123,6 +126,8 @@ export function WorkspaceMembersPanel({
           }
         />
       ) : null}
+
+      {canManageInvites ? <InviteLinkManager workspaceId={workspaceId} /> : null}
 
       <Section title={`MEMBERS ${members.length}`}>
         {membersLoading ? (

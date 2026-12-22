@@ -114,6 +114,9 @@ function harness() {
     openSocket: vi.fn(),
     sendSocket: vi.fn(),
     closeSocket: vi.fn(),
+    previewInvite: vi.fn(async () => ({ status: 404, bodyText: '{"code":"invite_not_found"}' })),
+    consumePendingDeepLink: vi.fn(async () => ({ url: null })),
+    setPendingDeepLink: vi.fn(async () => {}),
   };
   const reset = vi.fn();
   return { native, reset, platform: createIOSPlatform(native as NativeBridge, reset) };

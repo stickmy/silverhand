@@ -15,7 +15,10 @@ import {
   useLeaveChannel,
   useRenameChannel,
   useSetChannelVisibility,
+  useWorkspaceMemberLists,
 } from "@/features/workspaces/hooks";
+import { canManageChannelInvites } from "@/features/invites/invite-permissions";
+import { InviteLinkManager } from "@/features/invites/invite-link-manager";
 import { useAgents } from "@/features/agents/hooks/hooks";
 import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
 import { canEditAgentProfile } from "@/features/agents/model/permissions";
@@ -193,12 +196,16 @@ function SettingsBody({
   const avatarUrls = useAgentAvatarObjectUrls(agents);
   const { data: channelAgents = [] } = useChannelAgents(channelId);
   const { data: runtime } = useChannelAgentRuntime(channelId);
+  const memberLists = useWorkspaceMemberLists(channel.workspace_id);
   const roster = useConversationMembers(channelId);
   const { data: viewer } = useViewerUser();
   const start = useStartAgent(channelId);
   const stop = useStopAgent(channelId);
   const closed = channel.closed_at !== null;
   const openRoster = channel.roster_policy === "open";
+  const canManageInvites =
+    Boolean(channel.workspace_id) &&
+    canManageChannelInvites(memberLists.data?.viewerRole ?? null, channel);
 
   const canManageAgents =
     !closed &&
@@ -307,6 +314,9 @@ function SettingsBody({
                   onAdd={() => onOpenMembers(true)}
                 />
               </section>
+              {canManageInvites && channel.workspace_id ? (
+                <InviteLinkManager workspaceId={channel.workspace_id} conversationId={channelId} />
+              ) : null}
               <ChannelSettingsDetails
                 notifications={
                   openRoster && channel.workspace_id ? (

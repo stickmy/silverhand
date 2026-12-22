@@ -7,6 +7,8 @@ import type {
 import type {
   ClientAuthState,
   ClientAuthResult,
+  InvitePreviewCall,
+  InvitePreviewCallResult,
   PasswordRecoveryCall,
   PasswordRecoveryResult,
 } from "../session/types.js";
@@ -71,6 +73,7 @@ export interface ClientAdapter {
   login(input: AuthLoginInput): Promise<ClientAuthResult>;
   logout(): Promise<{ ok: true }>;
   passwordRecovery(input: PasswordRecoveryCall): Promise<PasswordRecoveryResult>;
+  previewInvite?(input: InvitePreviewCall): Promise<InvitePreviewCallResult>;
   backendRequest(input: BackendProxyRequest): Promise<BackendProxyResponse>;
   backendUpload(input: BackendUploadRequest): Promise<BackendProxyResponse>;
   /** Direct authenticated streaming URL (with Range support) for inline
@@ -155,10 +158,20 @@ export interface FileCapability {
   }): Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
+export interface DeepLinkCapability {
+  /** Subscribe to incoming OS deep link URLs (e.g. `silverhand://invite?...`). */
+  onDeepLink(handler: (url: string) => void): () => void;
+  /** Read and clear any cold-start or cross-reload pending deep link URL. */
+  consumePendingDeepLink(): Promise<string | null>;
+  /** Persist a deep link URL across a server-switch reload or relaunch. */
+  setPendingDeepLink?(url: string | null): Promise<void>;
+}
+
 /** Installed once by an application entry point, before mounting the UI. */
 export interface ClientPlatform {
   client: ClientAdapter;
   files: FileCapability;
+  deepLink?: DeepLinkCapability;
   localHost?: LocalHostCapability;
   shell?: ShellCapability;
   notifications?: NotificationCapability;

@@ -39,6 +39,8 @@ export interface AuthScreenState {
       };
   /** False while the server cannot take a sign-in. */
   enabled: boolean;
+  /** Optional summary shown when arriving via an invite link (e.g. "Invited to Project"). */
+  inviteBanner?: string;
   sheet?: AuthScreenSheet;
 }
 export type AuthScreenSheet =
@@ -65,6 +67,7 @@ export type AuthScreenSheet =
       busy: boolean;
       error?: string;
       notice?: string;
+      inviteBanner?: string;
     }
   | {
       kind: "recovery";

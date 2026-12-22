@@ -8,6 +8,11 @@ productName: Silverhand-remote-server
 artifactName: ${productName}-${version}-${arch}.${ext}
 copyright: Copyright © 2026 Silverhand
 
+protocols:
+  - name: Silverhand
+    schemes:
+      - silverhand
+
 directories:
   buildResources: build
   output: release-remote-server

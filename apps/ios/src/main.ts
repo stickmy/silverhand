@@ -9,7 +9,8 @@ import "./mobile.css";
 // Appearance and language are device preferences, not server state, so they survive.
 const APPEARANCE_KEY = "silverhand:appearance";
 const LOCALE_KEY = "silverhand:locale";
-const DEVICE_PREFERENCE_KEYS = [APPEARANCE_KEY, LOCALE_KEY];
+const PENDING_INVITE_KEY = "silverhand:pending-invite";
+const DEVICE_PREFERENCE_KEYS = [APPEARANCE_KEY, LOCALE_KEY, PENDING_INVITE_KEY];
 
 function resetApplication(): void {
   const kept = DEVICE_PREFERENCE_KEYS.map((key) => [key, localStorage.getItem(key)] as const);
