@@ -29,6 +29,7 @@ export const invites = {
   maxUsesLabel: "Max uses",
   maxUsesUnlimited: "Unlimited",
   joinAction: "Join via invite link",
+  addMenu: "New or join",
   joinTitle: "Join with an invite link",
   joinDescription: "Paste an invite link or code to join a project or channel.",
   joinPlaceholder: "https://server/invite/… or code",

@@ -4,7 +4,8 @@ import { iconMarkup, nativeActionGroups, useNativeBar } from "@/components/layou
 import { SidebarRowsSkeleton } from "@/components/layout/sidebar-skeleton";
 import type { DirectMessageTarget } from "@/features/direct-pairs/target";
 import { Fragment, memo, useMemo } from "react";
-import { BookmarkIcon, FilterIcon, LinkIcon, PlusIcon, SearchIcon } from "@/icons";
+import { BookmarkIcon, FilterIcon, FolderIcon, LinkIcon, PlusIcon, SearchIcon } from "@/icons";
+import { AppDropdownMenu, AppDropdownMenuItem } from "@/components/menus/app-context-menu";
 import { useOptionalInviteCoordinator } from "@/features/invites/invite-coordinator";
 import type { AgentDto } from "@silverhand/shared";
 import { Button } from "@/components/ui/button";
@@ -266,16 +267,32 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
             <FilterIcon className="size-3.5" />
           </SidebarHeaderButton>
           {inviteCoordinator ? (
-            <SidebarHeaderButton
-              label={t("invites.joinAction")}
-              onClick={() => inviteCoordinator.openJoinByLinkDialog()}
+            <AppDropdownMenu
+              align="end"
+              trigger={
+                <SidebarHeaderButton label={t("invites.addMenu")}>
+                  <PlusIcon className="size-4" />
+                </SidebarHeaderButton>
+              }
             >
-              <LinkIcon className="size-3.5" />
+              <AppDropdownMenuItem
+                icon={<FolderIcon className="size-3.5" />}
+                onSelect={props.onCreateWorkspace}
+              >
+                {t("chat.newProject")}
+              </AppDropdownMenuItem>
+              <AppDropdownMenuItem
+                icon={<LinkIcon className="size-3.5" />}
+                onSelect={() => inviteCoordinator.openJoinByLinkDialog()}
+              >
+                {t("invites.joinAction")}
+              </AppDropdownMenuItem>
+            </AppDropdownMenu>
+          ) : (
+            <SidebarHeaderButton label={t("chat.newProject")} onClick={props.onCreateWorkspace}>
+              <PlusIcon className="size-4" />
             </SidebarHeaderButton>
-          ) : null}
-          <SidebarHeaderButton label={t("chat.newProject")} onClick={props.onCreateWorkspace}>
-            <PlusIcon className="size-4" />
-          </SidebarHeaderButton>
+          )}
         </>
       }
       fill={props.fill}
