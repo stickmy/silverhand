@@ -496,7 +496,7 @@
           },
           {
             "id": "join-invite",
-            "title": "Join via invite link",
+            "title": "Join via invite",
             "icon": "invite-link"
           },
           {
@@ -1142,7 +1142,7 @@
       },
       {
         "kind": "join-invite",
-        "title": "Join with an invite link",
+        "title": "Join via invite",
         "cancelLabel": "Cancel",
         "phase": "input",
         "inputValue": "",
@@ -1325,7 +1325,7 @@
       },
       {
         "kind": "join-invite",
-        "title": "Join with an invite link",
+        "title": "Join via invite",
         "cancelLabel": "Cancel",
         "phase": "preview",
         "inputValue": "https://chat.example.com/invite/abc123",

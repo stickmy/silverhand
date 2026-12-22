@@ -390,7 +390,7 @@ const mePageMaximal = {
   rows: [
     { id: "members", title: "Members", icon: "members", detail: "4" },
     { id: "computers", title: "Computers", icon: "computer", detail: "2" },
-    { id: "join-invite", title: "Join via invite link", icon: "invite-link" },
+    { id: "join-invite", title: "Join via invite", icon: "invite-link" },
     { id: "settings", title: "Settings", icon: "settings" },
   ],
 } satisfies MePageState;
@@ -989,7 +989,7 @@ const modalDeleteAccountMaximal = {
 
 const modalJoinInviteMinimal = {
   kind: "join-invite",
-  title: "Join with an invite link",
+  title: "Join via invite",
   cancelLabel: "Cancel",
   phase: "input",
   inputValue: "",

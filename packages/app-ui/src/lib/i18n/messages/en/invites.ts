@@ -28,7 +28,7 @@ export const invites = {
   expiry30d: "30 days",
   maxUsesLabel: "Max uses",
   maxUsesUnlimited: "Unlimited",
-  joinAction: "Join via invite link",
+  joinAction: "Join via invite",
   joinTitle: "Join via invite",
   joinPlaceholder: "https://server/invite/… or code",
   continueAction: "Continue",
@@ -61,6 +61,6 @@ export const invites = {
   errorTargetUnavailable: "This project or channel is no longer available.",
   errorRateLimited: "Too many attempts. Please try again in a moment.",
   errorGeneric: "Could not load invite link.",
-  searchJoinRow: "Join via invite link",
+  searchJoinRow: "Join via invite",
   searchJoinSubtitle: "Open invite preview for {target}",
 } as const;
