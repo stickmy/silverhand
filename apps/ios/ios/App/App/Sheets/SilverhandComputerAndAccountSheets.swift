@@ -374,3 +374,253 @@ struct DeleteAccountSheetView: View {
     .navigationViewStyle(.stack)
   }
 }
+
+// MARK: - 5. Join Invite Sheet
+
+struct JoinInviteSheetView: View {
+  @ObservedObject var model: ModalSheetModel
+  let state: JoinInviteSheetState
+  let onCancel: () -> Void
+
+  @FocusState private var inputFocused: Bool
+
+  private var trimmedInput: String {
+    model.localInviteInput.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private var canContinue: Bool {
+    state.phase == "input" && !trimmedInput.isEmpty && !state.submitting
+  }
+
+  var body: some View {
+    NavigationView {
+      Form {
+        if state.phase == "loading" {
+          Section {
+            HStack(spacing: 10) {
+              ProgressView()
+              Text(state.checkingLabel)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 6)
+          }
+        } else if state.phase == "preview", let preview = state.preview {
+          Section {
+            VStack(alignment: .leading, spacing: 10) {
+              HStack(spacing: 6) {
+                if let glyph = BarGlyphs.image("invite-link", size: 14) {
+                  Image(uiImage: glyph)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 14, height: 14)
+                    .foregroundStyle(.secondary)
+                }
+                Text(preview.badge)
+                  .font(.caption.weight(.semibold))
+                  .foregroundStyle(.secondary)
+              }
+
+              HStack(spacing: 6) {
+                if preview.scopeKind == "conversation" {
+                  Image(systemName: preview.isPrivate == true ? "lock.fill" : "number")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                }
+                Text(preview.headline)
+                  .font(.title3.weight(.semibold))
+                  .foregroundStyle(.primary)
+                  .lineLimit(2)
+              }
+
+              if let context = preview.context, !context.isEmpty {
+                Text(context)
+                  .font(.subheadline)
+                  .foregroundStyle(.secondary)
+              }
+
+              if let inviter = preview.inviter {
+                HStack(spacing: 8) {
+                  InviteInviterAvatarView(
+                    urlString: inviter.avatarUrl,
+                    initial: inviter.initial,
+                    size: 24
+                  )
+                  Text(inviter.label)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+                .padding(.top, 2)
+              }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+          }
+
+          if let warning = state.serverSwitchWarning, !warning.isEmpty {
+            Section {
+              HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "server.rack")
+                  .font(.subheadline)
+                  .foregroundStyle(.orange)
+                  .padding(.top, 2)
+                Text(warning)
+                  .font(.footnote)
+                  .foregroundStyle(.primary)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
+              .padding(.vertical, 2)
+            }
+          }
+
+          if let error = state.error, !error.isEmpty {
+            Section {
+              Text(error)
+                .font(.footnote)
+                .foregroundStyle(.red)
+            }
+          }
+
+          if let primaryLabel = state.primaryLabel, !primaryLabel.isEmpty {
+            Section {
+              Button {
+                model.send(["kind": "confirmJoin"])
+              } label: {
+                HStack(spacing: 8) {
+                  Spacer()
+                  if state.submitting {
+                    ProgressView()
+                      .controlSize(.small)
+                  }
+                  Text(
+                    state.submitting
+                      ? (state.primaryPendingLabel ?? primaryLabel)
+                      : primaryLabel
+                  )
+                  .font(.body.weight(.semibold))
+                  Spacer()
+                }
+                .padding(.vertical, 4)
+              }
+              .buttonStyle(.borderedProminent)
+              .listRowInsets(EdgeInsets())
+              .listRowBackground(Color.clear)
+              .disabled(state.submitting)
+            }
+          }
+        } else {
+          Section {
+            TextField(
+              state.inputPlaceholder ?? "",
+              text: $model.localInviteInput
+            )
+            .focused($inputFocused)
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.continue)
+            .disabled(state.submitting)
+            .onChange(of: model.localInviteInput) { value in
+              model.send(["kind": "inputChange", "value": value])
+            }
+            .onSubmit {
+              submitInput()
+            }
+
+            if let error = state.error, !error.isEmpty {
+              Text(error)
+                .font(.footnote)
+                .foregroundStyle(.red)
+            }
+          } footer: {
+            if let description = state.description, !description.isEmpty {
+              Text(description)
+            }
+          }
+        }
+      }
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button(state.cancelLabel, action: onCancel)
+            .disabled(state.submitting)
+        }
+        ToolbarItem(placement: .principal) {
+          Text(state.title)
+            .font(.headline)
+            .lineLimit(1)
+        }
+        if state.phase == "input" {
+          ToolbarItem(placement: .confirmationAction) {
+            Button(state.continueLabel) {
+              submitInput()
+            }
+            .font(.body.weight(.semibold))
+            .disabled(!canContinue)
+          }
+        }
+      }
+      .onAppear {
+        if state.phase == "input" {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            inputFocused = true
+          }
+        }
+      }
+    }
+    .navigationViewStyle(.stack)
+  }
+
+  private func submitInput() {
+    guard canContinue else {
+      return
+    }
+    model.send([
+      "kind": "submitInput",
+      "value": model.localInviteInput,
+    ])
+  }
+}
+
+private struct InviteInviterAvatarView: View {
+  let urlString: String?
+  let initial: String
+  let size: CGFloat
+
+  var body: some View {
+    Group {
+      if let urlString, let url = URL(string: urlString), url.scheme == "http" || url.scheme == "https" {
+        AsyncImage(url: url) { phase in
+          switch phase {
+          case .success(let image):
+            image
+              .resizable()
+              .scaledToFill()
+          default:
+            fallback
+          }
+        }
+      } else {
+        fallback
+      }
+    }
+    .frame(width: size, height: size)
+    .clipShape(Circle())
+    .overlay(
+      Circle()
+        .strokeBorder(Color(uiColor: .separator), lineWidth: 0.5)
+    )
+  }
+
+  private var fallback: some View {
+    ZStack {
+      Circle()
+        .fill(Color(uiColor: .tertiarySystemFill))
+      Text(initial)
+        .font(.system(size: round(size * 0.44), weight: .semibold))
+        .foregroundStyle(.secondary)
+    }
+  }
+}

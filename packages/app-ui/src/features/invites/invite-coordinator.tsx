@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import type { JoinInviteSheetState, ModalSheetEvent } from "@silverhand/client";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   buildInviteDeepLink,
@@ -28,12 +29,13 @@ import { Input } from "@/components/ui/input";
 import { UserAvatar } from "@/components/user-avatar";
 import { AVATAR_PX } from "@/components/avatar-scale";
 import { getAvatarBlobUrl, loadAvatarBlobUrl } from "@/features/identity/avatar-blob-cache";
+import { useNativeSheetBridge } from "@/components/ui/native-sheet-bridge";
 import { getPlatform } from "@/platform";
 import { useServerEnvironment } from "@/features/session/server-environment";
 import { saveServerAddress } from "@/features/app-shell/server-address-control";
 import { useNav } from "@/router";
 import { toast } from "@/lib/toast";
-import { t } from "@/lib/i18n";
+import { t, useLocale } from "@/lib/i18n";
 import { describeInviteApiError, fetchInvitePreview, useAcceptInviteLink } from "./hooks";
 import {
   InviteCoordinatorContext,
@@ -112,6 +114,8 @@ export function InviteCoordinatorProvider({
   children: ReactNode;
 }): JSX.Element {
   const qc = useQueryClient();
+  const locale = useLocale();
+  const modalSheet = getPlatform().modalSheet;
   const environment = useServerEnvironment();
   const acceptInvite = useAcceptInviteLink();
 
@@ -324,15 +328,14 @@ export function InviteCoordinatorProvider({
     [loadInviteTarget],
   );
 
-  const handleSubmitInput = async (e: FormEvent): Promise<void> => {
-    e.preventDefault();
+  const submitRawInput = async (rawValue: string): Promise<void> => {
     setInputError(null);
     const policy = await getPlatform()
       .client.getConnectionPolicy()
       .catch(() => ({
         allow_insecure_remote: false,
       }));
-    const parsed = parseInviteInput(inputDraft, {
+    const parsed = parseInviteInput(rawValue, {
       allowInsecureRemote: policy.allow_insecure_remote,
     });
     if (!parsed) {
@@ -340,6 +343,11 @@ export function InviteCoordinatorProvider({
       return;
     }
     await loadInviteTarget(parsed, true);
+  };
+
+  const handleSubmitInput = async (e: FormEvent): Promise<void> => {
+    e.preventDefault();
+    await submitRawInput(inputDraft);
   };
 
   const targetOrigin = normalizeOriginSafe(activeTarget?.serverUrl);
@@ -433,8 +441,19 @@ export function InviteCoordinatorProvider({
   const inviterRawAvatarUrl = preview?.inviter?.avatar_url ?? null;
   const [inviterAvatarUrl, setInviterAvatarUrl] = useState<string | null>(null);
 
+  const inviterNativeAvatarUrl = useMemo(() => {
+    if (!inviterRawAvatarUrl) return undefined;
+    const baseUrl = activeTarget?.serverUrl ?? environment.data?.url;
+    if (!baseUrl) return undefined;
+    try {
+      return new URL(inviterRawAvatarUrl, baseUrl).toString();
+    } catch {
+      return undefined;
+    }
+  }, [inviterRawAvatarUrl, activeTarget?.serverUrl, environment.data?.url]);
+
   useEffect(() => {
-    if (!dialogOpen || !inviterRawAvatarUrl) {
+    if (!dialogOpen || !inviterRawAvatarUrl || modalSheet) {
       setInviterAvatarUrl(null);
       return;
     }
@@ -458,148 +477,281 @@ export function InviteCoordinatorProvider({
     return () => {
       cancelled = true;
     };
-  }, [dialogOpen, inviterRawAvatarUrl, needsServerSwitch, activeTarget?.serverUrl]);
+  }, [dialogOpen, inviterRawAvatarUrl, needsServerSwitch, activeTarget?.serverUrl, modalSheet]);
+
+  const submittingNative = switchingServer || acceptInvite.isPending;
+
+  const nativeSheetState = useMemo<JoinInviteSheetState | null>(() => {
+    void locale;
+    if (!modalSheet || !dialogOpen) {
+      return null;
+    }
+    const phase: JoinInviteSheetState["phase"] = loadingPreview
+      ? "loading"
+      : preview
+        ? "preview"
+        : "input";
+
+    const inviterName = preview?.inviter?.display_name?.trim() ?? "";
+    const inviterInitial = Array.from(inviterName)[0]?.toUpperCase() ?? "?";
+
+    const primaryLabel = preview
+      ? needsServerSwitch
+        ? t("invites.switchServerAction")
+        : authenticated
+          ? preview.scope_kind === "conversation"
+            ? t("invites.joinChannel")
+            : t("invites.joinProject")
+          : t("invites.continueToAuth")
+      : undefined;
+
+    const primaryPendingLabel = preview
+      ? needsServerSwitch
+        ? t("invites.switchingServer")
+        : t("invites.joining")
+      : undefined;
+
+    return {
+      kind: "join-invite",
+      title: t("invites.joinTitle"),
+      cancelLabel: t("common.cancel"),
+      phase,
+      description: phase === "input" ? t("invites.joinDescription") : undefined,
+      inputPlaceholder: t("invites.joinPlaceholder"),
+      inputValue: inputDraft,
+      continueLabel: t("invites.continueAction"),
+      checkingLabel: t("invites.checking"),
+      preview: preview
+        ? {
+            scopeKind: preview.scope_kind,
+            badge:
+              preview.scope_kind === "conversation"
+                ? t("invites.channelBadge")
+                : t("invites.projectBadge"),
+            headline:
+              preview.scope_kind === "conversation" && preview.conversation
+                ? preview.conversation.title
+                : preview.workspace.name,
+            isPrivate:
+              preview.scope_kind === "conversation"
+                ? preview.conversation?.visibility === "private"
+                : undefined,
+            context:
+              preview.scope_kind === "conversation" && preview.conversation
+                ? t("invites.inProject", { name: preview.workspace.name })
+                : undefined,
+            inviter: preview.inviter
+              ? {
+                  label: t("invites.invitedBy", { name: preview.inviter.display_name }),
+                  initial: inviterInitial,
+                  avatarUrl: inviterNativeAvatarUrl,
+                }
+              : undefined,
+          }
+        : undefined,
+      serverSwitchWarning:
+        preview && needsServerSwitch
+          ? currentMode === "embedded"
+            ? t("invites.switchEmbeddedWarning", { server: targetHostLabel })
+            : t("invites.switchServerWarning", { server: targetHostLabel })
+          : undefined,
+      primaryLabel,
+      primaryPendingLabel,
+      submitting: submittingNative,
+      error: inputError ?? undefined,
+    };
+  }, [
+    modalSheet,
+    dialogOpen,
+    locale,
+    loadingPreview,
+    preview,
+    inputDraft,
+    needsServerSwitch,
+    authenticated,
+    inviterNativeAvatarUrl,
+    currentMode,
+    targetHostLabel,
+    submittingNative,
+    inputError,
+  ]);
+
+  const handleNativeEvent = (event: ModalSheetEvent): void => {
+    if (event.sheet !== "join-invite") {
+      return;
+    }
+    if (event.kind === "inputChange") {
+      setInputDraft(event.value);
+      if (inputError) setInputError(null);
+    } else if (event.kind === "submitInput") {
+      setInputDraft(event.value);
+      void submitRawInput(event.value);
+    } else if (event.kind === "confirmJoin") {
+      if (needsServerSwitch) {
+        void handleSwitchServer();
+      } else if (authenticated) {
+        void handleAcceptNow();
+      } else {
+        handleContinueToAuth();
+      }
+    } else if (event.kind === "dismiss") {
+      if (!submittingNative) {
+        setDialogOpen(false);
+        setInputError(null);
+        setActiveTarget(null);
+      }
+    }
+  };
+
+  const usesNativeSheet = useNativeSheetBridge(
+    modalSheet,
+    dialogOpen,
+    nativeSheetState,
+    handleNativeEvent,
+  );
 
   return (
     <InviteCoordinatorContext.Provider value={contextValue}>
       {children}
-      <Dialog
-        open={dialogOpen}
-        onOpenChange={(next) => {
-          setDialogOpen(next);
-          if (!next) {
-            setInputError(null);
-            setActiveTarget(null);
-          }
-        }}
-      >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("invites.joinTitle")}</DialogTitle>
-            {!preview ? (
-              <DialogDescription>{t("invites.joinDescription")}</DialogDescription>
-            ) : null}
-          </DialogHeader>
+      {!usesNativeSheet ? (
+        <Dialog
+          open={dialogOpen}
+          onOpenChange={(next) => {
+            setDialogOpen(next);
+            if (!next) {
+              setInputError(null);
+              setActiveTarget(null);
+            }
+          }}
+        >
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>{t("invites.joinTitle")}</DialogTitle>
+              {!preview ? (
+                <DialogDescription>{t("invites.joinDescription")}</DialogDescription>
+              ) : null}
+            </DialogHeader>
 
-          {loadingPreview ? (
-            <div className="flex items-center gap-2 py-6 text-sm text-text-muted">
-              <SpinnerIcon className="size-4 animate-spin" />
-              <span>{t("invites.checking")}</span>
-            </div>
-          ) : preview ? (
-            <div className="flex flex-col gap-4">
-              <div
-                data-settings-group
-                className="flex flex-col gap-2 rounded-(--card-radius) border border-border-subtle bg-bg-floating p-3.5"
-              >
-                <div className="text-xs font-semibold tracking-wide text-text-secondary uppercase">
-                  {preview.scope_kind === "conversation"
-                    ? t("invites.channelBadge")
-                    : t("invites.projectBadge")}
-                </div>
-                {preview.scope_kind === "conversation" && preview.conversation ? (
-                  <>
-                    <div className="flex items-center gap-1.5 text-base font-semibold text-text-primary">
-                      {preview.conversation.visibility === "private" ? (
-                        <LockIcon className="size-4 shrink-0 text-text-secondary" />
-                      ) : (
-                        <HashIcon className="size-4 shrink-0 text-text-secondary" />
-                      )}
-                      <span className="truncate">{preview.conversation.title}</span>
-                    </div>
-                    <p className="text-xs text-text-secondary">
-                      {t("invites.inProject", { name: preview.workspace.name })}
-                    </p>
-                  </>
-                ) : (
-                  <div className="text-base font-semibold text-text-primary">
-                    {preview.workspace.name}
+            {loadingPreview ? (
+              <div className="flex items-center gap-2 py-6 text-sm text-text-muted">
+                <SpinnerIcon className="size-4 animate-spin" />
+                <span>{t("invites.checking")}</span>
+              </div>
+            ) : preview ? (
+              <div className="flex flex-col gap-4">
+                <div
+                  data-settings-group
+                  className="flex flex-col gap-2 rounded-(--card-radius) border border-border-subtle bg-bg-floating p-3.5"
+                >
+                  <div className="text-xs font-semibold tracking-wide text-text-secondary uppercase">
+                    {preview.scope_kind === "conversation"
+                      ? t("invites.channelBadge")
+                      : t("invites.projectBadge")}
                   </div>
-                )}
-                {preview.inviter ? (
-                  <div className="flex items-center gap-2 pt-0.5 text-xs text-text-muted">
-                    <UserAvatar
-                      size={AVATAR_PX.sm}
-                      avatarObjectUrl={inviterAvatarUrl}
-                      alt={preview.inviter.display_name}
-                      className="border-(length:--border-avatar-width) border-border-avatar"
-                    />
-                    <span>{t("invites.invitedBy", { name: preview.inviter.display_name })}</span>
+                  {preview.scope_kind === "conversation" && preview.conversation ? (
+                    <>
+                      <div className="flex items-center gap-1.5 text-base font-semibold text-text-primary">
+                        {preview.conversation.visibility === "private" ? (
+                          <LockIcon className="size-4 shrink-0 text-text-secondary" />
+                        ) : (
+                          <HashIcon className="size-4 shrink-0 text-text-secondary" />
+                        )}
+                        <span className="truncate">{preview.conversation.title}</span>
+                      </div>
+                      <p className="text-xs text-text-secondary">
+                        {t("invites.inProject", { name: preview.workspace.name })}
+                      </p>
+                    </>
+                  ) : (
+                    <div className="text-base font-semibold text-text-primary">
+                      {preview.workspace.name}
+                    </div>
+                  )}
+                  {preview.inviter ? (
+                    <div className="flex items-center gap-2 pt-0.5 text-xs text-text-muted">
+                      <UserAvatar
+                        size={AVATAR_PX.sm}
+                        avatarObjectUrl={inviterAvatarUrl}
+                        alt={preview.inviter.display_name}
+                        className="border-(length:--border-avatar-width) border-border-avatar"
+                      />
+                      <span>{t("invites.invitedBy", { name: preview.inviter.display_name })}</span>
+                    </div>
+                  ) : null}
+                </div>
+
+                {needsServerSwitch ? (
+                  <div className="flex items-start gap-2 rounded-(--control-radius) bg-(--warning-surface) px-3 py-2.5 text-xs text-text-primary">
+                    <ServerIcon className="mt-0.5 size-4 shrink-0 text-text-secondary" />
+                    <p>
+                      {currentMode === "embedded"
+                        ? t("invites.switchEmbeddedWarning", { server: targetHostLabel })
+                        : t("invites.switchServerWarning", { server: targetHostLabel })}
+                    </p>
                   </div>
                 ) : null}
+
+                {inputError ? <p className="text-xs text-error">{inputError}</p> : null}
+
+                <DialogFooter>
+                  <Button variant="cancel" onClick={() => setDialogOpen(false)}>
+                    {t("common.cancel")}
+                  </Button>
+                  {needsServerSwitch ? (
+                    <Button
+                      variant="primary"
+                      disabled={switchingServer}
+                      onClick={() => void handleSwitchServer()}
+                    >
+                      {switchingServer
+                        ? t("invites.switchingServer")
+                        : t("invites.switchServerAction")}
+                    </Button>
+                  ) : authenticated ? (
+                    <Button
+                      variant="primary"
+                      disabled={acceptInvite.isPending}
+                      onClick={() => void handleAcceptNow()}
+                    >
+                      {acceptInvite.isPending
+                        ? t("invites.joining")
+                        : preview.scope_kind === "conversation"
+                          ? t("invites.joinChannel")
+                          : t("invites.joinProject")}
+                    </Button>
+                  ) : (
+                    <Button variant="primary" onClick={handleContinueToAuth}>
+                      {t("invites.continueToAuth")}
+                    </Button>
+                  )}
+                </DialogFooter>
               </div>
-
-              {needsServerSwitch ? (
-                <div className="flex items-start gap-2 rounded-(--control-radius) bg-(--warning-surface) px-3 py-2.5 text-xs text-text-primary">
-                  <ServerIcon className="mt-0.5 size-4 shrink-0 text-text-secondary" />
-                  <p>
-                    {currentMode === "embedded"
-                      ? t("invites.switchEmbeddedWarning", { server: targetHostLabel })
-                      : t("invites.switchServerWarning", { server: targetHostLabel })}
-                  </p>
-                </div>
-              ) : null}
-
-              {inputError ? <p className="text-xs text-error">{inputError}</p> : null}
-
-              <DialogFooter>
-                <Button variant="cancel" onClick={() => setDialogOpen(false)}>
-                  {t("common.cancel")}
-                </Button>
-                {needsServerSwitch ? (
-                  <Button
-                    variant="primary"
-                    disabled={switchingServer}
-                    onClick={() => void handleSwitchServer()}
-                  >
-                    {switchingServer
-                      ? t("invites.switchingServer")
-                      : t("invites.switchServerAction")}
+            ) : (
+              <form onSubmit={(e) => void handleSubmitInput(e)} className="flex flex-col gap-3">
+                <Input
+                  autoFocus
+                  value={inputDraft}
+                  onChange={(e) => {
+                    setInputDraft(e.target.value);
+                    if (inputError) setInputError(null);
+                  }}
+                  placeholder={t("invites.joinPlaceholder")}
+                  spellCheck={false}
+                />
+                {inputError ? <p className="text-xs text-error">{inputError}</p> : null}
+                <DialogFooter>
+                  <Button type="button" variant="cancel" onClick={() => setDialogOpen(false)}>
+                    {t("common.cancel")}
                   </Button>
-                ) : authenticated ? (
-                  <Button
-                    variant="primary"
-                    disabled={acceptInvite.isPending}
-                    onClick={() => void handleAcceptNow()}
-                  >
-                    {acceptInvite.isPending
-                      ? t("invites.joining")
-                      : preview.scope_kind === "conversation"
-                        ? t("invites.joinChannel")
-                        : t("invites.joinProject")}
+                  <Button type="submit" variant="primary" disabled={!inputDraft.trim()}>
+                    {t("invites.continueAction")}
                   </Button>
-                ) : (
-                  <Button variant="primary" onClick={handleContinueToAuth}>
-                    {t("invites.continueToAuth")}
-                  </Button>
-                )}
-              </DialogFooter>
-            </div>
-          ) : (
-            <form onSubmit={(e) => void handleSubmitInput(e)} className="flex flex-col gap-3">
-              <Input
-                autoFocus
-                value={inputDraft}
-                onChange={(e) => {
-                  setInputDraft(e.target.value);
-                  if (inputError) setInputError(null);
-                }}
-                placeholder={t("invites.joinPlaceholder")}
-                spellCheck={false}
-              />
-              {inputError ? <p className="text-xs text-error">{inputError}</p> : null}
-              <DialogFooter>
-                <Button type="button" variant="cancel" onClick={() => setDialogOpen(false)}>
-                  {t("common.cancel")}
-                </Button>
-                <Button type="submit" variant="primary" disabled={!inputDraft.trim()}>
-                  {t("invites.continueAction")}
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
+                </DialogFooter>
+              </form>
+            )}
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </InviteCoordinatorContext.Provider>
   );
 }

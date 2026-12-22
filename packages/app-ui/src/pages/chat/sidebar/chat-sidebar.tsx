@@ -4,8 +4,7 @@ import { iconMarkup, nativeActionGroups, useNativeBar } from "@/components/layou
 import { SidebarRowsSkeleton } from "@/components/layout/sidebar-skeleton";
 import type { DirectMessageTarget } from "@/features/direct-pairs/target";
 import { Fragment, memo, useMemo } from "react";
-import { BookmarkIcon, FilterIcon, InviteLinkIcon, PlusIcon, SearchIcon } from "@/icons";
-import { useOptionalInviteCoordinator } from "@/features/invites/invite-coordinator";
+import { BookmarkIcon, FilterIcon, PlusIcon, SearchIcon } from "@/icons";
 import type { AgentDto } from "@silverhand/shared";
 import { Button } from "@/components/ui/button";
 import {
@@ -144,7 +143,6 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
   };
 
   const readingPosition = useListReadingPosition("chat-list");
-  const inviteCoordinator = useOptionalInviteCoordinator();
   const style = useSidebarStyle();
   const unreadOnlyStore = useSidebarUnreadOnly();
   // Compact `fill` layouts omit the desktop sidebar title header, so only apply
@@ -180,16 +178,6 @@ export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps): J
         },
       ],
       [
-        ...(inviteCoordinator
-          ? [
-              {
-                id: "join-invite",
-                label: t("invites.joinAction"),
-                icon: iconMarkup(InviteLinkIcon),
-                run: () => inviteCoordinator.openJoinByLinkDialog(),
-              },
-            ]
-          : []),
         {
           id: "create-workspace",
           label: t("chat.newProject"),

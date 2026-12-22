@@ -642,7 +642,7 @@ export interface MePageActivityState {
 }
 
 export interface MePageRow {
-  id: "members" | "computers" | "settings";
+  id: "members" | "computers" | "join-invite" | "settings";
   title: string;
   icon: string;
   detail?: string;
@@ -665,7 +665,11 @@ export interface MePageState {
 }
 
 export type MePageEvent =
-  | { kind: "open"; key: string; id: "edit" | "members" | "computers" | "settings" }
+  | {
+      kind: "open";
+      key: string;
+      id: "edit" | "members" | "computers" | "join-invite" | "settings";
+    }
   | { kind: "retryActivity"; key: string };
 
 /** Native iOS Me tab page, styled in native insetGrouped iOS chrome. */

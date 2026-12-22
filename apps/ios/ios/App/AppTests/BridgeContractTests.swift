@@ -105,7 +105,8 @@ final class BridgeContractTests: XCTestCase {
     XCTAssertEqual(maximal[0].headerTitle, "Me")
     XCTAssertEqual(maximal[0].user?.handle, "shiki")
     XCTAssertEqual(maximal[0].activity?.cells.count, 1)
-    XCTAssertEqual(maximal[0].rows.count, 3)
+    XCTAssertEqual(maximal[0].rows.count, 4)
+    XCTAssertEqual(maximal[0].rows.map(\.id), ["members", "computers", "join-invite", "settings"])
   }
 
   func testNavRailSyncContract() throws {
@@ -166,7 +167,13 @@ final class BridgeContractTests: XCTestCase {
     let minimal = try decodePayloads(ModalSheetState.self, method: "modalSheetShow", tier: "minimal", from: root)
     let maximal = try decodePayloads(ModalSheetState.self, method: "modalSheetShow", tier: "maximal", from: root)
 
-    let expectedTags = ["create-agent", "new-computer", "delete-computer", "delete-account"]
+    let expectedTags = [
+      "create-agent",
+      "new-computer",
+      "delete-computer",
+      "delete-account",
+      "join-invite",
+    ]
     XCTAssertEqual(minimal.map(\.kindTag), expectedTags)
     XCTAssertEqual(maximal.map(\.kindTag), expectedTags)
   }

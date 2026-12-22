@@ -14,6 +14,25 @@ final class NativeSwiftUISheetPresenter<State, Model: AnyObject> {
     let isLocked: (State) -> Bool
     let regularSize: (State) -> CGSize?
     let compactDetents: [UISheetPresentationController.Detent]
+    let detentsForState: ((State) -> [UISheetPresentationController.Detent])?
+
+    init(
+      makeModel: @escaping (State, @escaping ([String: Any]) -> Void) -> Model,
+      updateModel: @escaping (Model, State) -> Void,
+      makeView: @escaping (Model, @escaping () -> Void) -> AnyView,
+      isLocked: @escaping (State) -> Bool,
+      regularSize: @escaping (State) -> CGSize?,
+      compactDetents: [UISheetPresentationController.Detent],
+      detentsForState: ((State) -> [UISheetPresentationController.Detent])? = nil
+    ) {
+      self.makeModel = makeModel
+      self.updateModel = updateModel
+      self.makeView = makeView
+      self.isLocked = isLocked
+      self.regularSize = regularSize
+      self.compactDetents = compactDetents
+      self.detentsForState = detentsForState
+    }
   }
 
   var onEvent: (([String: Any]) -> Void)?
@@ -32,6 +51,9 @@ final class NativeSwiftUISheetPresenter<State, Model: AnyObject> {
       config.updateModel(model, state)
       controller.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
       controller.isModalInPresentation = config.isLocked(state)
+      if let sheet = controller.sheetPresentationController {
+        sheet.detents = config.detentsForState?(state) ?? config.compactDetents
+      }
       return true
     }
     guard host.presentedViewController == nil else {
@@ -59,7 +81,7 @@ final class NativeSwiftUISheetPresenter<State, Model: AnyObject> {
     } else {
       controller.modalPresentationStyle = .pageSheet
       if let sheet = controller.sheetPresentationController {
-        sheet.detents = config.compactDetents
+        sheet.detents = config.detentsForState?(state) ?? config.compactDetents
         sheet.prefersGrabberVisible = true
       }
     }

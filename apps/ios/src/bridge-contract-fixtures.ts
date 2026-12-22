@@ -5,6 +5,7 @@ import type {
   CreateSheetState,
   DeleteAccountSheetState,
   DeleteComputerSheetState,
+  JoinInviteSheetState,
   MePageState,
   MessageStreamSync,
   ModalSheetState,
@@ -389,6 +390,7 @@ const mePageMaximal = {
   rows: [
     { id: "members", title: "Members", icon: "members", detail: "4" },
     { id: "computers", title: "Computers", icon: "computer", detail: "2" },
+    { id: "join-invite", title: "Join via invite link", icon: "invite-link" },
     { id: "settings", title: "Settings", icon: "settings" },
   ],
 } satisfies MePageState;
@@ -985,6 +987,41 @@ const modalDeleteAccountMaximal = {
   },
 } satisfies DeleteAccountSheetState;
 
+const modalJoinInviteMinimal = {
+  kind: "join-invite",
+  title: "Join with an invite link",
+  cancelLabel: "Cancel",
+  phase: "input",
+  inputValue: "",
+  continueLabel: "Continue",
+  checkingLabel: "Checking invite...",
+  submitting: false,
+} satisfies JoinInviteSheetState;
+
+const modalJoinInviteMaximal = {
+  ...modalJoinInviteMinimal,
+  phase: "preview",
+  description: "Paste an invite link or code to join a project or channel.",
+  inputPlaceholder: "https://server/invite/... or code",
+  inputValue: "https://chat.example.com/invite/abc123",
+  preview: {
+    scopeKind: "conversation",
+    badge: "Channel invite",
+    headline: "design-review",
+    isPrivate: true,
+    context: "in Silverhand",
+    inviter: {
+      label: "Invited by shiki",
+      initial: "S",
+      avatarUrl: "https://chat.example.com/api/invites/abc123/avatar?v=1",
+    },
+  },
+  serverSwitchWarning: "This invite belongs to chat.example.com. Switch servers to continue?",
+  primaryLabel: "Switch server & continue",
+  primaryPendingLabel: "Switching server...",
+  error: "Invite link expired.",
+} satisfies JoinInviteSheetState;
+
 export interface BridgeContractFixtureSet<T> {
   minimal: T[];
   maximal: T[];
@@ -1025,12 +1062,14 @@ export const BRIDGE_CONTRACT_FIXTURES = {
       modalNewComputerMinimal,
       modalDeleteComputerMinimal,
       modalDeleteAccountMinimal,
+      modalJoinInviteMinimal,
     ],
     maximal: [
       modalCreateAgentMaximal,
       modalNewComputerMaximal,
       modalDeleteComputerMaximal,
       modalDeleteAccountMaximal,
+      modalJoinInviteMaximal,
     ],
   } satisfies BridgeContractFixtureSet<ModalSheetState>,
 } as const;

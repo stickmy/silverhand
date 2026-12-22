@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { MePageActivityState, MePageState } from "@silverhand/client";
 import type { UserDto } from "@silverhand/shared";
-import { ComputerIcon, MembersIcon, SettingsIcon } from "@/icons";
+import { ComputerIcon, InviteLinkIcon, MembersIcon, SettingsIcon } from "@/icons";
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { useAppearance } from "@/features/appearance/use-appearance";
 import {
@@ -42,6 +42,7 @@ export function NativeMePage({
   onEditProfile,
   onOpenMembers,
   onOpenComputers,
+  onJoinByInvite,
   onOpenSettings,
 }: {
   user: UserDto | null;
@@ -50,6 +51,7 @@ export function NativeMePage({
   onEditProfile: () => void;
   onOpenMembers: () => void;
   onOpenComputers: () => void;
+  onJoinByInvite?: () => void;
   onOpenSettings: () => void;
 }): null {
   const mePage = getPlatform().mePage!;
@@ -77,12 +79,14 @@ export function NativeMePage({
     onEditProfile,
     onOpenMembers,
     onOpenComputers,
+    onJoinByInvite,
     onOpenSettings,
   });
   handlersRef.current = {
     onEditProfile,
     onOpenMembers,
     onOpenComputers,
+    onJoinByInvite,
     onOpenSettings,
   };
 
@@ -204,6 +208,15 @@ export function NativeMePage({
           icon: iconMarkup(ComputerIcon),
           ...(computerCount !== null ? { detail: String(computerCount) } : {}),
         },
+        ...(onJoinByInvite
+          ? [
+              {
+                id: "join-invite" as const,
+                title: t("invites.joinAction"),
+                icon: iconMarkup(InviteLinkIcon),
+              },
+            ]
+          : []),
         {
           id: "settings",
           title: t("me.settings"),
@@ -211,7 +224,18 @@ export function NativeMePage({
         },
       ],
     };
-  }, [key, pageLive, ownsPageStack, compact, user, activity, memberCount, computerCount, locale]);
+  }, [
+    key,
+    pageLive,
+    ownsPageStack,
+    compact,
+    user,
+    activity,
+    memberCount,
+    computerCount,
+    onJoinByInvite,
+    locale,
+  ]);
 
   const serialized = JSON.stringify(state);
   const lastSentRef = useRef<string | null>(null);
@@ -240,6 +264,8 @@ export function NativeMePage({
           handlersRef.current.onOpenMembers();
         } else if (event.id === "computers") {
           handlersRef.current.onOpenComputers();
+        } else if (event.id === "join-invite") {
+          handlersRef.current.onJoinByInvite?.();
         } else if (event.id === "settings") {
           handlersRef.current.onOpenSettings();
         }

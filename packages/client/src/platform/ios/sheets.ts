@@ -505,11 +505,43 @@ export interface DeleteAccountSheetState {
   };
 }
 
+export interface JoinInviteSheetPreview {
+  scopeKind: "workspace" | "conversation";
+  badge: string;
+  headline: string;
+  isPrivate?: boolean;
+  context?: string;
+  inviter?: {
+    label: string;
+    initial: string;
+    avatarUrl?: string;
+  };
+}
+
+export interface JoinInviteSheetState {
+  kind: "join-invite";
+  title: string;
+  cancelLabel: string;
+  phase: "input" | "loading" | "preview";
+  description?: string;
+  inputPlaceholder?: string;
+  inputValue: string;
+  continueLabel: string;
+  checkingLabel: string;
+  preview?: JoinInviteSheetPreview;
+  serverSwitchWarning?: string;
+  primaryLabel?: string;
+  primaryPendingLabel?: string;
+  submitting: boolean;
+  error?: string;
+}
+
 export type ModalSheetState =
   | CreateAgentSheetState
   | NewComputerSheetState
   | DeleteComputerSheetState
-  | DeleteAccountSheetState;
+  | DeleteAccountSheetState
+  | JoinInviteSheetState;
 
 export type ModalSheetKind = ModalSheetState["kind"];
 
@@ -538,11 +570,18 @@ export type DeleteAccountSheetEvent =
   | { sheet: "delete-account"; kind: "submitDeleteAccount"; password: string; handle: string }
   | { sheet: "delete-account"; kind: "dismiss" };
 
+export type JoinInviteSheetEvent =
+  | { sheet: "join-invite"; kind: "inputChange"; value: string }
+  | { sheet: "join-invite"; kind: "submitInput"; value: string }
+  | { sheet: "join-invite"; kind: "confirmJoin" }
+  | { sheet: "join-invite"; kind: "dismiss" };
+
 export type ModalSheetEvent =
   | CreateAgentSheetEvent
   | NewComputerSheetEvent
   | DeleteComputerSheetEvent
-  | DeleteAccountSheetEvent;
+  | DeleteAccountSheetEvent
+  | JoinInviteSheetEvent;
 
 export interface ModalSheetCapability {
   show(state: ModalSheetState): Promise<void>;

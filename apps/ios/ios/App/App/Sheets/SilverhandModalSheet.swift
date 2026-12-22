@@ -184,11 +184,45 @@ struct DeleteAccountSheetState: Decodable, Equatable {
   }
 }
 
+struct JoinInviteSheetState: Decodable, Equatable {
+  let kind: String
+  let title: String
+  let cancelLabel: String
+  let phase: String
+  let description: String?
+  let inputPlaceholder: String?
+  let inputValue: String
+  let continueLabel: String
+  let checkingLabel: String
+  let preview: Preview?
+  let serverSwitchWarning: String?
+  let primaryLabel: String?
+  let primaryPendingLabel: String?
+  let submitting: Bool
+  let error: String?
+
+  struct Inviter: Decodable, Equatable {
+    let label: String
+    let initial: String
+    let avatarUrl: String?
+  }
+
+  struct Preview: Decodable, Equatable {
+    let scopeKind: String
+    let badge: String
+    let headline: String
+    let isPrivate: Bool?
+    let context: String?
+    let inviter: Inviter?
+  }
+}
+
 enum ModalSheetState: Decodable, Equatable {
   case createAgent(CreateAgentSheetState)
   case newComputer(NewComputerSheetState)
   case deleteComputer(DeleteComputerSheetState)
   case deleteAccount(DeleteAccountSheetState)
+  case joinInvite(JoinInviteSheetState)
 
   private enum KindKey: String, CodingKey { case kind }
 
@@ -204,6 +238,8 @@ enum ModalSheetState: Decodable, Equatable {
       self = .deleteComputer(try DeleteComputerSheetState(from: decoder))
     case "delete-account":
       self = .deleteAccount(try DeleteAccountSheetState(from: decoder))
+    case "join-invite":
+      self = .joinInvite(try JoinInviteSheetState(from: decoder))
     default:
       throw DecodingError.dataCorruptedError(
         forKey: .kind,
@@ -215,28 +251,55 @@ enum ModalSheetState: Decodable, Equatable {
 
   var kindTag: String {
     switch self {
-    case .createAgent: return "create-agent"
-    case .newComputer: return "new-computer"
-    case .deleteComputer: return "delete-computer"
-    case .deleteAccount: return "delete-account"
+    case .createAgent:
+      return "create-agent"
+    case .newComputer:
+      return "new-computer"
+    case .deleteComputer:
+      return "delete-computer"
+    case .deleteAccount:
+      return "delete-account"
+    case .joinInvite:
+      return "join-invite"
     }
   }
 
   var isLocked: Bool {
     switch self {
-    case .createAgent(let s): return s.submitting
-    case .newComputer(let s): return s.phase == "committing"
-    case .deleteComputer(let s): return s.busy
-    case .deleteAccount(let s): return s.submitting
+    case .createAgent(let s):
+      return s.submitting
+    case .newComputer(let s):
+      return s.phase == "committing"
+    case .deleteComputer(let s):
+      return s.busy
+    case .deleteAccount(let s):
+      return s.submitting
+    case .joinInvite(let s):
+      return s.submitting
     }
   }
 
   var preferredRegularSize: CGSize {
     switch self {
-    case .createAgent: return CGSize(width: 520, height: 620)
-    case .newComputer: return CGSize(width: 520, height: 480)
-    case .deleteComputer: return CGSize(width: 460, height: 440)
-    case .deleteAccount: return CGSize(width: 460, height: 460)
+    case .createAgent:
+      return CGSize(width: 520, height: 620)
+    case .newComputer:
+      return CGSize(width: 520, height: 480)
+    case .deleteComputer:
+      return CGSize(width: 460, height: 440)
+    case .deleteAccount:
+      return CGSize(width: 460, height: 460)
+    case .joinInvite:
+      return CGSize(width: 440, height: 400)
+    }
+  }
+
+  var compactDetents: [UISheetPresentationController.Detent] {
+    switch self {
+    case .joinInvite:
+      return [.medium(), .large()]
+    case .createAgent, .newComputer, .deleteComputer, .deleteAccount:
+      return [.large()]
     }
   }
 }
@@ -249,6 +312,7 @@ final class ModalSheetModel: ObservableObject {
   @Published var localAgentName = ""
   @Published var localAgentModel = ""
   @Published var localComputerName = ""
+  @Published var localInviteInput = ""
   let send: ([String: Any]) -> Void
 
   init(state: ModalSheetState, send: @escaping ([String: Any]) -> Void) {
@@ -280,6 +344,12 @@ final class ModalSheetModel: ObservableObject {
       } else if case .newComputer(let prev) = previous, prev.phase != s.phase, s.phase == "naming" {
         localComputerName = s.naming?.name ?? localComputerName
       }
+    case .joinInvite(let s):
+      if resetAll {
+        localInviteInput = s.inputValue
+      } else if case .joinInvite(let prev) = previous, prev.phase != s.phase, s.phase == "input" {
+        localInviteInput = s.inputValue
+      }
     case .deleteComputer, .deleteAccount:
       break
     }
@@ -310,7 +380,8 @@ final class ModalSheetPresenter {
       },
       isLocked: { $0.isLocked },
       regularSize: { $0.preferredRegularSize },
-      compactDetents: [.large()]
+      compactDetents: [.large()],
+      detentsForState: { $0.compactDetents }
     )
   )
 
@@ -349,6 +420,8 @@ private struct ModalSheetRootView: View {
       DeleteComputerSheetView(model: model, state: state, onCancel: onCancel)
     case .deleteAccount(let state):
       DeleteAccountSheetView(model: model, state: state, onCancel: onCancel)
+    case .joinInvite(let state):
+      JoinInviteSheetView(model: model, state: state, onCancel: onCancel)
     }
   }
 }

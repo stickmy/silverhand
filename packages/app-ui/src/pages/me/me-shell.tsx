@@ -8,11 +8,13 @@ import { AVATAR_PX } from "@/components/avatar-scale";
 import {
   ChevronRightIcon,
   ComputerIcon,
+  InviteLinkIcon,
   MembersIcon,
   ProfileEditIcon,
   SettingsIcon,
   UserIcon,
 } from "@/icons";
+import { useOptionalInviteCoordinator } from "@/features/invites/invite-coordinator";
 import { useNav } from "@/router";
 import { useAgents } from "@/features/agents/hooks/hooks";
 import { useHostsQuery } from "@/features/computers/hooks/hooks";
@@ -33,6 +35,7 @@ import "./me-shell.css";
  * utility sections, as glass over a wash of your own avatar. */
 export function MeShell(): JSX.Element {
   const nav = useNav();
+  const inviteCoordinator = useOptionalInviteCoordinator();
   const { data: viewer } = useViewerUser();
   const { data: users } = useUsers();
   const { data: agents } = useAgents();
@@ -90,6 +93,9 @@ export function MeShell(): JSX.Element {
           onEditProfile={editProfile}
           onOpenMembers={() => nav.toMembers()}
           onOpenComputers={() => nav.toComputers()}
+          onJoinByInvite={
+            inviteCoordinator ? () => inviteCoordinator.openJoinByLinkDialog() : undefined
+          }
           onOpenSettings={() => nav.toSettings()}
         />
       </aside>
@@ -160,6 +166,13 @@ export function MeShell(): JSX.Element {
               count={computerCount}
               onClick={() => nav.toComputers()}
             />
+            {inviteCoordinator ? (
+              <MeTile
+                icon={<InviteLinkIcon size={18} />}
+                title={t("invites.joinAction")}
+                onClick={() => inviteCoordinator.openJoinByLinkDialog()}
+              />
+            ) : null}
             <MeTile
               icon={<SettingsIcon size={18} />}
               title={t("me.settings")}

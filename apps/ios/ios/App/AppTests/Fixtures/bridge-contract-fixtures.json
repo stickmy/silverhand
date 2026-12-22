@@ -495,6 +495,11 @@
             "detail": "2"
           },
           {
+            "id": "join-invite",
+            "title": "Join via invite link",
+            "icon": "invite-link"
+          },
+          {
             "id": "settings",
             "title": "Settings",
             "icon": "settings"
@@ -1134,6 +1139,16 @@
         "submitLabel": "Delete account",
         "submittingLabel": "Deleting...",
         "submitting": false
+      },
+      {
+        "kind": "join-invite",
+        "title": "Join with an invite link",
+        "cancelLabel": "Cancel",
+        "phase": "input",
+        "inputValue": "",
+        "continueLabel": "Continue",
+        "checkingLabel": "Checking invite...",
+        "submitting": false
       }
     ],
     "maximal": [
@@ -1307,6 +1322,34 @@
           "handleLabel": "Handle",
           "expectedHandle": "shiki"
         }
+      },
+      {
+        "kind": "join-invite",
+        "title": "Join with an invite link",
+        "cancelLabel": "Cancel",
+        "phase": "preview",
+        "inputValue": "https://chat.example.com/invite/abc123",
+        "continueLabel": "Continue",
+        "checkingLabel": "Checking invite...",
+        "submitting": false,
+        "description": "Paste an invite link or code to join a project or channel.",
+        "inputPlaceholder": "https://server/invite/... or code",
+        "preview": {
+          "scopeKind": "conversation",
+          "badge": "Channel invite",
+          "headline": "design-review",
+          "isPrivate": true,
+          "context": "in Silverhand",
+          "inviter": {
+            "label": "Invited by shiki",
+            "initial": "S",
+            "avatarUrl": "https://chat.example.com/api/invites/abc123/avatar?v=1"
+          }
+        },
+        "serverSwitchWarning": "This invite belongs to chat.example.com. Switch servers to continue?",
+        "primaryLabel": "Switch server & continue",
+        "primaryPendingLabel": "Switching server...",
+        "error": "Invite link expired."
       }
     ]
   }
