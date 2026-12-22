@@ -1001,7 +1001,6 @@ const modalJoinInviteMinimal = {
 const modalJoinInviteMaximal = {
   ...modalJoinInviteMinimal,
   phase: "preview",
-  description: "Paste an invite link or code to join a project or channel.",
   inputPlaceholder: "https://server/invite/... or code",
   inputValue: "https://chat.example.com/invite/abc123",
   preview: {

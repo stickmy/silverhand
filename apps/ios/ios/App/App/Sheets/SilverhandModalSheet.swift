@@ -189,7 +189,6 @@ struct JoinInviteSheetState: Decodable, Equatable {
   let title: String
   let cancelLabel: String
   let phase: String
-  let description: String?
   let inputPlaceholder: String?
   let inputValue: String
   let continueLabel: String

@@ -493,6 +493,7 @@ struct JoinInviteSheetView: View {
                   if state.submitting {
                     ProgressView()
                       .controlSize(.small)
+                      .tint(Color(uiColor: .systemBackground))
                   }
                   Text(
                     state.submitting
@@ -502,9 +503,15 @@ struct JoinInviteSheetView: View {
                   .font(.body.weight(.semibold))
                   Spacer()
                 }
-                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .background(
+                  Capsule()
+                    .fill(Color(uiColor: .label))
+                )
+                .opacity(state.submitting ? 0.72 : 1)
               }
-              .buttonStyle(.borderedProminent)
+              .buttonStyle(.plain)
               .listRowInsets(EdgeInsets())
               .listRowBackground(Color.clear)
               .disabled(state.submitting)
@@ -533,10 +540,6 @@ struct JoinInviteSheetView: View {
               Text(error)
                 .font(.footnote)
                 .foregroundStyle(.red)
-            }
-          } footer: {
-            if let description = state.description, !description.isEmpty {
-              Text(description)
             }
           }
         }

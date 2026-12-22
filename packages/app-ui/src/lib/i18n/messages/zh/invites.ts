@@ -33,7 +33,6 @@ export const invites: Translation<typeof enInvites> = {
   maxUsesUnlimited: "不限次数",
   joinAction: "通过邀请链接加入",
   joinTitle: "通过邀请链接加入",
-  joinDescription: "粘贴邀请链接或邀请码，即可加入对应的项目或频道。",
   joinPlaceholder: "https://server/invite/… 或邀请码",
   continueAction: "继续",
   checking: "正在验证邀请…",

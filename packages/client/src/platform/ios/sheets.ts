@@ -523,7 +523,6 @@ export interface JoinInviteSheetState {
   title: string;
   cancelLabel: string;
   phase: "input" | "loading" | "preview";
-  description?: string;
   inputPlaceholder?: string;
   inputValue: string;
   continueLabel: string;

@@ -19,7 +19,6 @@ import { HashIcon, LockIcon, ServerIcon, SpinnerIcon } from "@/icons";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -516,7 +515,6 @@ export function InviteCoordinatorProvider({
       title: t("invites.joinTitle"),
       cancelLabel: t("common.cancel"),
       phase,
-      description: phase === "input" ? t("invites.joinDescription") : undefined,
       inputPlaceholder: t("invites.joinPlaceholder"),
       inputValue: inputDraft,
       continueLabel: t("invites.continueAction"),
@@ -627,9 +625,6 @@ export function InviteCoordinatorProvider({
           <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle>{t("invites.joinTitle")}</DialogTitle>
-              {!preview ? (
-                <DialogDescription>{t("invites.joinDescription")}</DialogDescription>
-              ) : null}
             </DialogHeader>
 
             {loadingPreview ? (

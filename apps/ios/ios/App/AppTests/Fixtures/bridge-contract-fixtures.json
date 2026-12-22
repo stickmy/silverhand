@@ -1332,7 +1332,6 @@
         "continueLabel": "Continue",
         "checkingLabel": "Checking invite...",
         "submitting": false,
-        "description": "Paste an invite link or code to join a project or channel.",
         "inputPlaceholder": "https://server/invite/... or code",
         "preview": {
           "scopeKind": "conversation",
