@@ -225,6 +225,14 @@ fn snapshot_json(snapshot: ConsoleAnalyticsSnapshot) -> serde_json::Value {
             "runtime": runtime.category,
             "count": runtime.count,
         })).collect::<Vec<_>>(),
+        "client_versions": snapshot.client_versions.into_iter().map(|entry| serde_json::json!({
+            "client_surface": entry.client_surface,
+            "platform": entry.platform,
+            "app_version": entry.app_version,
+            "users_7d": entry.users_7d,
+            "users_30d": entry.users_30d,
+            "users_total": entry.users_total,
+        })).collect::<Vec<_>>(),
         "server_contract": {
             "current_desktop_api_epoch": DESKTOP_SERVER_API_EPOCH,
             "minimum_client_api_epoch": MINIMUM_CLIENT_API_EPOCH,
@@ -352,6 +360,16 @@ mod tests {
                     category: "pi".to_owned(),
                     count: 3,
                 }],
+                client_versions: vec![
+                    silverhand_backend_core::application_orchestration::console_analytics::ClientVersionCount {
+                        client_surface: "desktop".to_owned(),
+                        platform: "darwin".to_owned(),
+                        app_version: "0.5.7".to_owned(),
+                        users_7d: 2,
+                        users_30d: 2,
+                        users_total: 2,
+                    },
+                ],
             })
         }
 
@@ -450,6 +468,8 @@ mod tests {
             let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(value["totals"]["messages"], 7);
             assert_eq!(value["agent_runtimes"][0]["runtime"], "pi");
+            assert_eq!(value["client_versions"][0]["app_version"], "0.5.7");
+            assert_eq!(value["client_versions"][0]["users_total"], 2);
         }
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }

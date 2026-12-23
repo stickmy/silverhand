@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ConsoleApiClient } from '@/lib/api-client';
 import {
@@ -7,12 +8,30 @@ import {
   CardHeader,
   EmptyState,
   ErrorBanner,
+  SegmentedControl,
   SkeletonBlock,
   StatCard,
 } from '@/components/ui';
 import { formatNumber, formatPercent, formatTimestamp } from '@/lib/format';
 
+type VersionWindow = '7d' | '30d' | 'total';
+
+const VERSION_WINDOW_OPTIONS: readonly { value: VersionWindow; label: string }[] = [
+  { value: '7d', label: '近 7 天' },
+  { value: '30d', label: '近 30 天' },
+  { value: 'total', label: '全部' },
+];
+
+function formatClientPlatform(clientSurface: string, platform: string): string {
+  if (clientSurface === 'ios' || platform === 'ios') return 'iOS';
+  if (platform === 'darwin') return 'Desktop · macOS';
+  if (platform === 'win32') return 'Desktop · Windows';
+  if (platform === 'linux') return 'Desktop · Linux';
+  return `${clientSurface} · ${platform}`;
+}
+
 export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
+  const [versionWindow, setVersionWindow] = useState<VersionWindow>('7d');
   const query = useQuery({
     queryKey: ['console', 'overview'],
     queryFn: ({ signal }) => api.getOverview({ signal }),
@@ -47,6 +66,19 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
 
   const data = query.data;
   const totalAgents = data.agent_runtimes.reduce((sum, item) => sum + item.count, 0);
+  const versionBuckets = data.client_versions
+    .map((item) => ({
+      ...item,
+      users:
+        versionWindow === '7d'
+          ? item.users_7d
+          : versionWindow === '30d'
+            ? item.users_30d
+            : item.users_total,
+    }))
+    .filter((item) => item.users > 0)
+    .sort((a, b) => b.users - a.users || b.app_version.localeCompare(a.app_version));
+  const totalVersionUsers = versionBuckets.reduce((sum, item) => sum + item.users, 0);
   const series = data.daily_activity.map((day) => ({
     date: day.date,
     primary: day.human_messages,
@@ -122,6 +154,54 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
         />
         <div className="p-5">
           <ActivityBarChart data={series} primaryLabel="人类" secondaryLabel="Agent" height={210} />
+        </div>
+      </Card>
+
+      {/* Client Version Distribution (deduplicated per account + platform) */}
+      <Card>
+        <CardHeader
+          title="客户端版本分布"
+          action={
+            <SegmentedControl
+              value={versionWindow}
+              options={VERSION_WINDOW_OPTIONS}
+              onChange={setVersionWindow}
+            />
+          }
+        />
+        <div className="p-5">
+          {versionBuckets.length === 0 ? (
+            <EmptyState title="暂无客户端版本记录" />
+          ) : (
+            <div className="space-y-3">
+              {versionBuckets.map((item) => {
+                const width =
+                  totalVersionUsers > 0 ? Math.max(4, (item.users / totalVersionUsers) * 100) : 0;
+                const key = `${item.client_surface}:${item.platform}:${item.app_version}`;
+                return (
+                  <div key={key} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-medium text-(--c-text)">
+                          {formatClientPlatform(item.client_surface, item.platform)}
+                        </span>
+                        <Badge mono>v{item.app_version}</Badge>
+                      </div>
+                      <span className="tabular shrink-0 text-(--c-text-muted)">
+                        {formatNumber(item.users)} ({formatPercent(item.users, totalVersionUsers)})
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-(--c-sunken)">
+                      <div
+                        className="h-full rounded-full bg-(--c-accent)"
+                        style={{ width: `${width}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </Card>
 

@@ -17,6 +17,7 @@ pub mod bind_address_scope;
 pub mod changelogs_http;
 pub mod cli_invoke_observer;
 pub mod cli_preflight_trace;
+pub mod client_telemetry;
 pub mod clock;
 pub(crate) mod daemon_command;
 pub(crate) mod daemon_transport;

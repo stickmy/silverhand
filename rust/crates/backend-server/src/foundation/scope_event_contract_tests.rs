@@ -1651,6 +1651,7 @@ async fn a_client_close_fires_exactly_one_disconnect_for_the_admitted_connection
         Sessions,
         Allows,
         Arc::new(log.clone()),
+        Arc::new(NoopClientTelemetryObserver),
         EventWebSocketConfig::test(origin),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1689,6 +1690,7 @@ async fn a_server_shutdown_fires_exactly_one_disconnect_for_a_live_connection() 
         Sessions,
         Allows,
         Arc::new(log.clone()),
+        Arc::new(NoopClientTelemetryObserver),
         EventWebSocketConfig::test(origin),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1743,6 +1745,7 @@ async fn a_rejected_handshake_never_connects_and_never_ghosts_online() {
         RejectsSession,
         Allows,
         Arc::new(log.clone()),
+        Arc::new(NoopClientTelemetryObserver),
         EventWebSocketConfig::test(origin),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1860,6 +1863,7 @@ async fn one_socket_keeps_multiple_scopes_and_controller_closes_it() {
         Sessions,
         Allows,
         Arc::new(NoopConnectionLifecycle),
+        Arc::new(NoopClientTelemetryObserver),
         EventWebSocketConfig::test(origin),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1966,6 +1970,7 @@ async fn missing_json_pong_closes_on_the_heartbeat_deadline() {
         Sessions,
         Allows,
         Arc::new(NoopConnectionLifecycle),
+        Arc::new(NoopClientTelemetryObserver),
         config,
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2000,6 +2005,7 @@ async fn control_pong_does_not_satisfy_the_json_heartbeat() {
         Sessions,
         Allows,
         Arc::new(NoopConnectionLifecycle),
+        Arc::new(NoopClientTelemetryObserver),
         config,
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2038,6 +2044,7 @@ async fn json_pong_clears_the_application_heartbeat() {
         Sessions,
         Allows,
         Arc::new(NoopConnectionLifecycle),
+        Arc::new(NoopClientTelemetryObserver),
         config,
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2082,6 +2089,7 @@ async fn payload_over_sixty_four_kib_is_closed_before_json_dispatch() {
         Sessions,
         Allows,
         Arc::new(NoopConnectionLifecycle),
+        Arc::new(NoopClientTelemetryObserver),
         EventWebSocketConfig::test(origin),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -4714,6 +4722,7 @@ async fn each_authenticated_scope_receives_only_its_own_frames_as_exact_json() {
         Sessions,
         Allows,
         Arc::new(NoopConnectionLifecycle),
+        Arc::new(NoopClientTelemetryObserver),
         EventWebSocketConfig::test(origin),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -4901,6 +4910,7 @@ async fn one_enrollment_leaves_a_durable_row_and_a_live_frame_through_the_authen
         Sessions,
         Allows,
         Arc::new(NoopConnectionLifecycle),
+        Arc::new(NoopClientTelemetryObserver),
         EventWebSocketConfig::test(origin),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -5243,6 +5253,7 @@ async fn assert_membership_hint_reaches_viewer(create_workspace: bool) {
         authenticator(),
         scope_authority,
         Arc::new(NoopConnectionLifecycle),
+        Arc::new(NoopClientTelemetryObserver),
         EventWebSocketConfig::test(origin),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -5537,7 +5548,7 @@ async fn scoped_forbidden_cancels_live_queue_and_mid_replay_without_harming_othe
                 release: Arc::new(tokio::sync::Notify::new()),
             };
             let origin = "http://127.0.0.1";
-            let (app, controller) = router(hub.clone(), Sessions, gate.clone(), Arc::new(NoopConnectionLifecycle), EventWebSocketConfig::test(origin));
+            let (app, controller) = router(hub.clone(), Sessions, gate.clone(), Arc::new(NoopConnectionLifecycle), Arc::new(NoopClientTelemetryObserver), EventWebSocketConfig::test(origin));
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
             let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -5620,6 +5631,7 @@ async fn thread_reply_announces_unread_through_production_aftermath() {
             .await
             .unwrap(),
         Arc::new(NoopConnectionLifecycle),
+        Arc::new(NoopClientTelemetryObserver),
         EventWebSocketConfig::test(origin),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -5754,6 +5766,7 @@ async fn agent_dm_thread_unread_is_immediate_before_wait_or_mainline_send() {
             .await
             .unwrap(),
             Arc::new(NoopConnectionLifecycle),
+            Arc::new(NoopClientTelemetryObserver),
             EventWebSocketConfig::test(origin),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -6036,6 +6049,7 @@ async fn retention_expired_ws_cursor_requires_cold_read_and_retained_tail_resume
             Sessions,
             Allows,
             Arc::new(NoopConnectionLifecycle),
+            Arc::new(NoopClientTelemetryObserver),
             EventWebSocketConfig::test(origin),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

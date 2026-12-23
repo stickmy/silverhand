@@ -46,12 +46,23 @@ pub struct CategoryCount {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientVersionCount {
+    pub client_surface: String,
+    pub platform: String,
+    pub app_version: String,
+    pub users_7d: i64,
+    pub users_30d: i64,
+    pub users_total: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConsoleAnalyticsSnapshot {
     pub generated_at_ms: i64,
     pub totals: ConsoleTotals,
     pub windows: Vec<ActivityWindow>,
     pub daily_activity: Vec<DailyActivity>,
     pub agent_runtimes: Vec<CategoryCount>,
+    pub client_versions: Vec<ClientVersionCount>,
 }
 
 pub const USER_PAGE_SIZE: i64 = 25;

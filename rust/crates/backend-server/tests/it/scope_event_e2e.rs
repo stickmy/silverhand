@@ -53,6 +53,20 @@ impl ConnectionLifecycle for NullLifecycle {
     fn on_disconnect(&self, _viewer: &UserId, _connection_id: &str) {}
 }
 
+struct NullClientTelemetry;
+
+impl silverhand_backend_server::foundation::client_telemetry::ClientTelemetryObserver
+    for NullClientTelemetry
+{
+    fn on_authenticated_connect(
+        &self,
+        _viewer: &UserId,
+        _parsed: &silverhand_backend_core::foundation::client_telemetry::ClientInfoParseResult,
+        _admitted: bool,
+    ) {
+    }
+}
+
 async fn fixture() -> (tempfile::TempDir, std::path::PathBuf) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("scope-event-e2e.sqlite");
@@ -130,6 +144,7 @@ async fn running(
         sessions,
         scopes,
         std::sync::Arc::new(NullLifecycle),
+        std::sync::Arc::new(NullClientTelemetry),
         config,
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -424,6 +439,7 @@ async fn sidebar_http_and_ws(
         sessions,
         SqliteEventScopeAuthority::open(&path).await.unwrap(),
         std::sync::Arc::new(NullLifecycle),
+        std::sync::Arc::new(NullClientTelemetry),
         EventWebSocketConfig::production([AllowedOrigin::parse(ORIGIN_VALUE).unwrap()]).unwrap(),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -547,6 +563,142 @@ async fn sidebar_http_commit_emits_viewer_hint_and_conflicts_do_not_write() {
 
     other.close(None).await.unwrap();
     socket.close(None).await.unwrap();
+    controller.close().await;
+    server.abort();
+}
+
+#[tokio::test]
+async fn event_websocket_records_authenticated_client_versions_and_fails_open_on_bad_headers() {
+    use silverhand_backend_core::foundation::client_telemetry::CLIENT_INFO_HEADER;
+    use silverhand_backend_server::foundation::client_telemetry::ProductionClientTelemetryObserver;
+    use silverhand_backend_sqlite::application_orchestration::SqliteClientVersionStore;
+
+    let (_directory, path) = fixture().await;
+    let sessions = HumanSessionAuthenticator::new(
+        SqliteSessionStore::open(&path).await.unwrap(),
+        FixedClock,
+        SessionTtl::from_millis(1_000).unwrap(),
+    );
+    let scopes = SqliteEventScopeAuthority::open(&path).await.unwrap();
+    let telemetry_store = SqliteClientVersionStore::open(&path).await.unwrap();
+    let config =
+        EventWebSocketConfig::production([AllowedOrigin::parse(ORIGIN_VALUE).unwrap()]).unwrap();
+    let (app, controller) = router(
+        ScopeEventHub::production().unwrap(),
+        sessions,
+        scopes,
+        std::sync::Arc::new(NullLifecycle),
+        std::sync::Arc::new(ProductionClientTelemetryObserver::production(
+            telemetry_store,
+        )),
+        config,
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let desktop_v044 = serde_json::json!({
+        "client_surface": "desktop",
+        "deployment": "remote-only",
+        "app_version": "0.4.4",
+        "build_commit": "a".repeat(40),
+        "build_dirty": false,
+        "platform": "darwin",
+        "arch": "arm64",
+        "installation_id": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+        "desktop_api_epoch": 4,
+        "minimum_server_api_epoch": 4,
+    })
+    .to_string();
+    let desktop_v057 = serde_json::json!({
+        "client_surface": "desktop",
+        "deployment": "remote-only",
+        "app_version": "0.5.7",
+        "build_commit": "b".repeat(40),
+        "build_dirty": false,
+        "platform": "darwin",
+        "arch": "arm64",
+        "installation_id": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+        "desktop_api_epoch": 4,
+        "minimum_server_api_epoch": 4,
+    })
+    .to_string();
+
+    let connect_with_header = |token: Option<&str>, client_info: Option<&str>| {
+        let mut request = format!("ws://{address}{EVENT_WEBSOCKET_PATH}")
+            .into_client_request()
+            .unwrap();
+        let headers = request.headers_mut();
+        headers.insert(ORIGIN, ORIGIN_VALUE.parse().unwrap());
+        headers.insert(DESKTOP_API_EPOCH_HEADER, "4".parse().unwrap());
+        if let Some(token) = token {
+            headers.insert(
+                COOKIE,
+                format!("{EVENT_WS_SESSION_COOKIE}={token}")
+                    .parse()
+                    .unwrap(),
+            );
+        }
+        if let Some(info) = client_info {
+            headers.insert(CLIENT_INFO_HEADER, info.parse().unwrap());
+        }
+        request
+    };
+
+    // Unauthenticated request with valid header must fail 401 and record nothing.
+    let unauth = connect_async(connect_with_header(Some("bad-token"), Some(&desktop_v044))).await;
+    assert!(unauth.is_err());
+
+    // Valid desktop 0.4.4 then upgrade to 0.5.7 for user-1; invalid and missing still connect.
+    let (mut s1, _) = connect_async(connect_with_header(Some(VALID), Some(&desktop_v044)))
+        .await
+        .unwrap();
+    let (mut s2, _) = connect_async(connect_with_header(Some(VALID), Some("{malformed-json")))
+        .await
+        .unwrap();
+    let (mut s3, _) = connect_async(connect_with_header(Some(VALID), None))
+        .await
+        .unwrap();
+    // Ensure a distinct timestamp/order by letting s1 settle before s4 upgrades to 0.5.7.
+    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    let (mut s4, _) = connect_async(connect_with_header(Some(VALID), Some(&desktop_v057)))
+        .await
+        .unwrap();
+
+    for sock in [&mut s1, &mut s2, &mut s3, &mut s4] {
+        let _ = sock.close(None).await;
+    }
+
+    let mut db = sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new().filename(&path),
+    )
+    .await
+    .unwrap();
+    let mut persisted = None;
+    for _ in 0..40 {
+        let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+            "SELECT user_id, client_surface, platform, app_version FROM user_client_versions",
+        )
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
+        if rows.len() == 1 && rows[0].3 == "0.5.7" {
+            persisted = Some(rows);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+    }
+    assert_eq!(
+        persisted,
+        Some(vec![(
+            "user-1".to_owned(),
+            "desktop".to_owned(),
+            "darwin".to_owned(),
+            "0.5.7".to_owned(),
+        )])
+    );
+
+    db.close().await.unwrap();
     controller.close().await;
     server.abort();
 }

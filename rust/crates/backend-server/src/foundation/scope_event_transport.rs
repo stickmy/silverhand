@@ -25,6 +25,7 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Deserializer, Serialize};
 use silverhand_backend_core::{
+    foundation::client_telemetry::{CLIENT_INFO_HEADER, parse_client_info_header},
     foundation::identity::{AgentId, ConversationId, UserId, WorkspaceId},
     foundation::scope_event::{AuthorizeEventScope, EventScope},
     identity_access::auth::{AuthenticateHumanSession, SessionBearer},
@@ -37,6 +38,7 @@ use tokio::{
 };
 
 use super::{
+    client_telemetry::ClientTelemetryObserver,
     clock::{ProcessClock, SystemProcessClock},
     scope_event_wire::ProductEvent,
 };
@@ -472,6 +474,7 @@ struct EventServerState<A, S> {
     config: EventWebSocketConfig,
     registry: ConnectionRegistry,
     lifecycle: Arc<dyn ConnectionLifecycle>,
+    client_telemetry: Arc<dyn ClientTelemetryObserver>,
 }
 
 #[derive(Clone, Default)]
@@ -551,6 +554,20 @@ pub(crate) struct NoopConnectionLifecycle;
 impl ConnectionLifecycle for NoopConnectionLifecycle {
     fn on_connect(&self, _viewer: &UserId, _connection_id: &str) {}
     fn on_disconnect(&self, _viewer: &UserId, _connection_id: &str) {}
+}
+
+#[cfg(test)]
+pub(crate) struct NoopClientTelemetryObserver;
+
+#[cfg(test)]
+impl ClientTelemetryObserver for NoopClientTelemetryObserver {
+    fn on_authenticated_connect(
+        &self,
+        _viewer: &UserId,
+        _parsed: &silverhand_backend_core::foundation::client_telemetry::ClientInfoParseResult,
+        _admitted: bool,
+    ) {
+    }
 }
 
 /// RAII bracket guaranteeing `on_disconnect` fires exactly once for a connection
@@ -639,6 +656,7 @@ pub fn router<A, S>(
     sessions: A,
     scope_authority: S,
     lifecycle: Arc<dyn ConnectionLifecycle>,
+    client_telemetry: Arc<dyn ClientTelemetryObserver>,
     config: EventWebSocketConfig,
 ) -> (Router, EventWebSocketController)
 where
@@ -657,6 +675,7 @@ where
         config,
         registry,
         lifecycle,
+        client_telemetry,
     };
     let router = Router::new()
         .route(EVENT_WEBSOCKET_PATH, get(event_websocket::<A, S>))
@@ -697,7 +716,17 @@ where
         return StatusCode::UNAUTHORIZED.into_response();
     };
     let client_epoch = desktop_epoch(&headers);
-    if client_epoch < state.config.minimum_client_epoch {
+    let admitted = client_epoch >= state.config.minimum_client_epoch;
+    let client_info = parse_client_info_header(
+        headers
+            .get_all(CLIENT_INFO_HEADER)
+            .iter()
+            .map(|value| value.to_str().ok()),
+    );
+    state
+        .client_telemetry
+        .on_authenticated_connect(&viewer, &client_info, admitted);
+    if !admitted {
         return (
             StatusCode::UPGRADE_REQUIRED,
             Json(serde_json::json!({

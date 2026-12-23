@@ -126,6 +126,20 @@ impl ConnectionLifecycle for NullLifecycle {
     fn on_disconnect(&self, _viewer: &UserId, _connection_id: &str) {}
 }
 
+struct NullClientTelemetry;
+
+impl silverhand_backend_server::foundation::client_telemetry::ClientTelemetryObserver
+    for NullClientTelemetry
+{
+    fn on_authenticated_connect(
+        &self,
+        _viewer: &UserId,
+        _parsed: &silverhand_backend_core::foundation::client_telemetry::ClientInfoParseResult,
+        _admitted: bool,
+    ) {
+    }
+}
+
 /// A do-nothing host-ready observer for the same reason: these e2e cases drive the WS
 /// transport and status/catalog/proxy control planes, never agent deletion. The
 /// production resumer is the real observer, wired in `backend-app::prepare`; this
@@ -332,6 +346,7 @@ async fn build_fixture(name: &str, seed_inbox: bool) -> Fixture {
         sessions,
         scope_authority,
         Arc::new(NullLifecycle),
+        Arc::new(NullClientTelemetry),
         event_config,
     );
     let router = daemon_router.merge(event_router);

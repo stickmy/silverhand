@@ -19,7 +19,7 @@
     {
       "epoch": 71,
       "firstStep": 100,
-      "lastStep": 114,
+      "lastStep": 115,
       "released": false
     }
   ],
@@ -29,8 +29,8 @@
     "packages/shared/src/conversation-title.ts": "5b8f0b3766618373619ea589e632d566e9a43e469d821de4298da76f1bb3b680",
     "packages/shared/src/db/baseline-schema.ts": "7e5b7e9a0aca9b79fa433dca341d68ef4f761c5a545069c6005a4519851130e6",
     "packages/shared/src/db/migration-contracts/task-title-v96.ts": "98b0881301cb959962489178aefca16aa4228c786f03b0b849a654d58504d583",
-    "packages/shared/src/db/migrations.ts": "1c9f7d287b7d5460fcd83b0b08bf62cd635de6bd5373be9a66a83ffb02c3dd72",
-    "packages/shared/src/db/schema-epochs.ts": "acaa98e14a3cca0b0d70aa47c36cafa7c484fc308865e81a09a2f9677ccc4e30",
+    "packages/shared/src/db/migrations.ts": "372e80bdbaaf237608daa5361f68e5439cd7de5bec4f27b0e2bc01f7f7df6dd9",
+    "packages/shared/src/db/schema-epochs.ts": "34f00a317418798e4351e1ec87b3c3a1d7181b17fd3d2c6ec46013e0b15794c4",
     "packages/shared/src/display-name-charset.ts": "9d5b574480b3956f37d53bba816b7bff6d3e3edfc861e58c32b896a919f2f8ba",
     "packages/shared/src/unicode-case-fold.ts": "b5cb75d46582dc93b640434ad78fe8f0a741e5e1aa183adbb27368ce2aceb120",
     "packages/shared/src/unicode-name-charset.ts": "bbcda81d89d738fdfe6a9ff0dd4dad633a79a84cd8f82e203753910196967879",
@@ -532,6 +532,13 @@
       "version": 114,
       "name": "invite_links",
       "up": "\n      CREATE TABLE invite_links (\n        id                 TEXT PRIMARY KEY,\n        code               TEXT NOT NULL UNIQUE,\n        scope_kind         TEXT NOT NULL CHECK (scope_kind IN ('workspace', 'conversation')),\n        workspace_id       TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        conversation_id    TEXT REFERENCES conversations(id) ON DELETE CASCADE,\n        created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,\n        max_uses           INTEGER CHECK (max_uses IS NULL OR max_uses >= 1),\n        use_count          INTEGER NOT NULL DEFAULT 0 CHECK (use_count >= 0),\n        expires_at         INTEGER,\n        revoked_at         INTEGER,\n        revoked_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,\n        created_at         INTEGER NOT NULL,\n        updated_at         INTEGER NOT NULL,\n        CHECK (\n          (scope_kind = 'workspace' AND conversation_id IS NULL)\n          OR (scope_kind = 'conversation' AND conversation_id IS NOT NULL)\n        )\n      );\n      CREATE INDEX idx_invite_links_workspace_active\n        ON invite_links(workspace_id, revoked_at, created_at DESC);\n      CREATE INDEX idx_invite_links_conversation_active\n        ON invite_links(conversation_id, revoked_at, created_at DESC)\n        WHERE conversation_id IS NOT NULL;\n    ",
+      "foreignKeyEscape": false,
+      "precondition": false
+    },
+    {
+      "version": 115,
+      "name": "user_client_versions",
+      "up": "\n      CREATE TABLE user_client_versions (\n        user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n        client_surface    TEXT NOT NULL CHECK (client_surface IN ('desktop', 'ios')),\n        platform          TEXT NOT NULL,\n        arch              TEXT NOT NULL,\n        deployment        TEXT NOT NULL CHECK (deployment IN ('embedded', 'remote-only')),\n        app_version       TEXT NOT NULL,\n        build_commit      TEXT NOT NULL,\n        desktop_api_epoch INTEGER,\n        last_seen_at      INTEGER NOT NULL,\n        PRIMARY KEY (user_id, client_surface, platform)\n      );\n      CREATE INDEX idx_user_client_versions_last_seen\n        ON user_client_versions(last_seen_at DESC, client_surface, platform, app_version);\n    ",
       "foreignKeyEscape": false,
       "precondition": false
     }

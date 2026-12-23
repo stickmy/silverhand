@@ -16,6 +16,7 @@
 pub mod blob_store;
 pub mod cli_invoke_audit;
 pub mod cli_preflight_audit;
+pub mod client_telemetry;
 pub mod identity;
 pub mod name_canonicalization;
 pub mod persistence;

@@ -1524,3 +1524,18 @@ CREATE INDEX idx_invite_links_workspace_active
 CREATE INDEX idx_invite_links_conversation_active
         ON invite_links(conversation_id, revoked_at, created_at DESC)
         WHERE conversation_id IS NOT NULL;
+
+CREATE TABLE user_client_versions (
+        user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        client_surface    TEXT NOT NULL CHECK (client_surface IN ('desktop', 'ios')),
+        platform          TEXT NOT NULL,
+        arch              TEXT NOT NULL,
+        deployment        TEXT NOT NULL CHECK (deployment IN ('embedded', 'remote-only')),
+        app_version       TEXT NOT NULL,
+        build_commit      TEXT NOT NULL,
+        desktop_api_epoch INTEGER,
+        last_seen_at      INTEGER NOT NULL,
+        PRIMARY KEY (user_id, client_surface, platform)
+      );
+CREATE INDEX idx_user_client_versions_last_seen
+        ON user_client_versions(last_seen_at DESC, client_surface, platform, app_version);

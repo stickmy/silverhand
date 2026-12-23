@@ -98,4 +98,96 @@ mod tests {
         assert_eq!(event["fields"]["message"], format!("accept error: {cause}"));
         assert!(event["fields"]["redactedFieldCount"].as_u64().unwrap() > 0);
     }
+
+    #[tokio::test]
+    async fn client_telemetry_logs_redacted_account_hash_under_default_error_floor() {
+        use silverhand_backend_app::production_json_layer;
+        use silverhand_backend_core::foundation::{
+            client_telemetry::{
+                ClientInfoParseResult, ClientVersionObservation, ClientVersionStore,
+                parse_client_info_header, redacted_account_hash,
+            },
+            identity::UserId,
+            persistence::PersistenceFailure,
+        };
+        use silverhand_backend_server::{
+            conversation_messaging::messaging::collaboration::conversation_log_debug::ProductionConversationLogDebugControl,
+            foundation::{
+                client_telemetry::{ClientTelemetryObserver, ProductionClientTelemetryObserver},
+                clock::SystemProcessClock,
+            },
+        };
+        use tracing_subscriber::{EnvFilter, layer::SubscriberExt};
+
+        #[derive(Clone, Default)]
+        struct NoopStore;
+        impl ClientVersionStore for NoopStore {
+            async fn record_client_version(
+                &self,
+                _observation: ClientVersionObservation,
+            ) -> Result<(), PersistenceFailure> {
+                Ok(())
+            }
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let (writer, guard) = open(directory.path()).unwrap();
+        let filter =
+            EnvFilter::new("error").add_directive("client_telemetry=info".parse().unwrap());
+        let subscriber = tracing_subscriber::registry().with(production_json_layer(
+            filter,
+            ProductionConversationLogDebugControl::process(),
+            SystemProcessClock,
+            writer,
+        ));
+        let observer = ProductionClientTelemetryObserver::production(NoopStore);
+        let viewer = UserId::parse("user-raw-secret-id").unwrap();
+        let valid_raw = serde_json::json!({
+            "client_surface": "desktop",
+            "deployment": "remote-only",
+            "app_version": "0.5.7",
+            "build_commit": "a".repeat(40),
+            "build_dirty": false,
+            "platform": "darwin",
+            "arch": "arm64",
+            "installation_id": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+            "desktop_api_epoch": 4,
+            "minimum_server_api_epoch": 4,
+        })
+        .to_string();
+        let valid_parsed = parse_client_info_header([Some(valid_raw.as_str())]);
+        let invalid_parsed = parse_client_info_header([Some("raw-hostile-header-marker")]);
+        assert_eq!(invalid_parsed, ClientInfoParseResult::Invalid);
+
+        tracing::subscriber::with_default(subscriber, || {
+            observer.on_authenticated_connect(&viewer, &valid_parsed, true);
+            observer.on_authenticated_connect(&viewer, &invalid_parsed, true);
+        });
+        drop(guard);
+
+        let path = std::fs::read_dir(directory.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let text = std::fs::read_to_string(path).unwrap();
+        assert!(!text.contains("user-raw-secret-id"));
+        assert!(!text.contains("raw-hostile-header-marker"));
+        let lines: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2);
+        let expected_hash = redacted_account_hash(&viewer);
+        assert_eq!(lines[0]["target"], "client_telemetry");
+        assert_eq!(lines[0]["fields"]["account_hash"], expected_hash);
+        assert_eq!(lines[0]["fields"]["client_info_status"], "valid");
+        assert_eq!(lines[0]["fields"]["client_surface"], "desktop");
+        assert_eq!(lines[0]["fields"]["platform"], "darwin");
+        assert_eq!(lines[0]["fields"]["app_version"], "0.5.7");
+        assert_eq!(lines[1]["fields"]["account_hash"], expected_hash);
+        assert_eq!(lines[1]["fields"]["client_info_status"], "invalid");
+        assert!(lines[1]["fields"].get("app_version").is_none());
+    }
 }

@@ -34,6 +34,16 @@ export const ConsoleRuntimeCountDtoSchema = z.object({
 });
 export type ConsoleRuntimeCountDto = z.infer<typeof ConsoleRuntimeCountDtoSchema>;
 
+export const ConsoleClientVersionCountDtoSchema = z.object({
+  client_surface: z.string(),
+  platform: z.string(),
+  app_version: z.string(),
+  users_7d: z.number(),
+  users_30d: z.number(),
+  users_total: z.number(),
+});
+export type ConsoleClientVersionCountDto = z.infer<typeof ConsoleClientVersionCountDtoSchema>;
+
 export const ConsoleServerContractDtoSchema = z.object({
   current_desktop_api_epoch: z.number(),
   minimum_client_api_epoch: z.number(),
@@ -49,6 +59,7 @@ export const ConsoleOverviewDtoSchema = z.object({
   activity_windows: z.array(ConsoleActivityWindowDtoSchema),
   daily_activity: z.array(ConsoleDailyActivityDtoSchema),
   agent_runtimes: z.array(ConsoleRuntimeCountDtoSchema),
+  client_versions: z.array(ConsoleClientVersionCountDtoSchema),
   server_contract: ConsoleServerContractDtoSchema,
 });
 export type ConsoleOverviewDto = z.infer<typeof ConsoleOverviewDtoSchema>;

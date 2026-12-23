@@ -83,6 +83,7 @@ pub(super) async fn compose_after_audit(
                 store: embedded_bootstrap_store,
             },
         changelog_store,
+        client_version_store,
         invite_store,
         blob_store,
     } = resources;
@@ -1461,6 +1462,11 @@ pub(super) async fn compose_after_audit(
             // single `PresenceGraceTimers` above with the presence GET route. A live WS
             // connection marks the viewer online in the very set that route reads.
             presence_feed,
+            std::sync::Arc::new(
+                silverhand_backend_server::foundation::client_telemetry::ProductionClientTelemetryObserver::production(
+                    client_version_store,
+                ),
+            ),
             event_config,
         );
 

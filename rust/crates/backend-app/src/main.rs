@@ -41,6 +41,11 @@ async fn main() -> ExitCode {
                     "operator_console_access=warn"
                         .parse()
                         .expect("static log directive"),
+                )
+                .add_directive(
+                    "client_telemetry=info"
+                        .parse()
+                        .expect("static log directive"),
                 ),
             ProductionConversationLogDebugControl::process(),
             SystemProcessClock,

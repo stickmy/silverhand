@@ -8,6 +8,7 @@ public final class ClientSession {
   private let defaultServerURL: String?
   private let store: SessionStore
   public let contract: WireContract
+  private let clientInfoHeader: String?
   private let fetch: Fetch
   private let uploadFromFile: UploadFromFile
   private let transport: NativeTransport
@@ -33,11 +34,15 @@ public final class ClientSession {
     store: SessionStore = KeychainSessionStore(), contract: WireContract? = nil,
     transport: NativeTransport = NativeTransport(), fetch: Fetch? = nil,
     uploadFromFile: UploadFromFile? = nil,
-    defaultServerURL: String? = nil
+    defaultServerURL: String? = nil,
+    clientInfoHeader: String? = nil
   ) throws {
     self.defaultServerURL = try defaultServerURL.map(Self.origin)
     self.store = store
-    self.contract = try contract ?? WireContract.bundled()
+    let resolvedContract = try contract ?? WireContract.bundled()
+    self.contract = resolvedContract
+    self.clientInfoHeader =
+      clientInfoHeader ?? ClientTelemetry.makeDefaultHeader(contract: resolvedContract)
     self.transport = transport
     self.fetch = fetch ?? { try await transport.fetch($0) }
     self.uploadFromFile = uploadFromFile ?? { try await transport.upload($0, fromFile: $1) }
@@ -102,6 +107,9 @@ public final class ClientSession {
     result.httpMethod = method
     result.httpShouldHandleCookies = false
     result.setValue(String(contract.desktopApi), forHTTPHeaderField: contract.desktopApiEpochHeader)
+    if let clientInfoHeader {
+      result.setValue(clientInfoHeader, forHTTPHeaderField: ClientTelemetry.headerName)
+    }
     if let token { result.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
     for (key, value) in headers
     where ["accept", "content-type", "if-match", "if-none-match", "idempotency-key"].contains(

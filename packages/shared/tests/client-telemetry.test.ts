@@ -49,6 +49,24 @@ describe('parseClientInfoHeader', () => {
     expect(res.status).toBe('valid');
   });
 
+  it('accepts the ios client surface', () => {
+    const res = parseClientInfoHeader(
+      JSON.stringify({
+        ...VALID,
+        client_surface: 'ios',
+        platform: 'ios',
+        arch: 'arm64',
+        app_version: '1.0.0',
+        build_commit: 'dev',
+      }),
+    );
+    expect(res.status).toBe('valid');
+    if (res.status === 'valid') {
+      expect(res.value.client_surface).toBe('ios');
+      expect(res.value.platform).toBe('ios');
+    }
+  });
+
   it('accepts semver prerelease/build variants', () => {
     for (const v of ['0.1.0', '34.0.0', '1.2.3-beta.1', '1.2.3+build.5']) {
       expect(parseClientInfoHeader(JSON.stringify({ ...VALID, app_version: v })).status, v).toBe(

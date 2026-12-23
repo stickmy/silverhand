@@ -496,4 +496,45 @@ final class ClientSessionTests: XCTestCase {
     XCTAssertEqual(state["serverUrl"] as? String, "https://b.example")
     XCTAssertTrue(hosts.contains("b.example"))
   }
+
+  func testClientTelemetryNormalizesVersionAndAttachesHeader() async throws {
+    XCTAssertEqual(ClientTelemetry.normalizedSemver("1.0"), "1.0.0")
+    XCTAssertEqual(ClientTelemetry.normalizedSemver("1.2.3"), "1.2.3")
+    XCTAssertEqual(ClientTelemetry.normalizedSemver("1.2.3-beta.1"), "1.2.3-beta.1")
+    XCTAssertNil(ClientTelemetry.normalizedSemver("invalid"))
+    XCTAssertNil(ClientTelemetry.normalizedSemver(""))
+
+    let header = try XCTUnwrap(
+      ClientTelemetry.makeHeader(
+        appVersion: "1.0",
+        installationId: "3F2504E0-4F89-41D3-9A0C-0305E82C3301",
+        desktopApiEpoch: 4,
+        minimumServerApiEpoch: 4,
+        arch: "arm64"
+      )
+    )
+    let json = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(header.utf8)) as? [String: Any]
+    )
+    XCTAssertEqual(json["client_surface"] as? String, "ios")
+    XCTAssertEqual(json["deployment"] as? String, "remote-only")
+    XCTAssertEqual(json["platform"] as? String, "ios")
+    XCTAssertEqual(json["app_version"] as? String, "1.0.0")
+    XCTAssertEqual(json["arch"] as? String, "arm64")
+    XCTAssertEqual(json["installation_id"] as? String, "3f2504e0-4f89-41d3-9a0c-0305e82c3301")
+    XCTAssertEqual(json["desktop_api_epoch"] as? Int, 4)
+    XCTAssertEqual(json["minimum_server_api_epoch"] as? Int, 4)
+
+    var seenHeader: String?
+    let client = try ClientSession(
+      store: MemoryStore(initial),
+      fetch: { request in
+        seenHeader = request.value(forHTTPHeaderField: ClientTelemetry.headerName)
+        return self.info
+      },
+      clientInfoHeader: header
+    )
+    _ = try await client.serverInfo()
+    XCTAssertEqual(seenHeader, header)
+  }
 }

@@ -87,6 +87,8 @@ pub(super) struct PassiveResources {
     pub(super) embedded_bootstrap: EmbeddedBootstrapResources,
     pub(super) changelog_store:
         silverhand_backend_sqlite::application_orchestration::SqliteChangelogStore,
+    pub(super) client_version_store:
+        silverhand_backend_sqlite::application_orchestration::SqliteClientVersionStore,
     pub(super) invite_store:
         silverhand_backend_sqlite::identity_access::invite_links::SqliteInviteLinkStore,
     pub(super) blob_store: LocalBlobStore,
@@ -179,6 +181,10 @@ impl PassiveResources {
             silverhand_backend_sqlite::application_orchestration::SqliteChangelogStore::from_pool(
                 pool.clone(),
             );
+        let client_version_store =
+            silverhand_backend_sqlite::application_orchestration::SqliteClientVersionStore::from_pool(
+                pool.clone(),
+            );
 
         Ok(Self {
             boot,
@@ -246,6 +252,7 @@ impl PassiveResources {
                 store: embedded_bootstrap_store,
             },
             changelog_store,
+            client_version_store,
             invite_store:
                 silverhand_backend_sqlite::identity_access::invite_links::SqliteInviteLinkStore::from_pool(
                     pool.clone(),

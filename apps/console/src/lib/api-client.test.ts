@@ -23,6 +23,16 @@ describe('ConsoleApiClient', () => {
           activity_windows: [],
           daily_activity: [],
           agent_runtimes: [{ runtime: 'claude', count: 4 }],
+          client_versions: [
+            {
+              client_surface: 'desktop',
+              platform: 'darwin',
+              app_version: '0.5.7',
+              users_7d: 8,
+              users_30d: 9,
+              users_total: 10,
+            },
+          ],
           server_contract: {
             current_desktop_api_epoch: 2,
             minimum_client_api_epoch: 1,

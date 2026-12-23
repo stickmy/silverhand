@@ -49,14 +49,17 @@ export const CLIENT_INFO_HEADER_MAX_BYTES = 1024;
 export const ClientDeploymentSchema = z.enum(['embedded', 'remote-only']);
 export type ClientDeployment = z.infer<typeof ClientDeploymentSchema>;
 
+export const ClientSurfaceSchema = z.enum(['desktop', 'ios']);
+export type ClientSurface = z.infer<typeof ClientSurfaceSchema>;
+
 /**
  * Bounded schema for the client-info payload. Every field is length- and
  * charset-constrained; unknown keys are stripped so they never reach the log.
  */
 export const ClientInfoSchema = z
   .object({
-    /** The reporting surface. v1 is desktop-only. */
-    client_surface: z.literal('desktop'),
+    /** The reporting surface (`desktop` or `ios`). */
+    client_surface: ClientSurfaceSchema,
     deployment: ClientDeploymentSchema,
     /**
      * Desktop release semver (`app.getVersion()`), e.g. `0.1.0` / `1.2.3-beta.1`.

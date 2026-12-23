@@ -5,7 +5,7 @@ mod workspaces;
 use crate::foundation::conversation_lifecycle_sql::{conversation_archived, conversation_open};
 use silverhand_backend_core::{
     application_orchestration::console_analytics::{
-        ActivityWindow, CalendarWindow, CategoryCount, ConsoleAnalyticsRead,
+        ActivityWindow, CalendarWindow, CategoryCount, ClientVersionCount, ConsoleAnalyticsRead,
         ConsoleAnalyticsSnapshot, ConsoleFleetSnapshot, ConsoleTotals, ConsoleUserDetail,
         ConsoleUsersQuery, ConsoleUsersSnapshot, ConsoleWorkspacesQuery, ConsoleWorkspacesSnapshot,
         DailyActivity, TREND_DAYS,
@@ -223,6 +223,34 @@ impl SqliteConsoleAnalyticsRead {
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
+
+        let client_versions = sqlx::query(
+            "SELECT client_surface, platform, app_version, \
+             SUM(CASE WHEN last_seen_at >= ? AND last_seen_at <= ? THEN 1 ELSE 0 END) AS users_7d, \
+             SUM(CASE WHEN last_seen_at >= ? AND last_seen_at <= ? THEN 1 ELSE 0 END) AS users_30d, \
+             COUNT(*) AS users_total \
+             FROM user_client_versions \
+             GROUP BY client_surface, platform, app_version \
+             ORDER BY users_total DESC, client_surface ASC, platform ASC, app_version DESC",
+        )
+        .bind(seven_start)
+        .bind(now_ms)
+        .bind(thirty_start)
+        .bind(now_ms)
+        .fetch_all(&mut *transaction)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(ClientVersionCount {
+                client_surface: row.try_get("client_surface")?,
+                platform: row.try_get("platform")?,
+                app_version: row.try_get("app_version")?,
+                users_7d: row.try_get("users_7d")?,
+                users_30d: row.try_get("users_30d")?,
+                users_total: row.try_get("users_total")?,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
         transaction.commit().await?;
 
         Ok(ConsoleAnalyticsSnapshot {
@@ -231,6 +259,7 @@ impl SqliteConsoleAnalyticsRead {
             windows,
             daily_activity,
             agent_runtimes,
+            client_versions,
         })
     }
 }
@@ -315,6 +344,20 @@ mod tests {
             .await
             .unwrap();
         }
+        sqlx::query(
+            "INSERT INTO user_client_versions\
+             (user_id, client_surface, platform, arch, deployment, app_version, build_commit, desktop_api_epoch, last_seen_at) \
+             VALUES \
+             ('u1', 'desktop', 'darwin', 'arm64', 'remote-only', '0.5.7', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 4, ?), \
+             ('u2', 'desktop', 'darwin', 'arm64', 'remote-only', '0.4.4', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 4, ?), \
+             ('u2', 'ios', 'ios', 'arm64', 'remote-only', '1.0.0', 'dev', 4, ?)",
+        )
+        .bind(now - day)
+        .bind(now - 10 * day)
+        .bind(now - 45 * day)
+        .execute(&mut database)
+        .await
+        .unwrap();
         database.close().await.unwrap();
 
         let read = SqliteConsoleAnalyticsRead::open(&path).await.unwrap();
@@ -335,6 +378,35 @@ mod tests {
         assert_eq!(snapshot.windows[1].human_messages, 2);
         assert_eq!(snapshot.daily_activity.len(), 30);
         assert_eq!(snapshot.agent_runtimes[0].category, "pi");
+        assert_eq!(
+            snapshot.client_versions,
+            vec![
+                ClientVersionCount {
+                    client_surface: "desktop".to_owned(),
+                    platform: "darwin".to_owned(),
+                    app_version: "0.5.7".to_owned(),
+                    users_7d: 1,
+                    users_30d: 1,
+                    users_total: 1,
+                },
+                ClientVersionCount {
+                    client_surface: "desktop".to_owned(),
+                    platform: "darwin".to_owned(),
+                    app_version: "0.4.4".to_owned(),
+                    users_7d: 0,
+                    users_30d: 1,
+                    users_total: 1,
+                },
+                ClientVersionCount {
+                    client_surface: "ios".to_owned(),
+                    platform: "ios".to_owned(),
+                    app_version: "1.0.0".to_owned(),
+                    users_7d: 0,
+                    users_30d: 0,
+                    users_total: 1,
+                },
+            ]
+        );
     }
 
     #[tokio::test]

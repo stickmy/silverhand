@@ -4609,6 +4609,30 @@ export const migrations: Migration[] = [
         WHERE conversation_id IS NOT NULL;
     `,
   },
+  {
+    version: 115,
+    name: 'user_client_versions',
+    // Latest authenticated client version per (user_id, client_surface, platform)
+    // observed on event-WS connect (#task:3364). Bounded to one row per account
+    // per platform so fleet version distribution deduplicates by user without
+    // relying on IP addresses or log retention windows.
+    up: `
+      CREATE TABLE user_client_versions (
+        user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        client_surface    TEXT NOT NULL CHECK (client_surface IN ('desktop', 'ios')),
+        platform          TEXT NOT NULL,
+        arch              TEXT NOT NULL,
+        deployment        TEXT NOT NULL CHECK (deployment IN ('embedded', 'remote-only')),
+        app_version       TEXT NOT NULL,
+        build_commit      TEXT NOT NULL,
+        desktop_api_epoch INTEGER,
+        last_seen_at      INTEGER NOT NULL,
+        PRIMARY KEY (user_id, client_surface, platform)
+      );
+      CREATE INDEX idx_user_client_versions_last_seen
+        ON user_client_versions(last_seen_at DESC, client_surface, platform, app_version);
+    `,
+  },
 ];
 
 /**

@@ -893,3 +893,16 @@ export interface InviteLinkRow {
   created_at: number;
   updated_at: number;
 }
+
+/** Latest authenticated client version per account and platform (v115, #task:3364). */
+export interface UserClientVersionRow {
+  user_id: string;
+  client_surface: 'desktop' | 'ios';
+  platform: string;
+  arch: string;
+  deployment: 'embedded' | 'remote-only';
+  app_version: string;
+  build_commit: string;
+  desktop_api_epoch: number | null;
+  last_seen_at: number;
+}
