@@ -453,9 +453,19 @@ private struct ProjectSettingsRootView: View {
           ProjectInviteLinksView(model: model)
         } label: {
           HStack(spacing: 12) {
-            Image(systemName: "ticket")
-              .foregroundStyle(.secondary)
-              .frame(width: 22)
+            if let glyph = BarGlyphs.image("invite-link", size: 17) {
+              Image(uiImage: glyph)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 17, height: 17)
+                .foregroundStyle(.secondary)
+                .frame(width: 22)
+            } else {
+              Image(systemName: "ticket")
+                .foregroundStyle(.secondary)
+                .frame(width: 22)
+            }
             Text(invites.navLabel)
             Spacer()
             if !invites.loading {

@@ -13,6 +13,14 @@ struct ProjectInviteLinksView: View {
   @State private var editingInvite: ProjectSettingsInviteRow?
   @State private var pendingRevoke: ProjectSettingsInviteRow?
 
+  private static let editSwipeTint = Color(
+    uiColor: UIColor { traits in
+      traits.userInterfaceStyle == .dark
+        ? UIColor(white: 0.32, alpha: 1)
+        : UIColor(white: 0.16, alpha: 1)
+    }
+  )
+
   private var invites: ProjectSettingsState.Invites? { model.state.invites }
 
   private var inviteIds: [String] {
@@ -177,16 +185,18 @@ struct ProjectInviteLinksView: View {
       Button(role: .destructive) {
         pendingRevoke = row
       } label: {
-        Text(invites.revokeLabel)
+        Image(systemName: "trash.fill")
       }
+      .accessibilityLabel(invites.revokeLabel)
       .disabled(invites.revokePending)
 
       Button {
         editingInvite = row
       } label: {
-        Text(invites.editLabel)
+        Image(systemName: "pencil")
       }
-      .tint(.gray)
+      .accessibilityLabel(invites.editLabel)
+      .tint(Self.editSwipeTint)
       .disabled(invites.updatePending)
     }
     .contextMenu {
