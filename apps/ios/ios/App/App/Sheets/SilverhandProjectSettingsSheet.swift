@@ -79,6 +79,18 @@ struct ProjectSettingsHumanRoleRow: Decodable, Identifiable, Hashable {
   var id: String { userId }
 }
 
+struct ProjectSettingsInviteRow: Decodable, Identifiable, Hashable {
+  let id: String
+  let url: String
+  let displayUrl: String
+  let expiryLabel: String
+  let expired: Bool
+  let usesLabel: String
+  let exhausted: Bool
+  let expiryPreset: String
+  let maxUses: Int?
+}
+
 struct ProjectSettingsState: Decodable, Equatable {
   let workspaceId: String
   let title: String
@@ -87,6 +99,7 @@ struct ProjectSettingsState: Decodable, Equatable {
   let focusAgentId: String?
   let general: General
   let members: Members?
+  let invites: Invites?
   let permissions: Permissions?
 
   struct General: Decodable, Equatable {
@@ -139,6 +152,31 @@ struct ProjectSettingsState: Decodable, Equatable {
     let candidates: [ProjectSettingsAddCandidate]
   }
 
+  struct Invites: Decodable, Equatable {
+    let navLabel: String
+    let title: String
+    let createLabel: String
+    let emptyLabel: String
+    let loading: Bool
+    let createPending: Bool
+    let updatePending: Bool
+    let revokePending: Bool
+    let copyLabel: String
+    let copiedLabel: String
+    let editLabel: String
+    let revokeLabel: String
+    let expiryLabel: String
+    let expiryOptions: [RoleOption]
+    let maxUsesLabel: String
+    let maxUsesPlaceholder: String
+    let saveLabel: String
+    let savingLabel: String
+    let cancelLabel: String
+    let revokeConfirm: ProjectSettingsConfirmCopy
+    let items: [ProjectSettingsInviteRow]
+    let error: String?
+  }
+
   struct Permissions: Decodable, Equatable {
     let sectionLabel: String
     let agentsNavLabel: String
@@ -186,6 +224,9 @@ struct ProjectSettingsState: Decodable, Equatable {
       || general.archive?.pending == true
       || general.deleteAction?.pending == true
       || general.leaveAction?.pending == true
+      || invites?.createPending == true
+      || invites?.updatePending == true
+      || invites?.revokePending == true
       || permissions?.capabilitySaving == true
       || permissions?.humans.pending == true
   }
@@ -260,6 +301,7 @@ private struct ProjectSettingsRootView: View {
   let onDone: () -> Void
 
   @State private var showMembers = false
+  @State private var showInvites = false
   @State private var showAgentPermissions = false
   @State private var didApplyInitialSection = false
   @State private var pendingAlert: PendingProjectAlert?
@@ -278,8 +320,8 @@ private struct ProjectSettingsRootView: View {
     NavigationView {
       Form {
         nameSection
-        if let members = state.members {
-          membersSection(members)
+        if state.members != nil || state.invites != nil {
+          membershipSection
         }
         if let permissions = state.permissions {
           permissionsSection(permissions)
@@ -332,6 +374,8 @@ private struct ProjectSettingsRootView: View {
       didApplyInitialSection = true
       if state.initialSection == "members", state.members != nil {
         showMembers = true
+      } else if state.initialSection == "invites", state.invites != nil {
+        showInvites = true
       } else if state.initialSection == "agents", state.permissions != nil {
         showAgentPermissions = true
       }
@@ -384,20 +428,40 @@ private struct ProjectSettingsRootView: View {
     }
   }
 
-  private func membersSection(_ members: ProjectSettingsState.Members) -> some View {
+  private var membershipSection: some View {
     Section {
-      NavigationLink(isActive: $showMembers) {
-        ProjectMembersView(model: model)
-      } label: {
-        HStack(spacing: 12) {
-          Image(systemName: "person.2")
-            .foregroundStyle(.secondary)
-            .frame(width: 22)
-          Text(members.navLabel)
-          Spacer()
-          if !members.loading {
-            Text("\(members.items.count)")
+      if let members = state.members {
+        NavigationLink(isActive: $showMembers) {
+          ProjectMembersView(model: model)
+        } label: {
+          HStack(spacing: 12) {
+            Image(systemName: "person.2")
               .foregroundStyle(.secondary)
+              .frame(width: 22)
+            Text(members.navLabel)
+            Spacer()
+            if !members.loading {
+              Text("\(members.items.count)")
+                .foregroundStyle(.secondary)
+            }
+          }
+        }
+      }
+
+      if let invites = state.invites {
+        NavigationLink(isActive: $showInvites) {
+          ProjectInviteLinksView(model: model)
+        } label: {
+          HStack(spacing: 12) {
+            Image(systemName: "ticket")
+              .foregroundStyle(.secondary)
+              .frame(width: 22)
+            Text(invites.navLabel)
+            Spacer()
+            if !invites.loading {
+              Text("\(invites.items.count)")
+                .foregroundStyle(.secondary)
+            }
           }
         }
       }

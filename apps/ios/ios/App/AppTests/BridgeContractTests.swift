@@ -156,9 +156,12 @@ final class BridgeContractTests: XCTestCase {
 
     XCTAssertEqual(minimal[0].initialSection, "general")
     XCTAssertNil(minimal[0].members)
+    XCTAssertNil(minimal[0].invites)
     XCTAssertNil(minimal[0].permissions)
     XCTAssertEqual(maximal[0].initialSection, "agents")
     XCTAssertEqual(maximal[0].members?.items.count, 2)
+    XCTAssertEqual(maximal[0].invites?.items.count, 2)
+    XCTAssertEqual(maximal[0].invites?.expiryOptions.count, 4)
     XCTAssertEqual(maximal[0].permissions?.agents.count, 1)
     XCTAssertEqual(maximal[0].permissions?.humans.items.count, 1)
     XCTAssertNotNil(maximal[0].general.deleteAction?.confirm)

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type JSX } from "react";
 import {
   ArchiveIcon,
   GeneralSettingsIcon,
+  InviteLinkIcon,
   LeaveIcon,
   MembersIcon,
   ShieldCheckIcon,
@@ -15,6 +16,8 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/cn";
 import { SidebarRow } from "@/components/layout/sidebar-shared";
 import { getOptionalPlatform } from "@/platform";
+import { InviteLinkManager } from "@/features/invites/invite-link-manager";
+import { canManageWorkspaceInvites } from "@/features/invites/invite-permissions";
 import { AgentPermissionsPanel } from "./agent-permissions-panel";
 import { WorkspaceMembersPanel } from "./manage-members-popover";
 import { HumanRolesPanel } from "./human-roles-panel";
@@ -23,7 +26,7 @@ import { useWorkspaceGeneralModel } from "./workspace-settings-model";
 import type { WorkspaceCapabilities } from "./workspace-capabilities";
 import { t } from "@/lib/i18n";
 
-type SettingsSection = "general" | "members" | "agents";
+type SettingsSection = "general" | "members" | "invites" | "agents";
 type PermissionTab = "agents" | "human";
 
 const permissionTabs = (): { id: PermissionTab; label: string }[] => [
@@ -55,6 +58,7 @@ interface WorkspaceSettingsDialogProps {
 const navItems = (): { id: SettingsSection; label: string; icon: typeof GeneralSettingsIcon }[] => [
   { id: "general", label: t("workspaces.general"), icon: GeneralSettingsIcon },
   { id: "members", label: t("workspaces.members"), icon: MembersIcon },
+  { id: "invites", label: t("invites.title"), icon: InviteLinkIcon },
   { id: "agents", label: t("workspaces.permission"), icon: ShieldCheckIcon },
 ];
 
@@ -99,13 +103,19 @@ function WebWorkspaceSettingsDialog({
   const { canRename, canManageLifecycle, canLeave } = general.permissions;
   const { nameSettable, hasMembers, hasLifecycle } = capabilities;
   const { isArchived } = general;
-  // A container with no member set has no per-member permissions to show, so the
-  // Permission section is not offered — and a deep-link that asks for it lands
-  // on General rather than an empty panel.
-  const visibleNavItems = hasMembers
-    ? navItems()
-    : navItems().filter((item) => item.id === "general");
-  const activeSection = !hasMembers && section !== "general" ? "general" : section;
+  const canManageInvites = hasMembers && canManageWorkspaceInvites(general.viewerRole);
+  // A container with no member set has no per-member permissions or invites to
+  // show, and only owners/admins can manage invite links. Fall back to General
+  // when a deep-linked or previously active section is unavailable.
+  const visibleNavItems = navItems().filter((item) => {
+    if (item.id === "general") return true;
+    if (item.id === "invites") return canManageInvites;
+    return hasMembers;
+  });
+  const invitesUnavailable =
+    section === "invites" && !canManageInvites && !general.membersQuery.isLoading;
+  const activeSection =
+    (!hasMembers && section !== "general") || invitesUnavailable ? "general" : section;
 
   // Reset every time the dialog reopens for a (potentially different)
   // workspace.
@@ -226,6 +236,8 @@ function WebWorkspaceSettingsDialog({
                 workspaceId={workspaceId}
                 onNavigate={() => onOpenChange(false)}
               />
+            ) : activeSection === "invites" && workspaceId ? (
+              <InviteLinkManager key={workspaceId} workspaceId={workspaceId} />
             ) : (
               <div className="flex flex-1 flex-col gap-4">
                 {/* Permission sub-tabs: agent capabilities vs human roles.

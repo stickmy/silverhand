@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as Select from "@radix-ui/react-select";
-import { buildInviteUrl, type InviteLinkDto } from "@silverhand/shared";
+import type { InviteLinkDto } from "@silverhand/shared";
 import { ChevronDownIcon, DeleteIcon, EditIcon, PlusIcon, SpinnerIcon } from "@/icons";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -22,96 +22,35 @@ import {
   useRevokeInviteLink,
   useUpdateInviteLink,
 } from "./hooks";
+import {
+  expiryPresetForInvite,
+  formatDisplayInviteUrl,
+  formatExpiryMeta,
+  formatInviteUrl,
+  formatUsesMeta,
+  parseMaxUsesDraft,
+  resolveExpiresAt,
+  type InviteExpiryPreset,
+} from "./invite-format";
 
 const EMPTY_INVITES: InviteLinkDto[] = [];
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-type ExpiryPreset = "never" | "1d" | "7d" | "30d";
 
 const GROUP_SURFACE_CLASS =
   "flex flex-col divide-y divide-border-subtle overflow-hidden rounded-(--card-radius) border border-border-subtle bg-bg-floating";
 const ICON_ACTION_CLASS =
   "inline-flex size-7 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline";
 
-function formatInviteUrl(serverUrl: string | undefined, code: string): string {
-  if (!serverUrl) return code;
-  try {
-    return buildInviteUrl(serverUrl, code);
-  } catch {
-    return code;
-  }
-}
-
-function formatDisplayInviteUrl(url: string, code: string): string {
-  const stripped = url.replace(/^https?:\/\//i, "");
-  return stripped || code;
-}
-
-function formatExpiryMeta(
-  expiresAt: number | null,
-  locale: string,
-): { label: string; expired: boolean } {
-  if (expiresAt === null) {
-    return { label: t("invites.neverExpires"), expired: false };
-  }
-  if (Date.now() >= expiresAt) {
-    return { label: t("invites.expiredBadge"), expired: true };
-  }
-  const dateStr = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-US", {
-    month: "short",
-    day: "numeric",
-  }).format(new Date(expiresAt));
-  return { label: t("invites.expiresAt", { date: dateStr }), expired: false };
-}
-
-function formatUsesMeta(
-  useCount: number,
-  maxUses: number | null,
-): { label: string; exhausted: boolean } {
-  if (maxUses !== null) {
-    return {
-      label: t("invites.usesOfMax", { used: useCount, max: maxUses }),
-      exhausted: useCount >= maxUses,
-    };
-  }
-  if (useCount === 0) {
-    return { label: t("invites.unlimitedUses"), exhausted: false };
-  }
-  if (useCount === 1) {
-    return {
-      label: `${t("invites.unlimitedUses")} · ${t("invites.usesCountOne")}`,
-      exhausted: false,
-    };
-  }
-  return {
-    label: `${t("invites.unlimitedUses")} · ${t("invites.usesCount", { count: useCount })}`,
-    exhausted: false,
-  };
-}
-
-function parseMaxUsesDraft(raw: string): { valid: boolean; value: number | null } {
-  const trimmed = raw.trim();
-  if (trimmed === "") return { valid: true, value: null };
-  if (!/^\d+$/.test(trimmed)) return { valid: false, value: null };
-  const parsed = Number.parseInt(trimmed, 10);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) return { valid: false, value: null };
-  return { valid: true, value: parsed };
-}
-
 export interface InviteLinkManagerProps {
   workspaceId: string;
   conversationId?: string | null;
   /** Compact heading omitted when hosted inside a dedicated dialog that already has a title. */
   hideHeader?: boolean;
-  /** Matches the host's section heading scale: `panel` for Channel Settings, `compact` for Workspace Members. */
-  headerVariant?: "panel" | "compact";
 }
 
 export function InviteLinkManager({
   workspaceId,
   conversationId = null,
   hideHeader = false,
-  headerVariant = "panel",
 }: InviteLinkManagerProps): JSX.Element {
   const locale = useLocale();
   const env = useServerEnvironment();
@@ -122,7 +61,7 @@ export function InviteLinkManager({
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("never");
+  const [expiryPreset, setExpiryPreset] = useState<InviteExpiryPreset>("never");
   const [maxUsesDraft, setMaxUsesDraft] = useState("");
   const [revokeTarget, setRevokeTarget] = useState<InviteLinkDto | null>(null);
 
@@ -158,29 +97,14 @@ export function InviteLinkManager({
       return;
     }
     setEditingId(invite.id);
-    if (invite.expires_at === null) {
-      setExpiryPreset("never");
-    } else {
-      const remaining = invite.expires_at - Date.now();
-      if (remaining <= 2 * DAY_MS) setExpiryPreset("1d");
-      else if (remaining <= 14 * DAY_MS) setExpiryPreset("7d");
-      else setExpiryPreset("30d");
-    }
+    setExpiryPreset(expiryPresetForInvite(invite));
     setMaxUsesDraft(invite.max_uses === null ? "" : String(invite.max_uses));
   };
 
   const maxUsesValidity = parseMaxUsesDraft(maxUsesDraft);
 
   const saveEdit = async (invite: InviteLinkDto): Promise<void> => {
-    const now = Date.now();
-    const nextExpiresAt =
-      expiryPreset === "never"
-        ? null
-        : expiryPreset === "1d"
-          ? now + DAY_MS
-          : expiryPreset === "7d"
-            ? now + 7 * DAY_MS
-            : now + 30 * DAY_MS;
+    const nextExpiresAt = resolveExpiresAt(expiryPreset);
 
     if (!maxUsesValidity.valid) return;
 
@@ -210,12 +134,6 @@ export function InviteLinkManager({
     }
   };
 
-  const headingClass =
-    headerVariant === "compact"
-      ? "text-(length:--text-badge) font-medium uppercase tracking-wider text-text-muted"
-      : "text-xs font-semibold uppercase tracking-wide text-text-secondary";
-  const sectionGapClass = headerVariant === "compact" ? "gap-1.5" : "gap-3";
-
   const newLinkTrigger = (
     <button
       type="button"
@@ -233,10 +151,12 @@ export function InviteLinkManager({
   );
 
   return (
-    <section className={`flex flex-col ${sectionGapClass}`}>
+    <section className="flex flex-col gap-3">
       {!hideHeader ? (
         <div className="flex items-center justify-between gap-2">
-          <h3 className={headingClass}>{t("invites.title")}</h3>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+            {t("invites.title")}
+          </h3>
           {newLinkTrigger}
         </div>
       ) : (
@@ -337,7 +257,7 @@ export function InviteLinkManager({
                         <Label>{t("invites.expiryLabel")}</Label>
                         <Select.Root
                           value={expiryPreset}
-                          onValueChange={(value) => setExpiryPreset(value as ExpiryPreset)}
+                          onValueChange={(value) => setExpiryPreset(value as InviteExpiryPreset)}
                         >
                           <Select.Trigger
                             className={FILTER_SELECT_TRIGGER_CLASS}

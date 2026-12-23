@@ -2,16 +2,34 @@ import { useEffect, useMemo, useState, type JSX } from "react";
 import type {
   ProjectSettingsAddCandidate,
   ProjectSettingsEvent,
+  ProjectSettingsInviteRow,
   ProjectSettingsMemberRow,
   ProjectSettingsSheetCapability,
   ProjectSettingsState,
 } from "@silverhand/client";
-import type { AgentCapability, WorkspaceRole } from "@silverhand/shared";
+import type { AgentCapability, InviteLinkDto, WorkspaceRole } from "@silverhand/shared";
 import { useNativeSheetBridge } from "@/components/ui/native-sheet-bridge";
 import { useNav } from "@/router";
 import { t, useLocale } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { getCurrentUserId } from "@/features/session/current-user";
+import { useServerEnvironment } from "@/features/session/server-environment";
+import { canManageWorkspaceInvites } from "@/features/invites/invite-permissions";
+import {
+  describeInviteApiError,
+  useCreateInviteLink,
+  useInviteLinks,
+  useRevokeInviteLink,
+  useUpdateInviteLink,
+} from "@/features/invites/hooks";
+import {
+  expiryPresetForInvite,
+  formatDisplayInviteUrl,
+  formatExpiryMeta,
+  formatInviteUrl,
+  formatUsesMeta,
+  resolveExpiresAt,
+} from "@/features/invites/invite-format";
 import { buildCapabilityGroups, CAPABILITY_COUNT } from "./capability-meta";
 import { canEditAgentCapabilities } from "./agent-permissions";
 import { canEditWorkspaceHumanRole, canRemoveWorkspaceHumanMember } from "./workspace-permissions";
@@ -40,10 +58,12 @@ export interface ProjectSettingsNativeSheetProps {
   capabilities: WorkspaceCapabilities;
   archivedAt: number | null;
   onDeleted?: () => void;
-  initialSection?: "general" | "members" | "agents";
+  initialSection?: "general" | "members" | "invites" | "agents";
   focusAgentId?: string | null;
   highlightCapability?: AgentCapability | null;
 }
+
+const EMPTY_INVITES: InviteLinkDto[] = [];
 
 function initialFor(name: string): string {
   const trimmed = name.trim();
@@ -88,6 +108,7 @@ function OpenProjectSettingsSheet({
 
   const [renameError, setRenameError] = useState<string | null>(null);
   const [membersError, setMembersError] = useState<string | null>(null);
+  const [invitesError, setInvitesError] = useState<string | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(focusAgentId);
   const [capabilityError, setCapabilityError] = useState<string | null>(null);
   const [capabilityNotice, setCapabilityNotice] = useState<string | null>(null);
@@ -106,6 +127,13 @@ function OpenProjectSettingsSheet({
     membersModel;
   const { canRename, canManageLifecycle, canLeave, canAddHumans, canAddAny, canManageHumanRoles } =
     membersModel.permissions;
+  const canManageInvites = hasMembers && canManageWorkspaceInvites(viewerRole);
+
+  const serverEnv = useServerEnvironment();
+  const invitesQuery = useInviteLinks(workspaceId, null, canManageInvites);
+  const createInvite = useCreateInviteLink(workspaceId, null);
+  const updateInvite = useUpdateInviteLink(workspaceId, null);
+  const revokeInvite = useRevokeInviteLink(workspaceId, null);
 
   const updateCapabilities = useUpdateAgentCapabilities(workspaceId);
   const updateHumanRole = useUpdateWorkspaceHumanMemberRole(workspaceId);
@@ -120,6 +148,7 @@ function OpenProjectSettingsSheet({
   useEffect(() => {
     setRenameError(null);
     setMembersError(null);
+    setInvitesError(null);
     setCapabilityError(null);
     setCapabilityNotice(null);
     setHumanError(null);
@@ -264,11 +293,35 @@ function OpenProjectSettingsSheet({
       };
     });
 
+    const serverUrl = serverEnv.data?.url;
+    const invitesList = invitesQuery.data ?? EMPTY_INVITES;
+    const inviteRows: ProjectSettingsInviteRow[] = invitesList.map((invite) => {
+      const url = formatInviteUrl(serverUrl, invite.code);
+      const expiryMeta = formatExpiryMeta(invite.expires_at, locale);
+      const usesMeta = formatUsesMeta(invite.use_count, invite.max_uses);
+      return {
+        id: invite.id,
+        url,
+        displayUrl: formatDisplayInviteUrl(url, invite.code),
+        expiryLabel: expiryMeta.label,
+        expired: expiryMeta.expired,
+        usesLabel: usesMeta.label,
+        exhausted: usesMeta.exhausted,
+        expiryPreset: expiryPresetForInvite(invite),
+        maxUses: invite.max_uses ?? undefined,
+      };
+    });
+
+    const resolvedInitialSection =
+      !hasMembers || (initialSection === "invites" && !canManageInvites)
+        ? "general"
+        : initialSection;
+
     return {
       workspaceId,
       title: t("workspaces.projectSettings"),
       doneLabel: t("common.done"),
-      initialSection: hasMembers ? initialSection : "general",
+      initialSection: resolvedInitialSection,
       focusAgentId: focusAgentId ?? undefined,
       general: {
         sectionLabel: t("workspaces.general"),
@@ -346,6 +399,43 @@ function OpenProjectSettingsSheet({
             error: membersError ?? undefined,
           }
         : undefined,
+      invites: canManageInvites
+        ? {
+            navLabel: t("invites.title"),
+            title: t("invites.title"),
+            createLabel: t("invites.createNew"),
+            emptyLabel: t("invites.noActiveLinks"),
+            loading: invitesQuery.isLoading,
+            createPending: createInvite.isPending,
+            updatePending: updateInvite.isPending,
+            revokePending: revokeInvite.isPending,
+            copyLabel: t("invites.copyLink"),
+            copiedLabel: t("invites.copied"),
+            editLabel: t("invites.editLimits"),
+            revokeLabel: t("invites.revoke"),
+            expiryLabel: t("invites.expiryLabel"),
+            expiryOptions: [
+              { value: "never", label: t("invites.expiryNever") },
+              { value: "1d", label: t("invites.expiry1d") },
+              { value: "7d", label: t("invites.expiry7d") },
+              { value: "30d", label: t("invites.expiry30d") },
+            ],
+            maxUsesLabel: t("invites.maxUsesLabel"),
+            maxUsesPlaceholder: t("invites.maxUsesUnlimited"),
+            saveLabel: t("invites.save"),
+            savingLabel: t("invites.saving"),
+            cancelLabel: t("common.cancel"),
+            revokeConfirm: {
+              title: t("invites.revokeConfirmTitle"),
+              message: t("invites.revokeConfirmDescription"),
+              confirmLabel: t("invites.revoke"),
+              cancelLabel: t("common.cancel"),
+              destructive: true,
+            },
+            items: inviteRows,
+            error: invitesError ?? undefined,
+          }
+        : undefined,
       permissions: hasMembers
         ? {
             sectionLabel: t("workspaces.permission"),
@@ -403,12 +493,20 @@ function OpenProjectSettingsSheet({
     canAddAny,
     canAddHumans,
     canManageHumanRoles,
+    canManageInvites,
     viewerRole,
     agentMembers,
     humanMembers,
     availableAgents,
     availableHumans,
     membersModel,
+    serverEnv.data?.url,
+    invitesQuery.data,
+    invitesQuery.isLoading,
+    createInvite.isPending,
+    updateInvite.isPending,
+    revokeInvite.isPending,
+    invitesError,
     resolvedAgentId,
     membersQuery.isLoading,
     membersQuery.isError,
@@ -500,6 +598,39 @@ function OpenProjectSettingsSheet({
       } else {
         nav.toMembersUser(event.id);
       }
+      return;
+    }
+
+    if (event.kind === "createInviteLink") {
+      setInvitesError(null);
+      void createInvite.mutateAsync({}).catch((err) => {
+        setInvitesError(describeInviteApiError(err));
+      });
+      return;
+    }
+
+    if (event.kind === "updateInviteLink") {
+      setInvitesError(null);
+      const nextExpiresAt = resolveExpiresAt(event.expiryPreset);
+      void updateInvite
+        .mutateAsync({
+          inviteId: event.inviteId,
+          patch: {
+            expires_at: nextExpiresAt,
+            max_uses: event.maxUses ?? null,
+          },
+        })
+        .catch((err) => {
+          setInvitesError(describeInviteApiError(err));
+        });
+      return;
+    }
+
+    if (event.kind === "revokeInviteLink") {
+      setInvitesError(null);
+      void revokeInvite.mutateAsync(event.inviteId).catch((err) => {
+        setInvitesError(describeInviteApiError(err));
+      });
       return;
     }
 

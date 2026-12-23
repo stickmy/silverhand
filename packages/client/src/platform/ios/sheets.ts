@@ -260,13 +260,27 @@ export interface ProjectSettingsHumanRoleRow {
   transferConfirm?: ProjectSettingsConfirmCopy;
 }
 
+export type ProjectSettingsInviteExpiryPreset = "never" | "1d" | "7d" | "30d";
+
+export interface ProjectSettingsInviteRow {
+  id: string;
+  url: string;
+  displayUrl: string;
+  expiryLabel: string;
+  expired: boolean;
+  usesLabel: string;
+  exhausted: boolean;
+  expiryPreset: ProjectSettingsInviteExpiryPreset;
+  maxUses?: number;
+}
+
 /** Native SwiftUI Project Settings sheet (inset grouped Form with drill-down
- *  views for Members, Agent Permissions, and Human Roles). */
+ *  views for Members, Invite Links, Agent Permissions, and Human Roles). */
 export interface ProjectSettingsState {
   workspaceId: string;
   title: string;
   doneLabel: string;
-  initialSection: "general" | "members" | "agents";
+  initialSection: "general" | "members" | "invites" | "agents";
   focusAgentId?: string;
   general: {
     sectionLabel: string;
@@ -315,6 +329,30 @@ export interface ProjectSettingsState {
     };
     error?: string;
   };
+  invites?: {
+    navLabel: string;
+    title: string;
+    createLabel: string;
+    emptyLabel: string;
+    loading: boolean;
+    createPending: boolean;
+    updatePending: boolean;
+    revokePending: boolean;
+    copyLabel: string;
+    copiedLabel: string;
+    editLabel: string;
+    revokeLabel: string;
+    expiryLabel: string;
+    expiryOptions: { value: ProjectSettingsInviteExpiryPreset; label: string }[];
+    maxUsesLabel: string;
+    maxUsesPlaceholder: string;
+    saveLabel: string;
+    savingLabel: string;
+    cancelLabel: string;
+    revokeConfirm: ProjectSettingsConfirmCopy;
+    items: ProjectSettingsInviteRow[];
+    error?: string;
+  };
   permissions?: {
     sectionLabel: string;
     agentsNavLabel: string;
@@ -357,6 +395,14 @@ export type ProjectSettingsEvent =
   | { kind: "addMember"; memberKind: "agent" | "human"; id: string }
   | { kind: "removeMember"; memberKind: "agent" | "human"; id: string }
   | { kind: "openMember"; memberKind: "agent" | "human"; id: string }
+  | { kind: "createInviteLink" }
+  | {
+      kind: "updateInviteLink";
+      inviteId: string;
+      expiryPreset: ProjectSettingsInviteExpiryPreset;
+      maxUses: number | null;
+    }
+  | { kind: "revokeInviteLink"; inviteId: string }
   | { kind: "selectPermissionAgent"; agentId: string }
   | { kind: "saveAgentCapabilities"; agentId: string; capabilities: string[] }
   | { kind: "retryPermissions" }
