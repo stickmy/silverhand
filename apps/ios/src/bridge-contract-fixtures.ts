@@ -51,9 +51,8 @@ const messageStreamMaximal = {
     wallpaper: {
       preset: "pets",
       tileSize: 340,
-      patternColor: "#355a45",
-      patternOpacity: 0.1265,
-      gradientColors: ["#eaf1e8", "#dfeae2", "#eef2e5"],
+      patternColor: "#111111",
+      patternOpacity: 0.0792,
     },
     edges: {
       hasMoreBefore: true,

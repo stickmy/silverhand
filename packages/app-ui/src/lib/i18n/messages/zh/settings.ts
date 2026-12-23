@@ -112,9 +112,6 @@ export const settings: Translation<typeof en> = {
     wallpaper: {
       title: "聊天背景",
       none: "无",
-      backdrop: "底色",
-      backdropWash: "柔和渐变",
-      backdropTheme: "跟随主题",
       intensity: "图案浓淡",
       intensityLabel: "聊天背景图案浓淡",
       presets: {

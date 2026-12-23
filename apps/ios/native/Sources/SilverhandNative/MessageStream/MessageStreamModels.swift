@@ -424,23 +424,17 @@ public struct MessageStreamWallpaper: Codable, Equatable, Hashable, Sendable {
   public let tileSize: Double
   public let patternColor: String
   public let patternOpacity: Double
-  public let gradientColors: [String]?
-  public let glowColor: String?
 
   public init(
     preset: String,
     tileSize: Double,
     patternColor: String,
-    patternOpacity: Double,
-    gradientColors: [String]? = nil,
-    glowColor: String? = nil
+    patternOpacity: Double
   ) {
     self.preset = preset
     self.tileSize = tileSize
     self.patternColor = patternColor
     self.patternOpacity = patternOpacity
-    self.gradientColors = gradientColors
-    self.glowColor = glowColor
   }
 }
 

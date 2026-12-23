@@ -126,7 +126,6 @@ export function useAppearance(): UseAppearance {
         if (wallpaper) {
           next.wallpaper = {
             preset: wallpaper.preset,
-            backdrop: wallpaper.backdrop,
             intensity: clampWallpaperIntensity(wallpaper.intensity),
           };
         } else {

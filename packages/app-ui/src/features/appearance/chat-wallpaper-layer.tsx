@@ -15,8 +15,8 @@ export function isDarkAppearanceTheme(theme: string): boolean {
   return DARK_THEMES.has(theme);
 }
 
-/** Pure presentational wallpaper surface (backdrop + seamless masked SVG tile).
- *  Reused by both the live conversation canvas and Settings preview cards. */
+/** Pure presentational seamless masked SVG pattern surface rendered over the
+ *  active theme's paper background. Reused by both live streams and Settings. */
 export function ChatWallpaperSurface({
   wallpaper,
   dark,
@@ -45,10 +45,8 @@ export function ChatWallpaperSurface({
     <div
       aria-hidden="true"
       data-chat-wallpaper={wallpaper.preset}
-      data-chat-wallpaper-backdrop={wallpaper.backdrop}
       className="pointer-events-none absolute inset-0 overflow-hidden select-none"
     >
-      <div className="absolute inset-0" style={{ background: paint.backdropBackground }} />
       <div className="absolute inset-0" style={patternStyle} />
     </div>
   );

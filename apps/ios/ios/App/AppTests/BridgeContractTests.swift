@@ -77,7 +77,7 @@ final class BridgeContractTests: XCTestCase {
     XCTAssertEqual(maximal[0].scroll?.kind, .row)
     XCTAssertNotNil(maximal[0].chrome?.selection)
     XCTAssertEqual(maximal[0].chrome?.wallpaper?.preset, "pets")
-    XCTAssertEqual(maximal[0].chrome?.wallpaper?.gradientColors?.count, 3)
+    XCTAssertEqual(maximal[0].chrome?.wallpaper?.tileSize, 340)
   }
 
   func testChatListSyncContract() throws {

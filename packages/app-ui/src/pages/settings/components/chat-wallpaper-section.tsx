@@ -6,13 +6,10 @@ import {
   isDarkAppearanceTheme,
 } from "@/features/appearance/chat-wallpaper-layer";
 import {
-  CHAT_WALLPAPER_BACKDROPS,
   CHAT_WALLPAPER_INTENSITY_MAX,
   CHAT_WALLPAPER_INTENSITY_MIN,
   CHAT_WALLPAPER_PRESET_IDS,
-  DEFAULT_CHAT_WALLPAPER_BACKDROP,
   DEFAULT_CHAT_WALLPAPER_INTENSITY,
-  type ChatWallpaperBackdrop,
   type ChatWallpaperPresetId,
   type ChatWallpaperSettings,
   type ThemeId,
@@ -29,12 +26,6 @@ function presetLabel(id: ChatWallpaperPresetId): string {
   return t(`settings.appearance.wallpaper.presets.${id}`);
 }
 
-function backdropLabel(backdrop: ChatWallpaperBackdrop): string {
-  return backdrop === "wash"
-    ? t("settings.appearance.wallpaper.backdropWash")
-    : t("settings.appearance.wallpaper.backdropTheme");
-}
-
 export function ChatWallpaperSection({
   theme,
   wallpaper,
@@ -45,18 +36,14 @@ export function ChatWallpaperSection({
   onChange: (next: ChatWallpaperSettings | undefined) => void;
 }): JSX.Element {
   const dark = isDarkAppearanceTheme(theme);
-  const [lastBackdrop, setLastBackdrop] = useState<ChatWallpaperBackdrop>(
-    wallpaper?.backdrop ?? DEFAULT_CHAT_WALLPAPER_BACKDROP,
-  );
   const [lastIntensity, setLastIntensity] = useState<number>(
     wallpaper?.intensity ?? DEFAULT_CHAT_WALLPAPER_INTENSITY,
   );
 
-  const effectiveBackdrop = wallpaper?.backdrop ?? lastBackdrop;
   const effectiveIntensity = wallpaper?.intensity ?? lastIntensity;
   const previewIntensity = Math.min(
     CHAT_WALLPAPER_INTENSITY_MAX,
-    Math.max(effectiveIntensity + 4, 15),
+    Math.max(effectiveIntensity + 6, 18),
   );
 
   const selectPreset = (preset: ChatWallpaperPresetId | null): void => {
@@ -66,15 +53,8 @@ export function ChatWallpaperSection({
     }
     onChange({
       preset,
-      backdrop: effectiveBackdrop,
       intensity: effectiveIntensity,
     });
-  };
-
-  const selectBackdrop = (backdrop: ChatWallpaperBackdrop): void => {
-    setLastBackdrop(backdrop);
-    if (!wallpaper) return;
-    onChange({ ...wallpaper, backdrop });
   };
 
   const updateIntensity = (intensity: number): void => {
@@ -106,61 +86,24 @@ export function ChatWallpaperSection({
               label={presetLabel(id)}
               onClick={() => selectPreset(id)}
             >
-              <ChatWallpaperSurface
-                wallpaper={{
-                  preset: id,
-                  backdrop: effectiveBackdrop,
-                  intensity: previewIntensity,
-                }}
-                dark={dark}
-                tileSizePx={160}
-              />
+              <>
+                <div className="absolute inset-0 bg-(--pane-bg)" />
+                <ChatWallpaperSurface
+                  wallpaper={{ preset: id, intensity: previewIntensity }}
+                  dark={dark}
+                  tileSizePx={160}
+                />
+              </>
             </WallpaperTile>
           ))}
         </div>
 
         {wallpaper ? (
-          <>
-            <SettingsRow
-              label={t("settings.appearance.wallpaper.backdrop")}
-              wrapMobile
-              control={
-                <div
-                  role="radiogroup"
-                  aria-label={t("settings.appearance.wallpaper.backdrop")}
-                  className="inline-flex gap-1.5"
-                >
-                  {CHAT_WALLPAPER_BACKDROPS.map((backdrop) => {
-                    const selected = wallpaper.backdrop === backdrop;
-                    return (
-                      <button
-                        key={backdrop}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        data-settings-mini-choice
-                        onClick={() => selectBackdrop(backdrop)}
-                        className={cn(
-                          "rounded-(--control-radius) border-(length:--control-border-width) px-2.5 py-1 text-xs font-medium transition-colors focus-outline",
-                          selected
-                            ? "border-accent bg-accent-soft text-accent"
-                            : "border-border bg-bg-floating text-text-secondary hover:border-(--border-control-hover) hover:text-text-primary",
-                        )}
-                      >
-                        {backdropLabel(backdrop)}
-                      </button>
-                    );
-                  })}
-                </div>
-              }
-            />
-
-            <WallpaperIntensityRow
-              value={wallpaper.intensity}
-              onChange={updateIntensity}
-              onReset={() => updateIntensity(DEFAULT_CHAT_WALLPAPER_INTENSITY)}
-            />
-          </>
+          <WallpaperIntensityRow
+            value={wallpaper.intensity}
+            onChange={updateIntensity}
+            onReset={() => updateIntensity(DEFAULT_CHAT_WALLPAPER_INTENSITY)}
+          />
         ) : null}
       </SettingsGroup>
     </SettingsSection>

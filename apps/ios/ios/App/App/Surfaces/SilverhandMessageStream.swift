@@ -1269,9 +1269,9 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   }
 }
 
-/// GPU-composited seamless wallpaper layer behind `UICollectionView`.
-/// Renders an optional diagonal wash gradient, optional soft dark radial glow,
-/// and a Retina-cached template SVG pattern tile without touching scroll frames.
+/// GPU-composited seamless vector pattern layer behind `UICollectionView`.
+/// Renders a Retina-cached monochrome template SVG tile directly over the active
+/// theme's background color without touching scroll frames.
 @MainActor
 private final class StreamWallpaperView: UIView {
   private static let tileCache: NSCache<NSString, UIImage> = {
@@ -1280,8 +1280,6 @@ private final class StreamWallpaperView: UIView {
     return cache
   }()
 
-  private let gradientLayer = CAGradientLayer()
-  private let glowLayer = CAGradientLayer()
   private let patternView = UIView()
 
   private var appliedWallpaper: MessageStreamWallpaper?
@@ -1292,18 +1290,6 @@ private final class StreamWallpaperView: UIView {
     isUserInteractionEnabled = false
     clipsToBounds = true
     backgroundColor = .clear
-
-    gradientLayer.type = .axial
-    gradientLayer.startPoint = CGPoint(x: 0.12, y: 0.0)
-    gradientLayer.endPoint = CGPoint(x: 0.88, y: 1.0)
-    gradientLayer.isHidden = true
-    layer.addSublayer(gradientLayer)
-
-    glowLayer.type = .radial
-    glowLayer.startPoint = CGPoint(x: 0.20, y: 0.18)
-    glowLayer.endPoint = CGPoint(x: 0.85, y: 0.78)
-    glowLayer.isHidden = true
-    layer.addSublayer(glowLayer)
 
     patternView.isUserInteractionEnabled = false
     patternView.backgroundColor = .clear
@@ -1325,12 +1311,6 @@ private final class StreamWallpaperView: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    gradientLayer.frame = bounds
-    glowLayer.frame = bounds
-    CATransaction.commit()
-
     let currentScale = resolvedDisplayScale()
     if let wallpaper = appliedWallpaper, abs(currentScale - appliedScale) > 0.01 {
       applyPatternTile(wallpaper, scale: currentScale)
@@ -1345,38 +1325,12 @@ private final class StreamWallpaperView: UIView {
 
     guard let wallpaper else {
       isHidden = true
-      gradientLayer.isHidden = true
-      glowLayer.isHidden = true
       patternView.backgroundColor = .clear
       patternView.alpha = 0
       return
     }
 
     isHidden = false
-
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    if let stops = wallpaper.gradientColors, stops.count >= 2 {
-      gradientLayer.colors = stops.map { raw in
-        StreamColor.css(raw, fallback: .clear).cgColor
-      }
-      gradientLayer.isHidden = false
-    } else {
-      gradientLayer.isHidden = true
-    }
-
-    if let rawGlow = wallpaper.glowColor {
-      let glow = StreamColor.css(rawGlow, fallback: .clear)
-      glowLayer.colors = [
-        glow.cgColor,
-        glow.withAlpha(0).cgColor,
-      ]
-      glowLayer.isHidden = false
-    } else {
-      glowLayer.isHidden = true
-    }
-    CATransaction.commit()
-
     let scale = resolvedDisplayScale()
     applyPatternTile(wallpaper, scale: scale)
   }

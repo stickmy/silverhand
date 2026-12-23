@@ -452,11 +452,11 @@ describe("MessageScreenshotView — non-interactive contract", () => {
 
   it("embeds the active chat wallpaper as static inline SVG pattern markup", async () => {
     const wallpaper = await prepareScreenshotWallpaper(
-      { preset: "pets", backdrop: "wash", intensity: 11 },
+      { preset: "pets", intensity: 11 },
       { dark: false, themePatternInk: "#111725", tileSizePx: 420 },
     );
     expect(wallpaper).not.toBeNull();
-    expect(wallpaper?.tileInnerSvg).toContain("#355a45");
+    expect(wallpaper?.tileInnerSvg).toContain("#111725");
     expect(wallpaper?.tileInnerSvg).not.toContain("#000000");
 
     const html = render([msg("m1", 1, "hello with wallpaper")], { wallpaper });

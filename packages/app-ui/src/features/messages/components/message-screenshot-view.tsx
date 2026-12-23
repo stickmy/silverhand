@@ -148,9 +148,8 @@ export function MessageScreenshotView({
         <div
           aria-hidden="true"
           data-screenshot-wallpaper={wallpaper.preset}
-          className="pointer-events-none absolute inset-0 overflow-hidden"
+          className="pointer-events-none absolute inset-0 overflow-hidden bg-(--pane-bg)"
         >
-          <div className="absolute inset-0" style={{ background: wallpaper.backdropBackground }} />
           <svg className="absolute inset-0 size-full" style={{ opacity: wallpaper.patternOpacity }}>
             <defs>
               <pattern

@@ -109,9 +109,6 @@ export const settings = {
     wallpaper: {
       title: "Chat background",
       none: "None",
-      backdrop: "Backdrop",
-      backdropWash: "Soft gradient",
-      backdropTheme: "Theme",
       intensity: "Pattern strength",
       intensityLabel: "Chat background pattern strength",
       presets: {

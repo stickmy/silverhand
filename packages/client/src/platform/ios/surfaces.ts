@@ -381,10 +381,6 @@ export interface MessageStreamWallpaper {
   patternColor: string;
   /** Calibrated pattern opacity in `[0, 1]`. */
   patternOpacity: number;
-  /** Optional diagonal gradient stops (2–3 CSS colors) for soft wash mode. */
-  gradientColors?: string[];
-  /** Optional soft radial ambient glow color (used on dark wash palettes). */
-  glowColor?: string;
 }
 
 export interface MessageStreamChrome {

@@ -1,11 +1,9 @@
 import { z } from "zod";
 import {
-  CHAT_WALLPAPER_BACKDROPS,
   CHAT_WALLPAPER_INTENSITY_MAX,
   CHAT_WALLPAPER_INTENSITY_MIN,
   CHAT_WALLPAPER_PRESET_IDS,
   DEFAULT_APPEARANCE,
-  DEFAULT_CHAT_WALLPAPER_BACKDROP,
   DEFAULT_CHAT_WALLPAPER_INTENSITY,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
@@ -26,13 +24,11 @@ const WallpaperIntensitySchema = z
 const ChatWallpaperSchema = z
   .object({
     preset: z.enum(CHAT_WALLPAPER_PRESET_IDS),
-    backdrop: z.enum(CHAT_WALLPAPER_BACKDROPS).catch(DEFAULT_CHAT_WALLPAPER_BACKDROP),
     intensity: WallpaperIntensitySchema,
   })
   .strip()
   .transform((raw): ChatWallpaperSettings => ({
     preset: raw.preset,
-    backdrop: raw.backdrop,
     intensity: raw.intensity,
   }));
 
