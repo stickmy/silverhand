@@ -84,9 +84,11 @@ body,
   color: var(--accent);
 }
 
-/* Header trailing controls are borderless ghosts on the desktop, poster too. */
+/* Header trailing controls are borderless ghosts on the desktop, poster too.
+   Clear the sticker tone's resting ground as well as its frame/shadow. */
 :root[data-layout="regular"] [data-channel-actions] > button[data-sticker] {
   border: 0;
+  background-color: transparent;
   box-shadow: none;
   transform: none;
 }
