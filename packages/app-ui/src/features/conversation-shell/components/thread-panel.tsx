@@ -30,6 +30,7 @@ import { useMessageRenderContext } from "@/features/messages/hooks/use-message-r
 import { threadClusterShowsLoader, threadReplyRows } from "../model/thread-mark-read";
 import { useThreadMarkRead } from "../use-thread-mark-read";
 import { MessageList } from "./channel-view/message-list";
+import { ChatWallpaperLayer } from "@/features/appearance/chat-wallpaper-layer";
 import type { WorkspaceChannelReference } from "@/features/messages/components/conversation-ref";
 import { type JumpPhase, threadLocateAllowed } from "@/features/channels/message-jump-phase";
 import type { MessageJumpTarget } from "@/features/channels/use-message-jump-controller";
@@ -577,93 +578,98 @@ export function ThreadPanel({
           </SidePanelHeader>
         )}
 
-        {rootCtx.isError ? (
-          // Root unavailable (404 / legacy thread target / fetch failure).
-          // Distinct from "no replies yet" — the thread can't be shown at
-          // all, and replying would have no valid target.
-          <div className="flex flex-1 items-center justify-center px-4 text-center text-xs text-text-muted">
-            {t("conversationShell.thisMessageCantBe")}
-          </div>
-        ) : rootCtx.isLoading && !rootCtx.root ? (
-          // Root still loading: the shared message skeleton under the thread
-          // header, matching every other conversation-loading surface.
-          <MessageRowsSkeleton />
-        ) : (
-          <div ref={listRef} className="relative flex min-h-0 flex-1 flex-col">
-            <MessageList
-              key={rootMessageId}
-              channelId={channelId}
-              workspaceId={workspaceId}
-              streamKey={threadDraftKey(channelId, rootMessageId)}
-              onLocateOffWindow={locateOffWindow}
-              messages={replyMessages}
-              leadingMessage={rootCtx.root ?? null}
-              emptyState={
-                <div className="flex flex-1 items-center justify-center px-4 py-6 text-center text-xs text-text-muted">
-                  {t("conversationShell.noRepliesYet")}
-                </div>
-              }
-              isLoading={threadClusterShowsLoader({ isLoading: cluster.isLoading, jumpPhase })}
-              hasMoreBefore={!!hasPreviousPage}
-              isFetchingEarlier={isFetchingPreviousPage}
-              onLoadEarlier={loadEarlier}
-              hasMoreAfter={!!hasNextPage}
-              isFetchingLater={isFetchingNextPage}
-              onLoadLater={loadLater}
-              windowRows={windowRows}
-              onTrimWindow={trimWindow}
-              agentAvatarUrls={agentAvatarUrls}
-              exportHeader={exportHeader}
-              // Located only once this open's around-window is authoritative:
-              // a stale window still on screen while priming must not start the
-              // flash, whose `onJumped` releases the window lock (#task:1317).
-              jumpToMessageId={threadLocateAllowed(jumpPhase) ? (jumpMessageId ?? null) : null}
-              onJumped={onJumped}
-              isAtTail={isAtTail}
-              hasNewerLiveGap={hasNewerLiveGap}
-              onResetToLatest={resetToLatest}
-              onAtBottomChange={setAtBottom}
-              conversationRefsById={conversationRefsById}
-              onOpenConversationRef={onOpenConversationRef}
-              onOpenAttachment={onOpenAttachment}
-              onExpandAttachment={onExpandAttachment}
-              onOpenChannelRef={handleOpenChannelRef}
-              canReact={!closed && !archived && canParticipate}
-              canSave={canParticipate}
-              canParticipate={canParticipate}
-              canMutateLinkedTask={!closed && !archived && gate.allowMutations}
-            />
-          </div>
-        )}
+        <div data-chat-wallpaper-host className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <ChatWallpaperLayer />
+          {rootCtx.isError ? (
+            // Root unavailable (404 / legacy thread target / fetch failure).
+            // Distinct from "no replies yet" — the thread can't be shown at
+            // all, and replying would have no valid target.
+            <div className="relative z-1 flex flex-1 items-center justify-center px-4 text-center text-xs text-text-muted">
+              {t("conversationShell.thisMessageCantBe")}
+            </div>
+          ) : rootCtx.isLoading && !rootCtx.root ? (
+            // Root still loading: the shared message skeleton under the thread
+            // header, matching every other conversation-loading surface.
+            <div className="relative z-1 flex min-h-0 flex-1 flex-col">
+              <MessageRowsSkeleton />
+            </div>
+          ) : (
+            <div ref={listRef} className="relative z-1 flex min-h-0 flex-1 flex-col">
+              <MessageList
+                key={rootMessageId}
+                channelId={channelId}
+                workspaceId={workspaceId}
+                streamKey={threadDraftKey(channelId, rootMessageId)}
+                onLocateOffWindow={locateOffWindow}
+                messages={replyMessages}
+                leadingMessage={rootCtx.root ?? null}
+                emptyState={
+                  <div className="flex flex-1 items-center justify-center px-4 py-6 text-center text-xs text-text-muted">
+                    {t("conversationShell.noRepliesYet")}
+                  </div>
+                }
+                isLoading={threadClusterShowsLoader({ isLoading: cluster.isLoading, jumpPhase })}
+                hasMoreBefore={!!hasPreviousPage}
+                isFetchingEarlier={isFetchingPreviousPage}
+                onLoadEarlier={loadEarlier}
+                hasMoreAfter={!!hasNextPage}
+                isFetchingLater={isFetchingNextPage}
+                onLoadLater={loadLater}
+                windowRows={windowRows}
+                onTrimWindow={trimWindow}
+                agentAvatarUrls={agentAvatarUrls}
+                exportHeader={exportHeader}
+                // Located only once this open's around-window is authoritative:
+                // a stale window still on screen while priming must not start the
+                // flash, whose `onJumped` releases the window lock (#task:1317).
+                jumpToMessageId={threadLocateAllowed(jumpPhase) ? (jumpMessageId ?? null) : null}
+                onJumped={onJumped}
+                isAtTail={isAtTail}
+                hasNewerLiveGap={hasNewerLiveGap}
+                onResetToLatest={resetToLatest}
+                onAtBottomChange={setAtBottom}
+                conversationRefsById={conversationRefsById}
+                onOpenConversationRef={onOpenConversationRef}
+                onOpenAttachment={onOpenAttachment}
+                onExpandAttachment={onExpandAttachment}
+                onOpenChannelRef={handleOpenChannelRef}
+                canReact={!closed && !archived && canParticipate}
+                canSave={canParticipate}
+                canParticipate={canParticipate}
+                canMutateLinkedTask={!closed && !archived && gate.allowMutations}
+              />
+            </div>
+          )}
 
-        <SelectionQuoteToolbar
-          boundaryRef={listRef}
-          draftKey={threadDraftKey(channelId, rootMessageId)}
-        />
-
-        {gate.showComposer ? (
-          <Composer
-            key={threadDraftKey(channelId, rootMessageId)}
-            conversationId={channelId}
-            directory={directory}
-            threadRootId={rootMessageId}
-            disabled={closed || rootCtx.isError || !rootCtx.root}
-            archived={archived}
-            activityAgentIds={followerAgentIds}
-          />
-        ) : gate.showJoin ? (
-          // Resolved non-member browsing a public channel's thread: Join (the
-          // parent channel) replaces the reply composer. `unknown` (still
-          // resolving) shows NEITHER — a neutral state — so we never flash a Join
-          // affordance we might revoke.
-          <ChannelJoinBar
+          <SelectionQuoteToolbar
+            boundaryRef={listRef}
             draftKey={threadDraftKey(channelId, rootMessageId)}
-            onJoin={() => joinChannel.mutate(channelId)}
-            joining={joinChannel.isPending}
-            channelTitle={parentChannelTitle}
-            disabled={closed || rootCtx.isError || !rootCtx.root}
           />
-        ) : null}
+
+          {gate.showComposer ? (
+            <Composer
+              key={threadDraftKey(channelId, rootMessageId)}
+              conversationId={channelId}
+              directory={directory}
+              threadRootId={rootMessageId}
+              disabled={closed || rootCtx.isError || !rootCtx.root}
+              archived={archived}
+              activityAgentIds={followerAgentIds}
+            />
+          ) : gate.showJoin ? (
+            // Resolved non-member browsing a public channel's thread: Join (the
+            // parent channel) replaces the reply composer. `unknown` (still
+            // resolving) shows NEITHER — a neutral state — so we never flash a Join
+            // affordance we might revoke.
+            <ChannelJoinBar
+              draftKey={threadDraftKey(channelId, rootMessageId)}
+              onJoin={() => joinChannel.mutate(channelId)}
+              joining={joinChannel.isPending}
+              channelTitle={parentChannelTitle}
+              disabled={closed || rootCtx.isError || !rootCtx.root}
+            />
+          ) : null}
+        </div>
       </aside>
     </TaskRefContextProvider>
   );

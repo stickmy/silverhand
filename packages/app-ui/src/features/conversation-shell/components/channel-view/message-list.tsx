@@ -49,7 +49,6 @@ import {
 } from "@/features/conversation-shell/model/message-list-window";
 import { MessageScroller, type MessageScrollerHandle } from "./message-scroller";
 import { NativeMessageStream } from "./native-message-stream";
-import { ChatWallpaperLayer } from "@/features/appearance/chat-wallpaper-layer";
 import { getOptionalPlatform } from "@/platform";
 import { t, useLocale } from "@/lib/i18n";
 import dayjs from "dayjs";
@@ -745,7 +744,6 @@ export function MessageList({
           header={exportHeader}
         />
         <div ref={viewportRef} className="relative min-h-0 min-w-0 flex-1">
-          {!nativeStream ? <ChatWallpaperLayer /> : null}
           {nativeStream ? (
             <NativeMessageStream
               stream={nativeStream}

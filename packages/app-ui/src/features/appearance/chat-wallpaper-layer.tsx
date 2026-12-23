@@ -7,6 +7,7 @@ import {
 } from "./chat-wallpapers";
 import type { ChatWallpaperSettings } from "./types";
 import { useCompactLayout } from "@/navigation/layout";
+import { getOptionalPlatform } from "@/platform";
 
 const DARK_THEMES = new Set(["slack-dark"]);
 
@@ -54,11 +55,12 @@ export function ChatWallpaperSurface({
 }
 
 /** Live conversation wallpaper backdrop wired to the user's Appearance store.
- *  Renders nothing when wallpaper is set to None. */
+ *  Renders nothing when wallpaper is set to None or when the native iOS
+ *  message stream draws the wallpaper natively. */
 export function ChatWallpaperLayer(): JSX.Element | null {
   const { appearance } = useAppearance();
   const compact = useCompactLayout();
-  if (!appearance.wallpaper) {
+  if (!appearance.wallpaper || getOptionalPlatform()?.messageStream) {
     return null;
   }
 

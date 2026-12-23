@@ -36,6 +36,7 @@ import { useJoinChannel } from "@/features/workspaces/hooks";
 import type { WorkspaceChannelReference } from "@/features/messages/components/conversation-ref";
 import { MemberStrip } from "./channel-view/member-strip";
 import { MessageList } from "./channel-view/message-list";
+import { ChatWallpaperLayer } from "@/features/appearance/chat-wallpaper-layer";
 import { ChannelIntro } from "./channel-view/channel-intro";
 import { OnboardingWelcome } from "@/features/onboarding/onboarding-welcome";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
@@ -937,12 +938,13 @@ function ActiveChannelView({
             ) : null}
           </FloatingPaneChrome>
 
-          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <div data-chat-wallpaper-host className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            <ChatWallpaperLayer />
             {/* Message area + activity dock share a relative box so the dock
             can float out-of-flow at the bottom (above the composer). The
             scroller's viewport height never changes when the dock shows /
             hides / grows — no content judder. */}
-            <div ref={messageAreaRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            <div ref={messageAreaRef} className="relative z-1 flex min-h-0 min-w-0 flex-1 flex-col">
               <MessageList
                 channelId={conversation.id}
                 workspaceId={conversation.workspace_id}

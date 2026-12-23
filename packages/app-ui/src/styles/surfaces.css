@@ -268,3 +268,11 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(:has([data-native-nav-r
 html[data-layout="regular"] form[data-composer] {
   border-top-color: transparent;
 }
+
+/* When a chat wallpaper is active, let the continuous wallpaper flow underneath
+   the floating composer / join bar instead of slicing it off with a solid band. */
+[data-chat-wallpaper-host]:has(> [data-chat-wallpaper])
+  > :is([data-composer], [data-channel-join-bar]) {
+  background: transparent;
+  border-top-color: transparent;
+}

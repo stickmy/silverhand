@@ -140,6 +140,7 @@ export function ChatWallpaperSection({
                         type="button"
                         role="radio"
                         aria-checked={selected}
+                        data-settings-mini-choice
                         onClick={() => selectBackdrop(backdrop)}
                         className={cn(
                           "rounded-(--control-radius) border-(length:--control-border-width) px-2.5 py-1 text-xs font-medium transition-colors focus-outline",
@@ -186,11 +187,13 @@ function WallpaperTile({
       type="button"
       role="radio"
       aria-checked={active}
+      data-settings-theme-tile
       data-settings-wallpaper-tile
       onClick={onClick}
       className="group flex min-w-0 flex-col items-center gap-1.5 rounded-(--control-radius) p-0.5 text-center focus-outline"
     >
       <span
+        data-settings-theme-preview
         className={cn(
           "relative flex aspect-[16/11] w-full flex-col justify-end gap-1 overflow-hidden rounded-[calc(var(--control-radius)+1px)] border-[1.5px] p-1.5 transition-[translate,transform,border-color,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5",
           active ? "border-accent ring-2 ring-(--accent-soft)" : "border-border",
@@ -200,13 +203,13 @@ function WallpaperTile({
         <span aria-hidden="true" className="relative z-1 flex flex-col gap-1">
           <span
             className={cn(
-              "h-2 w-3/5 self-start rounded-full",
+              "h-2 w-3/5 self-start rounded-[calc(var(--control-radius)/2)]",
               dark ? "bg-white/15" : "bg-white/85 ring-1 ring-black/6",
             )}
           />
           <span
             className={cn(
-              "h-2 w-1/2 self-end rounded-full",
+              "h-2 w-1/2 self-end rounded-[calc(var(--control-radius)/2)]",
               dark ? "bg-white/30" : "bg-(--bg-message-bubble)/80",
             )}
           />
@@ -312,7 +315,7 @@ function WallpaperIntensityRow({
           />
           <span
             aria-live="polite"
-            className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-text-secondary"
+            className="min-w-9 text-right font-mono text-xs font-semibold tabular-nums text-text-primary"
           >
             {value}%
           </span>
@@ -320,11 +323,10 @@ function WallpaperIntensityRow({
             type="button"
             onClick={onReset}
             disabled={!isOverride}
-            aria-label={t("settings.appearance.reset")}
-            title={t("settings.appearance.reset")}
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary disabled:pointer-events-none disabled:opacity-0 focus-outline"
+            className="inline-flex shrink-0 items-center gap-1 rounded-(--control-radius) px-1.5 py-1 text-xs font-medium text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-text-muted"
           >
-            <UndoIcon className="size-3.5" />
+            <UndoIcon className="size-3" />
+            {t("settings.appearance.reset")}
           </button>
         </div>
       }

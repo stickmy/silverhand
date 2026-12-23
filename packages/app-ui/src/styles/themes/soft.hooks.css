@@ -111,3 +111,15 @@ html[data-layout="regular"]:is(
     box-shadow: none;
   }
 }
+
+/* Keep message hover tint translucent over a chat wallpaper instead of mixing
+   against opaque `--bg-base`, which would flash a flat panel over wash tints. */
+:is(
+    [data-theme="studio-light"],
+    [data-theme="slack-dark"],
+    [data-theme="iris"],
+    [data-theme="glass"]
+  )
+  [data-chat-wallpaper-host]:has(> [data-chat-wallpaper]) {
+  --row-frame-hover-bg: color-mix(in srgb, var(--text-primary) 4%, transparent);
+}

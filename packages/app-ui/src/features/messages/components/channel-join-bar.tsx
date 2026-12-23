@@ -45,7 +45,7 @@ export function ChannelJoinBar({
   return (
     <div
       data-channel-join-bar
-      className="shrink-0 border-t border-border-subtle bg-(--pane-bg) px-3 py-3"
+      className="relative z-1 shrink-0 border-t border-border-subtle bg-(--pane-bg) px-3 py-3"
     >
       <button
         type="button"

@@ -497,7 +497,7 @@ export function Composer({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       className={
-        "shrink-0 border-t border-border-subtle bg-(--pane-bg) px-3 py-3 " +
+        "relative z-1 shrink-0 border-t border-border-subtle bg-(--pane-bg) px-3 py-3 " +
         (dragOver ? "[outline:2px_solid_var(--border-focus)] -outline-offset-2" : "")
       }
     >
