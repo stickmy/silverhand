@@ -21,10 +21,8 @@ struct ProjectInviteLinksView: View {
     }
   )
 
-  private static func swipeSymbol(_ name: String) -> UIImage {
-    let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-    return (UIImage(systemName: name, withConfiguration: config) ?? UIImage())
-      .withRenderingMode(.alwaysTemplate)
+  private static func swipeGlyph(_ name: String) -> UIImage {
+    BarGlyphs.image(name, size: 20) ?? UIImage()
   }
 
   private var invites: ProjectSettingsState.Invites? { model.state.invites }
@@ -194,7 +192,7 @@ struct ProjectInviteLinksView: View {
       Button(role: .destructive) {
         pendingRevoke = row
       } label: {
-        Image(uiImage: Self.swipeSymbol("trash"))
+        Image(uiImage: Self.swipeGlyph("delete"))
       }
       .accessibilityLabel(invites.revokeLabel)
       .disabled(invites.revokePending)
@@ -202,7 +200,7 @@ struct ProjectInviteLinksView: View {
       Button {
         editingInvite = row
       } label: {
-        Image(uiImage: Self.swipeSymbol("square.and.pencil"))
+        Image(uiImage: Self.swipeGlyph("edit"))
       }
       .accessibilityLabel(invites.editLabel)
       .tint(Self.editSwipeTint)
@@ -212,17 +210,32 @@ struct ProjectInviteLinksView: View {
       Button {
         copyInvite(row)
       } label: {
-        Label(invites.copyLabel, systemImage: "doc.on.doc")
+        Label {
+          Text(invites.copyLabel)
+        } icon: {
+          Image("Glyphs/copy")
+            .renderingMode(.template)
+        }
       }
       Button {
         editingInvite = row
       } label: {
-        Label(invites.editLabel, systemImage: "pencil")
+        Label {
+          Text(invites.editLabel)
+        } icon: {
+          Image("Glyphs/edit")
+            .renderingMode(.template)
+        }
       }
       Button(role: .destructive) {
         pendingRevoke = row
       } label: {
-        Label(invites.revokeLabel, systemImage: "trash")
+        Label {
+          Text(invites.revokeLabel)
+        } icon: {
+          Image("Glyphs/delete")
+            .renderingMode(.template)
+        }
       }
     }
   }
