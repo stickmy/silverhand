@@ -94,7 +94,6 @@ export function ChatWallpaperSection({
           <WallpaperTile
             active={!wallpaper}
             label={t("settings.appearance.wallpaper.none")}
-            dark={dark}
             onClick={() => selectPreset(null)}
           >
             <div className="absolute inset-0 bg-(--pane-bg)" />
@@ -105,7 +104,6 @@ export function ChatWallpaperSection({
               key={id}
               active={wallpaper?.preset === id}
               label={presetLabel(id)}
-              dark={dark}
               onClick={() => selectPreset(id)}
             >
               <ChatWallpaperSurface
@@ -172,13 +170,11 @@ export function ChatWallpaperSection({
 function WallpaperTile({
   active,
   label,
-  dark,
   onClick,
   children,
 }: {
   active: boolean;
   label: string;
-  dark: boolean;
   onClick: () => void;
   children: JSX.Element;
 }): JSX.Element {
@@ -195,25 +191,11 @@ function WallpaperTile({
       <span
         data-settings-theme-preview
         className={cn(
-          "relative flex aspect-[16/11] w-full flex-col justify-end gap-1 overflow-hidden rounded-[calc(var(--control-radius)+1px)] border-[1.5px] p-1.5 transition-[translate,transform,border-color,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5",
+          "relative block aspect-[16/11] w-full overflow-hidden rounded-[calc(var(--control-radius)+1px)] border-[1.5px] transition-[translate,transform,border-color,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5",
           active ? "border-accent ring-2 ring-(--accent-soft)" : "border-border",
         )}
       >
         {children}
-        <span aria-hidden="true" className="relative z-1 flex flex-col gap-1">
-          <span
-            className={cn(
-              "h-2 w-3/5 self-start rounded-[calc(var(--control-radius)/2)]",
-              dark ? "bg-white/15" : "bg-white/85 ring-1 ring-black/6",
-            )}
-          />
-          <span
-            className={cn(
-              "h-2 w-1/2 self-end rounded-[calc(var(--control-radius)/2)]",
-              dark ? "bg-white/30" : "bg-(--bg-message-bubble)/80",
-            )}
-          />
-        </span>
       </span>
       <span
         className={cn(
