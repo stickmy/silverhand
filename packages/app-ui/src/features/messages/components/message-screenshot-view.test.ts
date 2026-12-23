@@ -14,6 +14,10 @@ import type { ChannelReference } from "./channel-ref";
 import type { WorkspaceChannelReference } from "./conversation-ref";
 import type { StaticTaskRefSummary } from "./task-ref";
 import { MessageScreenshotView, type ScreenshotHeader } from "./message-screenshot-view";
+import {
+  prepareScreenshotWallpaper,
+  type ScreenshotWallpaper,
+} from "@/features/appearance/chat-wallpapers";
 
 // Cindy review of 2f8a2ca (P1 blocker): export view was reusing the
 // full interactive `Markdown` component, leaking copy/expand buttons,
@@ -128,6 +132,7 @@ function render(
     conversationRefsById?: ReadonlyMap<string, WorkspaceChannelReference>;
     taskRefsByNumber?: ReadonlyMap<number, StaticTaskRefSummary>;
     attachmentImageUrls?: ReadonlyMap<string, string>;
+    wallpaper?: ScreenshotWallpaper | null;
   } = {},
 ): string {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -151,6 +156,7 @@ function render(
         conversationRefsById: options.conversationRefsById,
         taskRefsByNumber: options.taskRefsByNumber,
         attachmentImageUrls: options.attachmentImageUrls,
+        wallpaper: options.wallpaper,
       }),
     ),
   );
@@ -442,5 +448,21 @@ describe("MessageScreenshotView — non-interactive contract", () => {
     const html = render([msg("m1", 1, "no reactions here")]);
     expect(html).not.toContain("data-reaction-row");
     expect(html).not.toContain("data-reaction-chip");
+  });
+
+  it("embeds the active chat wallpaper as static inline SVG pattern markup", async () => {
+    const wallpaper = await prepareScreenshotWallpaper(
+      { preset: "pets", backdrop: "wash", intensity: 11 },
+      { dark: false, themePatternInk: "#111725", tileSizePx: 420 },
+    );
+    expect(wallpaper).not.toBeNull();
+    expect(wallpaper?.tileInnerSvg).toContain("#355a45");
+    expect(wallpaper?.tileInnerSvg).not.toContain("#000000");
+
+    const html = render([msg("m1", 1, "hello with wallpaper")], { wallpaper });
+    expect(html).toContain('data-screenshot-wallpaper="pets"');
+    expect(html).toContain('id="sh-export-wp-pets"');
+    expect(html).toContain('fill="url(#sh-export-wp-pets)"');
+    expect(html).not.toMatch(/<button/);
   });
 });

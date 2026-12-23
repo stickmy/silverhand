@@ -8,7 +8,16 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { CloseIcon, ShareIcon } from "@/icons";
 import { toast } from "@/lib/toast";
 import type { AgentDto, MessageDto, TaskSummaryDto, UserDto } from "@silverhand/shared";
+import { isDarkAppearanceTheme } from "@/features/appearance/chat-wallpaper-layer";
+import {
+  COMPACT_WALLPAPER_TILE_SIZE,
+  DESKTOP_WALLPAPER_TILE_SIZE,
+  prepareScreenshotWallpaper,
+  type ScreenshotWallpaper,
+} from "@/features/appearance/chat-wallpapers";
+import { useAppearance } from "@/features/appearance/use-appearance";
 import { loadAttachmentBlobUrl } from "@/features/attachments/attachment-blob-cache";
+import { readColorToken } from "@/lib/color-token";
 import {
   taskBoardCacheScope,
   taskByNumberKey,
@@ -235,6 +244,7 @@ export function ImagePreviewModal({
   viewerAvatarObjectUrl?: string | null;
 }): JSX.Element {
   const compact = useCompactLayout();
+  const { appearance } = useAppearance();
   const { sharePngExport: shareImage, copyPngExport, savePngExport } = getPlatform().files;
   // On a native host (iOS compact and wide), show the image in the native
   // preview sheet: this renders it offscreen only, and the selection bar shows
@@ -254,6 +264,7 @@ export function ImagePreviewModal({
   const [mermaidSvgByCode, setMermaidSvgByCode] = useState<ReadonlyMap<string, string>>(
     () => new Map(),
   );
+  const [screenshotWallpaper, setScreenshotWallpaper] = useState<ScreenshotWallpaper | null>(null);
   const [busy, setBusy] = useState(false);
   // Offscreen container ref — html-to-image runs against this DOM
   // subtree. We position it offscreen rather than `display:none` so
@@ -275,6 +286,7 @@ export function ImagePreviewModal({
       setAttachmentImageUrls(new Map());
       setTaskRefsByNumber(new Map());
       setMermaidSvgByCode(new Map());
+      setScreenshotWallpaper(null);
       return;
     }
     setPhase("rendering");
@@ -323,6 +335,8 @@ export function ImagePreviewModal({
     };
     const rafs: number[] = [];
     const taskRefs = snapshotStaticTaskRefs(messages, { workspaceId, conversationId }, queryClient);
+    const dark = isDarkAppearanceTheme(appearance.theme);
+    const themePatternInk = readColorToken("--text-primary", dark ? "#e2e3e3" : "#111725");
     void Promise.all([
       preloadImageAttachments(messages),
       // Pre-render Mermaid diagrams to SVG off-screen and wait for ALL of them
@@ -330,11 +344,17 @@ export function ImagePreviewModal({
       // to-image walks already contains the finished diagrams (#task:1322).
       // Never rejects — failures/timeouts just fall back to source.
       prerenderMermaidSvgs(messages),
-    ]).then(([urls, mermaidSvgs]) => {
+      prepareScreenshotWallpaper(appearance.wallpaper, {
+        dark,
+        themePatternInk,
+        tileSizePx: compact ? COMPACT_WALLPAPER_TILE_SIZE : DESKTOP_WALLPAPER_TILE_SIZE,
+      }),
+    ]).then(([urls, mermaidSvgs, wallpaper]) => {
       if (cancelled) return;
       setAttachmentImageUrls(urls);
       setTaskRefsByNumber(taskRefs);
       setMermaidSvgByCode(mermaidSvgs);
+      setScreenshotWallpaper(wallpaper);
       rafs.push(
         requestAnimationFrame(() => {
           // One more frame — the first commit only mounts the JSX; React
@@ -473,6 +493,7 @@ export function ImagePreviewModal({
             viewer={viewer}
             viewerAvatarObjectUrl={viewerAvatarObjectUrl}
             mermaidSvgByCode={mermaidSvgByCode}
+            wallpaper={screenshotWallpaper}
           />
         </div>
       </div>

@@ -8,6 +8,10 @@ import type {
 import { resolveAttachmentLabels } from "@silverhand/shared";
 import { DocumentIcon, HashIcon } from "@/icons";
 import { AVATAR_PX } from "@/components/avatar-scale";
+import {
+  WALLPAPER_SVG_VIEWBOX_SIZE,
+  type ScreenshotWallpaper,
+} from "@/features/appearance/chat-wallpapers";
 import { getAttachmentBlobUrl } from "@/features/attachments/attachment-blob-cache";
 import { presentCounterpart } from "@/features/direct-pairs/counterpart-presentation";
 import {
@@ -98,6 +102,7 @@ export function MessageScreenshotView({
   viewerAvatarObjectUrl,
   header,
   mermaidSvgByCode,
+  wallpaper,
 }: {
   compact?: boolean;
   messages: readonly MessageDto[];
@@ -121,21 +126,52 @@ export function MessageScreenshotView({
    *  by trimmed source. Threaded into each row's Markdown so the export shows
    *  rendered diagrams; a diagram absent here falls back to source. */
   mermaidSvgByCode?: ReadonlyMap<string, string>;
+  /** Active chat wallpaper pre-resolved as inline SVG markup so html-to-image
+   *  renders it reliably on both Electron and iOS WebKit. */
+  wallpaper?: ScreenshotWallpaper | null;
 }): JSX.Element {
   const safeTitle = header ? sanitizeScreenshotText(header.title) : null;
   const agentsById = new Map<string, AgentDto>();
   for (const agent of agentsByName.values()) {
     agentsById.set(agent.id, agent);
   }
+  const patternId = wallpaper ? `sh-export-wp-${wallpaper.preset}` : null;
+  const tileScale = wallpaper ? wallpaper.tileSizePx / WALLPAPER_SVG_VIEWBOX_SIZE : 1;
   return (
     <div
       data-screenshot-root
       data-compact-export={compact || undefined}
-      className="flex flex-col gap-3 bg-bg-floating text-text-primary"
+      className="relative flex flex-col gap-3 overflow-hidden bg-bg-floating text-text-primary"
       style={{ width: compact ? 360 : 760, padding: compact ? 16 : 24, overflowWrap: "anywhere" }}
     >
+      {wallpaper && patternId ? (
+        <div
+          aria-hidden="true"
+          data-screenshot-wallpaper={wallpaper.preset}
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
+          <div className="absolute inset-0" style={{ background: wallpaper.backdropBackground }} />
+          <svg className="absolute inset-0 size-full" style={{ opacity: wallpaper.patternOpacity }}>
+            <defs>
+              <pattern
+                id={patternId}
+                width={wallpaper.tileSizePx}
+                height={wallpaper.tileSizePx}
+                patternUnits="userSpaceOnUse"
+                patternContentUnits="userSpaceOnUse"
+              >
+                <g
+                  transform={`scale(${tileScale.toFixed(4)})`}
+                  dangerouslySetInnerHTML={{ __html: wallpaper.tileInnerSvg }}
+                />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill={`url(#${patternId})`} />
+          </svg>
+        </div>
+      ) : null}
       {header && safeTitle ? (
-        <div className="border-b border-border-subtle pb-2 text-sm font-semibold">
+        <div className="relative z-1 border-b border-border-subtle pb-2 text-sm font-semibold">
           <ScreenshotHeaderTitle
             title={safeTitle}
             counterpart={header.counterpart}
@@ -290,7 +326,7 @@ function ScreenshotRow({
     // A grouped continuation pulls up toward its head (the parent's `gap-3`
     // minus this) so a one-author run reads as one block, matching the live
     // stream's tightening (#task:1737 / #task:1802).
-    <div className={"flex items-start gap-3" + (continuesPrevious ? " -mt-2" : "")}>
+    <div className={"relative z-1 flex items-start gap-3" + (continuesPrevious ? " -mt-2" : "")}>
       {continuesPrevious ? (
         // Continuation: no avatar, but hold the avatar column's WIDTH so every
         // body in the run stays on the group head's text baseline. No hover

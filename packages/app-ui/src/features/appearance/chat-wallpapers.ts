@@ -109,6 +109,91 @@ export const CHAT_WALLPAPER_PRESETS: Readonly<
 
 export const DESKTOP_WALLPAPER_TILE_SIZE = 420;
 export const COMPACT_WALLPAPER_TILE_SIZE = 340;
+export const WALLPAPER_SVG_VIEWBOX_SIZE = 480;
+
+export interface ScreenshotWallpaper {
+  preset: ChatWallpaperPresetId;
+  backdropBackground: string;
+  patternOpacity: number;
+  tileSizePx: number;
+  /** Tinted inner SVG markup of the 480x480 tile, safe to embed inside an
+   *  inline `<pattern>` during static image export without external fetches. */
+  tileInnerSvg: string;
+}
+
+const rawTileInnerCache = new Map<ChatWallpaperPresetId, string>();
+
+// Lazy `?raw` loaders code-split each tile out of the startup bundle while
+// working uniformly across `file://` (packaged Electron), `capacitor://` (iOS),
+// and `http(s)://` (Web) without `fetch()` scheme restrictions.
+const WALLPAPER_RAW_LOADERS: Readonly<
+  Record<ChatWallpaperPresetId, () => Promise<{ default: string }>>
+> = {
+  pets: () => import("@/assets/wallpapers/pets.svg?raw"),
+  daily: () => import("@/assets/wallpapers/daily.svg?raw"),
+  cosmos: () => import("@/assets/wallpapers/cosmos.svg?raw"),
+  studio: () => import("@/assets/wallpapers/studio.svg?raw"),
+  travel: () => import("@/assets/wallpapers/travel.svg?raw"),
+  geo: () => import("@/assets/wallpapers/geo.svg?raw"),
+};
+
+/** Extracts the child markup inside `<svg ...>...</svg>` from a tile SVG file. */
+export function extractSvgInnerMarkup(rawSvg: string): string {
+  const openEnd = rawSvg.indexOf(">");
+  const closeStart = rawSvg.lastIndexOf("</svg>");
+  if (openEnd === -1 || closeStart === -1 || closeStart <= openEnd) {
+    return "";
+  }
+  return rawSvg.slice(openEnd + 1, closeStart).trim();
+}
+
+async function loadWallpaperTileInnerSvg(preset: ChatWallpaperPresetId): Promise<string | null> {
+  const cached = rawTileInnerCache.get(preset);
+  if (cached !== undefined) {
+    return cached;
+  }
+  try {
+    const mod = await WALLPAPER_RAW_LOADERS[preset]();
+    const inner = extractSvgInnerMarkup(mod.default);
+    if (!inner) {
+      return null;
+    }
+    rawTileInnerCache.set(preset, inner);
+    return inner;
+  } catch {
+    return null;
+  }
+}
+
+/** Resolves a self-contained, inline-SVG wallpaper payload for `MessageScreenshotView`
+ *  so `html-to-image` captures the exact active chat background across Electron
+ *  and iOS WebKit without external `mask-image` URL failures. Never rejects. */
+export async function prepareScreenshotWallpaper(
+  wallpaper: ChatWallpaperSettings | undefined,
+  options: { dark: boolean; themePatternInk: string; tileSizePx: number },
+): Promise<ScreenshotWallpaper | null> {
+  if (!wallpaper) {
+    return null;
+  }
+  const inner = await loadWallpaperTileInnerSvg(wallpaper.preset);
+  if (!inner) {
+    return null;
+  }
+  const paint = resolveWebWallpaperPaint(wallpaper, {
+    dark: options.dark,
+    tileSizePx: options.tileSizePx,
+  });
+  const concreteInk = wallpaper.backdrop === "wash" ? paint.patternColor : options.themePatternInk;
+  const tintedInner = inner.replaceAll("#000000", concreteInk);
+
+  return {
+    preset: wallpaper.preset,
+    backdropBackground: paint.backdropBackground,
+    patternOpacity: paint.patternOpacity,
+    tileSizePx: paint.tileSizePx,
+    tileInnerSvg: tintedInner,
+  };
+}
 
 /** Optical opacity calibration so soft-wash and dark themes hit sweet-spot
  *  message legibility automatically at the same slider value. */
