@@ -32,7 +32,7 @@ export function AppUpdateEntry(): JSX.Element | null {
       onClick={openAppUpdateDialog}
       title={t("ui.updateSilverhand")}
       aria-label={t("ui.updateSilverhand")}
-      className="no-drag flex h-6 min-w-6 items-center justify-center gap-1 rounded-(--control-radius) px-1 text-xs text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+      className="no-drag flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 rounded-(--control-radius) px-1 text-xs text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
     >
       <ArrowDownToLineIcon className="size-3.5 shrink-0" />
       {percent !== null ? (

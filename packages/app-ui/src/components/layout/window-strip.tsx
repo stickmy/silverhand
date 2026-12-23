@@ -33,7 +33,7 @@ export function WindowStrip({
   onGoBack: () => void;
   onGoForward: () => void;
   workspaceArchived: boolean;
-  /** App update entry, right of the history controls. */
+  /** App update entry, right of the sidebar toggle. */
   update?: ReactNode;
   search?: ReactNode;
 }): JSX.Element {
@@ -60,22 +60,25 @@ export function WindowStrip({
             : undefined
         }
       >
-        {sidebarToggle ? (
-          <button
-            type="button"
-            onClick={onToggleSidebar}
-            aria-label={sidebarVisible ? t("ui.hideSidebar") : t("ui.showSidebar")}
-            aria-pressed={sidebarVisible}
-            title={t("ui.sidebarShortcut")}
-            className={STRIP_BUTTON_CLASS}
-          >
-            {sidebarVisible ? (
-              <SidebarCloseIcon className="size-4" />
-            ) : (
-              <SidebarOpenIcon className="size-4" />
-            )}
-          </button>
-        ) : null}
+        <div className="flex items-center gap-1 empty:hidden">
+          {sidebarToggle ? (
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              aria-label={sidebarVisible ? t("ui.hideSidebar") : t("ui.showSidebar")}
+              aria-pressed={sidebarVisible}
+              title={t("ui.sidebarShortcut")}
+              className={STRIP_BUTTON_CLASS}
+            >
+              {sidebarVisible ? (
+                <SidebarCloseIcon className="size-4" />
+              ) : (
+                <SidebarOpenIcon className="size-4" />
+              )}
+            </button>
+          ) : null}
+          {update}
+        </div>
         <div className={cn("flex items-center", sidebarDocked && "-mr-1")}>
           <button
             type="button"
@@ -99,7 +102,6 @@ export function WindowStrip({
           </button>
         </div>
       </div>
-      {update}
       {workspaceArchived ? (
         <span className="rounded-full bg-bg-elevated px-1.5 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-text-muted">
           {t("ui.archived")}
