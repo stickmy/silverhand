@@ -21,6 +21,12 @@ struct ProjectInviteLinksView: View {
     }
   )
 
+  private static func swipeSymbol(_ name: String) -> UIImage {
+    let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+    return (UIImage(systemName: name, withConfiguration: config) ?? UIImage())
+      .withRenderingMode(.alwaysTemplate)
+  }
+
   private var invites: ProjectSettingsState.Invites? { model.state.invites }
 
   private var inviteIds: [String] {
@@ -173,8 +179,11 @@ struct ProjectInviteLinksView: View {
           .lineLimit(1)
         }
         Spacer(minLength: 8)
-        Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
-          .font(.footnote.weight(isCopied ? .semibold : .regular))
+        Image(isCopied ? "Glyphs/check" : "Glyphs/copy")
+          .renderingMode(.template)
+          .resizable()
+          .scaledToFit()
+          .frame(width: 16, height: 16)
           .foregroundStyle(isCopied ? .green : .secondary)
           .accessibilityLabel(isCopied ? invites.copiedLabel : invites.copyLabel)
       }
@@ -185,7 +194,7 @@ struct ProjectInviteLinksView: View {
       Button(role: .destructive) {
         pendingRevoke = row
       } label: {
-        Image(systemName: "trash.fill")
+        Image(uiImage: Self.swipeSymbol("trash"))
       }
       .accessibilityLabel(invites.revokeLabel)
       .disabled(invites.revokePending)
@@ -193,7 +202,7 @@ struct ProjectInviteLinksView: View {
       Button {
         editingInvite = row
       } label: {
-        Image(systemName: "pencil")
+        Image(uiImage: Self.swipeSymbol("square.and.pencil"))
       }
       .accessibilityLabel(invites.editLabel)
       .tint(Self.editSwipeTint)

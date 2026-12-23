@@ -453,19 +453,9 @@ private struct ProjectSettingsRootView: View {
           ProjectInviteLinksView(model: model)
         } label: {
           HStack(spacing: 12) {
-            if let glyph = BarGlyphs.image("invite-link", size: 17) {
-              Image(uiImage: glyph)
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 17, height: 17)
-                .foregroundStyle(.secondary)
-                .frame(width: 22)
-            } else {
-              Image(systemName: "ticket")
-                .foregroundStyle(.secondary)
-                .frame(width: 22)
-            }
+            ProjectInviteTicketIcon()
+              .foregroundStyle(.secondary)
+              .frame(width: 22)
             Text(invites.navLabel)
             Spacer()
             if !invites.loading {
@@ -562,5 +552,89 @@ private struct ProjectSettingsRootView: View {
       }
     }
     .disabled(action.pending)
+  }
+}
+
+/// Crisp vector Lucide `Ticket` matching Web's `InviteLinkIcon` at native SF
+/// Symbol stroke weight so it aligns cleanly with `person.2` and `checkmark.shield`.
+private struct ProjectInviteTicketIcon: View {
+  var body: some View {
+    ProjectInviteTicketShape()
+      .stroke(style: StrokeStyle(lineWidth: 1.45, lineCap: .round, lineJoin: .round))
+      .frame(width: 22, height: 22)
+  }
+}
+
+private struct ProjectInviteTicketShape: Shape {
+  func path(in rect: CGRect) -> Path {
+    let sx = rect.width / 24
+    let sy = rect.height / 24
+    let s = min(sx, sy)
+    let ox = rect.minX + (rect.width - 24 * s) / 2
+    let oy = rect.minY + (rect.height - 24 * s) / 2
+
+    func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+      CGPoint(x: ox + x * s, y: oy + y * s)
+    }
+
+    var path = Path()
+    path.move(to: pt(2, 9))
+    path.addArc(
+      center: pt(2, 12),
+      radius: 3 * s,
+      startAngle: .degrees(-90),
+      endAngle: .degrees(90),
+      clockwise: false
+    )
+    path.addLine(to: pt(2, 17))
+    path.addArc(
+      center: pt(4, 17),
+      radius: 2 * s,
+      startAngle: .degrees(180),
+      endAngle: .degrees(90),
+      clockwise: true
+    )
+    path.addLine(to: pt(20, 19))
+    path.addArc(
+      center: pt(20, 17),
+      radius: 2 * s,
+      startAngle: .degrees(90),
+      endAngle: .degrees(0),
+      clockwise: true
+    )
+    path.addLine(to: pt(22, 15))
+    path.addArc(
+      center: pt(22, 12),
+      radius: 3 * s,
+      startAngle: .degrees(90),
+      endAngle: .degrees(270),
+      clockwise: false
+    )
+    path.addLine(to: pt(22, 7))
+    path.addArc(
+      center: pt(20, 7),
+      radius: 2 * s,
+      startAngle: .degrees(0),
+      endAngle: .degrees(-90),
+      clockwise: true
+    )
+    path.addLine(to: pt(4, 5))
+    path.addArc(
+      center: pt(4, 7),
+      radius: 2 * s,
+      startAngle: .degrees(-90),
+      endAngle: .degrees(-180),
+      clockwise: true
+    )
+    path.closeSubpath()
+
+    path.move(to: pt(13, 5))
+    path.addLine(to: pt(13, 7))
+    path.move(to: pt(13, 11))
+    path.addLine(to: pt(13, 13))
+    path.move(to: pt(13, 17))
+    path.addLine(to: pt(13, 19))
+
+    return path
   }
 }
