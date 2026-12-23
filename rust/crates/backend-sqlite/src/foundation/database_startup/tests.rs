@@ -66,6 +66,7 @@ async fn snapshot(
                     && (table != "conversations"
                         || !matches!(c.as_str(), "status" | "closed_at" | "close_summary"))
                     && (table != "agents" || !matches!(c.as_str(), "fast_mode" | "service_tier"))
+                    && (table != "hosts" || c.as_str() != "daemon_version")
                     && c.as_str() != "avatar_design_id"
             })
             .map(|c| format!("quote({})", quoted(c)))

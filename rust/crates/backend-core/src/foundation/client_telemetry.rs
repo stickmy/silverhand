@@ -21,7 +21,7 @@ pub const CLIENT_INFO_HEADER_MAX_BYTES: usize = 1024;
 
 const ACCOUNT_HASH_DOMAIN: &[u8] = b"silverhand-client-telemetry-v1:";
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ClientSurface {
     Desktop,
     Ios,

@@ -217,7 +217,9 @@ where
         H: silverhand_backend_core::host_runtime::lifecycle::HostActivationPort,
     {
         self.transport.router(
-            Arc::new(ProductionHostAuthentication(self.host_credentials.clone())),
+            Arc::new(ProductionHostAuthentication::new(
+                self.host_credentials.clone(),
+            )),
             Arc::new(ProductionProtocolAdmission(self.admission.clone())),
             Arc::new(self.runtime.clone()),
             Arc::new(ProductionHostReady(host_ready)),
@@ -306,7 +308,21 @@ impl DaemonDeliveryController {
     }
 }
 
-struct ProductionHostAuthentication<H>(H);
+const MAX_CACHED_DAEMON_VERSIONS: usize = 10_000;
+
+struct ProductionHostAuthentication<H> {
+    store: H,
+    recorded_versions: Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+}
+
+impl<H> ProductionHostAuthentication<H> {
+    fn new(store: H) -> Self {
+        Self {
+            store,
+            recorded_versions: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        }
+    }
+}
 
 impl<H> DaemonHostAuthentication for ProductionHostAuthentication<H>
 where
@@ -320,7 +336,7 @@ where
         now: i64,
     ) -> Pin<Box<dyn Future<Output = Result<bool, DaemonOwnerFailure>> + Send + 'a>> {
         Box::pin(async move {
-            self.0
+            self.store
                 .activate_attachment(host, owner, credential, now)
                 .await
                 .map_err(|e| Box::new(e) as DaemonOwnerFailure)
@@ -339,7 +355,7 @@ where
         >,
     > {
         Box::pin(async move {
-            match verify_host_token(&self.0, token, observed_at).await {
+            match verify_host_token(&self.store, token, observed_at).await {
                 Ok(VerifyHostTokenFact::Accepted {
                     host_id,
                     user_id,
@@ -352,6 +368,38 @@ where
                 Ok(VerifyHostTokenFact::Rejected(_)) => Ok(None),
                 Err(error) => Err(Box::new(error) as DaemonOwnerFailure),
             }
+        })
+    }
+
+    fn record_daemon_version<'a>(
+        &'a self,
+        host: &'a str,
+        daemon_version: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), DaemonOwnerFailure>> + Send + 'a>> {
+        Box::pin(async move {
+            if let Ok(mut guard) = self.recorded_versions.lock() {
+                if guard
+                    .get(host)
+                    .is_some_and(|cached| cached == daemon_version)
+                {
+                    return Ok(());
+                }
+                if guard.len() >= MAX_CACHED_DAEMON_VERSIONS && !guard.contains_key(host) {
+                    guard.clear();
+                }
+                guard.insert(host.to_owned(), daemon_version.to_owned());
+            }
+            if let Err(error) = self.store.record_daemon_version(host, daemon_version).await {
+                if let Ok(mut guard) = self.recorded_versions.lock()
+                    && guard
+                        .get(host)
+                        .is_some_and(|cached| cached == daemon_version)
+                {
+                    guard.remove(host);
+                }
+                return Err(Box::new(error) as DaemonOwnerFailure);
+            }
+            Ok(())
         })
     }
 }

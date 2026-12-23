@@ -32,7 +32,7 @@ impl SqliteConsoleAnalyticsRead {
                 SELECT host_id, COUNT(*) AS agent_count FROM agents GROUP BY host_id \
             ) \
             SELECT h.id AS host_id, h.name, h.display_label, h.kind, h.provisioning_source, \
-              u.name AS owner_name, COALESCE(ha.agent_count, 0) AS agent_count, \
+              u.name AS owner_name, h.daemon_version, COALESCE(ha.agent_count, 0) AS agent_count, \
               h.created_at, h.activated_at, h.last_seen_at, h.revoked_at \
             FROM hosts h \
             LEFT JOIN users u ON u.id = h.user_id \
@@ -54,6 +54,7 @@ impl SqliteConsoleAnalyticsRead {
                 kind: row.try_get("kind")?,
                 provisioning_source: row.try_get("provisioning_source")?,
                 owner_name: row.try_get("owner_name")?,
+                daemon_version: row.try_get("daemon_version")?,
                 agent_count: row.try_get("agent_count")?,
                 created_at: row.try_get("created_at")?,
                 activated_at: row.try_get("activated_at")?,

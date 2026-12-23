@@ -45,6 +45,14 @@ impl DaemonHostAuthentication for BlockedActivation {
             std::future::pending().await
         })
     }
+
+    fn record_daemon_version<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), DaemonOwnerFailure>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 impl DaemonRuntimeHydration for BlockedActivation {

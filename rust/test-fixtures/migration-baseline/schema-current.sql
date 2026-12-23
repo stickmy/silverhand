@@ -4,7 +4,7 @@ CREATE TABLE hosts (
         kind        TEXT NOT NULL,
         created_at  INTEGER NOT NULL
       , user_id TEXT REFERENCES users(id) ON DELETE CASCADE, installation_id TEXT, last_seen_at INTEGER, revoked_at INTEGER, display_label TEXT, activated_at INTEGER, provisioning_source TEXT NOT NULL DEFAULT 'system'
-        CHECK (provisioning_source IN ('app_install', 'user_invite', 'system')), finalized_at INTEGER);
+        CHECK (provisioning_source IN ('app_install', 'user_invite', 'system')), finalized_at INTEGER, daemon_version TEXT);
 
 CREATE TABLE app_settings (
         key   TEXT PRIMARY KEY,

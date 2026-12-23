@@ -84,6 +84,12 @@ pub(crate) trait DaemonHostAuthentication: Send + Sync {
                 + 'a,
         >,
     >;
+
+    fn record_daemon_version<'a>(
+        &'a self,
+        host: &'a str,
+        daemon_version: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), DaemonOwnerFailure>> + Send + 'a>>;
 }
 
 /// Host-admission effects are deliberately narrower than the admission owner:
@@ -1725,6 +1731,15 @@ async fn connection(
                     if let Some(OfferedReadyVersion::Readable(offered)) = offered
                         && offered != OUTBOUND_PROTOCOL_VERSION
                     {
+                        let offered_daemon_version = offered_ready_daemon_version(&text);
+                        observe_daemon_version(
+                            &authentication,
+                            &host_id,
+                            &owner_user_id,
+                            offered_daemon_version.as_deref(),
+                            Some(offered),
+                            false,
+                        );
                         admission.incompatible(
                             &host_id,
                             &connection_id,
@@ -1749,11 +1764,21 @@ async fn connection(
                     match decoded {
                         Ok(DaemonFrame::Ready(ReadyFrame {
                             protocol_version,
+                            daemon_version,
                             instance_id,
                             host_descriptor,
                             capabilities,
                         })) => {
+                            let normalized_version = normalize_daemon_version(&daemon_version);
                             if protocol_version != OUTBOUND_PROTOCOL_VERSION {
+                                observe_daemon_version(
+                                    &authentication,
+                                    &host_id,
+                                    &owner_user_id,
+                                    normalized_version.as_deref(),
+                                    Some(protocol_version),
+                                    false,
+                                );
                                 let _ = socket.send(Message::Close(Some(CloseFrame {
                                     code: 1002,
                                     reason: UPDATE_REQUIRED_CLOSE_REASON.into(),
@@ -1766,6 +1791,14 @@ async fn connection(
                             if compatible.is_some() {
                                 break;
                             }
+                            observe_daemon_version(
+                                &authentication,
+                                &host_id,
+                                &owner_user_id,
+                                normalized_version.as_deref(),
+                                Some(protocol_version),
+                                true,
+                            );
                             let ready = AttachedDaemon {
                                 daemon_instance: instance.clone(),
                                 host_name: host_descriptor.name,
@@ -1945,6 +1978,7 @@ struct HeartbeatPongFrame {
 #[derive(Deserialize)]
 struct ReadyFrame {
     protocol_version: u32,
+    daemon_version: String,
     instance_id: String,
     host_descriptor: ReadyHostDescriptor,
     capabilities: Vec<String>,
@@ -1996,6 +2030,64 @@ fn offered_ready_protocol_version(raw: &str) -> Option<OfferedReadyVersion> {
         Some(version) => OfferedReadyVersion::Readable(version),
         None => OfferedReadyVersion::Invalid,
     })
+}
+
+fn normalize_daemon_version(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed.bytes().all(|byte| byte.is_ascii_graphic())
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+fn offered_ready_daemon_version(raw: &str) -> Option<String> {
+    let value = serde_json::from_str::<Value>(raw).ok()?;
+    value
+        .get("daemon_version")
+        .and_then(Value::as_str)
+        .and_then(normalize_daemon_version)
+}
+
+fn observe_daemon_version(
+    auth: &Arc<dyn DaemonHostAuthentication>,
+    host_id: &str,
+    owner: &UserId,
+    daemon_version: Option<&str>,
+    protocol_version: Option<u32>,
+    admitted: bool,
+) {
+    let account_hash =
+        silverhand_backend_core::foundation::client_telemetry::redacted_account_hash(owner);
+    tracing::info!(
+        target: "client_telemetry",
+        action = "daemon_connected",
+        account_hash = account_hash.as_str(),
+        daemon_version = daemon_version.unwrap_or("unknown"),
+        protocol_version = protocol_version,
+        admitted = admitted,
+        "authenticated daemon connected"
+    );
+    let Some(version) = daemon_version.map(str::to_owned) else {
+        return;
+    };
+    let auth = Arc::clone(auth);
+    let host_id = host_id.to_owned();
+    tokio::spawn(async move {
+        if let Err(cause) = auth.record_daemon_version(&host_id, &version).await {
+            tracing::warn!(
+                target: "client_telemetry",
+                action = "daemon_version_persist_failed",
+                account_hash = account_hash.as_str(),
+                error_chain = crate::foundation::safe_log_field::safe_display(&error::describe(
+                    cause.as_ref()
+                )),
+                "failed to persist daemon version"
+            );
+        }
+    });
 }
 
 fn parse_daemon_frame(raw: &str) -> Result<DaemonFrame, DaemonFrameError> {

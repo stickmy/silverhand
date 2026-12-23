@@ -208,6 +208,8 @@ export interface HostRow {
    *  the modal finalizes them; runtime readiness composes this with
    *  activated_at, revoked_at, and owner ACL. */
   finalized_at: number | null;
+  /** Latest daemon release version observed on authenticated `/api/ws/host` ready frames (v116). */
+  daemon_version: string | null;
   /** Lifecycle/origin metadata only. Must not gate runtime capability,
    *  placement, routing, or ACL decisions. */
   provisioning_source: HostProvisioningSource;

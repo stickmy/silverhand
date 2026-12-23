@@ -33,6 +33,15 @@ describe('ConsoleApiClient', () => {
               users_total: 10,
             },
           ],
+          daemon_versions: [
+            {
+              daemon_version: '0.5.7',
+              computers_7d: 2,
+              computers_30d: 2,
+              computers_total: 2,
+              owners_total: 2,
+            },
+          ],
           server_contract: {
             current_desktop_api_epoch: 2,
             minimum_client_api_epoch: 1,

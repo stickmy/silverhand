@@ -4633,6 +4633,15 @@ export const migrations: Migration[] = [
         ON user_client_versions(last_seen_at DESC, client_surface, platform, app_version);
     `,
   },
+  {
+    version: 116,
+    name: 'host_daemon_version',
+    // Latest observed daemon release version per computer (host) reported on
+    // authenticated `/api/ws/host` ready frames (#task:3364).
+    up: `
+      ALTER TABLE hosts ADD COLUMN daemon_version TEXT;
+    `,
+  },
 ];
 
 /**

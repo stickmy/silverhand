@@ -65,6 +65,7 @@ fn computer_json(computer: ConsoleComputerItem) -> serde_json::Value {
         "kind": computer.kind,
         "provisioning_source": computer.provisioning_source,
         "owner_name": computer.owner_name,
+        "daemon_version": computer.daemon_version,
         "agent_count": computer.agent_count,
         "created_at": computer.created_at,
         "activated_at": computer.activated_at,

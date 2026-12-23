@@ -79,6 +79,19 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
     .filter((item) => item.users > 0)
     .sort((a, b) => b.users - a.users || b.app_version.localeCompare(a.app_version));
   const totalVersionUsers = versionBuckets.reduce((sum, item) => sum + item.users, 0);
+  const daemonBuckets = data.daemon_versions
+    .map((item) => ({
+      ...item,
+      computers:
+        versionWindow === '7d'
+          ? item.computers_7d
+          : versionWindow === '30d'
+            ? item.computers_30d
+            : item.computers_total,
+    }))
+    .filter((item) => item.computers > 0)
+    .sort((a, b) => b.computers - a.computers || b.daemon_version.localeCompare(a.daemon_version));
+  const totalDaemonComputers = daemonBuckets.reduce((sum, item) => sum + item.computers, 0);
   const series = data.daily_activity.map((day) => ({
     date: day.date,
     primary: day.human_messages,
@@ -157,53 +170,107 @@ export function OverviewPage({ api }: { api: ConsoleApiClient }): JSX.Element {
         </div>
       </Card>
 
-      {/* Client Version Distribution (deduplicated per account + platform) */}
-      <Card>
-        <CardHeader
-          title="客户端版本分布"
-          action={
-            <SegmentedControl
-              value={versionWindow}
-              options={VERSION_WINDOW_OPTIONS}
-              onChange={setVersionWindow}
-            />
-          }
-        />
-        <div className="p-5">
-          {versionBuckets.length === 0 ? (
-            <EmptyState title="暂无客户端版本记录" />
-          ) : (
-            <div className="space-y-3">
-              {versionBuckets.map((item) => {
-                const width =
-                  totalVersionUsers > 0 ? Math.max(4, (item.users / totalVersionUsers) * 100) : 0;
-                const key = `${item.client_surface}:${item.platform}:${item.app_version}`;
-                return (
-                  <div key={key} className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="truncate font-medium text-(--c-text)">
-                          {formatClientPlatform(item.client_surface, item.platform)}
+      {/* Client & Daemon Version Distributions */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader
+            title="客户端版本分布"
+            action={
+              <SegmentedControl
+                value={versionWindow}
+                options={VERSION_WINDOW_OPTIONS}
+                onChange={setVersionWindow}
+              />
+            }
+          />
+          <div className="p-5">
+            {versionBuckets.length === 0 ? (
+              <EmptyState title="暂无客户端版本记录" />
+            ) : (
+              <div className="space-y-3">
+                {versionBuckets.map((item) => {
+                  const width =
+                    totalVersionUsers > 0 ? Math.max(4, (item.users / totalVersionUsers) * 100) : 0;
+                  const key = `${item.client_surface}:${item.platform}:${item.app_version}`;
+                  return (
+                    <div key={key} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate font-medium text-(--c-text)">
+                            {formatClientPlatform(item.client_surface, item.platform)}
+                          </span>
+                          <Badge mono>v{item.app_version}</Badge>
+                        </div>
+                        <span className="tabular shrink-0 text-(--c-text-muted)">
+                          {formatNumber(item.users)} ({formatPercent(item.users, totalVersionUsers)}
+                          )
                         </span>
-                        <Badge mono>v{item.app_version}</Badge>
                       </div>
-                      <span className="tabular shrink-0 text-(--c-text-muted)">
-                        {formatNumber(item.users)} ({formatPercent(item.users, totalVersionUsers)})
-                      </span>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-(--c-sunken)">
+                        <div
+                          className="h-full rounded-full bg-(--c-accent)"
+                          style={{ width: `${width}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-(--c-sunken)">
-                      <div
-                        className="h-full rounded-full bg-(--c-accent)"
-                        style={{ width: `${width}%` }}
-                      />
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Daemon 版本分布"
+            action={
+              <SegmentedControl
+                value={versionWindow}
+                options={VERSION_WINDOW_OPTIONS}
+                onChange={setVersionWindow}
+              />
+            }
+          />
+          <div className="p-5">
+            {daemonBuckets.length === 0 ? (
+              <EmptyState title="暂无 Daemon 版本记录" />
+            ) : (
+              <div className="space-y-3">
+                {daemonBuckets.map((item) => {
+                  const width =
+                    totalDaemonComputers > 0
+                      ? Math.max(4, (item.computers / totalDaemonComputers) * 100)
+                      : 0;
+                  return (
+                    <div key={item.daemon_version} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Badge mono>v{item.daemon_version}</Badge>
+                          {item.owners_total > 0 ? (
+                            <span className="tabular truncate text-[11px] text-(--c-text-muted)">
+                              {formatNumber(item.owners_total)} 位归属用户
+                            </span>
+                          ) : null}
+                        </div>
+                        <span className="tabular shrink-0 text-(--c-text-muted)">
+                          {formatNumber(item.computers)} (
+                          {formatPercent(item.computers, totalDaemonComputers)})
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-(--c-sunken)">
+                        <div
+                          className="h-full rounded-full bg-(--c-accent)"
+                          style={{ width: `${width}%` }}
+                        />
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </Card>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </Card>
+      </div>
 
       {/* Bottom Split: Agent Runtimes + Protocol Versions */}
       <div className="grid gap-4 lg:grid-cols-2">

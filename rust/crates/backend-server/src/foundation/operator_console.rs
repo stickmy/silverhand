@@ -233,6 +233,13 @@ fn snapshot_json(snapshot: ConsoleAnalyticsSnapshot) -> serde_json::Value {
             "users_30d": entry.users_30d,
             "users_total": entry.users_total,
         })).collect::<Vec<_>>(),
+        "daemon_versions": snapshot.daemon_versions.into_iter().map(|entry| serde_json::json!({
+            "daemon_version": entry.daemon_version,
+            "computers_7d": entry.computers_7d,
+            "computers_30d": entry.computers_30d,
+            "computers_total": entry.computers_total,
+            "owners_total": entry.owners_total,
+        })).collect::<Vec<_>>(),
         "server_contract": {
             "current_desktop_api_epoch": DESKTOP_SERVER_API_EPOCH,
             "minimum_client_api_epoch": MINIMUM_CLIENT_API_EPOCH,
@@ -370,6 +377,15 @@ mod tests {
                         users_total: 2,
                     },
                 ],
+                daemon_versions: vec![
+                    silverhand_backend_core::application_orchestration::console_analytics::DaemonVersionCount {
+                        daemon_version: "0.5.7".to_owned(),
+                        computers_7d: 1,
+                        computers_30d: 2,
+                        computers_total: 2,
+                        owners_total: 2,
+                    },
+                ],
             })
         }
 
@@ -470,6 +486,8 @@ mod tests {
             assert_eq!(value["agent_runtimes"][0]["runtime"], "pi");
             assert_eq!(value["client_versions"][0]["app_version"], "0.5.7");
             assert_eq!(value["client_versions"][0]["users_total"], 2);
+            assert_eq!(value["daemon_versions"][0]["daemon_version"], "0.5.7");
+            assert_eq!(value["daemon_versions"][0]["computers_total"], 2);
         }
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }

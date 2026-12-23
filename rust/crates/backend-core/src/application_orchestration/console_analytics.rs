@@ -56,6 +56,15 @@ pub struct ClientVersionCount {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DaemonVersionCount {
+    pub daemon_version: String,
+    pub computers_7d: i64,
+    pub computers_30d: i64,
+    pub computers_total: i64,
+    pub owners_total: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConsoleAnalyticsSnapshot {
     pub generated_at_ms: i64,
     pub totals: ConsoleTotals,
@@ -63,6 +72,7 @@ pub struct ConsoleAnalyticsSnapshot {
     pub daily_activity: Vec<DailyActivity>,
     pub agent_runtimes: Vec<CategoryCount>,
     pub client_versions: Vec<ClientVersionCount>,
+    pub daemon_versions: Vec<DaemonVersionCount>,
 }
 
 pub const USER_PAGE_SIZE: i64 = 25;
@@ -165,6 +175,7 @@ pub struct ConsoleComputerItem {
     pub kind: String,
     pub provisioning_source: String,
     pub owner_name: Option<String>,
+    pub daemon_version: Option<String>,
     pub agent_count: i64,
     pub created_at: i64,
     pub activated_at: Option<i64>,

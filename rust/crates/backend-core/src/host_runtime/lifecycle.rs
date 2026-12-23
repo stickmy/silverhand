@@ -69,6 +69,14 @@ pub trait HostActivationPort: Clone + Send + Sync + 'static {
     ) -> impl std::future::Future<
         Output = Result<bool, crate::foundation::persistence::PersistenceFailure>,
     > + Send;
+
+    fn record_daemon_version(
+        &self,
+        host: &str,
+        daemon_version: &str,
+    ) -> impl std::future::Future<
+        Output = Result<(), crate::foundation::persistence::PersistenceFailure>,
+    > + Send;
 }
 
 #[cfg(test)]

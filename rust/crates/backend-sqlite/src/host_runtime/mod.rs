@@ -680,6 +680,28 @@ impl silverhand_backend_core::host_runtime::lifecycle::HostActivationPort
         .map_err(PersistenceFailure::from_source)?;
         Ok(result.rows_affected() == 1)
     }
+
+    async fn record_daemon_version(
+        &self,
+        host: &str,
+        daemon_version: &str,
+    ) -> Result<(), PersistenceFailure> {
+        crate::foundation::statement_metrics::statement(
+            "hosts.record_daemon_version",
+            "run",
+            sqlx::query(
+                "UPDATE hosts SET daemon_version = ? \
+                 WHERE id = ? AND revoked_at IS NULL AND COALESCE(daemon_version, '') != ?",
+            )
+            .bind(daemon_version)
+            .bind(host)
+            .bind(daemon_version)
+            .execute(&self.pool),
+        )
+        .await
+        .map_err(PersistenceFailure::from_source)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -1957,5 +1979,70 @@ mod tests {
             "claim read its facts outside the writer reservation"
         );
         held.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn record_daemon_version_persists_upgrades_and_skips_revoked_hosts() {
+        use silverhand_backend_core::host_runtime::lifecycle::HostActivationPort;
+
+        let (_directory, store) = fixture().await;
+        seed_host(
+            &store,
+            "host-active",
+            "active-box",
+            "remote",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            "system",
+        )
+        .await;
+        seed_host(
+            &store,
+            "host-revoked",
+            "revoked-box",
+            "remote",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            "system",
+        )
+        .await;
+        sqlx::query("UPDATE hosts SET revoked_at = 99 WHERE id = 'host-revoked'")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+
+        store
+            .record_daemon_version("host-active", "0.4.4")
+            .await
+            .unwrap();
+        store
+            .record_daemon_version("host-active", "0.5.7")
+            .await
+            .unwrap();
+        store
+            .record_daemon_version("host-revoked", "0.5.7")
+            .await
+            .unwrap();
+
+        let active: Option<String> =
+            sqlx::query_scalar("SELECT daemon_version FROM hosts WHERE id = 'host-active'")
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        let revoked: Option<String> =
+            sqlx::query_scalar("SELECT daemon_version FROM hosts WHERE id = 'host-revoked'")
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(active.as_deref(), Some("0.5.7"));
+        assert_eq!(revoked, None);
     }
 }

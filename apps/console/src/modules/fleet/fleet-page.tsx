@@ -60,6 +60,7 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
         c.name.toLowerCase().includes(needle) ||
         (c.display_label ?? '').toLowerCase().includes(needle) ||
         (c.owner_name ?? '').toLowerCase().includes(needle) ||
+        (c.daemon_version ?? '').toLowerCase().includes(needle) ||
         c.host_id.toLowerCase().includes(needle),
     );
   }, [query.data?.computers, needle]);
@@ -210,6 +211,7 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                     <th className="px-5 py-2.5">Computer</th>
                     <th className="px-4 py-2.5">归属</th>
                     <th className="px-4 py-2.5">注册来源</th>
+                    <th className="px-4 py-2.5">Daemon 版本</th>
                     <th className="px-4 py-2.5">状态</th>
                     <th className="px-4 py-2.5 text-right">Agent 数</th>
                     <th className="px-5 py-2.5 text-right">最近在线</th>
@@ -231,6 +233,13 @@ export function FleetPage({ api }: { api: ConsoleApiClient }): JSX.Element {
                       </td>
                       <td className="px-4 py-3">
                         <Badge mono>{host.provisioning_source}</Badge>
+                      </td>
+                      <td className="px-4 py-3">
+                        {host.daemon_version ? (
+                          <Badge mono>v{host.daemon_version}</Badge>
+                        ) : (
+                          <span className="text-(--c-text-muted)">—</span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         {host.revoked_at !== null ? (

@@ -8,7 +8,7 @@ use silverhand_backend_core::{
         ActivityWindow, CalendarWindow, CategoryCount, ClientVersionCount, ConsoleAnalyticsRead,
         ConsoleAnalyticsSnapshot, ConsoleFleetSnapshot, ConsoleTotals, ConsoleUserDetail,
         ConsoleUsersQuery, ConsoleUsersSnapshot, ConsoleWorkspacesQuery, ConsoleWorkspacesSnapshot,
-        DailyActivity, TREND_DAYS,
+        DaemonVersionCount, DailyActivity, TREND_DAYS,
     },
     foundation::persistence::PersistenceFailure,
 };
@@ -251,6 +251,35 @@ impl SqliteConsoleAnalyticsRead {
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
+
+        let daemon_versions = sqlx::query(
+            "SELECT daemon_version, \
+             SUM(CASE WHEN last_seen_at >= ? AND last_seen_at <= ? THEN 1 ELSE 0 END) AS computers_7d, \
+             SUM(CASE WHEN last_seen_at >= ? AND last_seen_at <= ? THEN 1 ELSE 0 END) AS computers_30d, \
+             COUNT(*) AS computers_total, \
+             COUNT(DISTINCT user_id) AS owners_total \
+             FROM hosts \
+             WHERE revoked_at IS NULL AND daemon_version IS NOT NULL \
+             GROUP BY daemon_version \
+             ORDER BY computers_total DESC, daemon_version DESC",
+        )
+        .bind(seven_start)
+        .bind(now_ms)
+        .bind(thirty_start)
+        .bind(now_ms)
+        .fetch_all(&mut *transaction)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(DaemonVersionCount {
+                daemon_version: row.try_get("daemon_version")?,
+                computers_7d: row.try_get("computers_7d")?,
+                computers_30d: row.try_get("computers_30d")?,
+                computers_total: row.try_get("computers_total")?,
+                owners_total: row.try_get("owners_total")?,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
         transaction.commit().await?;
 
         Ok(ConsoleAnalyticsSnapshot {
@@ -260,6 +289,7 @@ impl SqliteConsoleAnalyticsRead {
             daily_activity,
             agent_runtimes,
             client_versions,
+            daemon_versions,
         })
     }
 }
@@ -358,6 +388,16 @@ mod tests {
         .execute(&mut database)
         .await
         .unwrap();
+        sqlx::query("UPDATE hosts SET daemon_version = '0.5.7', last_seen_at = ? WHERE id = 'h1'")
+            .bind(now - day)
+            .execute(&mut database)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE hosts SET daemon_version = '0.4.4', last_seen_at = ? WHERE id = 'h2'")
+            .bind(now - day)
+            .execute(&mut database)
+            .await
+            .unwrap();
         database.close().await.unwrap();
 
         let read = SqliteConsoleAnalyticsRead::open(&path).await.unwrap();
@@ -406,6 +446,17 @@ mod tests {
                     users_total: 1,
                 },
             ]
+        );
+        // h2 is revoked, so only active host h1 contributes to daemon_versions.
+        assert_eq!(
+            snapshot.daemon_versions,
+            vec![DaemonVersionCount {
+                daemon_version: "0.5.7".to_owned(),
+                computers_7d: 1,
+                computers_30d: 1,
+                computers_total: 1,
+                owners_total: 1,
+            }]
         );
     }
 

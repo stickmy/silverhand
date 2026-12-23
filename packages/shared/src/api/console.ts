@@ -44,6 +44,15 @@ export const ConsoleClientVersionCountDtoSchema = z.object({
 });
 export type ConsoleClientVersionCountDto = z.infer<typeof ConsoleClientVersionCountDtoSchema>;
 
+export const ConsoleDaemonVersionCountDtoSchema = z.object({
+  daemon_version: z.string(),
+  computers_7d: z.number(),
+  computers_30d: z.number(),
+  computers_total: z.number(),
+  owners_total: z.number(),
+});
+export type ConsoleDaemonVersionCountDto = z.infer<typeof ConsoleDaemonVersionCountDtoSchema>;
+
 export const ConsoleServerContractDtoSchema = z.object({
   current_desktop_api_epoch: z.number(),
   minimum_client_api_epoch: z.number(),
@@ -60,6 +69,7 @@ export const ConsoleOverviewDtoSchema = z.object({
   daily_activity: z.array(ConsoleDailyActivityDtoSchema),
   agent_runtimes: z.array(ConsoleRuntimeCountDtoSchema),
   client_versions: z.array(ConsoleClientVersionCountDtoSchema),
+  daemon_versions: z.array(ConsoleDaemonVersionCountDtoSchema),
   server_contract: ConsoleServerContractDtoSchema,
 });
 export type ConsoleOverviewDto = z.infer<typeof ConsoleOverviewDtoSchema>;
@@ -135,6 +145,7 @@ export const ConsoleComputerDtoSchema = z.object({
   kind: z.string(),
   provisioning_source: z.string(),
   owner_name: z.string().nullable(),
+  daemon_version: z.string().nullable(),
   agent_count: z.number(),
   created_at: z.number(),
   activated_at: z.number().nullable(),
