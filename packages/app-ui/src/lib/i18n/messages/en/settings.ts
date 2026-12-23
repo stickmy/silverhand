@@ -116,7 +116,7 @@ export const settings = {
       intensityLabel: "Chat background pattern strength",
       presets: {
         pets: "Pets",
-        daily: "Daily",
+        daily: "Cozy",
         cosmos: "Cosmos",
         studio: "Studio",
         travel: "Travel",

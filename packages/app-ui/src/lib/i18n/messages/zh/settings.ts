@@ -119,7 +119,7 @@ export const settings: Translation<typeof en> = {
       intensityLabel: "聊天背景图案浓淡",
       presets: {
         pets: "萌宠",
-        daily: "日常",
+        daily: "惬意",
         cosmos: "星空",
         studio: "工坊",
         travel: "旅行",
