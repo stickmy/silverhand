@@ -418,10 +418,37 @@ public struct MessageStreamLayoutState: Codable, Equatable, Sendable {
   }
 }
 
+/// Seamless vector wallpaper configuration for a native message stream.
+public struct MessageStreamWallpaper: Codable, Equatable, Hashable, Sendable {
+  public let preset: String
+  public let tileSize: Double
+  public let patternColor: String
+  public let patternOpacity: Double
+  public let gradientColors: [String]?
+  public let glowColor: String?
+
+  public init(
+    preset: String,
+    tileSize: Double,
+    patternColor: String,
+    patternOpacity: Double,
+    gradientColors: [String]? = nil,
+    glowColor: String? = nil
+  ) {
+    self.preset = preset
+    self.tileSize = tileSize
+    self.patternColor = patternColor
+    self.patternOpacity = patternOpacity
+    self.gradientColors = gradientColors
+    self.glowColor = glowColor
+  }
+}
+
 /// Stream-level presentation state, sent only when it changes.
 public struct MessageStreamChrome: Codable, Equatable, Sendable {
   public let restAt: StreamRestAt
   public let palette: MessageStreamPalette
+  public let wallpaper: MessageStreamWallpaper?
   public let edges: StreamEdges
   public let selection: StreamSelectionState?
   public let loading: Bool?
@@ -430,6 +457,7 @@ public struct MessageStreamChrome: Codable, Equatable, Sendable {
   public init(
     restAt: StreamRestAt,
     palette: MessageStreamPalette,
+    wallpaper: MessageStreamWallpaper? = nil,
     edges: StreamEdges,
     selection: StreamSelectionState? = nil,
     loading: Bool? = nil,
@@ -437,6 +465,7 @@ public struct MessageStreamChrome: Codable, Equatable, Sendable {
   ) {
     self.restAt = restAt
     self.palette = palette
+    self.wallpaper = wallpaper
     self.edges = edges
     self.selection = selection
     self.loading = loading

@@ -40,6 +40,11 @@ import { useCompactLayout } from "@/navigation/layout";
 import { usePageLive, usePageOverlayKey } from "@/navigation/page-stack";
 import { getPlatform } from "@/platform";
 import { buildLocatorTargetUrl, useNavActions } from "@/router";
+import {
+  COMPACT_WALLPAPER_TILE_SIZE,
+  DESKTOP_WALLPAPER_TILE_SIZE,
+  resolveNativeStreamWallpaper,
+} from "@/features/appearance/chat-wallpapers";
 import { useAppearance } from "@/features/appearance/use-appearance";
 import { htmlPreviewSrcDoc } from "@/features/attachments/html-preview-csp";
 import { type CachedMessage, isCommittedMessage } from "@/features/channels/pending-message";
@@ -568,9 +573,16 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
       appliedAnchorKeyRef.current = overlayKey;
     }
 
+    const palette = sampleStreamPalette(isDarkTheme());
+    const wallpaper = resolveNativeStreamWallpaper(appearance.wallpaper, {
+      dark: palette.dark,
+      themePatternInk: palette.textPrimary,
+      tileSize: compact ? COMPACT_WALLPAPER_TILE_SIZE : DESKTOP_WALLPAPER_TILE_SIZE,
+    });
     const chrome: MessageStreamChrome = {
       restAt: leadingMessage ? "top" : "bottom",
-      palette: sampleStreamPalette(isDarkTheme()),
+      palette,
+      ...(wallpaper ? { wallpaper } : {}),
       edges: {
         hasMoreBefore,
         loadingBefore: isFetchingEarlier,
@@ -603,6 +615,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
   }, [
     stream,
     overlayKey,
+    compact,
     leadingMessage,
     rows,
     items.length,
@@ -620,6 +633,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
     initialAnchor,
     flashedMessageId,
     appearance.theme,
+    appearance.wallpaper,
     locale,
   ]);
 

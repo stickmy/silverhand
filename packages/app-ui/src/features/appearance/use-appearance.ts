@@ -2,10 +2,14 @@ import { useEffect, useSyncExternalStore } from "react";
 import { applyAppearanceOverrides } from "@/features/appearance/apply";
 import { parseAppearanceJson } from "@/features/appearance/parse";
 import {
+  CHAT_WALLPAPER_INTENSITY_MAX,
+  CHAT_WALLPAPER_INTENSITY_MIN,
   DEFAULT_APPEARANCE,
+  DEFAULT_CHAT_WALLPAPER_INTENSITY,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   type AppearanceSettings,
+  type ChatWallpaperSettings,
   type MarkdownTextSettings,
   type ThemeId,
 } from "@/features/appearance/types";
@@ -25,10 +29,19 @@ function applyTheme(theme: ThemeId): void {
  *  `prose: undefined` doesn't round-trip into `prose: {}`. */
 function pruneOverrides(appearance: AppearanceSettings): AppearanceSettings {
   const next: AppearanceSettings = { theme: appearance.theme };
+  if (appearance.wallpaper) next.wallpaper = appearance.wallpaper;
   if (typeof appearance.fontSize === "number") next.fontSize = appearance.fontSize;
   if (hasOverride(appearance.prose)) next.prose = appearance.prose;
   if (hasOverride(appearance.code)) next.code = appearance.code;
   return next;
+}
+
+function clampWallpaperIntensity(n: number): number {
+  if (!Number.isFinite(n)) return DEFAULT_CHAT_WALLPAPER_INTENSITY;
+  return Math.min(
+    CHAT_WALLPAPER_INTENSITY_MAX,
+    Math.max(CHAT_WALLPAPER_INTENSITY_MIN, Math.round(n)),
+  );
 }
 
 function hasOverride(slot: MarkdownTextSettings | undefined): slot is MarkdownTextSettings {
@@ -47,6 +60,9 @@ function clampSize(n: number | undefined): number | undefined {
 export interface UseAppearance {
   appearance: AppearanceSettings;
   setTheme: (theme: ThemeId) => void;
+  /** Set or clear the seamless chat background wallpaper. Pass `undefined`
+   *  for plain theme background. */
+  setWallpaper: (wallpaper: ChatWallpaperSettings | undefined) => void;
   /** Set or clear the font family for `prose` or `code`. Pass
    *  `undefined` to clear; the slot is pruned when its only field
    *  goes empty. */
@@ -104,6 +120,20 @@ export function useAppearance(): UseAppearance {
   return {
     appearance,
     setTheme: (theme) => setAppearance((prev) => ({ ...prev, theme })),
+    setWallpaper: (wallpaper) =>
+      setAppearance((prev) => {
+        const next: AppearanceSettings = { ...prev };
+        if (wallpaper) {
+          next.wallpaper = {
+            preset: wallpaper.preset,
+            backdrop: wallpaper.backdrop,
+            intensity: clampWallpaperIntensity(wallpaper.intensity),
+          };
+        } else {
+          delete next.wallpaper;
+        }
+        return next;
+      }),
     setMarkdownFont: (slot, value) =>
       setAppearance((prev) => {
         const trimmed = typeof value === "string" ? value.trim() : "";
@@ -129,8 +159,10 @@ export function useAppearance(): UseAppearance {
           delete next[slot];
           return next;
         }
-        // Full wipe: drop both family slots and the shared size.
-        return { theme: prev.theme };
+        // Full wipe of markdown text overrides only; preserve theme & wallpaper.
+        const next: AppearanceSettings = { theme: prev.theme };
+        if (prev.wallpaper) next.wallpaper = prev.wallpaper;
+        return next;
       }),
     resetMarkdownFontSize: () =>
       setAppearance((prev) => {

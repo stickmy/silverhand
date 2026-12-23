@@ -20,6 +20,36 @@ export const LEGACY_THEME_IDS: Readonly<Record<string, ThemeId>> = {
   forza6: "poster",
 };
 
+export const CHAT_WALLPAPER_PRESET_IDS = [
+  "pets",
+  "daily",
+  "cosmos",
+  "studio",
+  "travel",
+  "geo",
+] as const;
+export type ChatWallpaperPresetId = (typeof CHAT_WALLPAPER_PRESET_IDS)[number];
+
+export const CHAT_WALLPAPER_BACKDROPS = ["wash", "theme"] as const;
+export type ChatWallpaperBackdrop = (typeof CHAT_WALLPAPER_BACKDROPS)[number];
+
+export const CHAT_WALLPAPER_INTENSITY_MIN = 4;
+export const CHAT_WALLPAPER_INTENSITY_MAX = 22;
+export const DEFAULT_CHAT_WALLPAPER_INTENSITY = 11;
+export const DEFAULT_CHAT_WALLPAPER_BACKDROP: ChatWallpaperBackdrop = "wash";
+
+/** User-selected seamless vector pattern for conversation streams.
+ *  `undefined` at the appearance level means "None" (plain theme background). */
+export interface ChatWallpaperSettings {
+  preset: ChatWallpaperPresetId;
+  /** `wash` applies a preset-matched soft multi-stop gradient behind the
+   *  pattern; `theme` keeps the active theme's native `--pane-bg`. */
+  backdrop: ChatWallpaperBackdrop;
+  /** Pattern strength on a 4–22 integer scale (default 11), calibrated per
+   *  backdrop and light/dark mode before rendering. */
+  intensity: number;
+}
+
 /** Override a theme's default markdown font family. `undefined` means
  *  "inherit from theme". Empty / invalid values are dropped at parse
  *  time, never persisted. Font size is a single shared knob at the
@@ -31,6 +61,8 @@ export interface MarkdownTextSettings {
 
 export interface AppearanceSettings {
   theme: ThemeId;
+  /** Optional seamless vector wallpaper for conversation streams. */
+  wallpaper?: ChatWallpaperSettings;
   /** Override for the shared markdown text size, applied to both prose
    *  and code. `undefined` means "inherit from theme". */
   fontSize?: number;

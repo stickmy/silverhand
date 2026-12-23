@@ -41,6 +41,7 @@ public struct MessageStreamStore: Equatable, Sendable {
   }
 
   public var palette: MessageStreamPalette? { chrome?.palette }
+  public var wallpaper: MessageStreamWallpaper? { chrome?.wallpaper }
   public var edges: StreamEdges? { chrome?.edges }
   public var selection: StreamSelectionState? { chrome?.selection }
   public var restAt: StreamRestAt { chrome?.restAt ?? .bottom }

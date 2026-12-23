@@ -496,4 +496,45 @@ final class MessageStreamTests: XCTestCase {
     XCTAssertGreaterThan(ownLum, 0.8)
     XCTAssertLessThan(lightLum, 0.25)
   }
+
+  func testWallpaperUpdateChangesChromeWithoutRowRelayout() {
+    var store = MessageStreamStore(key: "ch-wp")
+    let row = StreamRowSnapshot(kind: .dayDivider, id: "d1", v: "v1", label: "Today")
+    let baseChrome = Self.chrome()
+    _ = store.apply(
+      MessageStreamSync(
+        key: "ch-wp",
+        base: 0,
+        revision: 1,
+        chrome: baseChrome,
+        order: ["d1"],
+        upserts: [row]
+      )
+    )
+    _ = store.takePendingCommit()
+
+    let wallpaper = MessageStreamWallpaper(
+      preset: "pets",
+      tileSize: 340,
+      patternColor: "#355a45",
+      patternOpacity: 0.1265,
+      gradientColors: ["#eaf1e8", "#dfeae2", "#eef2e5"]
+    )
+    let updatedChrome = MessageStreamChrome(
+      restAt: baseChrome.restAt,
+      palette: baseChrome.palette,
+      wallpaper: wallpaper,
+      edges: baseChrome.edges,
+      selection: baseChrome.selection,
+      loading: baseChrome.loading
+    )
+    let result = store.apply(
+      MessageStreamSync(key: "ch-wp", base: 1, revision: 2, chrome: updatedChrome)
+    )
+    XCTAssertEqual(result, .applied(changedRowIds: [], orderChanged: false, chromeChanged: true))
+    XCTAssertEqual(store.wallpaper, wallpaper)
+
+    let commit = store.takePendingCommit()
+    XCTAssertFalse(commit.relayoutAll)
+  }
 }

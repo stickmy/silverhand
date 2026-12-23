@@ -4,6 +4,7 @@ import { useNav } from "@/router";
 import { AccountEmail } from "./components/account-email";
 import { AccountSkeleton } from "./components/account-skeleton";
 import { ChangePasswordForm } from "./components/change-password-form";
+import { ChatWallpaperSection } from "./components/chat-wallpaper-section";
 import { DeleteAccountSection } from "./components/delete-account-section";
 import { LanguagePane } from "./components/language-pane";
 import { RangeInput } from "@/components/ui/range-input";
@@ -140,6 +141,7 @@ export function SettingsShell(): JSX.Element {
   const {
     appearance,
     setTheme,
+    setWallpaper,
     setMarkdownFont,
     setMarkdownFontSize,
     resetMarkdownText,
@@ -188,6 +190,7 @@ export function SettingsShell(): JSX.Element {
             <AppearancePane
               appearance={appearance}
               setTheme={setTheme}
+              setWallpaper={setWallpaper}
               setMarkdownFont={setMarkdownFont}
               setMarkdownFontSize={setMarkdownFontSize}
               resetMarkdownText={resetMarkdownText}
@@ -380,6 +383,7 @@ function SettingsRailNav({
 function AppearancePane({
   appearance,
   setTheme,
+  setWallpaper,
   setMarkdownFont,
   setMarkdownFontSize,
   resetMarkdownText,
@@ -387,6 +391,7 @@ function AppearancePane({
 }: {
   appearance: ReturnType<typeof useAppearance>["appearance"];
   setTheme: ReturnType<typeof useAppearance>["setTheme"];
+  setWallpaper: ReturnType<typeof useAppearance>["setWallpaper"];
   setMarkdownFont: ReturnType<typeof useAppearance>["setMarkdownFont"];
   setMarkdownFontSize: ReturnType<typeof useAppearance>["setMarkdownFontSize"];
   resetMarkdownText: ReturnType<typeof useAppearance>["resetMarkdownText"];
@@ -460,6 +465,12 @@ function AppearancePane({
           </div>
         </SettingsGroup>
       </SettingsSection>
+
+      <ChatWallpaperSection
+        theme={appearance.theme}
+        wallpaper={appearance.wallpaper}
+        onChange={setWallpaper}
+      />
 
       <SettingsSection label={t("settings.appearance.layout")}>
         <SettingsGroup>

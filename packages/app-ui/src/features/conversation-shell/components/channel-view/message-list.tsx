@@ -49,6 +49,7 @@ import {
 } from "@/features/conversation-shell/model/message-list-window";
 import { MessageScroller, type MessageScrollerHandle } from "./message-scroller";
 import { NativeMessageStream } from "./native-message-stream";
+import { ChatWallpaperLayer } from "@/features/appearance/chat-wallpaper-layer";
 import { getOptionalPlatform } from "@/platform";
 import { t, useLocale } from "@/lib/i18n";
 import dayjs from "dayjs";
@@ -744,6 +745,7 @@ export function MessageList({
           header={exportHeader}
         />
         <div ref={viewportRef} className="relative min-h-0 min-w-0 flex-1">
+          {!nativeStream ? <ChatWallpaperLayer /> : null}
           {nativeStream ? (
             <NativeMessageStream
               stream={nativeStream}
@@ -799,7 +801,11 @@ export function MessageList({
             // conversation-loading surface. `absolute inset-0` fills this box.
             <MessageRowsSkeleton className="absolute inset-0" />
           ) : items.length === 0 && !leadingSlot && !leadingMessage && !beginningSlot ? (
-            (emptyState ?? <EmptyConversation />)
+            emptyState ? (
+              <div className="relative z-1 flex h-full flex-col">{emptyState}</div>
+            ) : (
+              <EmptyConversation />
+            )
           ) : (
             <MessageScroller<StreamItem>
               // Remount on channel switches and disjoint window replacements so
@@ -844,7 +850,7 @@ export function MessageList({
               onAtBottomChange={handleAtBottomChange}
               onTopItemChange={handleTopItemChange}
               restAt={leadingMessage ? "top" : "bottom"}
-              className="h-full min-w-0"
+              className="relative z-1 h-full min-w-0"
             />
           )}
 

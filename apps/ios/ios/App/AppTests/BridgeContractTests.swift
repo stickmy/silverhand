@@ -76,6 +76,8 @@ final class BridgeContractTests: XCTestCase {
     XCTAssertEqual(maximal[0].removes, ["msg-old"])
     XCTAssertEqual(maximal[0].scroll?.kind, .row)
     XCTAssertNotNil(maximal[0].chrome?.selection)
+    XCTAssertEqual(maximal[0].chrome?.wallpaper?.preset, "pets")
+    XCTAssertEqual(maximal[0].chrome?.wallpaper?.gradientColors?.count, 3)
   }
 
   func testChatListSyncContract() throws {

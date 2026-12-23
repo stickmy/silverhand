@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { applyAppearanceOverrides, APPEARANCE_TOKENS } from "./apply";
+import {
+  effectiveWallpaperOpacity,
+  resolveNativeStreamWallpaper,
+  resolveWebWallpaperPaint,
+} from "./chat-wallpapers";
 import { parseAppearance, parseAppearanceJson } from "./parse";
-import { LEGACY_THEME_IDS, THEME_IDS } from "./types";
+import {
+  CHAT_WALLPAPER_INTENSITY_MAX,
+  CHAT_WALLPAPER_INTENSITY_MIN,
+  DEFAULT_CHAT_WALLPAPER_BACKDROP,
+  DEFAULT_CHAT_WALLPAPER_INTENSITY,
+  LEGACY_THEME_IDS,
+  THEME_IDS,
+} from "./types";
 
 class StyleStub {
   values = new Map<string, string>();
@@ -108,5 +120,80 @@ describe("applyAppearanceOverrides", () => {
       APPEARANCE_TOKENS.CODE_FONT,
       APPEARANCE_TOKENS.MARKDOWN_FONT_SIZE,
     ]);
+  });
+});
+
+describe("chat wallpaper settings", () => {
+  it("parses valid wallpaper settings and clamps intensity", () => {
+    expect(
+      parseAppearance({
+        theme: "studio-light",
+        wallpaper: { preset: "pets", backdrop: "wash", intensity: 99 },
+      }),
+    ).toEqual({
+      theme: "studio-light",
+      wallpaper: { preset: "pets", backdrop: "wash", intensity: CHAT_WALLPAPER_INTENSITY_MAX },
+    });
+
+    expect(
+      parseAppearance({
+        theme: "slack-dark",
+        wallpaper: { preset: "geo", backdrop: "theme", intensity: 1 },
+      }),
+    ).toEqual({
+      theme: "slack-dark",
+      wallpaper: { preset: "geo", backdrop: "theme", intensity: CHAT_WALLPAPER_INTENSITY_MIN },
+    });
+  });
+
+  it("fills defaults for missing backdrop/intensity and drops unknown presets", () => {
+    expect(
+      parseAppearance({
+        theme: "studio-light",
+        wallpaper: { preset: "cosmos" },
+      }),
+    ).toEqual({
+      theme: "studio-light",
+      wallpaper: {
+        preset: "cosmos",
+        backdrop: DEFAULT_CHAT_WALLPAPER_BACKDROP,
+        intensity: DEFAULT_CHAT_WALLPAPER_INTENSITY,
+      },
+    });
+
+    expect(
+      parseAppearance({
+        theme: "studio-light",
+        wallpaper: { preset: "not-a-preset", backdrop: "wash", intensity: 11 },
+      }),
+    ).toEqual({ theme: "studio-light" });
+  });
+
+  it("resolves calibrated Web and native iOS wallpaper paint", () => {
+    const washLight = resolveWebWallpaperPaint(
+      { preset: "pets", backdrop: "wash", intensity: 11 },
+      { dark: false },
+    );
+    expect(washLight.backdropBackground).toContain("linear-gradient");
+    expect(washLight.patternColor).toBe("#355a45");
+    expect(washLight.patternOpacity).toBe(effectiveWallpaperOpacity(11, "wash", false));
+
+    const themeDark = resolveNativeStreamWallpaper(
+      { preset: "geo", backdrop: "theme", intensity: 10 },
+      { dark: true, themePatternInk: "#e2e3e3" },
+    );
+    expect(themeDark).toEqual({
+      preset: "geo",
+      tileSize: 340,
+      patternColor: "#e2e3e3",
+      patternOpacity: effectiveWallpaperOpacity(10, "theme", true),
+    });
+
+    const washDark = resolveNativeStreamWallpaper(
+      { preset: "cosmos", backdrop: "wash", intensity: 11 },
+      { dark: true, themePatternInk: "#e2e3e3" },
+    );
+    expect(washDark?.gradientColors).toHaveLength(3);
+    expect(washDark?.glowColor).toBeTruthy();
   });
 });

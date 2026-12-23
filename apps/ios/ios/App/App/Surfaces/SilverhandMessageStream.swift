@@ -29,6 +29,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   var hasTheme: Bool { theme != nil }
 
   let collectionView: UICollectionView
+  private let wallpaperView = StreamWallpaperView()
   private let listLayout = StreamListLayout()
   private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
 
@@ -111,6 +112,15 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
     collectionView.register(SystemRowCell.self, forCellWithReuseIdentifier: SystemRowCell.reuseId)
     collectionView.register(
       ActivityClusterCell.self, forCellWithReuseIdentifier: ActivityClusterCell.reuseId)
+    wallpaperView.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(wallpaperView)
+    NSLayoutConstraint.activate([
+      wallpaperView.topAnchor.constraint(equalTo: topAnchor),
+      wallpaperView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      wallpaperView.trailingAnchor.constraint(equalTo: trailingAnchor),
+      wallpaperView.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+
     collectionView.translatesAutoresizingMaskIntoConstraints = false
     addSubview(collectionView)
     NSLayoutConstraint.activate([
@@ -907,6 +917,7 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
         jumpButton.tintColor = next.textPrimary.uiColor
       }
     }
+    wallpaperView.apply(store.wallpaper)
     updateLoadingSpinner(shouldShow: store.loading && store.order.isEmpty)
     if let empty = store.empty, store.order.isEmpty, !store.loading {
       emptyLabel.text = empty.title
@@ -1255,5 +1266,178 @@ final class MessageStreamView: UIView, UICollectionViewDelegate, UIGestureRecogn
   private func updateVisibility() {
     isHidden = blocked || !streamVisible
     isUserInteractionEnabled = streamVisible && !cutoutsActive
+  }
+}
+
+/// GPU-composited seamless wallpaper layer behind `UICollectionView`.
+/// Renders an optional diagonal wash gradient, optional soft dark radial glow,
+/// and a Retina-cached template SVG pattern tile without touching scroll frames.
+@MainActor
+private final class StreamWallpaperView: UIView {
+  private static let tileCache: NSCache<NSString, UIImage> = {
+    let cache = NSCache<NSString, UIImage>()
+    cache.countLimit = 18
+    return cache
+  }()
+
+  private let gradientLayer = CAGradientLayer()
+  private let glowLayer = CAGradientLayer()
+  private let patternView = UIView()
+
+  private var appliedWallpaper: MessageStreamWallpaper?
+  private var appliedScale: CGFloat = 0
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    clipsToBounds = true
+    backgroundColor = .clear
+
+    gradientLayer.type = .axial
+    gradientLayer.startPoint = CGPoint(x: 0.12, y: 0.0)
+    gradientLayer.endPoint = CGPoint(x: 0.88, y: 1.0)
+    gradientLayer.isHidden = true
+    layer.addSublayer(gradientLayer)
+
+    glowLayer.type = .radial
+    glowLayer.startPoint = CGPoint(x: 0.20, y: 0.18)
+    glowLayer.endPoint = CGPoint(x: 0.85, y: 0.78)
+    glowLayer.isHidden = true
+    layer.addSublayer(glowLayer)
+
+    patternView.isUserInteractionEnabled = false
+    patternView.backgroundColor = .clear
+    patternView.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(patternView)
+    NSLayoutConstraint.activate([
+      patternView.topAnchor.constraint(equalTo: topAnchor),
+      patternView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      patternView.trailingAnchor.constraint(equalTo: trailingAnchor),
+      patternView.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+
+    isHidden = true
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    gradientLayer.frame = bounds
+    glowLayer.frame = bounds
+    CATransaction.commit()
+
+    let currentScale = resolvedDisplayScale()
+    if let wallpaper = appliedWallpaper, abs(currentScale - appliedScale) > 0.01 {
+      applyPatternTile(wallpaper, scale: currentScale)
+    }
+  }
+
+  func apply(_ wallpaper: MessageStreamWallpaper?) {
+    if appliedWallpaper == wallpaper {
+      return
+    }
+    appliedWallpaper = wallpaper
+
+    guard let wallpaper else {
+      isHidden = true
+      gradientLayer.isHidden = true
+      glowLayer.isHidden = true
+      patternView.backgroundColor = .clear
+      patternView.alpha = 0
+      return
+    }
+
+    isHidden = false
+
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    if let stops = wallpaper.gradientColors, stops.count >= 2 {
+      gradientLayer.colors = stops.map { raw in
+        StreamColor.css(raw, fallback: .clear).cgColor
+      }
+      gradientLayer.isHidden = false
+    } else {
+      gradientLayer.isHidden = true
+    }
+
+    if let rawGlow = wallpaper.glowColor {
+      let glow = StreamColor.css(rawGlow, fallback: .clear)
+      glowLayer.colors = [
+        glow.cgColor,
+        glow.withAlpha(0).cgColor,
+      ]
+      glowLayer.isHidden = false
+    } else {
+      glowLayer.isHidden = true
+    }
+    CATransaction.commit()
+
+    let scale = resolvedDisplayScale()
+    applyPatternTile(wallpaper, scale: scale)
+  }
+
+  private func resolvedDisplayScale() -> CGFloat {
+    let traitScale = traitCollection.displayScale
+    if traitScale > 0 {
+      return traitScale
+    }
+    return window?.screen.scale ?? 2.0
+  }
+
+  private func applyPatternTile(_ wallpaper: MessageStreamWallpaper, scale: CGFloat) {
+    appliedScale = scale
+    let clampedSide = max(120, min(640, CGFloat(wallpaper.tileSize)))
+    let tint = StreamColor.css(wallpaper.patternColor, fallback: .black).uiColor
+    let opacity = CGFloat(max(0, min(1, wallpaper.patternOpacity)))
+
+    if let tile = Self.cachedTileImage(
+      preset: wallpaper.preset,
+      side: clampedSide,
+      tint: tint,
+      colorKey: wallpaper.patternColor,
+      scale: scale
+    ) {
+      patternView.backgroundColor = UIColor(patternImage: tile)
+      patternView.alpha = opacity
+    } else {
+      patternView.backgroundColor = .clear
+      patternView.alpha = 0
+    }
+  }
+
+  private static func cachedTileImage(
+    preset: String,
+    side: CGFloat,
+    tint: UIColor,
+    colorKey: String,
+    scale: CGFloat
+  ) -> UIImage? {
+    let key = "\(preset):\(Int(side.rounded())):\(colorKey):\(Int((scale * 10).rounded()))" as NSString
+    if let hit = tileCache.object(forKey: key) {
+      return hit
+    }
+
+    guard let asset = UIImage(named: "Wallpapers/\(preset)") else {
+      return nil
+    }
+
+    let size = CGSize(width: side, height: side)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = scale
+    format.opaque = false
+
+    let renderer = UIGraphicsImageRenderer(size: size, format: format)
+    let rendered = renderer.image { _ in
+      let tinted = asset.withTintColor(tint, renderingMode: .alwaysOriginal)
+      tinted.draw(in: CGRect(origin: .zero, size: size))
+    }
+
+    tileCache.setObject(rendered, forKey: key)
+    return rendered
   }
 }

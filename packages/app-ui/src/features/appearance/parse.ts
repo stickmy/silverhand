@@ -1,12 +1,40 @@
 import { z } from "zod";
 import {
+  CHAT_WALLPAPER_BACKDROPS,
+  CHAT_WALLPAPER_INTENSITY_MAX,
+  CHAT_WALLPAPER_INTENSITY_MIN,
+  CHAT_WALLPAPER_PRESET_IDS,
   DEFAULT_APPEARANCE,
+  DEFAULT_CHAT_WALLPAPER_BACKDROP,
+  DEFAULT_CHAT_WALLPAPER_INTENSITY,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   LEGACY_THEME_IDS,
   THEME_IDS,
   type AppearanceSettings,
+  type ChatWallpaperSettings,
 } from "./types";
+
+const WallpaperIntensitySchema = z
+  .number()
+  .finite()
+  .transform((n) =>
+    Math.min(CHAT_WALLPAPER_INTENSITY_MAX, Math.max(CHAT_WALLPAPER_INTENSITY_MIN, Math.round(n))),
+  )
+  .catch(DEFAULT_CHAT_WALLPAPER_INTENSITY);
+
+const ChatWallpaperSchema = z
+  .object({
+    preset: z.enum(CHAT_WALLPAPER_PRESET_IDS),
+    backdrop: z.enum(CHAT_WALLPAPER_BACKDROPS).catch(DEFAULT_CHAT_WALLPAPER_BACKDROP),
+    intensity: WallpaperIntensitySchema,
+  })
+  .strip()
+  .transform((raw): ChatWallpaperSettings => ({
+    preset: raw.preset,
+    backdrop: raw.backdrop,
+    intensity: raw.intensity,
+  }));
 
 /** Internal: font-size schema. Out-of-range values are clamped (not
  *  rejected) so a user editing localStorage by hand or a stale value
@@ -46,6 +74,7 @@ const ThemeIdSchema = z
 const AppearanceSchema = z
   .object({
     theme: ThemeIdSchema.optional().catch(DEFAULT_APPEARANCE.theme),
+    wallpaper: ChatWallpaperSchema.optional().catch(undefined),
     fontSize: FontSizeSchema.optional().catch(undefined),
     prose: MarkdownTextInputSchema.optional().catch(undefined),
     code: MarkdownTextInputSchema.optional().catch(undefined),
@@ -55,6 +84,7 @@ const AppearanceSchema = z
     const out: AppearanceSettings = {
       theme: raw.theme ?? DEFAULT_APPEARANCE.theme,
     };
+    if (raw.wallpaper) out.wallpaper = raw.wallpaper;
     if (typeof raw.fontSize === "number") out.fontSize = raw.fontSize;
     if (raw.prose?.fontFamily) out.prose = { fontFamily: raw.prose.fontFamily };
     if (raw.code?.fontFamily) out.code = { fontFamily: raw.code.fontFamily };

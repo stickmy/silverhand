@@ -372,9 +372,25 @@ export interface MessageStreamLayout {
   visible: boolean;
 }
 
+export interface MessageStreamWallpaper {
+  /** Asset name inside `Assets.xcassets/Wallpapers/<preset>`. */
+  preset: string;
+  /** Seamless tile side length in points. */
+  tileSize: number;
+  /** Stroke tint color for the monochrome template SVG tile. */
+  patternColor: string;
+  /** Calibrated pattern opacity in `[0, 1]`. */
+  patternOpacity: number;
+  /** Optional diagonal gradient stops (2–3 CSS colors) for soft wash mode. */
+  gradientColors?: string[];
+  /** Optional soft radial ambient glow color (used on dark wash palettes). */
+  glowColor?: string;
+}
+
 export interface MessageStreamChrome {
   restAt: "bottom" | "top";
   palette: MessageStreamPalette;
+  wallpaper?: MessageStreamWallpaper;
   edges: StreamEdges;
   selection?: StreamSelectionState;
   loading?: boolean;
