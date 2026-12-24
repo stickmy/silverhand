@@ -110,6 +110,7 @@ describe("mergeDirectLineRows — one line per agent, and who owns it", () => {
       {
         kind: "draft",
         key: "c-pair",
+        existingConversationId: "c-pair",
         counterpart: pair("c-pair", AGENT).counterpart,
         unread: 3,
       },

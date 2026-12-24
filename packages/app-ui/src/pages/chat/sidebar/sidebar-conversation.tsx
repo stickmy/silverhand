@@ -29,8 +29,6 @@ export interface SidebarConversation {
   marker?: ReactNode;
   /** Hover text when the title alone is ambiguous. */
   tooltip?: string;
-  /** False for a row that is not a conversation yet (a DM draft): no menu. */
-  openable?: boolean;
   /** Optional hover-revealed trailing control rendered beside the row button. */
   trailingAction?: ReactNode;
   open: () => void;
@@ -123,6 +121,5 @@ export function SidebarConversationRow({
       ) : null}
     </ConversationRowLayout>
   );
-  if (conversation.openable === false) return row;
   return <AppContextMenu trigger={row}>{conversation.menu}</AppContextMenu>;
 }

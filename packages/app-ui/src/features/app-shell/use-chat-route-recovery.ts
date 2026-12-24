@@ -5,6 +5,7 @@ import { type ChannelListItem } from "@/features/workspaces/hooks";
 
 import { type MessageJumpTarget } from "@/features/channels/use-message-jump-controller";
 
+import { directDraftKey } from "@/features/messages/composer-draft-cache";
 import { useNav, useRouteState } from "@/router";
 import { rememberPanes } from "@/navigation/pane-memory";
 import {
@@ -66,7 +67,13 @@ export function useChatRouteRecovery({
       !directConversationId &&
       !directDraftTarget &&
       !selectedWorkspaceId;
-    if (settleEmptyChatRouteHold({ isBareChat, directConversationId })) {
+    if (
+      settleEmptyChatRouteHold({
+        isBareChat,
+        directConversationId,
+        directDraftKey: directDraftTarget ? directDraftKey(directDraftTarget) : null,
+      })
+    ) {
       return;
     }
     if (compact || !isBareChat) {

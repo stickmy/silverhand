@@ -23,7 +23,13 @@ export type DirectLineRow =
   | (DirectLineRowBase & { kind: "pair"; conversationId: string })
   /** The line being started. Opening it stays on the draft — including when a
    *  pair already exists, which is the whole point of this arm. */
-  | (DirectLineRowBase & { kind: "draft"; target: DirectMessageTarget });
+  | (DirectLineRowBase & {
+      kind: "draft";
+      target: DirectMessageTarget;
+      /** Present when a real pair already materialized for this target while the
+       *  draft stayed open (unsent text or failed first send). */
+      existingConversationId?: string;
+    });
 
 /**
  * Whether a pair is shown in the sidebar DIRECT MESSAGES / Recent list. A
@@ -69,6 +75,7 @@ export function mergeDirectLineRows({
         kind: "draft",
         key: pair.conversation_id,
         target: draft.target,
+        existingConversationId: pair.conversation_id,
         counterpart: pair.counterpart,
         unread: pair.unread_count,
         // The draft pane IS the open pane whenever a draft is passed, so this is

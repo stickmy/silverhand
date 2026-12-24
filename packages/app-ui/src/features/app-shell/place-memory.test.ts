@@ -220,6 +220,36 @@ describe("place-memory", () => {
       expect(isEmptyChatRouteHeld()).toBe(false);
     });
 
+    it("holds bare /chat when closing an open DM draft until the viewer navigates away", () => {
+      holdEmptyChatRoute("direct-draft:agent:a-1");
+      expect(isEmptyChatRouteHeld()).toBe(true);
+      // Pre-navigation render while still on the closing draft route keeps the hold.
+      expect(
+        settleEmptyChatRouteHold({
+          isBareChat: false,
+          directConversationId: null,
+          directDraftKey: "direct-draft:agent:a-1",
+        }),
+      ).toBe(true);
+      // Landing on bare `/chat` keeps the hold active across subsequent renders.
+      expect(
+        settleEmptyChatRouteHold({
+          isBareChat: true,
+          directConversationId: null,
+          directDraftKey: null,
+        }),
+      ).toBe(true);
+      // Reopening a draft (or any other route) releases the hold.
+      expect(
+        settleEmptyChatRouteHold({
+          isBareChat: false,
+          directConversationId: null,
+          directDraftKey: "direct-draft:agent:a-1",
+        }),
+      ).toBe(false);
+      expect(isEmptyChatRouteHeld()).toBe(false);
+    });
+
     it("hydrates the place from localStorage on module load", async () => {
       memoryStore.set(
         LAST_CHAT_PLACE_KEY,

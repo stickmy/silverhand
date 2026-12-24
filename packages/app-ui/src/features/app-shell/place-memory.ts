@@ -189,21 +189,22 @@ export function clearLastChatPlaceIfDirectPair(conversationId: string): void {
 
 /**
  * In-memory hold that keeps bare `/chat` on the empty stage after the viewer
- * explicitly closes the currently selected DM, instead of letting
- * `useChatRouteRecovery` bounce back into the closing DM or jump to an
+ * explicitly closes the currently selected DM (formal or draft), instead of
+ * letting `useChatRouteRecovery` bounce back into the closing DM or jump to an
  * unrelated workspace channel.
  *
  * Three states:
  *  - `null` : not held (normal startup / Chat-rail restore applies).
- *  - `<id>` : close of DM `<id>` was just triggered; stay held even if a
- *             pre-navigation render still sees `directConversationId === <id>`.
+ *  - `<id>` : close of DM `<id>` (conversation id or `directDraftKey`) was just
+ *             triggered; stay held even if a pre-navigation render still sees
+ *             that closing route before `/chat` lands.
  *  - `""`   : landed on bare `/chat`; stay held until the viewer navigates away
- *             from bare `/chat` (any channel, DM, section, or view).
+ *             from bare `/chat` (any channel, DM, draft, section, or view).
  */
 let emptyChatHold: string | null = null;
 
-export function holdEmptyChatRoute(closingDirectPairId: string): void {
-  emptyChatHold = closingDirectPairId;
+export function holdEmptyChatRoute(closingDirectId: string): void {
+  emptyChatHold = closingDirectId;
 }
 
 export function isEmptyChatRouteHeld(): boolean {
@@ -213,13 +214,17 @@ export function isEmptyChatRouteHeld(): boolean {
 export function settleEmptyChatRouteHold(route: {
   isBareChat: boolean;
   directConversationId: string | null;
+  directDraftKey?: string | null;
 }): boolean {
   if (emptyChatHold === null) return false;
   if (route.isBareChat) {
     emptyChatHold = "";
     return true;
   }
-  if (emptyChatHold.length > 0 && route.directConversationId === emptyChatHold) {
+  if (
+    emptyChatHold.length > 0 &&
+    (route.directConversationId === emptyChatHold || route.directDraftKey === emptyChatHold)
+  ) {
     return true;
   }
   emptyChatHold = null;

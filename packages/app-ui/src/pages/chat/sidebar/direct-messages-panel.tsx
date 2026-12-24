@@ -16,7 +16,10 @@ import { useDraftCounterpart } from "@/features/direct-pairs/use-draft-counterpa
 import { useAgentAvatarObjectUrls } from "@/features/agents/hooks/avatar-hooks";
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
 import { useDirectPairsList } from "@/features/direct-pairs/hooks";
-import { useCloseDirectPair } from "@/features/direct-pairs/use-close-direct-pair";
+import {
+  useCloseDirectDraft,
+  useCloseDirectPair,
+} from "@/features/direct-pairs/use-close-direct-pair";
 import { collectCounterpartAvatarSources } from "@/features/direct-pairs/counterpart-presentation";
 import { mergeDirectLineRows, type DirectLineRow } from "@/features/direct-pairs/direct-line-rows";
 import { SidebarSection, SidebarEmptyRow } from "../../../components/layout/sidebar-shared";
@@ -46,6 +49,7 @@ export function DirectMessagesGroup(props: {
   const pairsQuery = useDirectPairsList();
   const favorites = useFavoritesList();
   const closePair = useCloseDirectPair();
+  const closeDraft = useCloseDirectDraft();
   // A starred pair moves to STARRED, like a starred channel leaves its parent.
   const pairs = useMemo(
     () => unstarredPairs(pairsQuery.data?.direct_pairs ?? [], favorites.data),
@@ -86,11 +90,12 @@ export function DirectMessagesGroup(props: {
           () => props.onSelectDirectPair(row.conversationId),
           () => closePair(row.conversationId, row.selected),
         )
-      : {
-          // A draft is not a conversation yet: it lists itself without a menu.
-          ...directConversation(line, urls, false, () => props.onSelectDirectDraft?.(row.target)),
-          openable: false,
-        };
+      : directDraftConversation(
+          line,
+          urls,
+          () => props.onSelectDirectDraft?.(row.target),
+          () => closeDraft(row.target, row.existingConversationId),
+        );
   const lines = rows.map((row) => ({ row, line: directLineRowLine(row) }));
   const lineOf = ({ row, line }: (typeof lines)[number]): JSX.Element => (
     <SidebarConversationRow conversation={conversationOf(row, line)} selected={row.selected} />
@@ -204,6 +209,36 @@ export function directConversation(
     open,
     trailingAction: onClose ? <DirectPairCloseButton onClose={onClose} /> : undefined,
     menu: <DirectPairStarMenuItem conversationId={line.id} starred={starred} onClose={onClose} />,
+  };
+}
+
+/** A pre-mint DM draft row: same close affordance as a formal DM (hover `×` +
+ *  context menu "Close conversation"), without Star since no conversation id
+ *  exists yet. */
+export function directDraftMenuSections(onClose: () => void): MenuSections {
+  return [
+    [
+      {
+        id: "close",
+        label: t("chat.closeDirectMessage"),
+        Icon: CloseIcon,
+        run: onClose,
+      },
+    ],
+  ];
+}
+
+function directDraftConversation(
+  line: TreeLine,
+  urls: AvatarUrls,
+  open: () => void,
+  onClose: () => void,
+): SidebarConversation {
+  return {
+    ...lineConversation(line, urls),
+    open,
+    trailingAction: <DirectPairCloseButton onClose={onClose} />,
+    menu: <AppContextMenuEntries sections={directDraftMenuSections(onClose)} />,
   };
 }
 
