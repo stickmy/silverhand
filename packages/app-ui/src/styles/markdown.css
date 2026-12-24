@@ -1,9 +1,21 @@
+/* ── Adaptive chat reading measure ──
+   Establish the chat scroller as an inline-size container so two-sided
+   (`user-right`) prose measure scales smoothly with the active pane width
+   (shrinking automatically when a thread or tasks side panel opens, expanding
+   up to 920px on wide screens). `cqi` resolves to a definite length inside
+   `[data-own-bubble]`'s `width: fit-content` wrapper, keeping right-aligned
+   bubbles tightly wrapped. */
+[data-message-scroller] {
+  container-type: inline-size;
+  --prose-max-width: clamp(640px, 68cqi, 920px);
+}
+
 /* ── Markdown body — applied to .markdown-body wrapper around <ReactMarkdown> ── */
 /* Keep max-width as a definite length (not `min(100%, ...)`): a percentage-bearing
    max-width is unresolvable during a `width: fit-content` parent's intrinsic sizing,
    causing `[data-own-bubble]` to stretch to the unwrapped line width while `.markdown-body`
-   wraps at 640px inside it. Normal block flow + `min-width: 0` + the bubble wrapper's
-   `max-w-full` already prevent overflowing narrower containers. */
+   wraps at `--prose-max-width` inside it. Normal block flow + `min-width: 0` + the bubble
+   wrapper's `max-w-full` already prevent overflowing narrower containers. */
 .markdown-body {
   min-width: 0;
   max-width: var(--prose-max-width, 640px);
@@ -11,6 +23,40 @@
   overflow-wrap: anywhere;
   font-family: var(--appearance-prose-font, var(--font-sans));
   font-size: var(--appearance-markdown-font-size, var(--md-prose-size));
+}
+
+/* Live chat row layout rules:
+   - `all-left` (Slack-style fluid stream): prose and structured blocks alike
+     flow across the entire `max-w-[85%]` message column with no 920px ceiling,
+     avoiding a half-empty right side on wide displays.
+   - `user-right` (two-sided conversation): left-aligned replies let wide
+     structured blocks (code fences, tables, Mermaid diagrams) fill the column
+     up to 1280px while prose keeps `--prose-max-width` so left and right
+     messages stay visually separated. Right-aligned own bubbles keep the
+     definite `.markdown-body` max-width for `fit-content` sizing.
+   - Offscreen `MessageScreenshotView` and standalone `<Markdown>` outside a
+     live `[data-message-row]` stay bounded by the default 640px measure. */
+[data-message-row][data-message-layout="all-left"] .markdown-body {
+  max-width: none;
+  width: 100%;
+}
+[data-message-row][data-message-layout="user-right"]
+  [data-message-column]:not([data-align="end"])
+  .markdown-body {
+  max-width: none;
+  width: 100%;
+}
+[data-message-row][data-message-layout="user-right"]
+  [data-message-column]:not([data-align="end"])
+  .markdown-body
+  > :not(.code-block, table, .mermaid-diagram) {
+  max-width: var(--prose-max-width, 640px);
+}
+[data-message-row][data-message-layout="user-right"]
+  [data-message-column]:not([data-align="end"])
+  .markdown-body
+  > :is(.code-block, table, .mermaid-diagram) {
+  max-width: min(100%, 1280px);
 }
 .markdown-body > *:first-child {
   margin-top: 0;

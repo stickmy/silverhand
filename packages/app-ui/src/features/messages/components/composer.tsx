@@ -22,6 +22,7 @@ import { usePageLive } from "@/navigation/page-stack";
 import { useComposerDirectory } from "../hooks/use-composer-directory";
 import { useChannelComposerDraft } from "../hooks/use-composer-draft";
 import { useNativeComposer, useNativeComposerPlatform } from "../hooks/use-native-composer";
+import { messageStreamTrackClass, useMessageLayoutMode } from "../hooks/use-message-layout-mode";
 import {
   detectTrigger,
   formatPickInsertion,
@@ -479,6 +480,8 @@ export function Composer({
     />
   );
 
+  const streamTrack = messageStreamTrackClass(useMessageLayoutMode());
+
   if (native) {
     // The native composer and its attachment tray float over the page; this
     // holds the pane measurement anchor and the native preview trigger.
@@ -501,7 +504,7 @@ export function Composer({
         (dragOver ? "[outline:2px_solid_var(--border-focus)] -outline-offset-2" : "")
       }
     >
-      <div data-composer-stack className="relative">
+      <div data-composer-stack className={`relative ${streamTrack}`}>
         {covered ? null : (
           // Above the attachments and the shell, out of flow so a run starting
           // or ending never resizes the message list. Hidden under a covering tab.

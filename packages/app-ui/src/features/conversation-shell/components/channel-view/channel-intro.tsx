@@ -21,6 +21,10 @@ import {
 } from "@/features/session/hooks";
 import { useUserAvatarObjectUrls } from "@/features/users/avatar-hooks";
 import { useUsersById } from "@/features/users/hooks";
+import {
+  messageStreamTrackClass,
+  useMessageLayoutMode,
+} from "@/features/messages/hooks/use-message-layout-mode";
 import { cn } from "@/lib/cn";
 import { t, useLocale } from "@/lib/i18n";
 
@@ -146,6 +150,7 @@ function WorkspaceChannelBeginning({
   const visibleMembers = otherMembers.slice(0, MAX_INTRO_MEMBER_CHIPS);
   const hiddenCount = Math.max(0, otherMembers.length - visibleMembers.length);
 
+  const streamTrack = messageStreamTrackClass(useMessageLayoutMode());
   const description =
     isSolo && !hasMessages
       ? t("onboarding.channelIntro.beginningSolo", { title })
@@ -161,7 +166,8 @@ function WorkspaceChannelBeginning({
       data-channel-intro
       data-has-messages={hasMessages ? "true" : "false"}
       className={cn(
-        "mx-auto w-full max-w-300 px-(--message-list-gutter) pt-(--space-surface)",
+        streamTrack,
+        "px-(--message-list-gutter) pt-(--space-surface)",
         hasMessages
           ? "mb-(--space-surface) border-b border-border-subtle pb-(--space-surface)"
           : "pb-(--space-section)",
@@ -289,6 +295,7 @@ export function DirectMessageBeginning({
   agentAvatarUrls?: Map<string, string | null>;
 }): JSX.Element {
   useLocale();
+  const streamTrack = messageStreamTrackClass(useMessageLayoutMode());
   const sources = useMemo(
     () => collectCounterpartAvatarSources(counterpart ? [{ counterpart }] : []),
     [counterpart],
@@ -305,7 +312,8 @@ export function DirectMessageBeginning({
       data-channel-intro="dm"
       data-has-messages={hasMessages ? "true" : "false"}
       className={cn(
-        "mx-auto w-full max-w-300 px-(--message-list-gutter) pt-(--space-surface)",
+        streamTrack,
+        "px-(--message-list-gutter) pt-(--space-surface)",
         hasMessages
           ? "mb-(--space-surface) border-b border-border-subtle pb-(--space-surface)"
           : "pb-(--space-section)",

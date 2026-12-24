@@ -28,6 +28,10 @@ import { SystemActivityCluster } from "@/features/messages/components/system-act
 import { authorGroupContinuations } from "@/features/messages/model/author-grouping";
 import { groupMessages, type StreamItem } from "@/features/messages/model/group-messages";
 import { useMessageActionSurface } from "@/features/messages/hooks/use-message-action-surface";
+import {
+  messageStreamTrackClass,
+  useMessageLayoutMode,
+} from "@/features/messages/hooks/use-message-layout-mode";
 import { MessageActionChrome } from "@/features/messages/components/message-action-chrome";
 import type { ScreenshotHeader } from "@/features/messages/components/message-screenshot-view";
 import { MessageRowsSkeleton } from "@/features/conversation-shell/components/conversation-view-skeleton";
@@ -229,6 +233,7 @@ export function MessageList({
 }): JSX.Element {
   const viewMemory = useViewMemory();
   const compact = useCompactLayout();
+  const streamTrack = messageStreamTrackClass(useMessageLayoutMode());
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewportHeight, setViewportHeight] = useState(0);
   useLayoutEffect(() => {
@@ -712,13 +717,13 @@ export function MessageList({
       const dayLabel = dayLabels.get(key);
 
       return (
-        <div className="mx-auto w-full max-w-300 px-(--message-list-gutter) py-0.5">
+        <div className={`${streamTrack} px-(--message-list-gutter) py-0.5`}>
           {dayLabel ? <DaySeparator label={dayLabel} /> : null}
           {renderItem(item)}
         </div>
       );
     },
-    [renderItem, itemKey, dayLabels],
+    [renderItem, itemKey, dayLabels, streamTrack],
   );
 
   const nativeStream = getOptionalPlatform()?.messageStream;
@@ -820,13 +825,13 @@ export function MessageList({
                   <div aria-hidden data-pane-chrome-spacer />
                   {!hasMoreBefore && beginningSlot ? beginningSlot : null}
                   {leadingSlot ? (
-                    <div className="mx-auto mb-1 w-full max-w-300 px-(--message-list-gutter)">
+                    <div className={`${streamTrack} mb-1 px-(--message-list-gutter)`}>
                       {leadingSlot}
                     </div>
                   ) : null}
                   {leadingMessage ? (
                     <>
-                      <div className="mx-auto w-full max-w-300 px-(--message-list-gutter) py-0.5">
+                      <div className={`${streamTrack} px-(--message-list-gutter) py-0.5`}>
                         {renderItem({ kind: "message", message: leadingMessage })}
                       </div>
                       <div className="my-2 shrink-0 border-t border-border-subtle" />

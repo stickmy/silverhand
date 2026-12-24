@@ -555,6 +555,7 @@ function ActorMessageItem({
     <div
       id={`msg-${message.id}`}
       data-message-row
+      data-message-layout={mode}
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") {
           setHover(true);

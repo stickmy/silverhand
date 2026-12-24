@@ -100,3 +100,16 @@ export function setMessageLayoutMode(next: MessageLayoutMode): void {
 export function useMessageLayoutMode(): MessageLayoutMode {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
+
+/**
+ * Shared horizontal track width for the message stream, channel intro, loading
+ * skeleton, and composer stack.
+ * - `'all-left'`: stretches across the full pane width (aligns directly with
+ *   the composer and avoids dead margins on wide displays).
+ * - `'user-right'`: centered at a generous 1440px (`max-w-360`) rail so own
+ *   right-aligned bubbles stay visually connected to left-aligned replies on
+ *   ultra-wide displays while aligning the composer to the same rail.
+ */
+export function messageStreamTrackClass(layoutMode: MessageLayoutMode): string {
+  return layoutMode === "user-right" ? "mx-auto w-full max-w-360" : "w-full";
+}

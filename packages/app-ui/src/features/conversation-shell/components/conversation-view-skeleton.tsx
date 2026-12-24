@@ -2,6 +2,10 @@ import { paneChrome } from "@/components/layout/pane-chrome";
 import { SkeletonBlock } from "@/components/layout/skeleton";
 import { AVATAR_PX } from "@/components/avatar-scale";
 import { useNativeBar, type PageBarDeclaration } from "@/components/layout/native-page-bar";
+import {
+  messageStreamTrackClass,
+  useMessageLayoutMode,
+} from "@/features/messages/hooks/use-message-layout-mode";
 import { t } from "@/lib/i18n";
 
 const LOADING_BAR: PageBarDeclaration = {
@@ -31,6 +35,8 @@ export function MessageRowsSkeleton({
 }: {
   className?: string;
 } = {}): JSX.Element {
+  const streamTrack = messageStreamTrackClass(useMessageLayoutMode());
+
   return (
     <div
       role="status"
@@ -38,7 +44,10 @@ export function MessageRowsSkeleton({
       className={`overflow-hidden ${className}`}
       data-conversation-rows-skeleton
     >
-      <div aria-hidden className="mx-auto max-w-300 px-4 py-2 motion-safe:animate-pulse">
+      <div
+        aria-hidden
+        className={`${streamTrack} px-(--message-list-gutter) py-2 motion-safe:animate-pulse`}
+      >
         {ROWS.map((row, index) => (
           <div key={index} className="py-0.5">
             <div
