@@ -168,9 +168,7 @@ function WorkspaceChannelBeginning({
       className={cn(
         streamTrack,
         "px-(--message-list-gutter) pt-(--space-surface)",
-        hasMessages
-          ? "mb-(--space-surface) border-b border-border-subtle pb-(--space-surface)"
-          : "pb-(--space-section)",
+        hasMessages ? "pb-(--space-group)" : "pb-(--space-section)",
       )}
     >
       <div
@@ -314,9 +312,7 @@ export function DirectMessageBeginning({
       className={cn(
         streamTrack,
         "px-(--message-list-gutter) pt-(--space-surface)",
-        hasMessages
-          ? "mb-(--space-surface) border-b border-border-subtle pb-(--space-surface)"
-          : "pb-(--space-section)",
+        hasMessages ? "pb-(--space-group)" : "pb-(--space-section)",
       )}
     >
       {counterpart?.status === "active" && counterpart.kind === "agent" ? (
