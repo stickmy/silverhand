@@ -32,13 +32,13 @@ export type ChatWallpaperPresetId = (typeof CHAT_WALLPAPER_PRESET_IDS)[number];
 
 export const CHAT_WALLPAPER_INTENSITY_MIN = 4;
 export const CHAT_WALLPAPER_INTENSITY_MAX = 22;
-export const DEFAULT_CHAT_WALLPAPER_INTENSITY = 11;
+export const DEFAULT_CHAT_WALLPAPER_INTENSITY = 5;
 
 /** User-selected seamless vector pattern rendered over the active theme's
  *  paper surface. `undefined` at the appearance level means "None". */
 export interface ChatWallpaperSettings {
   preset: ChatWallpaperPresetId;
-  /** Pattern strength on a 4–22 integer scale (default 11), calibrated per
+  /** Pattern strength on a 4–22 integer scale (default 5), calibrated per
    *  light/dark mode before rendering. */
   intensity: number;
 }
