@@ -352,4 +352,45 @@ describe("CSS three-layer theme architecture contract", () => {
     expect(glassHooks).not.toMatch(/\[data-popover-frame\](?![=])/);
     expect(glassHooks).not.toMatch(/\[data-composer-activity\]/);
   });
+
+  it("forbids document-root (:root / html / body) :has() selectors that trigger full-page style invalidation (#task:3379)", () => {
+    const cssFiles = walkFiles(APP_UI_SRC, new Set([".css"]));
+    const violations: string[] = [];
+
+    // Extract every selector prelude before `{` and inspect its leading compound
+    // (before any top-level combinator outside parentheses). Attaching `:has(`
+    // directly to `:root`, `html`, or `body` forces Blink to invalidate the
+    // entire document on body DOM mutations (e.g. Mermaid SVG measurements).
+    const readLeadingCompound = (selector: string): string => {
+      let depth = 0;
+      let i = 0;
+      while (i < selector.length) {
+        const ch = selector[i]!;
+        if (ch === "(" || ch === "[") depth += 1;
+        else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
+        else if (depth === 0 && /[\s>+~]/.test(ch)) break;
+        i += 1;
+      }
+      return selector.slice(0, i);
+    };
+
+    for (const file of cssFiles) {
+      const rel = path.relative(APP_UI_SRC, file).replaceAll(path.sep, "/");
+      const clean = stripComments(readFileSync(file, "utf8"));
+      for (const match of clean.matchAll(/([^{};@]+)\{/g)) {
+        const prelude = match[1]?.replace(/\s+/g, " ").trim() ?? "";
+        if (!prelude || !prelude.includes(":has(")) continue;
+        for (const rawSelector of prelude.split(",")) {
+          const selector = rawSelector.trim();
+          if (!selector) continue;
+          const head = readLeadingCompound(selector);
+          if (/^(?::root|html|body)(?=$|[:.[#])/i.test(head) && head.includes(":has(")) {
+            violations.push(`${rel}: ${selector}`);
+          }
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
 });

@@ -236,7 +236,7 @@ html[data-native-sidebar-animating]:not([data-native-sidebar-dragging])
 /* Desktop docked sidebar is part of the window, not a card: it sits on the app
    ground. Pinned rows repaint that ground with a fixed attachment so they line
    up with the window behind them while the list scrolls. */
-html[data-layout="regular"]:not([data-vertical-bar]):not(:has([data-native-nav-rail]))
+html[data-layout="regular"]:not([data-vertical-bar]):not([data-has-native-nav-rail])
   .sidebar-slot
   [data-panel="sidebar"] {
   --pane-radius: 0px;
@@ -244,7 +244,7 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(:has([data-native-nav-r
   background: transparent !important;
   box-shadow: none !important;
 }
-html[data-layout="regular"]:not([data-vertical-bar]):not(:has([data-native-nav-rail]))
+html[data-layout="regular"]:not([data-vertical-bar]):not([data-has-native-nav-rail])
   .sidebar-slot
   [data-panel="sidebar"]
   :is([data-recent-filter], [data-sidebar-cta-slot]) {

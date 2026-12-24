@@ -48,7 +48,115 @@ import { t, useLocale } from "@/lib/i18n";
 
 // Monotonic id source: mermaid.render needs a DOM-id-safe unique id per call.
 // React's useId yields colons (invalid in a mermaid id), so we use a counter.
+// The trailing `-svg` sentinel ensures `mermaid-1-svg` is never a substring of
+// `mermaid-10-svg` when rewriting cached SVG ids for a new mounted instance.
 let diagramSeq = 0;
+
+function nextMermaidId(): string {
+  return `mermaid-${diagramSeq++}-svg`;
+}
+
+export interface CachedMermaidSvg {
+  /** Root Mermaid id baked into `svg` when originally rendered. */
+  baseId: string;
+  svg: string;
+}
+
+const MAX_CACHED_SVGS = 32;
+const renderedSvgByDiagram = new Map<string, CachedMermaidSvg>();
+const inFlightRenderByDiagram = new Map<string, Promise<CachedMermaidSvg>>();
+
+export function mermaidCacheKey(code: string, dark: boolean): string {
+  return `${dark ? "dark" : "light"}\u0000${code.trim()}`;
+}
+
+/** Rewrite a cached Mermaid SVG's internal root id prefix to `instanceId` so
+ *  multiple mounted copies of the same diagram never collide on `<defs>` /
+ *  `url(#...)` fragment references in the same document. */
+export function scopeCachedMermaidSvg(entry: CachedMermaidSvg, instanceId: string): string {
+  if (entry.baseId === instanceId) return entry.svg;
+  return entry.svg.replaceAll(entry.baseId, instanceId);
+}
+
+export function getCachedMermaidSvg(code: string, dark: boolean): CachedMermaidSvg | null {
+  const key = mermaidCacheKey(code, dark);
+  const entry = renderedSvgByDiagram.get(key);
+  if (!entry) return null;
+  renderedSvgByDiagram.delete(key);
+  renderedSvgByDiagram.set(key, entry);
+  return entry;
+}
+
+export function rememberMermaidSvg(code: string, dark: boolean, entry: CachedMermaidSvg): void {
+  const key = mermaidCacheKey(code, dark);
+  renderedSvgByDiagram.delete(key);
+  renderedSvgByDiagram.set(key, entry);
+  if (renderedSvgByDiagram.size <= MAX_CACHED_SVGS) return;
+  const oldest = renderedSvgByDiagram.keys().next().value;
+  if (oldest !== undefined) renderedSvgByDiagram.delete(oldest);
+}
+
+/** Test-only helper to isolate cache state across test cases. */
+export function clearMermaidSvgCache(): void {
+  renderedSvgByDiagram.clear();
+  inFlightRenderByDiagram.clear();
+}
+
+async function renderMermaidSvgEntry(source: string, dark: boolean): Promise<CachedMermaidSvg> {
+  const cached = getCachedMermaidSvg(source, dark);
+  if (cached) return cached;
+
+  const key = mermaidCacheKey(source, dark);
+  const existing = inFlightRenderByDiagram.get(key);
+  if (existing) return existing;
+
+  const pending = (async (): Promise<CachedMermaidSvg> => {
+    const mermaid = (await import("mermaid")).default;
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      htmlLabels: false,
+      theme: dark ? "dark" : "default",
+      fontFamily: "inherit",
+    });
+    // A parse pass first gives a clean diagnostic without leaving a
+    // half-injected error SVG in the DOM (mermaid.render on a syntax
+    // error otherwise throws AND appends a visible error node to <body>).
+    await mermaid.parse(source);
+    const id = nextMermaidId();
+    // Mermaid otherwise renders its temporary measuring SVG directly under
+    // <body>. Keep that connected for SVG text measurement but invisible and
+    // outside page layout; transient renders must never paint over the app.
+    const renderHost = document.createElement("div");
+    renderHost.setAttribute("aria-hidden", "true");
+    Object.assign(renderHost.style, {
+      position: "fixed",
+      left: "-100000px",
+      top: "0",
+      width: `${document.documentElement.clientWidth}px`,
+      height: "0",
+      overflow: "hidden",
+      visibility: "hidden",
+      pointerEvents: "none",
+    });
+    document.body.append(renderHost);
+    try {
+      const { svg } = await mermaid.render(id, source, renderHost);
+      const entry: CachedMermaidSvg = { baseId: id, svg };
+      rememberMermaidSvg(source, dark, entry);
+      return entry;
+    } finally {
+      renderHost.remove();
+    }
+  })();
+
+  inFlightRenderByDiagram.set(key, pending);
+  try {
+    return await pending;
+  } finally {
+    inFlightRenderByDiagram.delete(key);
+  }
+}
 
 /**
  * Render a mermaid source string to a sanitized SVG string. This is the single
@@ -57,45 +165,16 @@ let diagramSeq = 0;
  * screen. `dark` selects mermaid's palette; callers pass {@link isDarkTheme}()
  * so both paths follow the active theme. Throws on empty/invalid source — the
  * caller decides the fallback (live: source code block; export: same).
+ *
+ * Results are cached per `(dark, source)` in a bounded LRU and rewritten with a
+ * unique root id per call so revisiting a channel or rendering duplicate
+ * diagrams in one document never re-runs Mermaid or collides on `<defs>` ids.
  */
 export async function renderMermaidSvg(code: string, dark: boolean): Promise<string> {
   const source = code.trim();
   if (!source) throw new Error("empty diagram");
-  const mermaid = (await import("mermaid")).default;
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: "strict",
-    htmlLabels: false,
-    theme: dark ? "dark" : "default",
-    fontFamily: "inherit",
-  });
-  // A parse pass first gives a clean diagnostic without leaving a
-  // half-injected error SVG in the DOM (mermaid.render on a syntax
-  // error otherwise throws AND appends a visible error node to <body>).
-  await mermaid.parse(source);
-  const id = `mermaid-${diagramSeq++}`;
-  // Mermaid otherwise renders its temporary measuring SVG directly under
-  // <body>. Keep that connected for SVG text measurement but invisible and
-  // outside page layout; transient renders must never paint over the app.
-  const renderHost = document.createElement("div");
-  renderHost.setAttribute("aria-hidden", "true");
-  Object.assign(renderHost.style, {
-    position: "fixed",
-    left: "-100000px",
-    top: "0",
-    width: `${document.documentElement.clientWidth}px`,
-    height: "0",
-    overflow: "hidden",
-    visibility: "hidden",
-    pointerEvents: "none",
-  });
-  document.body.append(renderHost);
-  try {
-    const { svg } = await mermaid.render(id, source, renderHost);
-    return svg;
-  } finally {
-    renderHost.remove();
-  }
+  const entry = await renderMermaidSvgEntry(source, dark);
+  return scopeCachedMermaidSvg(entry, nextMermaidId());
 }
 
 /** Extract the trimmed source of every ```mermaid fence in a markdown string,
@@ -167,7 +246,22 @@ export function mermaidScrollOwnerForZoom(_zoom: number): "document" {
 }
 
 export function MermaidDiagram({ code }: { code: string }): JSX.Element {
-  const [state, setState] = useState<RenderState>({ status: "pending" });
+  // Stable per-mount SVG id prefix so cached SVGs mounted in multiple messages
+  // never share `<defs>` / `url(#...)` fragment ids in the same document.
+  const instanceIdRef = useRef<string | null>(null);
+  if (instanceIdRef.current === null) {
+    instanceIdRef.current = nextMermaidId();
+  }
+  const instanceId = instanceIdRef.current;
+
+  const [state, setState] = useState<RenderState>(() => {
+    const source = code.trim();
+    if (!source) return { status: "error", message: t("messages.emptyDiagram") };
+    const cached = getCachedMermaidSvg(source, isDarkTheme());
+    return cached
+      ? { status: "ok", svg: scopeCachedMermaidSvg(cached, instanceId) }
+      : { status: "pending" };
+  });
   // Bumped whenever the app theme changes so the render effect re-fires.
   const locale = useLocale();
   const [themeTick, setThemeTick] = useState(0);
@@ -237,12 +331,23 @@ export function MermaidDiagram({ code }: { code: string }): JSX.Element {
       setState({ status: "error", message: t("messages.emptyDiagram") });
       return;
     }
+    const dark = isDarkTheme();
+    const cached = getCachedMermaidSvg(source, dark);
+    if (cached) {
+      const svg = scopeCachedMermaidSvg(cached, instanceId);
+      setState((current) =>
+        current.status === "ok" && current.svg === svg ? current : { status: "ok", svg },
+      );
+      return;
+    }
     setState({ status: "pending" });
 
     void (async () => {
       try {
-        const svg = await renderMermaidSvg(source, isDarkTheme());
-        if (!cancelled) setState({ status: "ok", svg });
+        const entry = await renderMermaidSvgEntry(source, dark);
+        if (!cancelled) {
+          setState({ status: "ok", svg: scopeCachedMermaidSvg(entry, instanceId) });
+        }
       } catch (err) {
         // Dev-visible diagnostic (Cindy boundary: failures must stay
         // diagnosable), but the user just sees the source fall-back.
@@ -256,7 +361,7 @@ export function MermaidDiagram({ code }: { code: string }): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [locale, code, themeTick]);
+  }, [locale, code, themeTick, instanceId]);
 
   const onCopy = useCallback(async () => {
     const text = code.trim();

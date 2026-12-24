@@ -465,14 +465,14 @@
 /* Native iPad Liquid Glass shell (Plan B): floating dual-capsule NavRail on a
    unified outer canvas, with Sidebar, Primary, and Side Panel rendered as inset
    22pt continuous-corner cards separated by 10pt gaps below the status bar. */
-html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail]) {
+html[data-layout="regular"]:not([data-vertical-bar])[data-has-native-nav-rail] {
   --nav-rail-width: 68px;
   --native-header-top-inset: 0px;
 }
-html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])[data-theme] {
+html[data-layout="regular"]:not([data-vertical-bar])[data-has-native-nav-rail][data-theme] {
   --bg-app: color-mix(in srgb, var(--bg-base) 93%, var(--text-primary));
 }
-html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail]) .app-shell {
+html[data-layout="regular"]:not([data-vertical-bar])[data-has-native-nav-rail] .app-shell {
   --sidebar-inset: 12px;
   --frame-padding: 0px;
   --pane-radius: 22px;
@@ -484,11 +484,11 @@ html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
   --frame-corner-radius: 22px;
   background: var(--bg-app);
 }
-html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+html[data-layout="regular"]:not([data-vertical-bar])[data-has-native-nav-rail]
   [data-native-titlebar] {
   height: 0;
 }
-html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+html[data-layout="regular"]:not([data-vertical-bar])[data-has-native-nav-rail]
   [data-section-sheet] {
   background-color: transparent;
   border: 0;
@@ -499,21 +499,21 @@ html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
   padding-right: 12px;
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
 }
-html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+html[data-layout="regular"]:not([data-vertical-bar])[data-has-native-nav-rail]
   [data-native-nav-rail] {
   border-right: 0;
 }
-html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+html[data-layout="regular"]:not([data-vertical-bar])[data-has-native-nav-rail]
   [data-panel="sidebar"] {
   background: color-mix(in srgb, var(--bg-base) 80%, transparent) !important;
   -webkit-backdrop-filter: blur(24px) saturate(1.8);
   backdrop-filter: blur(24px) saturate(1.8);
 }
-html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+html[data-layout="regular"]:not([data-vertical-bar])[data-has-native-nav-rail]
   [role="separator"][aria-orientation="vertical"]::after {
   display: none;
 }
-html[data-layout="regular"]:not([data-vertical-bar]):has([data-native-nav-rail])
+html[data-layout="regular"]:not([data-vertical-bar])[data-has-native-nav-rail]
   [data-native-wide-stage] {
   overflow-x: clip;
   overflow-y: visible;

@@ -53,11 +53,19 @@ function sampleNavRailPalette(el: HTMLElement | null): NavRailPalette {
   };
 }
 
+/** Reference count of mounted `NativeNavRail` instances so StrictMode double
+ *  mounts or overlapping transitions never clear the root attribute early. */
+let mountedNativeNavRailCount = 0;
+
 /**
  * Native iPad wide navigation rail. Renders a width-preserving empty spacer
  * inside `.app-shell` so `[data-section-sheet]` and docked `ChatListView`
  * remain pixel-aligned while UIKit draws and handles the rail natively.
  * Hidden automatically when a native vertical tab bar (open Duo) is present.
+ *
+ * Publishes `data-has-native-nav-rail` on `document.documentElement` so CSS
+ * can branch on the native shell in O(1) without root-level `:has()` selectors
+ * (which force Blink full-document style invalidation on every body mutation).
  */
 export function NativeNavRail(props: NativeNavRailProps): JSX.Element {
   const navRail = getPlatform().navRail!;
@@ -72,6 +80,20 @@ export function NativeNavRail(props: NativeNavRailProps): JSX.Element {
 
   const callbacksRef = useRef(props);
   callbacksRef.current = props;
+
+  useLayoutEffect(() => {
+    if (typeof document === "undefined") {
+      return undefined;
+    }
+    mountedNativeNavRailCount += 1;
+    document.documentElement.setAttribute("data-has-native-nav-rail", "");
+    return () => {
+      mountedNativeNavRailCount = Math.max(0, mountedNativeNavRailCount - 1);
+      if (mountedNativeNavRailCount === 0) {
+        document.documentElement.removeAttribute("data-has-native-nav-rail");
+      }
+    };
+  }, []);
 
   useLayoutEffect(() => {
     if (typeof document === "undefined") {

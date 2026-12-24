@@ -50,14 +50,14 @@
 
 /* Native iPad shell: the outer canvas stays the desktop's near-black.
    `:root` outranks chrome.css's every-theme canvas rule. */
-:root[data-layout="regular"]:not([data-vertical-bar]):has(
-    [data-native-nav-rail]
-  )[data-theme="slack-dark"] {
+:root[data-layout="regular"]:not(
+    [data-vertical-bar]
+  )[data-has-native-nav-rail][data-theme="slack-dark"] {
   --bg-app: #111316;
 }
-html[data-layout="regular"]:not([data-vertical-bar]):has(
-    [data-native-nav-rail]
-  )[data-theme="slack-dark"]
+html[data-layout="regular"]:not(
+    [data-vertical-bar]
+  )[data-has-native-nav-rail][data-theme="slack-dark"]
   .app-shell {
   --pane-shadow: 0 8px 28px rgba(0, 0, 0, 0.36), 0 1px 3px rgba(0, 0, 0, 0.28);
 }
