@@ -552,12 +552,6 @@
   color: var(--poster-ink);
 }
 
-[data-theme="poster"] [data-settings-pill][data-selected] {
-  background-color: var(--chip-selected-bg);
-  border-color: var(--chip-selected-bg);
-  color: var(--chip-selected-fg);
-}
-
 [data-theme="poster"] [data-settings-theme-preview] {
   border-radius: 0;
   border: var(--control-border-width) solid var(--poster-ink);

@@ -135,7 +135,9 @@ function WallpaperTile({
         data-settings-theme-preview
         className={cn(
           "relative block aspect-[16/11] w-full overflow-hidden rounded-[calc(var(--control-radius)+1px)] border-[1.5px] transition-[translate,transform,border-color,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5",
-          active ? "border-accent ring-2 ring-(--accent-soft)" : "border-border",
+          active
+            ? "border-text-primary"
+            : "border-border group-hover:border-(--border-control-hover)",
         )}
       >
         {children}

@@ -423,7 +423,9 @@ function AppearancePane({
                     data-settings-theme-preview
                     className={cn(
                       "flex aspect-[16/11] w-full flex-col justify-between overflow-hidden rounded-[calc(var(--control-radius)+1px)] border-[1.5px] p-1.5 transition-[translate,transform,border-color,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5",
-                      active ? "border-accent ring-2 ring-(--accent-soft)" : "border-border",
+                      active
+                        ? "border-text-primary"
+                        : "border-border group-hover:border-(--border-control-hover)",
                     )}
                     style={{
                       background: `linear-gradient(135deg, ${meta.bg}, ${meta.surface})`,
@@ -543,7 +545,7 @@ function SidebarStyleRow(): JSX.Element {
                 className={cn(
                   "flex w-25 flex-col items-center gap-1.5 rounded-(--control-radius) border-(length:--control-border-width) px-2 py-1.5 text-[11px] font-medium transition-colors focus-outline",
                   selected
-                    ? "border-accent bg-accent-soft text-accent"
+                    ? "border-text-primary bg-bg-selected text-text-primary"
                     : "border-border bg-bg-floating text-text-secondary hover:border-(--border-control-hover) hover:text-text-primary",
                 )}
               >
@@ -613,7 +615,7 @@ function MessageAlignmentRow(): JSX.Element {
                 className={cn(
                   "flex w-25 flex-col items-center gap-1.5 rounded-(--control-radius) border-(length:--control-border-width) px-2 py-1.5 text-[11px] font-medium transition-colors focus-outline",
                   selected
-                    ? "border-accent bg-accent-soft text-accent"
+                    ? "border-text-primary bg-bg-selected text-text-primary"
                     : "border-border bg-bg-floating text-text-secondary hover:border-(--border-control-hover) hover:text-text-primary",
                 )}
               >
@@ -808,10 +810,7 @@ function SharedFontSizeRow({
           />
           <span
             aria-live="polite"
-            className={cn(
-              "min-w-9 text-right font-mono text-xs font-semibold tabular-nums",
-              isOverride ? "text-accent" : "text-text-primary",
-            )}
+            className="min-w-9 text-right font-mono text-xs font-semibold tabular-nums text-text-primary"
           >
             {sizeValue}px
           </span>
@@ -903,7 +902,7 @@ function MarkdownFontRow({
               className={cn(
                 "max-w-full [overflow-wrap:anywhere] rounded-(--pill-radius) border px-2.5 py-0.5 text-(length:--text-meta) font-medium transition-colors focus-outline",
                 isSelected
-                  ? "border-accent bg-accent text-text-on-accent"
+                  ? "border-(--chip-selected-bg) bg-(--chip-selected-bg) text-(--chip-selected-fg)"
                   : "border-border bg-bg-floating text-text-secondary hover:border-(--border-control-hover) hover:text-text-primary",
               )}
             >

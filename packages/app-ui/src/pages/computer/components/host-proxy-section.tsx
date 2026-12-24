@@ -181,16 +181,9 @@ export function ProxySection({
                 return (
                   <label
                     key={kind}
-                    // v6.9.2 #task:917 (shiki "runtime 选中 background 和
-                    // border 不搭"): the generic `border-accent` + `bg-row-
-                    // selected` pair lands as pink-border + acid-lime fill
-                    // in poster — two high-sat hues fighting. The
-                    // `data-runtime-tile` + `data-checked` hooks let
-                    // poster swap the border (and inner check fill) to
-                    // ink-black so the tile reads as a poster-sticker
-                    // family member (lime ground + 1px ink stroke) instead
-                    // of clashing complements. Other themes keep the
-                    // accent border untouched.
+                    // `data-runtime-tile` + `data-checked` hooks let poster
+                    // keep its own sticker check inversion while all themes
+                    // share the neutral-ink selection grammar.
                     data-runtime-tile
                     data-checked={checked || undefined}
                     className={cn(
@@ -199,7 +192,7 @@ export function ProxySection({
                       "relative flex min-w-0 items-center gap-3 rounded-(--control-radius) border px-3 py-2 transition-colors",
                       proxyEnabled ? "cursor-pointer" : "cursor-not-allowed",
                       checked
-                        ? "border-accent bg-bg-selected text-text-selected"
+                        ? "border-text-primary bg-bg-selected text-text-selected"
                         : "border-border-subtle bg-bg-floating hover:bg-(--bg-hover)",
                     )}
                   >
@@ -216,7 +209,7 @@ export function ProxySection({
                       className={cn(
                         "flex size-4 shrink-0 items-center justify-center rounded-(--control-radius) border",
                         checked
-                          ? "border-accent bg-accent text-text-on-accent"
+                          ? "border-(--chip-selected-bg) bg-(--chip-selected-bg) text-(--chip-selected-fg)"
                           : "border-border-subtle bg-bg-floating text-transparent",
                       )}
                       aria-hidden
