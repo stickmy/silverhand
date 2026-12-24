@@ -1,9 +1,10 @@
-import { buildInviteUrl, type InviteLinkDto } from "@silverhand/shared";
+import { buildInviteUrl, type InviteLinkDto, type UpdateInviteLinkInput } from "@silverhand/shared";
 import { t } from "@/lib/i18n";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type InviteExpiryPreset = "never" | "1d" | "7d" | "30d";
+export type InviteExpiryChoice = "keep" | InviteExpiryPreset;
 
 export function formatInviteUrl(serverUrl: string | undefined, code: string): string {
   if (!serverUrl) return code;
@@ -70,17 +71,10 @@ export function parseMaxUsesDraft(raw: string): { valid: boolean; value: number 
   return { valid: true, value: parsed };
 }
 
-export function expiryPresetForInvite(
+export function initialExpiryChoiceForInvite(
   invite: Pick<InviteLinkDto, "expires_at">,
-  now: number = Date.now(),
-): InviteExpiryPreset {
-  if (invite.expires_at === null) {
-    return "never";
-  }
-  const remaining = invite.expires_at - now;
-  if (remaining <= 2 * DAY_MS) return "1d";
-  if (remaining <= 14 * DAY_MS) return "7d";
-  return "30d";
+): InviteExpiryChoice {
+  return invite.expires_at === null ? "never" : "keep";
 }
 
 export function resolveExpiresAt(
@@ -91,4 +85,24 @@ export function resolveExpiresAt(
   if (preset === "1d") return now + DAY_MS;
   if (preset === "7d") return now + 7 * DAY_MS;
   return now + 30 * DAY_MS;
+}
+
+export function buildInviteUpdatePatch(
+  current: Pick<InviteLinkDto, "expires_at" | "max_uses">,
+  draft: { expiryChoice: InviteExpiryChoice; maxUses: number | null },
+  now: number = Date.now(),
+): UpdateInviteLinkInput | null {
+  const patch: UpdateInviteLinkInput = {};
+
+  if (draft.expiryChoice !== "keep") {
+    if (!(draft.expiryChoice === "never" && current.expires_at === null)) {
+      patch.expires_at = resolveExpiresAt(draft.expiryChoice, now);
+    }
+  }
+
+  if (draft.maxUses !== current.max_uses) {
+    patch.max_uses = draft.maxUses;
+  }
+
+  return patch.expires_at !== undefined || patch.max_uses !== undefined ? patch : null;
 }

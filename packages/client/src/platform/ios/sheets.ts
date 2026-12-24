@@ -260,7 +260,7 @@ export interface ProjectSettingsHumanRoleRow {
   transferConfirm?: ProjectSettingsConfirmCopy;
 }
 
-export type ProjectSettingsInviteExpiryPreset = "never" | "1d" | "7d" | "30d";
+export type ProjectSettingsInviteExpiryPreset = "keep" | "never" | "1d" | "7d" | "30d";
 
 export interface ProjectSettingsInviteRow {
   id: string;
@@ -343,7 +343,7 @@ export interface ProjectSettingsState {
     editLabel: string;
     revokeLabel: string;
     expiryLabel: string;
-    expiryOptions: { value: ProjectSettingsInviteExpiryPreset; label: string }[];
+    expiryOptions: { value: Exclude<ProjectSettingsInviteExpiryPreset, "keep">; label: string }[];
     maxUsesLabel: string;
     maxUsesPlaceholder: string;
     saveLabel: string;

@@ -23,11 +23,12 @@ import {
   useUpdateInviteLink,
 } from "@/features/invites/hooks";
 import {
-  expiryPresetForInvite,
+  buildInviteUpdatePatch,
   formatDisplayInviteUrl,
   formatExpiryMeta,
   formatInviteUrl,
   formatUsesMeta,
+  initialExpiryChoiceForInvite,
   resolveExpiresAt,
 } from "@/features/invites/invite-format";
 import { buildCapabilityGroups, CAPABILITY_COUNT } from "./capability-meta";
@@ -307,7 +308,7 @@ function OpenProjectSettingsSheet({
         expired: expiryMeta.expired,
         usesLabel: usesMeta.label,
         exhausted: usesMeta.exhausted,
-        expiryPreset: expiryPresetForInvite(invite),
+        expiryPreset: initialExpiryChoiceForInvite(invite),
         maxUses: invite.max_uses ?? undefined,
       };
     });
@@ -611,14 +612,25 @@ function OpenProjectSettingsSheet({
 
     if (event.kind === "updateInviteLink") {
       setInvitesError(null);
-      const nextExpiresAt = resolveExpiresAt(event.expiryPreset);
+      const current = (invitesQuery.data ?? EMPTY_INVITES).find((i) => i.id === event.inviteId);
+      const patch = current
+        ? buildInviteUpdatePatch(current, {
+            expiryChoice: event.expiryPreset,
+            maxUses: event.maxUses ?? null,
+          })
+        : {
+            ...(event.expiryPreset !== "keep"
+              ? { expires_at: resolveExpiresAt(event.expiryPreset) }
+              : {}),
+            max_uses: event.maxUses ?? null,
+          };
+      if (!patch) {
+        return;
+      }
       void updateInvite
         .mutateAsync({
           inviteId: event.inviteId,
-          patch: {
-            expires_at: nextExpiresAt,
-            max_uses: event.maxUses ?? null,
-          },
+          patch,
         })
         .catch((err) => {
           setInvitesError(describeInviteApiError(err));

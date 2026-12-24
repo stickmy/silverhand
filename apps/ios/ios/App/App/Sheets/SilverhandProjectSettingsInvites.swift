@@ -292,6 +292,10 @@ private struct ProjectInviteLinkEditSheet: View {
     return (true, value)
   }
 
+  private var hasChanges: Bool {
+    expiryPreset != invite.expiryPreset || parsedMaxUses.value != invite.maxUses
+  }
+
   var body: some View {
     NavigationView {
       Form {
@@ -305,6 +309,9 @@ private struct ProjectInviteLinkEditSheet: View {
 
         Section {
           Picker(invites.expiryLabel, selection: $expiryPreset) {
+            if invite.expiryPreset == "keep" {
+              Text(invite.expiryLabel).tag("keep")
+            }
             ForEach(invites.expiryOptions) { option in
               Text(option.label).tag(option.value)
             }
@@ -339,7 +346,7 @@ private struct ProjectInviteLinkEditSheet: View {
             onSave(expiryPreset, parsed.value)
           }
           .font(.body.weight(.semibold))
-          .disabled(invites.updatePending || !parsedMaxUses.valid)
+          .disabled(invites.updatePending || !parsedMaxUses.valid || !hasChanges)
         }
       }
     }

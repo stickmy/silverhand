@@ -785,7 +785,7 @@ const projectSettingsMaximal = {
         expired: false,
         usesLabel: "2 / 5 uses",
         exhausted: false,
-        expiryPreset: "7d",
+        expiryPreset: "keep",
         maxUses: 5,
       },
     ],

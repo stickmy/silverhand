@@ -23,14 +23,14 @@ import {
   useUpdateInviteLink,
 } from "./hooks";
 import {
-  expiryPresetForInvite,
+  buildInviteUpdatePatch,
   formatDisplayInviteUrl,
   formatExpiryMeta,
   formatInviteUrl,
   formatUsesMeta,
+  initialExpiryChoiceForInvite,
   parseMaxUsesDraft,
-  resolveExpiresAt,
-  type InviteExpiryPreset,
+  type InviteExpiryChoice,
 } from "./invite-format";
 
 const EMPTY_INVITES: InviteLinkDto[] = [];
@@ -61,7 +61,7 @@ export function InviteLinkManager({
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [expiryPreset, setExpiryPreset] = useState<InviteExpiryPreset>("never");
+  const [expiryChoice, setExpiryChoice] = useState<InviteExpiryChoice>("never");
   const [maxUsesDraft, setMaxUsesDraft] = useState("");
   const [revokeTarget, setRevokeTarget] = useState<InviteLinkDto | null>(null);
 
@@ -97,24 +97,28 @@ export function InviteLinkManager({
       return;
     }
     setEditingId(invite.id);
-    setExpiryPreset(expiryPresetForInvite(invite));
+    setExpiryChoice(initialExpiryChoiceForInvite(invite));
     setMaxUsesDraft(invite.max_uses === null ? "" : String(invite.max_uses));
   };
 
   const maxUsesValidity = parseMaxUsesDraft(maxUsesDraft);
 
   const saveEdit = async (invite: InviteLinkDto): Promise<void> => {
-    const nextExpiresAt = resolveExpiresAt(expiryPreset);
-
     if (!maxUsesValidity.valid) return;
+
+    const patch = buildInviteUpdatePatch(invite, {
+      expiryChoice,
+      maxUses: maxUsesValidity.value,
+    });
+    if (!patch) {
+      setEditingId(null);
+      return;
+    }
 
     try {
       await updateInvite.mutateAsync({
         inviteId: invite.id,
-        patch: {
-          expires_at: nextExpiresAt,
-          max_uses: maxUsesValidity.value,
-        },
+        patch,
       });
       setEditingId(null);
     } catch (err) {
@@ -256,8 +260,8 @@ export function InviteLinkManager({
                       <div className="flex min-w-0 flex-col gap-1">
                         <Label>{t("invites.expiryLabel")}</Label>
                         <Select.Root
-                          value={expiryPreset}
-                          onValueChange={(value) => setExpiryPreset(value as InviteExpiryPreset)}
+                          value={expiryChoice}
+                          onValueChange={(value) => setExpiryChoice(value as InviteExpiryChoice)}
                         >
                           <Select.Trigger
                             className={FILTER_SELECT_TRIGGER_CLASS}
@@ -276,6 +280,11 @@ export function InviteLinkManager({
                               className={FILTER_SELECT_CONTENT_CLASS}
                             >
                               <Select.Viewport className="p-1">
+                                {invite.expires_at !== null ? (
+                                  <FilterSelectItem value="keep">
+                                    {expiryMeta.label}
+                                  </FilterSelectItem>
+                                ) : null}
                                 <FilterSelectItem value="never">
                                   {t("invites.expiryNever")}
                                 </FilterSelectItem>
@@ -326,7 +335,14 @@ export function InviteLinkManager({
                         variant="primary"
                         size="sm"
                         className="text-xs"
-                        disabled={updateInvite.isPending || !maxUsesValidity.valid}
+                        disabled={
+                          updateInvite.isPending ||
+                          !maxUsesValidity.valid ||
+                          buildInviteUpdatePatch(invite, {
+                            expiryChoice,
+                            maxUses: maxUsesValidity.value,
+                          }) === null
+                        }
                         onClick={() => void saveEdit(invite)}
                       >
                         {updateInvite.isPending ? t("invites.saving") : t("invites.save")}
