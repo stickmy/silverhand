@@ -3,7 +3,6 @@ import type { MessageJumpTarget } from "@/features/channels/use-message-jump-con
 import type { PanelTabKind } from "@/features/conversation-shell/model/conversation-tabs";
 import { ChannelAttachmentsContent } from "@/features/conversation-shell/components/channel-attachments-panel";
 import { ChannelThreadsContent } from "@/features/conversation-shell/components/channel-threads-panel";
-import { ChannelArtifactsContent } from "@/features/artifacts/components/channel-artifacts-panel";
 
 /**
  * The custom-tab HOST for a conversation surface. It owns only the tab's
@@ -46,13 +45,8 @@ export function ConversationPanelTab({
             workspaceId={workspaceId}
             onJumpToMessage={onJumpToMessage}
             onOpenAttachment={onOpenAttachment}
+            onOpenArtifact={onOpenArtifact}
           />
-        </div>
-      );
-    case "artifacts":
-      return (
-        <div className="flex h-full min-h-0 flex-col px-3">
-          <ChannelArtifactsContent channelId={channelId} onOpenArtifact={onOpenArtifact} />
         </div>
       );
     case "threads":

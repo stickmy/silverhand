@@ -29,7 +29,6 @@ import {
   CloseIcon,
   FilterIcon,
   HashIcon,
-  LayersIcon,
   MoreIcon,
   PlusIcon,
   SearchIcon,
@@ -61,7 +60,6 @@ export interface UseChannelNativeHeadersInput {
   hasFollowedThreadUnread: boolean;
   threadsListActive: boolean;
   filesListActive: boolean;
-  artifactsListActive: boolean;
   tasksListActive: boolean;
   closeLabel: string;
   viewTabsShown: boolean;
@@ -78,7 +76,6 @@ export interface UseChannelNativeHeadersInput {
   openChannelSearch: () => void;
   onToggleThreadsList?: () => void;
   onToggleFilesList?: () => void;
-  onToggleArtifactsList?: () => void;
   onToggleTasksList?: () => void;
   onCloseChild?: () => void;
   onJumpToOriginal?: (messageId: string) => void;
@@ -131,7 +128,6 @@ export function useChannelNativeHeaders(
     hasFollowedThreadUnread,
     threadsListActive,
     filesListActive,
-    artifactsListActive,
     tasksListActive,
     closeLabel,
     viewTabsShown,
@@ -148,7 +144,6 @@ export function useChannelNativeHeaders(
     openChannelSearch,
     onToggleThreadsList,
     onToggleFilesList,
-    onToggleArtifactsList,
     onToggleTasksList,
     onCloseChild,
     onJumpToOriginal,
@@ -238,17 +233,9 @@ export function useChannelNativeHeaders(
       onToggleFilesList && allowMemberEffects
         ? {
             id: "files",
-            label: t("conversationShell.attachments"),
+            label: t("conversationShell.files"),
             icon: iconMarkup(AttachmentIcon),
             selected: filesListActive,
-          }
-        : null,
-      onToggleArtifactsList && allowMemberEffects
-        ? {
-            id: "artifacts",
-            label: t("conversationShell.artifacts"),
-            icon: iconMarkup(LayersIcon),
-            selected: artifactsListActive,
           }
         : null,
       onCloseChild ? { id: "close", label: closeLabel, icon: iconMarkup(CloseIcon) } : null,
@@ -307,14 +294,12 @@ export function useChannelNativeHeaders(
     findAvailable,
     onToggleThreadsList,
     onToggleFilesList,
-    onToggleArtifactsList,
     onToggleTasksList,
     onCloseChild,
     allowMemberEffects,
     hasFollowedThreadUnread,
     threadsListActive,
     filesListActive,
-    artifactsListActive,
     tasksListActive,
     closeLabel,
     isArchived,
@@ -345,8 +330,6 @@ export function useChannelNativeHeaders(
         onToggleTasksList?.();
       } else if (id === "files") {
         onToggleFilesList?.();
-      } else if (id === "artifacts") {
-        onToggleArtifactsList?.();
       } else if (id === "close") {
         onCloseChild?.();
       } else if (id === "task-filter") {
@@ -442,17 +425,9 @@ export function useChannelNativeHeaders(
     if (onToggleFilesList && allowMemberEffects) {
       list.push({
         id: "files",
-        label: t("conversationShell.attachments"),
+        label: t("conversationShell.files"),
         icon: iconMarkup(AttachmentIcon),
         selected: filesListActive,
-      });
-    }
-    if (onToggleArtifactsList && allowMemberEffects) {
-      list.push({
-        id: "artifacts",
-        label: t("conversationShell.artifacts"),
-        icon: iconMarkup(LayersIcon),
-        selected: artifactsListActive,
       });
     }
     if (canOpenSettings) {
@@ -482,8 +457,6 @@ export function useChannelNativeHeaders(
     tasksListActive,
     onToggleFilesList,
     filesListActive,
-    onToggleArtifactsList,
-    artifactsListActive,
     canOpenSettings,
     settingsActive,
     onCloseChild,
@@ -603,8 +576,6 @@ export function useChannelNativeHeaders(
               onToggleTasksList?.();
             } else if (event.id === "files") {
               onToggleFilesList?.();
-            } else if (event.id === "artifacts") {
-              onToggleArtifactsList?.();
             } else if (event.id === "settings") {
               if (settingsActive) {
                 onCloseChannelSettings();

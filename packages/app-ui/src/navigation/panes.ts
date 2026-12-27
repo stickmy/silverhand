@@ -16,8 +16,7 @@ export type SettingsPage = "members" | "add";
 
 export type Pane =
   | { kind: "threads"; of: Of; thread: string | null }
-  | { kind: "files"; of: Of; attachment: string | null }
-  | { kind: "artifacts"; of: Of; artifact: string | null }
+  | { kind: "files"; of: Of; attachment: string | null; artifact?: string | null }
   | { kind: "tasks"; of: Of; task: string | null }
   | { kind: "settings"; of: Of; page: SettingsPage | null }
   | { kind: "task"; id: string }
@@ -35,7 +34,6 @@ export function paneKey(pane: Pane): string {
   switch (pane.kind) {
     case "threads":
     case "files":
-    case "artifacts":
     case "tasks":
     case "settings":
       return `${pane.kind}:${pane.of}`;
@@ -52,7 +50,6 @@ export function paneOwner(pane: Pane): Of | undefined {
   switch (pane.kind) {
     case "threads":
     case "files":
-    case "artifacts":
     case "tasks":
     case "settings":
       return pane.of;
@@ -93,7 +90,7 @@ export function movePane(panes: Panes, key: string, index: number): Panes {
   return [...rest.slice(0, to), moving, ...rest.slice(to)];
 }
 
-type OwnedKind = "threads" | "files" | "artifacts" | "tasks" | "settings";
+type OwnedKind = "threads" | "files" | "tasks" | "settings";
 
 /** The `kind` pane of conversation `of`, if open. */
 export function ownedPane<K extends OwnedKind>(
@@ -130,9 +127,9 @@ export function paneParent(pane: Pane): Pane | null {
     case "threads":
       return pane.thread ? { ...pane, thread: null } : null;
     case "files":
-      return pane.attachment ? { ...pane, attachment: null } : null;
-    case "artifacts":
-      return pane.artifact ? { ...pane, artifact: null } : null;
+      return pane.attachment || pane.artifact
+        ? { kind: "files", of: pane.of, attachment: null }
+        : null;
     case "tasks":
       return pane.task ? { ...pane, task: null } : null;
     case "settings":
@@ -179,9 +176,7 @@ function encode(pane: Pane, routeId: string | null): string {
     case "threads":
       return `threads${pane.thread ? `.${pane.thread}` : ""}${of(pane.of)}`;
     case "files":
-      return `files${pane.attachment ? `.${pane.attachment}` : ""}${of(pane.of)}`;
-    case "artifacts":
-      return `artifacts${pane.artifact ? `.${pane.artifact}` : ""}${of(pane.of)}`;
+      return `files${pane.artifact ? `.a:${pane.artifact}` : pane.attachment ? `.${pane.attachment}` : ""}${of(pane.of)}`;
     case "tasks":
       return `tasks${pane.task ? `.${pane.task}` : ""}${of(pane.of)}`;
     case "settings":
@@ -206,10 +201,13 @@ function decode(raw: string, routeId: string | null): Pane | null {
   switch (kind) {
     case "threads":
       return { kind, of, thread: idOrNull(value) };
-    case "files":
+    case "files": {
+      if (value?.startsWith("a:")) {
+        const artifact = idOrNull(value.slice(2));
+        return artifact ? { kind, of, attachment: null, artifact } : { kind, of, attachment: null };
+      }
       return { kind, of, attachment: idOrNull(value) };
-    case "artifacts":
-      return { kind, of, artifact: idOrNull(value) };
+    }
     case "tasks":
       return { kind, of, task: idOrNull(value) };
     case "settings":

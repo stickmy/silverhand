@@ -56,7 +56,7 @@ export type Tab =
     };
 
 /** The conversation surfaces that can be opened as a tab. */
-export type PanelTabKind = "attachments" | "threads" | "artifacts";
+export type PanelTabKind = "attachments" | "threads";
 
 /** Derived from a total map rather than a bare array, so adding a
  *  {@link PanelTabKind} without extending validation is a type error instead of
@@ -64,7 +64,6 @@ export type PanelTabKind = "attachments" | "threads" | "artifacts";
 const PANEL_TAB_KINDS = {
   attachments: true,
   threads: true,
-  artifacts: true,
 } as const satisfies Record<PanelTabKind, true>;
 
 export function isPanelTabKind(value: unknown): value is PanelTabKind {

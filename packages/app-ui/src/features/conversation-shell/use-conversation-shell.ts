@@ -279,7 +279,6 @@ export function useConversationShell({
         openThread: nav.openThread,
         toggleThreadsList: nav.toggleThreadsList,
         toggleFilesList: nav.toggleFilesList,
-        toggleArtifactsList: nav.toggleArtifactsList,
         toggleTasksList: nav.toggleTasksList,
         openTaskInList: nav.openTaskInList,
         openAttachmentPanel: nav.openAttachmentPanel,

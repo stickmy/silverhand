@@ -95,9 +95,8 @@ export interface TabPresentation {
  *  presented, shared by the strip chip and the `＋` menu row so the two can't
  *  disagree. Threads takes the `ThreadIcon` SSOT, never a raw bubble glyph. */
 export const panelPresentation = (): Record<PanelTabKind, TabPresentation> => ({
-  attachments: { icon: AttachmentIcon, label: t("conversationShell.attachments") },
+  attachments: { icon: AttachmentIcon, label: t("conversationShell.files") },
   threads: { icon: ThreadIcon, label: t("conversationShell.threads") },
-  artifacts: { icon: LayersIcon, label: t("conversationShell.artifacts") },
 });
 
 /** A tab's icon + label. Exhaustive over the {@link Tab} union so a new custom

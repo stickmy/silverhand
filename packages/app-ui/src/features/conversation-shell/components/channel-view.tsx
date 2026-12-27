@@ -5,7 +5,6 @@ import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   AttachmentIcon,
   CloseIcon,
-  LayersIcon,
   MoreIcon,
   SearchIcon,
   SettingsIcon,
@@ -151,11 +150,6 @@ interface ChannelViewProps {
   /** Whether the Attachments-list pane is currently open (drives the
    *  toggle's active styling + aria-pressed). */
   filesListActive?: boolean;
-  /** Toggle the channel Artifacts-list side pane — opens when closed, closes
-   *  when open. */
-  onToggleArtifactsList?: () => void;
-  /** Whether the Artifacts-list side pane is currently open. */
-  artifactsListActive?: boolean;
   /** Toggle the channel Tasks-list side pane — opens when closed, closes when
    *  open. Mirrors Threads/Attachments so tasks can stay pinned beside Chat. */
   onToggleTasksList?: () => void;
@@ -304,8 +298,6 @@ function ActiveChannelView({
   threadsListActive = false,
   onToggleFilesList,
   filesListActive = false,
-  onToggleArtifactsList,
-  artifactsListActive = false,
   onToggleTasksList,
   tasksListActive = false,
   onCloseChild,
@@ -414,7 +406,7 @@ function ActiveChannelView({
   // action is a row's whole point), a thread opener for Threads. ONE list feeds both the `＋` producer and the mount below, so a
   // surface this pane can't host is never offered.
   const hostablePanels = useMemo<readonly PanelTabKind[]>(() => {
-    const out: PanelTabKind[] = ["artifacts"];
+    const out: PanelTabKind[] = [];
     if (onJumpToMessage) out.push("attachments");
     if (onOpenThread) out.push("threads");
     return out;
@@ -573,18 +565,9 @@ function ActiveChannelView({
       ? {
           key: "files",
           icon: <AttachmentIcon className="size-3.5" />,
-          label: t("conversationShell.attachments"),
+          label: t("conversationShell.files"),
           trailing: undefined,
           onSelect: onToggleFilesList,
-        }
-      : null,
-    onToggleArtifactsList && gate.allowMemberEffects
-      ? {
-          key: "artifacts",
-          icon: <LayersIcon className="size-3.5" />,
-          label: t("conversationShell.artifacts"),
-          trailing: undefined,
-          onSelect: onToggleArtifactsList,
         }
       : null,
     canOpenSettings && !compact
@@ -737,7 +720,6 @@ function ActiveChannelView({
     hasFollowedThreadUnread,
     threadsListActive,
     filesListActive,
-    artifactsListActive,
     tasksListActive,
     closeLabel,
     viewTabsShown,
@@ -754,7 +736,6 @@ function ActiveChannelView({
     openChannelSearch,
     onToggleThreadsList,
     onToggleFilesList,
-    onToggleArtifactsList,
     onToggleTasksList,
     onCloseChild,
     onJumpToOriginal,

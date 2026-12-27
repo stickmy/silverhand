@@ -59,7 +59,6 @@ export function buildPrimaryPane(ctx: PaneContext): PrimaryPaneModel {
       jumpPrimePending: state.parentJumpPrimePending,
       onToggleThreadsList: indexes ? () => commands.toggleThreadsList(id) : undefined,
       onToggleFilesList: indexes ? () => commands.toggleFilesList(id) : undefined,
-      onToggleArtifactsList: indexes ? () => commands.toggleArtifactsList(id) : undefined,
       onToggleTasksList: hasTasksBoard ? () => commands.toggleTasksList(id) : undefined,
     },
   };
@@ -69,7 +68,7 @@ export function buildPrimaryPane(ctx: PaneContext): PrimaryPaneModel {
  *  threads and attachments open, and whether its Threads or Files pane is open. */
 function conversationViewProps(id: string, ctx: PaneContext) {
   const { route, read, commands } = ctx;
-  const open = (kind: "threads" | "files" | "artifacts" | "tasks") =>
+  const open = (kind: "threads" | "files" | "tasks") =>
     route.panes.some((p) => p.kind === kind && p.of === id);
   return {
     parentTitle: null,
@@ -78,7 +77,6 @@ function conversationViewProps(id: string, ctx: PaneContext) {
       commands.handleOpenThreadFromChannel(rootId, jumpTo, id),
     threadsListActive: open("threads"),
     filesListActive: open("files"),
-    artifactsListActive: open("artifacts"),
     tasksListActive: open("tasks"),
     conversationRefsById: read.conversationRefsById,
     onOpenConversationRef: commands.openConversationRef,
@@ -173,25 +171,19 @@ export function buildAttachedPane(
         onClose: close,
         onJumpToMessage: commands.handleJumpToMessage,
         onOpenAttachment: (attachment) => commands.openAttachmentPanel(attachment.id, owner.id),
-      },
-      preview: pane.attachment
-        ? attachmentPaneProps(pane.attachment, owner, { onClose: close, onBack: back })
-        : null,
-    };
-  }
-
-  if (pane.kind === "artifacts") {
-    return {
-      kind: "artifacts",
-      props: {
-        channelId: owner.id,
-        parentTitle: owner.paneTitle,
-        onClose: close,
         onOpenArtifact: (artifact) => commands.openArtifactPanel(artifact.id, owner.id),
       },
       preview: pane.artifact
-        ? artifactPaneProps(pane.artifact, owner, { onClose: close, onBack: back })
-        : null,
+        ? {
+            kind: "artifact",
+            props: artifactPaneProps(pane.artifact, owner, { onClose: close, onBack: back }),
+          }
+        : pane.attachment
+          ? {
+              kind: "attachment",
+              props: attachmentPaneProps(pane.attachment, owner, { onClose: close, onBack: back }),
+            }
+          : null,
     };
   }
 

@@ -85,43 +85,39 @@ export function resolveSenderIdentity(
 
 // ── By-day grouping ──────────────────────────────────────────────────────
 
-export interface AttachmentDayGroup {
+export interface TimelineDayGroup<T> {
   /** Stable key = ISO date (YYYY-MM-DD) in the viewer's local time. Used
    *  as React keys and lookup handles; NEVER shown to the user. */
   key: string;
   /** Human-facing label — `Today` / `Yesterday` for the two most recent
    *  local days, otherwise a locale-formatted date. */
   label: string;
-  items: AttachmentListItem[];
+  items: T[];
 }
 
+export type AttachmentDayGroup = TimelineDayGroup<AttachmentListItem>;
+
 /**
- * Group attachments by their `source.appeared_at` day boundary in the
- * viewer's local timezone, preserving the input's reverse-chronological
- * order (newest first). Pure: takes `now` via `deps` so
- * tests pin behavior against a fixed clock.
- *
- * Groups are ordered by their first-appearing item (i.e. the same reverse
- * order the input carries), so an infinite-scroll append lands in the
- * right group without a re-sort — a later page can only extend an existing
- * group at its tail, or open a strictly older group at the list tail.
+ * Group any reverse-chronological item list by local day boundary, preserving
+ * input order. Pure: takes `now` via `deps` so tests pin behavior against a
+ * fixed clock.
  */
-export function groupAttachmentsByDay(
-  items: readonly AttachmentListItem[],
-  deps: {
-    now: number;
-  },
-): AttachmentDayGroup[] {
+export function groupTimelineByDay<T>(
+  items: readonly T[],
+  getTimestamp: (item: T) => number,
+  deps: { now: number },
+): TimelineDayGroup<T>[] {
   const { now } = deps;
-  const groups: AttachmentDayGroup[] = [];
-  const byKey = new Map<string, AttachmentDayGroup>();
+  const groups: TimelineDayGroup<T>[] = [];
+  const byKey = new Map<string, TimelineDayGroup<T>>();
   for (const item of items) {
-    const key = dayjs(item.source.appeared_at).format("YYYY-MM-DD");
+    const ts = getTimestamp(item);
+    const key = dayjs(ts).format("YYYY-MM-DD");
     let group = byKey.get(key);
     if (!group) {
       group = {
         key,
-        label: dayLabel(item.source.appeared_at, now),
+        label: dayLabel(ts, now),
         items: [],
       };
       byKey.set(key, group);
@@ -130,4 +126,18 @@ export function groupAttachmentsByDay(
     group.items.push(item);
   }
   return groups;
+}
+
+/**
+ * Group attachments by their `source.appeared_at` day boundary in the
+ * viewer's local timezone, preserving the input's reverse-chronological
+ * order (newest first).
+ */
+export function groupAttachmentsByDay(
+  items: readonly AttachmentListItem[],
+  deps: {
+    now: number;
+  },
+): AttachmentDayGroup[] {
+  return groupTimelineByDay(items, (item) => item.source.appeared_at, deps);
 }

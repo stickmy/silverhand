@@ -4,6 +4,12 @@ import type { Translation } from "../../translate";
 export const conversationShell: Translation<typeof en> = {
   closeHalf: "关闭 {name}",
   closeSidePane: "关闭侧边面板",
+  files: "文件",
+  filesFilterAll: "全部",
+  filesFilterArtifacts: "交付物",
+  filesFilterMedia: "其他",
+  noFilesYet: "暂无文件",
+  noMatchingFiles: "没有匹配的文件",
   attachments: "附件",
   artifacts: "交付物",
   filterAttachmentsByTime: "按时间筛选附件",
@@ -174,6 +180,7 @@ export const conversationShell: Translation<typeof en> = {
   artifactLoadingFile: "正在加载文件…",
   artifactBinaryFile: "二进制文件（{type}，{size}）",
   artifactOpenInteractive: "打开交互预览",
+  artifactNoMessageRef: "暂无消息引用该交付物。",
   noArtifactsYet: "暂无交付物",
   couldntLoadArtifacts: "无法加载交付物",
   artifactFileCount: {

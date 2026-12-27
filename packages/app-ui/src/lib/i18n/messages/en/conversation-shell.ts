@@ -1,6 +1,12 @@
 export const conversationShell = {
   closeHalf: "Close {name}",
   closeSidePane: "Close side pane",
+  files: "Files",
+  filesFilterAll: "All",
+  filesFilterArtifacts: "Artifacts",
+  filesFilterMedia: "Other",
+  noFilesYet: "No files yet",
+  noMatchingFiles: "No matching files",
   attachments: "Attachments",
   artifacts: "Artifacts",
   filterAttachmentsByTime: "Filter attachments by time",
@@ -174,6 +180,7 @@ export const conversationShell = {
   artifactLoadingFile: "Loading file…",
   artifactBinaryFile: "Binary file ({type}, {size})",
   artifactOpenInteractive: "Open interactive preview",
+  artifactNoMessageRef: "No message references this artifact.",
   noArtifactsYet: "No artifacts yet",
   couldntLoadArtifacts: "Couldn’t load artifacts",
   artifactFileCount: {
