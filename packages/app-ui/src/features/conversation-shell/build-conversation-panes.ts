@@ -6,6 +6,7 @@ import { taskBoardContainerForPane } from "@/features/tasks/model/task-container
 import type { AttachmentSnapshot } from "@silverhand/shared";
 import { paneKey, paneOwner, type Pane } from "@/navigation/panes";
 import type {
+  ArtifactPaneProps,
   AttachedPaneModel,
   AttachmentPaneProps,
   PrimaryPaneModel,
@@ -58,6 +59,7 @@ export function buildPrimaryPane(ctx: PaneContext): PrimaryPaneModel {
       jumpPrimePending: state.parentJumpPrimePending,
       onToggleThreadsList: indexes ? () => commands.toggleThreadsList(id) : undefined,
       onToggleFilesList: indexes ? () => commands.toggleFilesList(id) : undefined,
+      onToggleArtifactsList: indexes ? () => commands.toggleArtifactsList(id) : undefined,
       onToggleTasksList: hasTasksBoard ? () => commands.toggleTasksList(id) : undefined,
     },
   };
@@ -67,7 +69,7 @@ export function buildPrimaryPane(ctx: PaneContext): PrimaryPaneModel {
  *  threads and attachments open, and whether its Threads or Files pane is open. */
 function conversationViewProps(id: string, ctx: PaneContext) {
   const { route, read, commands } = ctx;
-  const open = (kind: "threads" | "files" | "tasks") =>
+  const open = (kind: "threads" | "files" | "artifacts" | "tasks") =>
     route.panes.some((p) => p.kind === kind && p.of === id);
   return {
     parentTitle: null,
@@ -76,6 +78,7 @@ function conversationViewProps(id: string, ctx: PaneContext) {
       commands.handleOpenThreadFromChannel(rootId, jumpTo, id),
     threadsListActive: open("threads"),
     filesListActive: open("files"),
+    artifactsListActive: open("artifacts"),
     tasksListActive: open("tasks"),
     conversationRefsById: read.conversationRefsById,
     onOpenConversationRef: commands.openConversationRef,
@@ -85,6 +88,7 @@ function conversationViewProps(id: string, ctx: PaneContext) {
     onOpenSearch: commands.handleOpenSearch,
     viewTabsEnabled: true,
     onOpenAttachmentPanel: (attachmentId: string) => commands.openAttachmentPanel(attachmentId, id),
+    onOpenArtifactPanel: (artifactId: string) => commands.openArtifactPanel(artifactId, id),
   };
 }
 
@@ -176,6 +180,21 @@ export function buildAttachedPane(
     };
   }
 
+  if (pane.kind === "artifacts") {
+    return {
+      kind: "artifacts",
+      props: {
+        channelId: owner.id,
+        parentTitle: owner.paneTitle,
+        onClose: close,
+        onOpenArtifact: (artifact) => commands.openArtifactPanel(artifact.id, owner.id),
+      },
+      preview: pane.artifact
+        ? artifactPaneProps(pane.artifact, owner, { onClose: close, onBack: back })
+        : null,
+    };
+  }
+
   if (pane.kind === "tasks") {
     const container = owner.descriptor
       ? taskBoardContainerForPane(projectConversationPaneMode(owner.descriptor), {
@@ -239,6 +258,7 @@ function threadDetail(
       rootMessageId: threadRoot,
       onOpenAttachment: (attachment) => commands.openAttachmentPanel(attachment.id, owner.id),
       onExpandAttachment: expandIntoConversation(owner),
+      onOpenArtifact: (artifact) => commands.openArtifactPanel(artifact.id, owner.id),
       parentTitle: owner.paneTitle,
       parentCounterpart: owner.descriptor?.counterpart ?? null,
       closed: owner.descriptor?.closed_at != null,
@@ -304,5 +324,38 @@ function expandIntoConversation(
       attachmentId: attachment.id,
       filename: attachment.filename,
       contentType: attachment.content_type,
+    });
+}
+
+function artifactPaneProps(
+  artifactId: string,
+  owner: ConversationColumn,
+  exits: Pick<ArtifactPaneProps, "onClose" | "onBack">,
+): ArtifactPaneProps {
+  const expand = expandArtifactIntoConversation(owner);
+  return {
+    artifactId,
+    ...exits,
+    onExpand: expand
+      ? (artifact) => {
+          expand(artifact);
+          exits.onBack?.();
+        }
+      : undefined,
+  };
+}
+
+function expandArtifactIntoConversation(
+  owner: ConversationColumn,
+): ((artifact: { id: string; title: string }) => void) | undefined {
+  if (!owner.descriptor) return undefined;
+  if (!hostsViewTabs(owner.descriptor, owner.membership.gate.allowMemberEffects)) {
+    return undefined;
+  }
+  return (artifact) =>
+    openConversationTab(owner.id, {
+      kind: "artifact",
+      artifactId: artifact.id,
+      title: artifact.title,
     });
 }

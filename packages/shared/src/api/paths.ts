@@ -532,6 +532,21 @@ export const apiPaths = {
   taskEdit: (taskId: string) => `/api/tasks/${taskId}/edit`,
   /** Human reads one task's full detail (content + provenance + nav). */
   taskDetail: (taskId: string) => `/api/tasks/${taskId}`,
+
+  // artifacts — versioned multi-file deliverables (#task:3383).
+  conversationArtifacts: (conversationId: string) =>
+    `/api/conversations/${conversationId}/artifacts`,
+  artifactByNumber: '/api/artifacts/by-number',
+  artifact: (artifactId: string) => `/api/artifacts/${artifactId}`,
+  artifactVersions: (artifactId: string) => `/api/artifacts/${artifactId}/versions`,
+  artifactVersionFile: (artifactId: string, version: number, relPath: string) =>
+    `/api/artifacts/${artifactId}/versions/${version}/files/${relPath
+      .split('/')
+      .map(encodeURIComponent)
+      .join('/')}`,
+  artifactPreviewTicket: (artifactId: string, version: number) =>
+    `/api/artifacts/${artifactId}/versions/${version}/preview-ticket`,
+  artifactSettle: (artifactId: string) => `/api/artifacts/${artifactId}/settle`,
 } as const;
 
 export const probePaths = {
@@ -689,4 +704,12 @@ export const internalPaths = {
    *  answer an identical 404 — this endpoint must not become an existence
    *  oracle. Backs `silverhand profile get --handle <name>`. */
   agentGetPeerProfile: (aid: string) => `/internal/agents/${aid}/peer-profile`,
+
+  // Canonical artifact endpoints used by the Silverhand CLI (#task:3383).
+  agentListArtifacts: (aid: string) => `/internal/agents/${aid}/artifacts`,
+  agentPushArtifact: (aid: string) => `/internal/agents/${aid}/artifacts/push`,
+  agentReadArtifact: (aid: string) => `/internal/agents/${aid}/artifacts/detail`,
+  agentDownloadArtifactFile: (aid: string, artifactId: string) =>
+    `/internal/agents/${aid}/artifacts/${artifactId}/file`,
+  agentSettleArtifact: (aid: string) => `/internal/agents/${aid}/artifacts/settle`,
 } as const;

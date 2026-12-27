@@ -4,6 +4,7 @@ import {
   CloseIcon,
   DocumentIcon,
   ChevronDownIcon,
+  LayersIcon,
   PlusIcon,
   TaskIcon,
   ThreadIcon,
@@ -33,6 +34,7 @@ import {
   AppDropdownMenuItem,
 } from "@/components/menus/app-context-menu";
 import {
+  isFileLikeTab,
   isRemovable,
   partitionTabs,
   tabKey,
@@ -95,6 +97,7 @@ export interface TabPresentation {
 export const panelPresentation = (): Record<PanelTabKind, TabPresentation> => ({
   attachments: { icon: AttachmentIcon, label: t("conversationShell.attachments") },
   threads: { icon: ThreadIcon, label: t("conversationShell.threads") },
+  artifacts: { icon: LayersIcon, label: t("conversationShell.artifacts") },
 });
 
 /** A tab's icon + label. Exhaustive over the {@link Tab} union so a new custom
@@ -111,6 +114,8 @@ export function tabPresentation(tab: Tab): TabPresentation {
       return { icon: TaskIcon, label: t("conversationShell.tasks") };
     case "attachment":
       return { icon: DocumentIcon, label: tab.filename };
+    case "artifact":
+      return { icon: LayersIcon, label: tab.title };
     case "panel":
       return panelPresentation()[tab.panel];
   }
@@ -148,7 +153,7 @@ export function ConversationTabBar({
         // Builtins pass no remover, so neither the close icon nor the
         // right-click menu mounts for them.
         onClose={isRemovable(tab) ? () => onClose(key) : undefined}
-        closable={tab.kind === "attachment"}
+        closable={isFileLikeTab(tab)}
         unread={tab.kind === "panel" && tab.panel === "threads" && !!threadsUnread}
       />
     );
@@ -169,7 +174,7 @@ export function ConversationTabBar({
           const to = ids.indexOf(String(over.id));
           // Views and files reorder only within their own segment.
           if (from < 0 || to < 0) return;
-          if ((tabs[from]!.kind === "attachment") !== (tabs[to]!.kind === "attachment")) return;
+          if (isFileLikeTab(tabs[from]!) !== isFileLikeTab(tabs[to]!)) return;
           onReorder(from, to);
         }}
       >

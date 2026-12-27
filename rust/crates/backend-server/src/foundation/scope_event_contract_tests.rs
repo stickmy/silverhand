@@ -4514,6 +4514,7 @@ const SUPPORTED_EVENT_KINDS: &[&str] = &[
     "message_reaction_changed",
     "message_options_changed",
     "attachment_changed",
+    "artifact_changed",
     "conversation_latest_changed",
     "message_alert",
 ];
@@ -4554,6 +4555,7 @@ fn wire_kind(event: &ProductEvent) -> &'static str {
         ProductEvent::MessageReactionChanged(_) => "message_reaction_changed",
         ProductEvent::MessageOptionsChanged(_) => "message_options_changed",
         ProductEvent::AttachmentChanged(_) => "attachment_changed",
+        ProductEvent::ArtifactChanged(_) => "artifact_changed",
         ProductEvent::ConversationLatestChanged(_) => "conversation_latest_changed",
         ProductEvent::MessageAlert(_) => "message_alert",
         ProductEvent::Test { .. } => "test",
@@ -4674,6 +4676,14 @@ fn the_supported_wire_kinds_are_a_closed_named_set() {
         ProductEvent::AttachmentChanged(
             json!({ "attachment_id": "attachment-1", "content_revision": 2 }),
         ),
+        ProductEvent::ArtifactChanged(json!({
+            "artifact_id": "art-1",
+            "artifact_number": 1,
+            "home_conversation_id": "c-1",
+            "current_version": 1,
+            "status": "working",
+            "reason": "created"
+        })),
         ProductEvent::ConversationLatestChanged(json!({ "conversation_id": "c-1" })),
         ProductEvent::MessageAlert(json!({ "conversation_id": "c-1", "reason": "direct" })),
     ];

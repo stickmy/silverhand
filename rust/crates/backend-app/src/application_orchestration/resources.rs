@@ -20,6 +20,8 @@ pub(super) struct MessagingResources {
     pub(super) scope_authority: SqliteEventScopeAuthority,
     pub(super) unread_read_model: SqliteUnreadReadModel,
     pub(super) direct_pair_read_model: SqliteDirectPairReadModel,
+    pub(super) artifact_store:
+        silverhand_backend_sqlite::conversation_messaging::messaging::collaboration::artifact::SqliteArtifactStore,
 }
 
 pub(super) struct WorkspaceIdentityResources {
@@ -136,6 +138,10 @@ impl PassiveResources {
         let scope_authority = SqliteEventScopeAuthority::from_pool(pool.clone());
         let unread_read_model = SqliteUnreadReadModel::from_pool(pool.clone());
         let direct_pair_read_model = SqliteDirectPairReadModel::from_pool(pool.clone());
+        let artifact_store =
+            silverhand_backend_sqlite::conversation_messaging::messaging::collaboration::artifact::SqliteArtifactStore::from_pool(
+                pool.clone(),
+            );
         let access_store = SqliteAccessStore::from_pool(pool.clone());
         let workspace_cold_read = SqliteWorkspaceColdRead::from_pool(pool.clone());
         let availability_cold_read = SqliteAgentAvailabilityColdRead::from_pool(pool.clone());
@@ -207,6 +213,7 @@ impl PassiveResources {
                 scope_authority,
                 unread_read_model,
                 direct_pair_read_model,
+                artifact_store,
             },
             workspace_identity: WorkspaceIdentityResources {
                 access_store,

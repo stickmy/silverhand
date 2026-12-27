@@ -5,6 +5,7 @@ import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   AttachmentIcon,
   CloseIcon,
+  LayersIcon,
   MoreIcon,
   SearchIcon,
   SettingsIcon,
@@ -21,6 +22,8 @@ import { QuotedMessagePreview } from "@/features/messages/components/quoted-mess
 import { ConversationViewSkeleton } from "@/features/conversation-shell/components/conversation-view-skeleton";
 import { AddConversationMemberPopover } from "@/features/conversations/add-conversation-member-popover";
 import { TaskRefContextProvider } from "@/features/tasks/components/task-ref-context";
+import { ArtifactRefContextProvider } from "@/features/artifacts/components/artifact-ref-context";
+import { ChannelArtifactTab } from "@/features/artifacts/components/channel-artifact-tab";
 import { useNav, useRouteState } from "@/router";
 import { hostsViewTabs } from "@/features/conversation-shell/model/view-tabs";
 import { useAgents } from "@/features/agents/hooks/hooks";
@@ -148,6 +151,11 @@ interface ChannelViewProps {
   /** Whether the Attachments-list pane is currently open (drives the
    *  toggle's active styling + aria-pressed). */
   filesListActive?: boolean;
+  /** Toggle the channel Artifacts-list side pane — opens when closed, closes
+   *  when open. */
+  onToggleArtifactsList?: () => void;
+  /** Whether the Artifacts-list side pane is currently open. */
+  artifactsListActive?: boolean;
   /** Toggle the channel Tasks-list side pane — opens when closed, closes when
    *  open. Mirrors Threads/Attachments so tasks can stay pinned beside Chat. */
   onToggleTasksList?: () => void;
@@ -196,6 +204,8 @@ interface ChannelViewProps {
   /** Preview a md/html attachment in this conversation's Files pane. Absent
    *  in a thread view, where md/html open in a tab or with the system. */
   onOpenAttachmentPanel?: (attachmentId: string) => void;
+  /** Preview an artifact in this conversation's right side pane. */
+  onOpenArtifactPanel?: (artifactId: string) => void;
 }
 
 export const ChannelView = memo(function ChannelView(props: ChannelViewProps): JSX.Element {
@@ -294,6 +304,8 @@ function ActiveChannelView({
   threadsListActive = false,
   onToggleFilesList,
   filesListActive = false,
+  onToggleArtifactsList,
+  artifactsListActive = false,
   onToggleTasksList,
   tasksListActive = false,
   onCloseChild,
@@ -309,6 +321,7 @@ function ActiveChannelView({
   onOpenSearch,
   viewTabsEnabled = false,
   onOpenAttachmentPanel,
+  onOpenArtifactPanel,
 }: ChannelViewProps & { conversation: ConversationPaneDescriptor }): JSX.Element {
   // Per-viewer membership gate. A PUBLIC channel is readable by a
   // workspace user who has not joined it: they browse (message history + thread
@@ -391,12 +404,17 @@ function ActiveChannelView({
     const active = tabController.tabs.find((t) => tabKey(t) === tabController.activeKey);
     return active && active.kind === "attachment" ? active : null;
   }, [viewTabsShown, tabController.tabs, tabController.activeKey]);
+  const activeArtifactTab = useMemo(() => {
+    if (!viewTabsShown) return null;
+    const active = tabController.tabs.find((t) => tabKey(t) === tabController.activeKey);
+    return active && active.kind === "artifact" ? active : null;
+  }, [viewTabsShown, tabController.tabs, tabController.activeKey]);
   // The panel surfaces this pane can host, each behind the SAME gate its
   // side-panel entry uses: a jump handler for Attachments (the locate
   // action is a row's whole point), a thread opener for Threads. ONE list feeds both the `＋` producer and the mount below, so a
   // surface this pane can't host is never offered.
   const hostablePanels = useMemo<readonly PanelTabKind[]>(() => {
-    const out: PanelTabKind[] = [];
+    const out: PanelTabKind[] = ["artifacts"];
     if (onJumpToMessage) out.push("attachments");
     if (onOpenThread) out.push("threads");
     return out;
@@ -426,6 +444,34 @@ function ActiveChannelView({
       tabController.openTab({ kind: "panel", panel });
     },
     [tabController.openTab],
+  );
+  const {
+    openTab: openArtifactTab,
+    closeTab: closeArtifactTab,
+    setActive: setArtifactActiveTab,
+  } = tabController;
+  const handleOpenArtifact = useCallback(
+    (artifact: { id: string; title: string }) => {
+      openArtifactTab({
+        kind: "artifact",
+        artifactId: artifact.id,
+        title: artifact.title,
+      });
+    },
+    [openArtifactTab],
+  );
+  // Inline `#artifact:<n>` chips preview beside the conversation in the right
+  // side panel when available (keeping the chat stream visible), falling back
+  // to a main-pane tab otherwise.
+  const handleOpenArtifactRef = useCallback(
+    (artifact: { id: string; title: string }) => {
+      if (onOpenArtifactPanel) {
+        onOpenArtifactPanel(artifact.id);
+      } else {
+        handleOpenArtifact(artifact);
+      }
+    },
+    [onOpenArtifactPanel, handleOpenArtifact],
   );
   // Open (or focus) a md/html attachment's previewer tab. Only handed to the
   // message list when the tab strip is shown — otherwise md/html keep the
@@ -532,6 +578,15 @@ function ActiveChannelView({
           onSelect: onToggleFilesList,
         }
       : null,
+    onToggleArtifactsList && gate.allowMemberEffects
+      ? {
+          key: "artifacts",
+          icon: <LayersIcon className="size-3.5" />,
+          label: t("conversationShell.artifacts"),
+          trailing: undefined,
+          onSelect: onToggleArtifactsList,
+        }
+      : null,
     canOpenSettings && !compact
       ? {
           key: "settings",
@@ -599,6 +654,13 @@ function ActiveChannelView({
       onOpenTask,
     }),
     [conversation.id, conversation.workspace_id, onOpenTask],
+  );
+  const artifactRefContext = useMemo(
+    () => ({
+      conversationId: conversation.id,
+      onOpenArtifact: handleOpenArtifactRef,
+    }),
+    [conversation.id, handleOpenArtifactRef],
   );
   const handleOpenChannelRef = useCallback(
     (channelId: string) => {
@@ -675,6 +737,7 @@ function ActiveChannelView({
     hasFollowedThreadUnread,
     threadsListActive,
     filesListActive,
+    artifactsListActive,
     tasksListActive,
     closeLabel,
     viewTabsShown,
@@ -691,6 +754,7 @@ function ActiveChannelView({
     openChannelSearch,
     onToggleThreadsList,
     onToggleFilesList,
+    onToggleArtifactsList,
     onToggleTasksList,
     onCloseChild,
     onJumpToOriginal,
@@ -711,330 +775,336 @@ function ActiveChannelView({
 
   return (
     <TaskRefContextProvider value={taskRefContext}>
-      <ConversationPaneCapabilitiesProvider value={paneCaps}>
-        <main
-          ref={findRootRef}
-          data-panel="chat"
-          className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden"
-          style={paneChrome}
-        >
-          <FloatingPaneChrome clearance="scroller">
-            {nativeHeaders.anyNative ? (
-              nativeHeaders.chrome
-            ) : (
-              <header
-                data-conversation-header
-                className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-border-subtle px-4"
-              >
-                <MobileNavigationSlot />
-                <PaneGrip />
-                {showThreadHeader ? (
-                  <>
-                    <ThreadIcon className="size-4 shrink-0 text-text-muted" />
-                    <span
-                      data-conversation-title
-                      className="min-w-0 truncate font-serif text-base font-semibold text-text-primary"
-                    >
-                      {/* A thread is a reply-cluster, not a channel: the
+      <ArtifactRefContextProvider value={artifactRefContext}>
+        <ConversationPaneCapabilitiesProvider value={paneCaps}>
+          <main
+            ref={findRootRef}
+            data-panel="chat"
+            className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden"
+            style={paneChrome}
+          >
+            <FloatingPaneChrome clearance="scroller">
+              {nativeHeaders.anyNative ? (
+                nativeHeaders.chrome
+              ) : (
+                <header
+                  data-conversation-header
+                  className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-border-subtle px-4"
+                >
+                  <MobileNavigationSlot />
+                  <PaneGrip />
+                  {showThreadHeader ? (
+                    <>
+                      <ThreadIcon className="size-4 shrink-0 text-text-muted" />
+                      <span
+                        data-conversation-title
+                        className="min-w-0 truncate font-serif text-base font-semibold text-text-primary"
+                      >
+                        {/* A thread is a reply-cluster, not a channel: the
                     `ThreadIcon` above is its identity glyph, so the
                     channel `#` (`[data-conversation-hash-icon]`) does NOT
                     belong here — only true channel/DM headers carry it
                     (shiki, #task:1373). */}
-                      {parentTitle ?? conversation.title}
-                    </span>
-                    {memberStrip}
-                    {!compact && addMemberWorkspaceId !== null ? (
-                      <AddConversationMemberPopover
-                        workspaceId={addMemberWorkspaceId}
-                        conversationId={conversation.id}
-                      />
-                    ) : null}
-                    {onJumpToOriginal && anchorMessageId ? (
-                      <button
-                        type="button"
-                        onClick={() => onJumpToOriginal(anchorMessageId)}
-                        className="text-xs text-accent hover:underline"
-                        title={t("conversationShell.jumpToTheSource")}
-                      >
-                        {t("conversationShell.viewInChannel")}
-                      </button>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    {/* Identity by MODE, resolved in one place (#task:2039): a workspace
+                        {parentTitle ?? conversation.title}
+                      </span>
+                      {memberStrip}
+                      {!compact && addMemberWorkspaceId !== null ? (
+                        <AddConversationMemberPopover
+                          workspaceId={addMemberWorkspaceId}
+                          conversationId={conversation.id}
+                        />
+                      ) : null}
+                      {onJumpToOriginal && anchorMessageId ? (
+                        <button
+                          type="button"
+                          onClick={() => onJumpToOriginal(anchorMessageId)}
+                          className="text-xs text-accent hover:underline"
+                          title={t("conversationShell.jumpToTheSource")}
+                        >
+                          {t("conversationShell.viewInChannel")}
+                        </button>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      {/* Identity by MODE, resolved in one place (#task:2039): a workspace
                   channel wears the `#` (shiki: "只要是 channel 都需要 # icon,逻辑上
                   不需要分支", #task:1373 — that ruling is about channels, and a
                   `direct_pair` is not one), a direct line wears its counterpart's
                   face. Threads take the branch above and wear the `ThreadIcon`. */}
-                    {compact && canOpenSettings ? (
-                      // Compact drops the settings button: the title opens settings,
-                      // where members also live.
-                      <button
-                        type="button"
-                        data-conversation-title-button
-                        onClick={() => nav.openChannelSettings(conversation.id)}
-                        aria-label={t("conversationShell.channelSettings")}
-                        className="focus-outline flex min-w-0"
-                      >
+                      {compact && canOpenSettings ? (
+                        // Compact drops the settings button: the title opens settings,
+                        // where members also live.
+                        <button
+                          type="button"
+                          data-conversation-title-button
+                          onClick={() => nav.openChannelSettings(conversation.id)}
+                          aria-label={t("conversationShell.channelSettings")}
+                          className="focus-outline flex min-w-0"
+                        >
+                          <ConversationHeaderIdentity
+                            identity={paneCaps.headerIdentity}
+                            title={conversation.title}
+                            counterpart={null}
+                          />
+                        </button>
+                      ) : (
                         <ConversationHeaderIdentity
                           identity={paneCaps.headerIdentity}
                           title={conversation.title}
-                          counterpart={null}
-                        />
-                      </button>
-                    ) : (
-                      <ConversationHeaderIdentity
-                        identity={paneCaps.headerIdentity}
-                        title={conversation.title}
-                        counterpart={
-                          paneMode.kind === "direct_message" ? paneMode.counterpart : null
-                        }
-                      />
-                    )}
-                    {memberStrip}
-                    {!compact && addMemberWorkspaceId !== null ? (
-                      <AddConversationMemberPopover
-                        workspaceId={addMemberWorkspaceId}
-                        conversationId={conversation.id}
-                      />
-                    ) : null}
-                    {parentTitle ? (
-                      <span className="flex min-w-0 items-center gap-1 truncate text-xs text-text-muted">
-                        <ThreadIcon className="size-3 shrink-0 text-text-muted/60" />
-                        <span className="truncate">
-                          {t("conversationShell.threadOf", { title: parentTitle })}
-                        </span>
-                      </span>
-                    ) : null}
-                  </>
-                )}
-                {closed ? (
-                  <span className="shrink-0 whitespace-nowrap rounded-full bg-bg-elevated px-2 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-text-muted">
-                    {t("conversationShell.closed2")}
-                  </span>
-                ) : null}
-                {isArchived ? (
-                  <span className="shrink-0 whitespace-nowrap rounded-full bg-accent-soft px-2 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-accent">
-                    {t("conversationShell.archived")}
-                  </span>
-                ) : null}
-
-                <div
-                  data-channel-actions
-                  className={cn(
-                    "ml-auto flex shrink-0 items-center gap-1.5",
-                    compact && "glass-surface",
-                  )}
-                >
-                  {findAvailable ? (
-                    <button
-                      type="button"
-                      data-sticker
-                      data-sticker-size="md"
-                      data-sticker-tone="neutral"
-                      onClick={openChannelSearch}
-                      aria-label={t("conversationShell.searchThisChannel")}
-                      title={t("conversationShell.searchThisChannel")}
-                      className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-                    >
-                      <SearchIcon className="size-3.5" />
-                    </button>
-                  ) : null}
-                  {onToggleTasksList && gate.allowMemberEffects ? (
-                    <button
-                      type="button"
-                      data-sticker
-                      data-sticker-size="md"
-                      data-sticker-tone="neutral"
-                      onClick={onToggleTasksList}
-                      aria-label={t("conversationShell.tasks")}
-                      aria-pressed={tasksListActive}
-                      title={t("conversationShell.tasks")}
-                      className={
-                        "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) " +
-                        (tasksListActive
-                          ? "bg-bg-hover text-text-primary"
-                          : "text-text-secondary hover:bg-bg-hover hover:text-text-primary")
-                      }
-                    >
-                      <TaskIcon className="size-3.5" />
-                    </button>
-                  ) : null}
-                  {secondaryActions.length > 0 ? (
-                    <AppDropdownMenu
-                      trigger={
-                        <button
-                          type="button"
-                          data-sticker
-                          data-sticker-size="md"
-                          data-sticker-tone="neutral"
-                          aria-label={
-                            hasSecondaryUnread
-                              ? `${t("conversationShell.moreActions")} (${t("conversationShell.threadsUnread")})`
-                              : t("conversationShell.moreActions")
+                          counterpart={
+                            paneMode.kind === "direct_message" ? paneMode.counterpart : null
                           }
-                          title={t("conversationShell.moreActions")}
-                          className="relative flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-                        >
-                          <MoreIcon className="size-3.5" />
-                          {hasSecondaryUnread ? (
-                            // #task:1773: ambient attention dot surfaces unread followed threads
-                            // even while the Threads entry lives inside the overflow menu.
-                            <span
-                              aria-hidden
-                              className="pointer-events-none absolute right-1 top-1 size-1.5 rounded-full bg-(--unread)"
-                            />
-                          ) : null}
-                        </button>
-                      }
-                    >
-                      {secondaryActions.map((action) => (
-                        <AppDropdownMenuItem
-                          key={action.key}
-                          icon={action.icon}
-                          trailing={action.trailing}
-                          onSelect={action.onSelect}
-                        >
-                          {action.label}
-                        </AppDropdownMenuItem>
-                      ))}
-                    </AppDropdownMenu>
+                        />
+                      )}
+                      {memberStrip}
+                      {!compact && addMemberWorkspaceId !== null ? (
+                        <AddConversationMemberPopover
+                          workspaceId={addMemberWorkspaceId}
+                          conversationId={conversation.id}
+                        />
+                      ) : null}
+                      {parentTitle ? (
+                        <span className="flex min-w-0 items-center gap-1 truncate text-xs text-text-muted">
+                          <ThreadIcon className="size-3 shrink-0 text-text-muted/60" />
+                          <span className="truncate">
+                            {t("conversationShell.threadOf", { title: parentTitle })}
+                          </span>
+                        </span>
+                      ) : null}
+                    </>
+                  )}
+                  {closed ? (
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-bg-elevated px-2 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-text-muted">
+                      {t("conversationShell.closed2")}
+                    </span>
                   ) : null}
-                  {onCloseChild ? (
-                    <button
-                      type="button"
-                      data-sticker
-                      data-sticker-size="md"
-                      data-sticker-tone="neutral"
-                      onClick={onCloseChild}
-                      aria-label={closeLabel}
-                      title={closeLabel}
-                      className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-                    >
-                      <CloseIcon className="size-3.5" />
-                    </button>
+                  {isArchived ? (
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-accent-soft px-2 py-0.5 text-(length:--text-badge) uppercase tracking-wider text-accent">
+                      {t("conversationShell.archived")}
+                    </span>
                   ) : null}
-                </div>
-              </header>
-            )}
 
-            {/* Per-conversation view tabs (#task:2121) — a flex sibling under the
+                  <div
+                    data-channel-actions
+                    className={cn(
+                      "ml-auto flex shrink-0 items-center gap-1.5",
+                      compact && "glass-surface",
+                    )}
+                  >
+                    {findAvailable ? (
+                      <button
+                        type="button"
+                        data-sticker
+                        data-sticker-size="md"
+                        data-sticker-tone="neutral"
+                        onClick={openChannelSearch}
+                        aria-label={t("conversationShell.searchThisChannel")}
+                        title={t("conversationShell.searchThisChannel")}
+                        className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                      >
+                        <SearchIcon className="size-3.5" />
+                      </button>
+                    ) : null}
+                    {onToggleTasksList && gate.allowMemberEffects ? (
+                      <button
+                        type="button"
+                        data-sticker
+                        data-sticker-size="md"
+                        data-sticker-tone="neutral"
+                        onClick={onToggleTasksList}
+                        aria-label={t("conversationShell.tasks")}
+                        aria-pressed={tasksListActive}
+                        title={t("conversationShell.tasks")}
+                        className={
+                          "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) " +
+                          (tasksListActive
+                            ? "bg-bg-hover text-text-primary"
+                            : "text-text-secondary hover:bg-bg-hover hover:text-text-primary")
+                        }
+                      >
+                        <TaskIcon className="size-3.5" />
+                      </button>
+                    ) : null}
+                    {secondaryActions.length > 0 ? (
+                      <AppDropdownMenu
+                        trigger={
+                          <button
+                            type="button"
+                            data-sticker
+                            data-sticker-size="md"
+                            data-sticker-tone="neutral"
+                            aria-label={
+                              hasSecondaryUnread
+                                ? `${t("conversationShell.moreActions")} (${t("conversationShell.threadsUnread")})`
+                                : t("conversationShell.moreActions")
+                            }
+                            title={t("conversationShell.moreActions")}
+                            className="relative flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                          >
+                            <MoreIcon className="size-3.5" />
+                            {hasSecondaryUnread ? (
+                              // #task:1773: ambient attention dot surfaces unread followed threads
+                              // even while the Threads entry lives inside the overflow menu.
+                              <span
+                                aria-hidden
+                                className="pointer-events-none absolute right-1 top-1 size-1.5 rounded-full bg-(--unread)"
+                              />
+                            ) : null}
+                          </button>
+                        }
+                      >
+                        {secondaryActions.map((action) => (
+                          <AppDropdownMenuItem
+                            key={action.key}
+                            icon={action.icon}
+                            trailing={action.trailing}
+                            onSelect={action.onSelect}
+                          >
+                            {action.label}
+                          </AppDropdownMenuItem>
+                        ))}
+                      </AppDropdownMenu>
+                    ) : null}
+                    {onCloseChild ? (
+                      <button
+                        type="button"
+                        data-sticker
+                        data-sticker-size="md"
+                        data-sticker-tone="neutral"
+                        onClick={onCloseChild}
+                        aria-label={closeLabel}
+                        title={closeLabel}
+                        className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                      >
+                        <CloseIcon className="size-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+                </header>
+              )}
+
+              {/* Per-conversation view tabs (#task:2121) — a flex sibling under the
           header. When shown it adds the tab strip, so the find-bar overlay below
           drops from `top-12` to clear the h-12 header PLUS the strip. Strip
           height is the single `--conversation-tab-strip-height` authority the bar
           itself reads, so the two never drift. */}
-            {viewTabsShown && !nativeHeaders.anyNative ? (
-              <ConversationTabBar
-                tabs={tabController.tabs}
-                activeKey={tabController.activeKey}
-                onActivate={tabController.setActive}
-                onReorder={tabController.reorder}
-                onClose={tabController.closeTab}
-                addablePanels={addablePanels}
-                onAddPanel={handleAddPanel}
-                threadsUnread={hasFollowedThreadUnread}
-              />
-            ) : null}
-          </FloatingPaneChrome>
+              {viewTabsShown && !nativeHeaders.anyNative ? (
+                <ConversationTabBar
+                  tabs={tabController.tabs}
+                  activeKey={tabController.activeKey}
+                  onActivate={tabController.setActive}
+                  onReorder={tabController.reorder}
+                  onClose={tabController.closeTab}
+                  addablePanels={addablePanels}
+                  onAddPanel={handleAddPanel}
+                  threadsUnread={hasFollowedThreadUnread}
+                />
+              ) : null}
+            </FloatingPaneChrome>
 
-          <div data-chat-wallpaper-host className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-            <ChatWallpaperLayer />
-            {/* Message area + activity dock share a relative box so the dock
+            <div data-chat-wallpaper-host className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+              <ChatWallpaperLayer />
+              {/* Message area + activity dock share a relative box so the dock
             can float out-of-flow at the bottom (above the composer). The
             scroller's viewport height never changes when the dock shows /
             hides / grows — no content judder. */}
-            <div ref={messageAreaRef} className="relative z-1 flex min-h-0 min-w-0 flex-1 flex-col">
-              <MessageList
-                channelId={conversation.id}
-                workspaceId={conversation.workspace_id}
-                onLocateOffWindow={locateOffWindow}
-                exportHeader={exportHeader}
-                {...messageWindow.listProps}
-                canReact={!closed && !isArchived && gate.allowMutations}
-                canSave={gate.allowMutations}
-                canParticipate={gate.allowMemberEffects}
-                canMutateLinkedTask={!closed && !isArchived && gate.allowMutations}
-                agentAvatarUrls={agentAvatarUrls}
-                beginningSlot={
-                  !showThreadHeader && !anchor ? (
-                    <ChannelIntro
-                      conversationId={conversation.id}
-                      title={conversation.title}
-                      hasChannelNamespace={hasChannelNamespace}
-                      workspaceName={workspaceName}
-                      counterpart={conversation.counterpart}
-                      hasMessages={visibleMessages.length > 0}
-                      addMemberWorkspaceId={addMemberWorkspaceId}
-                      canOpenSettings={canOpenSettings}
-                      onOpenSettings={
-                        canOpenSettings ? () => nav.openChannelSettings(conversation.id) : undefined
-                      }
-                      allowMemberRead={rosterTarget !== null}
-                      agentAvatarUrls={agentAvatarUrls}
-                    />
-                  ) : null
-                }
-                leadingSlot={
-                  anchor ? (
-                    <QuotedMessagePreview
-                      quoteMessage={anchor}
-                      onJumpToOriginal={
-                        onJumpToOriginal && anchorMessageId
-                          ? () => onJumpToOriginal(anchorMessageId)
-                          : undefined
-                      }
-                    />
-                  ) : null
-                }
-                highlightedMessageId={highlightedMessageId ?? null}
-                onOpenThread={onOpenThread}
-                threadUnreadByRoot={threadUnreadByRoot}
-                conversationRefsById={conversationRefsById}
-                onOpenConversationRef={onOpenConversationRef}
-                onOpenAttachment={previewInPanel ?? previewInTab}
-                onExpandAttachment={previewInPanel && previewInTab}
-                onOpenChannelRef={
-                  // A `#channel` chip resolves inside a workspace, so a
-                  // workspace-less pane offers no navigation for one (it still
-                  // renders as muted text, exactly like an unresolvable ref).
-                  onOpenChannelRef && paneCaps.workspaceScope !== null
-                    ? handleOpenChannelRef
-                    : undefined
-                }
-                surfaceActive={chatSurfaceActive}
-              />
-              <SelectionQuoteToolbar boundaryRef={messageAreaRef} draftKey={conversation.id} />
-            </div>
+              <div
+                ref={messageAreaRef}
+                className="relative z-1 flex min-h-0 min-w-0 flex-1 flex-col"
+              >
+                <MessageList
+                  channelId={conversation.id}
+                  workspaceId={conversation.workspace_id}
+                  onLocateOffWindow={locateOffWindow}
+                  exportHeader={exportHeader}
+                  {...messageWindow.listProps}
+                  canReact={!closed && !isArchived && gate.allowMutations}
+                  canSave={gate.allowMutations}
+                  canParticipate={gate.allowMemberEffects}
+                  canMutateLinkedTask={!closed && !isArchived && gate.allowMutations}
+                  agentAvatarUrls={agentAvatarUrls}
+                  beginningSlot={
+                    !showThreadHeader && !anchor ? (
+                      <ChannelIntro
+                        conversationId={conversation.id}
+                        title={conversation.title}
+                        hasChannelNamespace={hasChannelNamespace}
+                        workspaceName={workspaceName}
+                        counterpart={conversation.counterpart}
+                        hasMessages={visibleMessages.length > 0}
+                        addMemberWorkspaceId={addMemberWorkspaceId}
+                        canOpenSettings={canOpenSettings}
+                        onOpenSettings={
+                          canOpenSettings
+                            ? () => nav.openChannelSettings(conversation.id)
+                            : undefined
+                        }
+                        allowMemberRead={rosterTarget !== null}
+                        agentAvatarUrls={agentAvatarUrls}
+                      />
+                    ) : null
+                  }
+                  leadingSlot={
+                    anchor ? (
+                      <QuotedMessagePreview
+                        quoteMessage={anchor}
+                        onJumpToOriginal={
+                          onJumpToOriginal && anchorMessageId
+                            ? () => onJumpToOriginal(anchorMessageId)
+                            : undefined
+                        }
+                      />
+                    ) : null
+                  }
+                  highlightedMessageId={highlightedMessageId ?? null}
+                  onOpenThread={onOpenThread}
+                  threadUnreadByRoot={threadUnreadByRoot}
+                  conversationRefsById={conversationRefsById}
+                  onOpenConversationRef={onOpenConversationRef}
+                  onOpenAttachment={previewInPanel ?? previewInTab}
+                  onExpandAttachment={previewInPanel && previewInTab}
+                  onOpenChannelRef={
+                    // A `#channel` chip resolves inside a workspace, so a
+                    // workspace-less pane offers no navigation for one (it still
+                    // renders as muted text, exactly like an unresolvable ref).
+                    onOpenChannelRef && paneCaps.workspaceScope !== null
+                      ? handleOpenChannelRef
+                      : undefined
+                  }
+                  surfaceActive={chatSurfaceActive}
+                />
+                <SelectionQuoteToolbar boundaryRef={messageAreaRef} draftKey={conversation.id} />
+              </div>
 
-            {gate.showComposer ? (
-              <Composer
-                key={conversation.id}
-                conversationId={conversation.id}
-                directory={composerDir}
-                disabled={closed}
-                archived={isArchived}
-                // A pair whose counterpart principal is gone: writes can never
-                // succeed again, which is not the same fact as `closed` and must not
-                // borrow its copy.
-                readOnly={conversation.read_only === true}
-                covered={!chatSurfaceActive}
-              />
-            ) : gate.showJoin ? (
-              // Resolved non-member browsing a public channel: Join replaces the
-              // composer. `unknown` (membership still resolving) shows NEITHER — a
-              // neutral state — so we never flash a Join affordance we might revoke.
-              <ChannelJoinBar
-                draftKey={conversation.id}
-                onJoin={() => joinChannel.mutate(conversation.id)}
-                joining={joinChannel.isPending}
-                channelTitle={conversation.title}
-                disabled={closed}
-                covered={!chatSurfaceActive}
-              />
-            ) : null}
+              {gate.showComposer ? (
+                <Composer
+                  key={conversation.id}
+                  conversationId={conversation.id}
+                  directory={composerDir}
+                  disabled={closed}
+                  archived={isArchived}
+                  // A pair whose counterpart principal is gone: writes can never
+                  // succeed again, which is not the same fact as `closed` and must not
+                  // borrow its copy.
+                  readOnly={conversation.read_only === true}
+                  covered={!chatSurfaceActive}
+                />
+              ) : gate.showJoin ? (
+                // Resolved non-member browsing a public channel: Join replaces the
+                // composer. `unknown` (membership still resolving) shows NEITHER — a
+                // neutral state — so we never flash a Join affordance we might revoke.
+                <ChannelJoinBar
+                  draftKey={conversation.id}
+                  onJoin={() => joinChannel.mutate(conversation.id)}
+                  joining={joinChannel.isPending}
+                  channelTitle={conversation.title}
+                  disabled={closed}
+                  covered={!chatSurfaceActive}
+                />
+              ) : null}
 
-            {/* Tasks tab — an opaque overlay over the chat column (message list +
+              {/* Tasks tab — an opaque overlay over the chat column (message list +
             composer) rather than a mount swap, so Chat stays mounted and its
             scroll position survives a tab round-trip. Rendered only while the
             Tasks tab is active, a task-open handler exists (the primary pane),
@@ -1042,82 +1112,107 @@ function ActiveChannelView({
             no real workspace id mounts nothing). A card opens detail in the side
             pane via the same `onOpenTask` an inline `#task` chip uses. `inset-0`
             covers the whole column. */}
-            {tasksTabActive && taskBoardContainer && onOpenTask ? (
-              <div
-                data-conversation-overlay
-                className="absolute inset-0 z-(--z-raised) bg-(--pane-bg)"
-              >
-                <ChannelTasksTab
-                  container={taskBoardContainer}
-                  onOpenTask={onOpenTask}
-                  onBarActions={nativeHeaders.compactNative ? nativeHeaders.setTaskBar : undefined}
-                />
-              </div>
-            ) : null}
+              {tasksTabActive && taskBoardContainer && onOpenTask ? (
+                <div
+                  data-conversation-overlay
+                  className="absolute inset-0 z-(--z-raised) bg-(--pane-bg)"
+                >
+                  <ChannelTasksTab
+                    container={taskBoardContainer}
+                    onOpenTask={onOpenTask}
+                    onBarActions={
+                      nativeHeaders.compactNative ? nativeHeaders.setTaskBar : undefined
+                    }
+                  />
+                </div>
+              ) : null}
 
-            {/* Attachment previewer tab (#task:2122) — same overlay discipline as
+              {/* Attachment previewer tab (#task:2122) — same overlay discipline as
             Tasks: Chat stays mounted underneath so its scroll survives a tab
             round-trip. Keyed on the attachment id so switching between two
             attachment tabs remounts the fetch/decode rather than reusing stale
             body state. */}
-            {activeAttachmentTab ? (
-              <div
-                data-conversation-overlay
-                className="absolute inset-0 z-(--z-raised) bg-(--pane-bg)"
-              >
-                <ChannelAttachmentTab
-                  key={activeAttachmentTab.attachmentId}
-                  attachmentId={activeAttachmentTab.attachmentId}
-                  filename={activeAttachmentTab.filename}
-                  contentType={activeAttachmentTab.contentType}
-                  onCollapse={
-                    onOpenAttachmentPanel && !compact
-                      ? () => {
-                          tabController.closeTab(tabKey(activeAttachmentTab));
-                          tabController.setActive("chat");
-                          onOpenAttachmentPanel(activeAttachmentTab.attachmentId);
-                        }
-                      : undefined
-                  }
-                />
-              </div>
-            ) : null}
+              {activeAttachmentTab ? (
+                <div
+                  data-conversation-overlay
+                  className="absolute inset-0 z-(--z-raised) bg-(--pane-bg)"
+                >
+                  <ChannelAttachmentTab
+                    key={activeAttachmentTab.attachmentId}
+                    attachmentId={activeAttachmentTab.attachmentId}
+                    filename={activeAttachmentTab.filename}
+                    contentType={activeAttachmentTab.contentType}
+                    onCollapse={
+                      onOpenAttachmentPanel && !compact
+                        ? () => {
+                            tabController.closeTab(tabKey(activeAttachmentTab));
+                            tabController.setActive("chat");
+                            onOpenAttachmentPanel(activeAttachmentTab.attachmentId);
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
+              ) : null}
 
-            {/* Attachments / Threads as a tab — same overlay discipline as
+              {activeArtifactTab ? (
+                <div
+                  data-conversation-overlay
+                  className="absolute inset-0 z-(--z-raised) bg-(--pane-bg)"
+                >
+                  <ChannelArtifactTab
+                    key={activeArtifactTab.artifactId}
+                    artifactId={activeArtifactTab.artifactId}
+                    onCollapse={
+                      onOpenArtifactPanel && !compact
+                        ? () => {
+                            closeArtifactTab(tabKey(activeArtifactTab));
+                            setArtifactActiveTab("chat");
+                            onOpenArtifactPanel(activeArtifactTab.artifactId);
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
+              ) : null}
+
+              {/* Attachments / Threads as a tab — same overlay discipline as
             Tasks, so Chat keeps its scroll underneath. Keyed on the surface so
             switching between two panel tabs remounts the surface's own
             filter/scroll rather than carrying one list's state into another. */}
-            {activePanelTab ? (
-              <div
-                data-conversation-overlay
-                className="absolute inset-0 z-(--z-raised) bg-(--pane-bg)"
-              >
-                {activePanelHostable ? (
-                  <ConversationPanelTab
-                    key={activePanelTab}
-                    panel={activePanelTab}
-                    channelId={conversation.id}
-                    workspaceId={conversation.workspace_id}
-                    // Present by construction: `hostablePanels` only offers
-                    // Attachments when this handler exists.
-                    onJumpToMessage={(target) => onJumpToMessage?.(target)}
-                    // Same pane, so an md/html row opens the previewer tab directly —
-                    // no sibling relay (that exists only because the side panel can't
-                    // reach this pane's tab controller). Images and other types stay
-                    // the row's own business (lightbox / open-with-OS).
-                    onOpenAttachment={handleOpenAttachment}
-                    onOpenThread={onOpenThread ? (rootId) => onOpenThread(rootId) : undefined}
-                  />
-                ) : (
-                  <div className="flex h-full items-center justify-center px-6 text-xs text-text-muted">
-                    {t("conversationShell.thisViewIsUnavailable")}
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </div>
-        </main>
-      </ConversationPaneCapabilitiesProvider>
+              {activePanelTab ? (
+                <div
+                  data-conversation-overlay
+                  className="absolute inset-0 z-(--z-raised) bg-(--pane-bg)"
+                >
+                  {activePanelHostable ? (
+                    <ConversationPanelTab
+                      key={activePanelTab}
+                      panel={activePanelTab}
+                      channelId={conversation.id}
+                      workspaceId={conversation.workspace_id}
+                      // Present by construction: `hostablePanels` only offers
+                      // Attachments when this handler exists.
+                      onJumpToMessage={(target) => onJumpToMessage?.(target)}
+                      // Same pane, so an md/html row opens the previewer tab directly —
+                      // no sibling relay (that exists only because the side panel can't
+                      // reach this pane's tab controller). Images and other types stay
+                      // the row's own business (lightbox / open-with-OS).
+                      onOpenAttachment={handleOpenAttachment}
+                      onOpenArtifact={handleOpenArtifact}
+                      onOpenThread={onOpenThread ? (rootId) => onOpenThread(rootId) : undefined}
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center px-6 text-xs text-text-muted">
+                      {t("conversationShell.thisViewIsUnavailable")}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          </main>
+        </ConversationPaneCapabilitiesProvider>
+      </ArtifactRefContextProvider>
     </TaskRefContextProvider>
   );
 }

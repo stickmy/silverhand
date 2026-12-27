@@ -115,6 +115,8 @@ export interface NativeBridge {
     closeLabel: string;
     shareLabel: string;
   }): Promise<void>;
+  /** Shows a ticket-scoped Artifact preview URL in an isolated native WKWebView sheet. */
+  previewArtifactUrl(input: { url: string; title: string; closeLabel: string }): Promise<void>;
   /** Streams an audio/video attachment in a native AVPlayerViewController. */
   previewMedia(input: { attachmentId: string; filename: string; mimeType?: string }): Promise<void>;
   /** The compact message-selection bar, in the composer's place. */

@@ -19,7 +19,7 @@
     {
       "epoch": 71,
       "firstStep": 100,
-      "lastStep": 116,
+      "lastStep": 117,
       "released": false
     }
   ],
@@ -29,8 +29,8 @@
     "packages/shared/src/conversation-title.ts": "5b8f0b3766618373619ea589e632d566e9a43e469d821de4298da76f1bb3b680",
     "packages/shared/src/db/baseline-schema.ts": "7e5b7e9a0aca9b79fa433dca341d68ef4f761c5a545069c6005a4519851130e6",
     "packages/shared/src/db/migration-contracts/task-title-v96.ts": "98b0881301cb959962489178aefca16aa4228c786f03b0b849a654d58504d583",
-    "packages/shared/src/db/migrations.ts": "cb923598c34aeb6cfb5f3cddd7ab463bee495346b8ab55d91de12166ee810e85",
-    "packages/shared/src/db/schema-epochs.ts": "15a52cb46c90243178f83a5e2c798b08572f68255b3da1af5ad9a34390934f88",
+    "packages/shared/src/db/migrations.ts": "7af92a3fba86446295d55a5df1926321804f07dbb61818c8a79707b7ff7f2616",
+    "packages/shared/src/db/schema-epochs.ts": "be7d3b4d83d39c2048a92e5c055e86a1ca645593b2a7b0e66e18e1c9ee68ae66",
     "packages/shared/src/display-name-charset.ts": "9d5b574480b3956f37d53bba816b7bff6d3e3edfc861e58c32b896a919f2f8ba",
     "packages/shared/src/unicode-case-fold.ts": "b5cb75d46582dc93b640434ad78fe8f0a741e5e1aa183adbb27368ce2aceb120",
     "packages/shared/src/unicode-name-charset.ts": "bbcda81d89d738fdfe6a9ff0dd4dad633a79a84cd8f82e203753910196967879",
@@ -546,6 +546,13 @@
       "version": 116,
       "name": "host_daemon_version",
       "up": "\n      ALTER TABLE hosts ADD COLUMN daemon_version TEXT;\n    ",
+      "foreignKeyEscape": false,
+      "precondition": false
+    },
+    {
+      "version": 117,
+      "name": "artifacts_m1",
+      "up": "\n      CREATE TABLE artifacts (\n        id                   TEXT PRIMARY KEY,\n        workspace_id         TEXT REFERENCES workspaces(id) ON DELETE CASCADE,\n        artifact_number      INTEGER NOT NULL CHECK (artifact_number >= 1),\n        home_conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,\n        thread_root_id       TEXT,\n        title                TEXT NOT NULL,\n        status               TEXT NOT NULL DEFAULT 'working'\n          CHECK (status IN ('working', 'settled')),\n        current_version      INTEGER NOT NULL DEFAULT 0 CHECK (current_version >= 0),\n        source_message_id    TEXT,\n        source_attachment_id TEXT REFERENCES attachments(id) ON DELETE SET NULL,\n        creator_kind         TEXT NOT NULL CHECK (creator_kind IN ('user', 'agent')),\n        creator_id           TEXT NOT NULL,\n        settled_at           INTEGER,\n        settled_version      INTEGER,\n        settled_by_kind      TEXT\n          CHECK (settled_by_kind IS NULL OR settled_by_kind IN ('user', 'agent')),\n        settled_by_id        TEXT,\n        created_at           INTEGER NOT NULL,\n        updated_at           INTEGER NOT NULL\n      );\n\n      CREATE UNIQUE INDEX uniq_artifacts_workspace_number\n        ON artifacts(workspace_id, artifact_number)\n        WHERE workspace_id IS NOT NULL;\n      CREATE UNIQUE INDEX uniq_artifacts_dm_number\n        ON artifacts(home_conversation_id, artifact_number)\n        WHERE workspace_id IS NULL;\n      CREATE INDEX idx_artifacts_home\n        ON artifacts(home_conversation_id, updated_at DESC);\n\n      CREATE TABLE artifact_versions (\n        artifact_id     TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,\n        version         INTEGER NOT NULL CHECK (version >= 1),\n        entry_path      TEXT NOT NULL,\n        kind            TEXT NOT NULL CHECK (kind IN ('markdown', 'html', 'pdf', 'bundle')),\n        note            TEXT NOT NULL DEFAULT '',\n        file_count      INTEGER NOT NULL CHECK (file_count >= 1),\n        total_bytes     INTEGER NOT NULL CHECK (total_bytes >= 0),\n        created_by_kind TEXT NOT NULL CHECK (created_by_kind IN ('user', 'agent')),\n        created_by_id   TEXT NOT NULL,\n        created_at      INTEGER NOT NULL,\n        PRIMARY KEY (artifact_id, version)\n      );\n\n      CREATE TABLE artifact_version_files (\n        artifact_id  TEXT NOT NULL,\n        version      INTEGER NOT NULL,\n        rel_path     TEXT NOT NULL,\n        content_type TEXT NOT NULL,\n        size         INTEGER NOT NULL CHECK (size >= 0),\n        sha256       TEXT NOT NULL,\n        storage      TEXT NOT NULL,\n        storage_key  TEXT NOT NULL,\n        PRIMARY KEY (artifact_id, version, rel_path),\n        FOREIGN KEY (artifact_id, version)\n          REFERENCES artifact_versions(artifact_id, version) ON DELETE CASCADE\n      );\n\n      CREATE INDEX idx_artifact_version_files_sha256\n        ON artifact_version_files(artifact_id, sha256);\n    ",
       "foreignKeyEscape": false,
       "precondition": false
     }

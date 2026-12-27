@@ -351,6 +351,25 @@ export const VIEWER_LOCAL_CHANNEL_KEY_CLASSIFICATION: Record<string, ChannelKeyC
     reason:
       "['attention','badges'] roll-up + ['attention','modes', wsId] tier batch (#task:1870) — both are server membership-filtered (each JOINs conversation_users) and neither is patchable here: the badge is an absolute per-workspace number this client cannot recompute, and the batch's rows are the server's tier resolution. Settled by invalidate-and-re-read on workspace_channels_changed / snapshot_required — a membership change deliberately emits NO attention_badge_updated frame",
   },
+  "artifact-by-number": {
+    verdicts: ["swept"],
+    reason: "['artifact-by-number', cid, artifactNumber] → position 1",
+  },
+  "artifact-detail": {
+    verdicts: ["refetch-authoritative"],
+    reason:
+      "one artifact's detail, rendered only inside that conversation's artifact tab; server gates every read by home_conversation_id and re-reads on open",
+  },
+  "artifact-file-text": {
+    verdicts: ["retained"],
+    reason:
+      "immutable version file text keyed by (artifactId, version, relPath), rendered only inside the artifact tab; unreachable after conversation loss and expires by gc",
+  },
+  "artifact-preview-ticket": {
+    verdicts: ["refetch-authoritative"],
+    reason:
+      "short-lived signed preview ticket keyed by (artifactId, version), minted only inside the artifact tab; server re-checks home_conversation_id on issuance",
+  },
   "avatar-design": {
     verdicts: ["exempt"],
     reason: "saved avatar-maker design per principal; no conversation axis",
@@ -373,6 +392,10 @@ export const VIEWER_LOCAL_CHANNEL_KEY_CLASSIFICATION: Record<string, ChannelKeyC
   conversation: {
     verdicts: ["swept"],
     reason: "['conversation', cid, …] — per-stream unread → position 1",
+  },
+  "conversation-artifacts": {
+    verdicts: ["swept"],
+    reason: "['conversation-artifacts', cid] → position 1",
   },
   "conversation-members": {
     verdicts: ["swept"],

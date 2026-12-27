@@ -1539,3 +1539,64 @@ CREATE TABLE user_client_versions (
       );
 CREATE INDEX idx_user_client_versions_last_seen
         ON user_client_versions(last_seen_at DESC, client_surface, platform, app_version);
+
+CREATE TABLE artifacts (
+        id                   TEXT PRIMARY KEY,
+        workspace_id         TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+        artifact_number      INTEGER NOT NULL CHECK (artifact_number >= 1),
+        home_conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        thread_root_id       TEXT,
+        title                TEXT NOT NULL,
+        status               TEXT NOT NULL DEFAULT 'working'
+          CHECK (status IN ('working', 'settled')),
+        current_version      INTEGER NOT NULL DEFAULT 0 CHECK (current_version >= 0),
+        source_message_id    TEXT,
+        source_attachment_id TEXT REFERENCES attachments(id) ON DELETE SET NULL,
+        creator_kind         TEXT NOT NULL CHECK (creator_kind IN ('user', 'agent')),
+        creator_id           TEXT NOT NULL,
+        settled_at           INTEGER,
+        settled_version      INTEGER,
+        settled_by_kind      TEXT
+          CHECK (settled_by_kind IS NULL OR settled_by_kind IN ('user', 'agent')),
+        settled_by_id        TEXT,
+        created_at           INTEGER NOT NULL,
+        updated_at           INTEGER NOT NULL
+      );
+CREATE UNIQUE INDEX uniq_artifacts_workspace_number
+        ON artifacts(workspace_id, artifact_number)
+        WHERE workspace_id IS NOT NULL;
+CREATE UNIQUE INDEX uniq_artifacts_dm_number
+        ON artifacts(home_conversation_id, artifact_number)
+        WHERE workspace_id IS NULL;
+CREATE INDEX idx_artifacts_home
+        ON artifacts(home_conversation_id, updated_at DESC);
+
+CREATE TABLE artifact_versions (
+        artifact_id     TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        version         INTEGER NOT NULL CHECK (version >= 1),
+        entry_path      TEXT NOT NULL,
+        kind            TEXT NOT NULL CHECK (kind IN ('markdown', 'html', 'pdf', 'bundle')),
+        note            TEXT NOT NULL DEFAULT '',
+        file_count      INTEGER NOT NULL CHECK (file_count >= 1),
+        total_bytes     INTEGER NOT NULL CHECK (total_bytes >= 0),
+        created_by_kind TEXT NOT NULL CHECK (created_by_kind IN ('user', 'agent')),
+        created_by_id   TEXT NOT NULL,
+        created_at      INTEGER NOT NULL,
+        PRIMARY KEY (artifact_id, version)
+      );
+
+CREATE TABLE artifact_version_files (
+        artifact_id  TEXT NOT NULL,
+        version      INTEGER NOT NULL,
+        rel_path     TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        size         INTEGER NOT NULL CHECK (size >= 0),
+        sha256       TEXT NOT NULL,
+        storage      TEXT NOT NULL,
+        storage_key  TEXT NOT NULL,
+        PRIMARY KEY (artifact_id, version, rel_path),
+        FOREIGN KEY (artifact_id, version)
+          REFERENCES artifact_versions(artifact_id, version) ON DELETE CASCADE
+      );
+CREATE INDEX idx_artifact_version_files_sha256
+        ON artifact_version_files(artifact_id, sha256);

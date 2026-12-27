@@ -57,7 +57,7 @@ public final class SilverhandClientPlugin: CAPPlugin, CAPBridgedPlugin {
     "channelHeaderSync", "channelHeaderRemove", "selectionBarSync",
     "selectionBarRemove", "bannerShow", "toastShow", "toastDismiss", "releaseNoticeShow",
     "releaseNoticeDismiss", "sharePng", "previewPng",
-    "previewHtml", "previewMedia", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide",
+    "previewHtml", "previewArtifactUrl", "previewMedia", "saveAttachment", "avatarMakerEdit", "authScreenShow", "authScreenHide",
     "filterSheetShow", "filterSheetHide", "confirmDialogShow", "createSheetShow",
     "createSheetHide", "projectSettingsSheetShow", "projectSettingsSheetHide", "modalSheetShow",
     "modalSheetHide", "contextMenuAvailable", "contextMenuShow",

@@ -23,8 +23,10 @@ import { ChannelRef, type ChannelReference } from "./channel-ref";
 import { LocatorRef, LocatorRefStaticChip } from "./locator-ref";
 import { ConversationRef, type WorkspaceChannelReference } from "./conversation-ref";
 import { TaskRef, TaskRefStaticChip, type StaticTaskRefSummary } from "./task-ref";
+import { ArtifactRef, ArtifactRefStaticChip } from "@/features/artifacts/components/artifact-ref";
 import { classifyReferenceHref, isPluginLink, isReferenceScheme } from "../model/reference-href";
 import {
+  ARTIFACT_PREFIX,
   BARE_TASK_PREFIX,
   CHANNEL_PREFIX,
   CONVERSATION_PREFIX,
@@ -226,6 +228,7 @@ function MarkdownInner({
             url.startsWith(CONVERSATION_PREFIX) ||
             url.startsWith(TASK_PREFIX) ||
             url.startsWith(BARE_TASK_PREFIX) ||
+            url.startsWith(ARTIFACT_PREFIX) ||
             (key === "href" && (isReferenceScheme(url) || isLocalFileLink(url)))
               ? url
               : defaultUrlTransform(url)
@@ -317,6 +320,14 @@ function MarkdownInner({
                           task={taskRefsByNumber?.get(taskNumber)}
                         />
                       );
+                    }
+                    return <span>{children}</span>;
+                  }
+                  if (href.startsWith(ARTIFACT_PREFIX)) {
+                    const raw = href.slice(ARTIFACT_PREFIX.length);
+                    const artifactNumber = Number.parseInt(raw, 10);
+                    if (/^[1-9]\d*$/.test(raw) && Number.isFinite(artifactNumber)) {
+                      return <ArtifactRefStaticChip artifactNumber={artifactNumber} />;
                     }
                     return <span>{children}</span>;
                   }
@@ -444,6 +455,18 @@ function MarkdownInner({
                 // Pathological — render as plain text so we don't crash
                 // on a malformed href and don't hand our internal scheme
                 // to the OS handler.
+                return <span>{children}</span>;
+              }
+              if (typeof href === "string" && href.startsWith(ARTIFACT_PREFIX)) {
+                const raw = href.slice(ARTIFACT_PREFIX.length);
+                const artifactNumber = Number.parseInt(raw, 10);
+                if (
+                  /^[1-9]\d*$/.test(raw) &&
+                  Number.isFinite(artifactNumber) &&
+                  artifactNumber > 0
+                ) {
+                  return <ArtifactRef artifactNumber={artifactNumber} />;
+                }
                 return <span>{children}</span>;
               }
               if (typeof href === "string" && href.startsWith(BARE_TASK_PREFIX)) {

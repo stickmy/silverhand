@@ -908,3 +908,49 @@ export interface UserClientVersionRow {
   desktop_api_epoch: number | null;
   last_seen_at: number;
 }
+
+/** Versioned, multi-file deliverable artifact row (v117, #task:3383). */
+export interface ArtifactRow {
+  id: string;
+  workspace_id: string | null;
+  artifact_number: number;
+  home_conversation_id: string;
+  thread_root_id: string | null;
+  title: string;
+  status: 'working' | 'settled';
+  current_version: number;
+  source_message_id: string | null;
+  source_attachment_id: string | null;
+  creator_kind: 'user' | 'agent';
+  creator_id: string;
+  settled_at: number | null;
+  settled_version: number | null;
+  settled_by_kind: 'user' | 'agent' | null;
+  settled_by_id: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface ArtifactVersionRow {
+  artifact_id: string;
+  version: number;
+  entry_path: string;
+  kind: 'markdown' | 'html' | 'pdf' | 'bundle';
+  note: string;
+  file_count: number;
+  total_bytes: number;
+  created_by_kind: 'user' | 'agent';
+  created_by_id: string;
+  created_at: number;
+}
+
+export interface ArtifactVersionFileRow {
+  artifact_id: string;
+  version: number;
+  rel_path: string;
+  content_type: string;
+  size: number;
+  sha256: string;
+  storage: StorageKind;
+  storage_key: string;
+}

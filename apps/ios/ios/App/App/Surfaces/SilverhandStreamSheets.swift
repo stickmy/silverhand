@@ -125,6 +125,129 @@ final class HtmlAttachmentPreviewController: UIViewController, WKNavigationDeleg
   }
 }
 
+/// Isolated native viewer for ticket-scoped multi-file Artifact URLs (`/artifacts/t/<ticket>/*`).
+/// Uses a fresh `.nonPersistent()` data store (zero shared app cookies/storage) and enforces
+/// same-ticket prefix navigation locking alongside the server's `CSP: sandbox` response header.
+@MainActor
+final class ArtifactUrlPreviewController: UIViewController, WKNavigationDelegate {
+  private let entryURL: URL
+  private let allowedOrigin: String
+  private let allowedPathPrefix: String
+  private let closeLabel: String
+  private let onDismiss: () -> Void
+  private var webView: WKWebView!
+
+  init(
+    url: URL,
+    title: String,
+    closeLabel: String,
+    onDismiss: @escaping () -> Void
+  ) {
+    self.entryURL = url
+    self.allowedOrigin = Self.originKey(for: url)
+    self.allowedPathPrefix = Self.ticketPrefix(for: url)
+    self.closeLabel = closeLabel
+    self.onDismiss = onDismiss
+    super.init(nibName: nil, bundle: nil)
+    self.title = title
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .systemBackground
+
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    config.defaultWebpagePreferences.allowsContentJavaScript = true
+
+    webView = WKWebView(frame: .zero, configuration: config)
+    webView.navigationDelegate = self
+    webView.backgroundColor = .white
+    webView.scrollView.maximumZoomScale = 5.0
+    webView.scrollView.minimumZoomScale = 0.5
+    webView.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(webView)
+
+    NSLayoutConstraint.activate([
+      webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+      webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+    ])
+
+    navigationItem.leftBarButtonItem = UIBarButtonItem(
+      title: closeLabel,
+      style: .plain,
+      target: self,
+      action: #selector(closeTapped)
+    )
+
+    webView.load(URLRequest(url: entryURL))
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if isBeingDismissed || navigationController?.isBeingDismissed == true {
+      onDismiss()
+    }
+  }
+
+  @objc private func closeTapped() {
+    dismiss(animated: true)
+  }
+
+  func webView(
+    _ webView: WKWebView,
+    decidePolicyFor navigationAction: WKNavigationAction,
+    decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+  ) {
+    guard let target = navigationAction.request.url else {
+      decisionHandler(.cancel)
+      return
+    }
+    if Self.originKey(for: target) == allowedOrigin && target.path.hasPrefix(allowedPathPrefix) {
+      decisionHandler(.allow)
+    } else {
+      decisionHandler(.cancel)
+    }
+  }
+
+  private static func originKey(for url: URL) -> String {
+    let scheme = (url.scheme ?? "").lowercased()
+    let host = (url.host ?? "").lowercased()
+    let port = url.port.map { ":\($0)" } ?? ""
+    return "\(scheme)://\(host)\(port)"
+  }
+
+  private static func ticketPrefix(for url: URL) -> String {
+    let parts = url.path.split(separator: "/", omittingEmptySubsequences: true)
+    if parts.count >= 3 && parts[0] == "artifacts" && parts[1] == "t" {
+      return "/artifacts/t/\(parts[2])/"
+    }
+    return url.deletingLastPathComponent().path
+  }
+
+  static func present(
+    url: URL,
+    title: String,
+    closeLabel: String,
+    from presenter: UIViewController,
+    onDismiss: @escaping () -> Void
+  ) {
+    let vc = ArtifactUrlPreviewController(
+      url: url,
+      title: title,
+      closeLabel: closeLabel,
+      onDismiss: onDismiss
+    )
+    let nav = UINavigationController(rootViewController: vc)
+    nav.modalPresentationStyle = .pageSheet
+    presenter.present(nav, animated: true)
+  }
+}
+
 /// Read-only selectable text sheet invoked from the native message context menu's
 /// "Select text" action, giving full native iOS selection handles without colliding
 /// with `UICollectionView` scrolling or long-press menus.

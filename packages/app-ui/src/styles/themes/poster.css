@@ -44,14 +44,14 @@
   --bg-primary: #ecebe6;
 
   /* Hues */
-  --accent: var(--poster-blue);
-  --accent-hover: #1a37ad;
+  --accent: var(--poster-ink);
+  --accent-hover: #2d2b28;
   --brand-primary: var(--poster-pink);
   --success: var(--poster-green);
   --warning: #8a5a00;
   --error: #c8003c;
   --unread: #c2185b;
-  --soft-alpha: 16%;
+  --soft-alpha: 6%;
   --bg-control-primary: var(--poster-avocado);
   --bg-control-primary-hover: var(--poster-avocado-hover);
   --text-on-control-primary: var(--poster-ink);

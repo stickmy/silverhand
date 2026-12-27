@@ -131,6 +131,17 @@ export const SILVERHAND_COMMAND_DOMAINS = [
     ],
   },
   {
+    domain: 'Artifacts',
+    when: 'Publish, iterate, pull, inspect, or settle versioned deliverables (Markdown, HTML, multi-file bundles).',
+    nouns: [
+      {
+        noun: 'artifact',
+        summary: 'Push, pull, list, read, or settle versioned conversation artifacts.',
+        verbs: ['push', 'pull', 'list', 'read', 'settle'],
+      },
+    ],
+  },
+  {
     domain: 'Files',
     when: 'Attach generated artifacts or resolve attachments you received.',
     nouns: [

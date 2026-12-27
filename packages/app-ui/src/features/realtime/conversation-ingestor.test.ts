@@ -102,7 +102,13 @@ describe("replay-safety contract matrix (#task:1262, reclassified #task:1263 (c)
 
   it("classifies the side-channel wire kinds as cursor-inert self-healing effects", () => {
     expect(Object.keys(SIDE_KIND_CONTRACTS).sort()).toEqual(
-      ["agent_activity", "agent_status", "attachment_changed", "conversation_activity"].sort(),
+      [
+        "agent_activity",
+        "agent_status",
+        "artifact_changed",
+        "attachment_changed",
+        "conversation_activity",
+      ].sort(),
     );
     for (const effectId of Object.values(SIDE_KIND_CONTRACTS).flat()) {
       const spec = REPLAY_SAFETY_CONTRACTS[effectId];

@@ -5,6 +5,8 @@ import type { ChannelView } from "@/features/conversation-shell/components/chann
 import type { AgentView } from "@/features/agents/components/agent-view";
 import type { AttachmentSidePanel } from "@/features/conversation-shell/components/attachment-side-panel";
 import type { ChannelAttachmentsPanel } from "@/features/conversation-shell/components/channel-attachments-panel";
+import type { ArtifactSidePanel } from "@/features/artifacts/components/artifact-side-panel";
+import type { ChannelArtifactsPanel } from "@/features/artifacts/components/channel-artifacts-panel";
 import type { TaskDetailPanel } from "@/features/tasks/components/task-detail-panel";
 import type { ThreadPanel } from "@/features/conversation-shell/components/thread-panel";
 import type { ChannelThreadsPanel } from "@/features/conversation-shell/components/channel-threads-panel";
@@ -33,6 +35,8 @@ export type PrimaryPaneProps = Pick<
   | "threadsListActive"
   | "onToggleFilesList"
   | "filesListActive"
+  | "onToggleArtifactsList"
+  | "artifactsListActive"
   | "onToggleTasksList"
   | "tasksListActive"
   | "conversationRefsById"
@@ -43,6 +47,7 @@ export type PrimaryPaneProps = Pick<
   | "onOpenSearch"
   | "viewTabsEnabled"
   | "onOpenAttachmentPanel"
+  | "onOpenArtifactPanel"
   | "onCloseChild"
   | "closeLabel"
 >;
@@ -67,6 +72,16 @@ export type AttachmentPaneProps = Pick<
   "attachmentId" | "onClose" | "onBack" | "onExpand"
 >;
 
+export type ArtifactsPaneProps = Pick<
+  ComponentProps<typeof ChannelArtifactsPanel>,
+  "channelId" | "parentTitle" | "onClose" | "onOpenArtifact"
+>;
+
+export type ArtifactPaneProps = Pick<
+  ComponentProps<typeof ArtifactSidePanel>,
+  "artifactId" | "onClose" | "onBack" | "onExpand"
+>;
+
 export type TaskPaneProps = Pick<
   ComponentProps<typeof TaskDetailPanel>,
   "taskId" | "onClose" | "onBack" | "onJump" | "onEditingChange"
@@ -85,6 +100,7 @@ export type ThreadPaneProps = Pick<
   | "rootMessageId"
   | "onOpenAttachment"
   | "onExpandAttachment"
+  | "onOpenArtifact"
   | "parentTitle"
   | "parentCounterpart"
   | "closed"
@@ -125,6 +141,7 @@ export type AttachedPaneModel =
   | { kind: "agent"; props: AgentPaneProps }
   | { kind: "human"; props: Pick<ComponentProps<typeof HumanView>, "userId" | "onClose"> }
   | { kind: "files"; props: FilesPaneProps; preview: AttachmentPaneProps | null }
+  | { kind: "artifacts"; props: ArtifactsPaneProps; preview: ArtifactPaneProps | null }
   | { kind: "tasks"; props: TasksPaneProps; detail: TaskPaneProps | null }
   | { kind: "task"; props: TaskPaneProps }
   | { kind: "threads"; props: ThreadsPaneProps; thread: ThreadDetailModel | null };

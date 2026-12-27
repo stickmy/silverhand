@@ -220,5 +220,35 @@
     "suffix": "message-options",
     "noun": "message",
     "verb": "options update"
+  },
+  {
+    "method": "GET",
+    "suffix": "artifacts",
+    "noun": "artifact",
+    "verb": "list"
+  },
+  {
+    "method": "POST",
+    "suffix": "artifacts/push",
+    "noun": "artifact",
+    "verb": "push"
+  },
+  {
+    "method": "GET",
+    "suffix": "artifacts/detail",
+    "noun": "artifact",
+    "verb": "read"
+  },
+  {
+    "method": "GET",
+    "suffix": "artifacts/*/file",
+    "noun": "artifact",
+    "verb": "pull"
+  },
+  {
+    "method": "POST",
+    "suffix": "artifacts/settle",
+    "noun": "artifact",
+    "verb": "settle"
   }
 ]

@@ -140,6 +140,9 @@ export interface FileCapability {
     closeLabel: string;
     shareLabel: string;
   }): Promise<void>;
+  /** Opens a ticket-scoped Artifact preview URL in an isolated native WebView
+   *  sheet (nonPersistent data store; top-level CSP sandbox enforced by server). */
+  previewArtifactUrl?(input: { url: string; title: string; closeLabel: string }): Promise<void>;
   /** Streams an audio/video attachment in a native player sheet (AVPlayerViewController
    *  on iOS using authenticated HTTP Range streaming). Resolves when dismissed. */
   previewMediaAttachment?(input: {

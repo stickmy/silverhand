@@ -7,6 +7,7 @@ pub mod agent_create_channel;
 pub mod agent_read_history;
 pub mod agent_search;
 pub mod agent_thread_follow;
+pub mod artifact;
 pub mod attachment;
 pub mod attention_preference;
 pub mod attention_projection;

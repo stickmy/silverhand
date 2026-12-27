@@ -35,6 +35,7 @@ import type { WorkspaceChannelReference } from "@/features/messages/components/c
 import { type JumpPhase, threadLocateAllowed } from "@/features/channels/message-jump-phase";
 import type { MessageJumpTarget } from "@/features/channels/use-message-jump-controller";
 import { TaskRefContextProvider } from "@/features/tasks/components/task-ref-context";
+import { ArtifactRefContextProvider } from "@/features/artifacts/components/artifact-ref-context";
 import {
   useFollowThread,
   useThreadCluster,
@@ -97,6 +98,7 @@ interface ThreadPanelProps {
   onBack?: () => void;
   onOpenAttachment: (attachment: AttachmentSnapshot) => void;
   onExpandAttachment?: (attachment: AttachmentSnapshot) => void;
+  onOpenArtifact?: (artifact: { id: string; title: string }) => void;
   /** "View in channel": close this panel and scroll-locate + flash the
    *  root message in the main channel stream. Wired by App to
    *  `requestJump` + `closeThread`. Omitted = button hidden. */
@@ -168,6 +170,7 @@ export function ThreadPanel({
   onViewInChannel,
   onOpenAttachment,
   onExpandAttachment,
+  onOpenArtifact,
   conversationRefsById,
   onOpenConversationRef,
   onOpenChannelRef,
@@ -262,6 +265,10 @@ export function ThreadPanel({
     // cache-scope coord, so the thread and its channel share one by-number cell.
     () => ({ conversationId: channelId, workspaceId, onOpenTask }),
     [channelId, workspaceId, onOpenTask],
+  );
+  const artifactRefContext = useMemo(
+    () => ({ conversationId: channelId, onOpenArtifact }),
+    [channelId, onOpenArtifact],
   );
 
   // The root opens the list (`leadingMessage`), so it is dropped from the
@@ -450,227 +457,229 @@ export function ThreadPanel({
 
   return (
     <TaskRefContextProvider value={taskRefContext}>
-      <aside
-        ref={findRootRef}
-        data-panel="side"
-        data-pane="thread"
-        className="relative flex h-full min-h-0 w-full flex-col overflow-hidden"
-        style={paneChrome}
-      >
-        {wideNativeHeader ? (
-          <NativeChannelHeader
-            headerKey={`thread:${rootMessageId}`}
-            backLabel={onBack ? t("common.back") : undefined}
-            identity={{ kind: "glyph", icon: iconMarkup(ThreadIcon) }}
-            title={t("conversationShell.thread")}
-            subtitle={t("conversationShell.threadReplies", { count: replyCount })}
-            titleMenu={wideTitleMenu}
-            actions={wideHeaderActions}
-            onEvent={(event) => {
-              if (event.kind === "back") {
-                onBack?.();
-              } else if (event.kind === "titleMenu") {
-                if (event.id === "move-left") {
-                  movable?.moveLeft?.();
-                } else if (event.id === "move-right") {
-                  movable?.moveRight?.();
-                }
-              } else if (event.kind === "action") {
-                if (event.id === "find") {
-                  openThreadSearch();
-                } else if (event.id === "follow") {
-                  toggleFollow();
-                } else if (event.id === "view") {
-                  onViewInChannel?.();
-                } else if (event.id === "close") {
-                  onClose();
-                }
-              }
-            }}
-          />
-        ) : (
-          <SidePanelHeader
-            onClose={onClose}
-            onBack={onBack}
-            nativeBar={nativeBar}
-            nativeHandlers={{
-              action: ({ id }) => {
-                if (id === "find") {
-                  openThreadSearch();
-                } else if (id === "follow") {
-                  toggleFollow();
-                } else if (id === "view") {
-                  onViewInChannel?.();
-                }
-              },
-            }}
-            actions={
-              <>
-                {findAvailable ? (
-                  <button
-                    type="button"
-                    data-sticker
-                    data-sticker-size="md"
-                    data-sticker-tone="neutral"
-                    onClick={openThreadSearch}
-                    aria-label={t("conversationShell.searchThisThread")}
-                    title={t("conversationShell.searchThisThread")}
-                    className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-                  >
-                    <SearchIcon className="size-3.5" />
-                  </button>
-                ) : null}
-                {followers.data && canParticipate ? (
-                  <button
-                    type="button"
-                    data-sticker
-                    data-sticker-size="md"
-                    data-sticker-tone="neutral"
-                    aria-label={
-                      viewerFollowing
-                        ? t("conversationShell.unfollowThread")
-                        : t("conversationShell.followThread")
-                    }
-                    aria-pressed={viewerFollowing}
-                    title={
-                      viewerFollowing
-                        ? t("conversationShell.unfollowThread")
-                        : t("conversationShell.followThread")
-                    }
-                    onClick={toggleFollow}
-                    disabled={followPending}
-                    className={
-                      "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) hover:bg-bg-hover disabled:opacity-50 " +
-                      (viewerFollowing
-                        ? "text-text-primary hover:text-text-primary"
-                        : "text-text-secondary hover:text-text-primary")
-                    }
-                  >
-                    {viewerFollowing ? (
-                      <BellOffIcon className="size-3.5" />
-                    ) : (
-                      <BellIcon className="size-3.5" />
-                    )}
-                  </button>
-                ) : null}
-                {onViewInChannel ? (
-                  <button
-                    type="button"
-                    data-sticker
-                    data-sticker-size="md"
-                    data-sticker-tone="neutral"
-                    aria-label={t("conversationShell.viewInChannel2")}
-                    title={t("conversationShell.viewInChannel2")}
-                    onClick={onViewInChannel}
-                    className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-                  >
-                    <ArrowUpRightIcon className="size-3.5" />
-                  </button>
-                ) : null}
-              </>
-            }
-          >
-            <SidePanelHeaderTitle
-              icon={<ThreadIcon className="size-3.5 shrink-0 text-text-muted" />}
+      <ArtifactRefContextProvider value={artifactRefContext}>
+        <aside
+          ref={findRootRef}
+          data-panel="side"
+          data-pane="thread"
+          className="relative flex h-full min-h-0 w-full flex-col overflow-hidden"
+          style={paneChrome}
+        >
+          {wideNativeHeader ? (
+            <NativeChannelHeader
+              headerKey={`thread:${rootMessageId}`}
+              backLabel={onBack ? t("common.back") : undefined}
+              identity={{ kind: "glyph", icon: iconMarkup(ThreadIcon) }}
               title={t("conversationShell.thread")}
               subtitle={t("conversationShell.threadReplies", { count: replyCount })}
-            />
-          </SidePanelHeader>
-        )}
-
-        <div data-chat-wallpaper-host className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          <ChatWallpaperLayer />
-          {rootCtx.isError ? (
-            // Root unavailable (404 / legacy thread target / fetch failure).
-            // Distinct from "no replies yet" — the thread can't be shown at
-            // all, and replying would have no valid target.
-            <div className="relative z-1 flex flex-1 items-center justify-center px-4 text-center text-xs text-text-muted">
-              {t("conversationShell.thisMessageCantBe")}
-            </div>
-          ) : rootCtx.isLoading && !rootCtx.root ? (
-            // Root still loading: the shared message skeleton under the thread
-            // header, matching every other conversation-loading surface.
-            <div className="relative z-1 flex min-h-0 flex-1 flex-col">
-              <MessageRowsSkeleton />
-            </div>
-          ) : (
-            <div ref={listRef} className="relative z-1 flex min-h-0 flex-1 flex-col">
-              <MessageList
-                key={rootMessageId}
-                channelId={channelId}
-                workspaceId={workspaceId}
-                streamKey={threadDraftKey(channelId, rootMessageId)}
-                onLocateOffWindow={locateOffWindow}
-                messages={replyMessages}
-                leadingMessage={rootCtx.root ?? null}
-                emptyState={
-                  <div className="flex flex-1 items-center justify-center px-4 py-6 text-center text-xs text-text-muted">
-                    {t("conversationShell.noRepliesYet")}
-                  </div>
+              titleMenu={wideTitleMenu}
+              actions={wideHeaderActions}
+              onEvent={(event) => {
+                if (event.kind === "back") {
+                  onBack?.();
+                } else if (event.kind === "titleMenu") {
+                  if (event.id === "move-left") {
+                    movable?.moveLeft?.();
+                  } else if (event.id === "move-right") {
+                    movable?.moveRight?.();
+                  }
+                } else if (event.kind === "action") {
+                  if (event.id === "find") {
+                    openThreadSearch();
+                  } else if (event.id === "follow") {
+                    toggleFollow();
+                  } else if (event.id === "view") {
+                    onViewInChannel?.();
+                  } else if (event.id === "close") {
+                    onClose();
+                  }
                 }
-                isLoading={threadClusterShowsLoader({ isLoading: cluster.isLoading, jumpPhase })}
-                hasMoreBefore={!!hasPreviousPage}
-                isFetchingEarlier={isFetchingPreviousPage}
-                onLoadEarlier={loadEarlier}
-                hasMoreAfter={!!hasNextPage}
-                isFetchingLater={isFetchingNextPage}
-                onLoadLater={loadLater}
-                windowRows={windowRows}
-                onTrimWindow={trimWindow}
-                agentAvatarUrls={agentAvatarUrls}
-                exportHeader={exportHeader}
-                // Located only once this open's around-window is authoritative:
-                // a stale window still on screen while priming must not start the
-                // flash, whose `onJumped` releases the window lock (#task:1317).
-                jumpToMessageId={threadLocateAllowed(jumpPhase) ? (jumpMessageId ?? null) : null}
-                onJumped={onJumped}
-                isAtTail={isAtTail}
-                hasNewerLiveGap={hasNewerLiveGap}
-                onResetToLatest={resetToLatest}
-                onAtBottomChange={setAtBottom}
-                conversationRefsById={conversationRefsById}
-                onOpenConversationRef={onOpenConversationRef}
-                onOpenAttachment={onOpenAttachment}
-                onExpandAttachment={onExpandAttachment}
-                onOpenChannelRef={handleOpenChannelRef}
-                canReact={!closed && !archived && canParticipate}
-                canSave={canParticipate}
-                canParticipate={canParticipate}
-                canMutateLinkedTask={!closed && !archived && gate.allowMutations}
+              }}
+            />
+          ) : (
+            <SidePanelHeader
+              onClose={onClose}
+              onBack={onBack}
+              nativeBar={nativeBar}
+              nativeHandlers={{
+                action: ({ id }) => {
+                  if (id === "find") {
+                    openThreadSearch();
+                  } else if (id === "follow") {
+                    toggleFollow();
+                  } else if (id === "view") {
+                    onViewInChannel?.();
+                  }
+                },
+              }}
+              actions={
+                <>
+                  {findAvailable ? (
+                    <button
+                      type="button"
+                      data-sticker
+                      data-sticker-size="md"
+                      data-sticker-tone="neutral"
+                      onClick={openThreadSearch}
+                      aria-label={t("conversationShell.searchThisThread")}
+                      title={t("conversationShell.searchThisThread")}
+                      className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                    >
+                      <SearchIcon className="size-3.5" />
+                    </button>
+                  ) : null}
+                  {followers.data && canParticipate ? (
+                    <button
+                      type="button"
+                      data-sticker
+                      data-sticker-size="md"
+                      data-sticker-tone="neutral"
+                      aria-label={
+                        viewerFollowing
+                          ? t("conversationShell.unfollowThread")
+                          : t("conversationShell.followThread")
+                      }
+                      aria-pressed={viewerFollowing}
+                      title={
+                        viewerFollowing
+                          ? t("conversationShell.unfollowThread")
+                          : t("conversationShell.followThread")
+                      }
+                      onClick={toggleFollow}
+                      disabled={followPending}
+                      className={
+                        "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) hover:bg-bg-hover disabled:opacity-50 " +
+                        (viewerFollowing
+                          ? "text-text-primary hover:text-text-primary"
+                          : "text-text-secondary hover:text-text-primary")
+                      }
+                    >
+                      {viewerFollowing ? (
+                        <BellOffIcon className="size-3.5" />
+                      ) : (
+                        <BellIcon className="size-3.5" />
+                      )}
+                    </button>
+                  ) : null}
+                  {onViewInChannel ? (
+                    <button
+                      type="button"
+                      data-sticker
+                      data-sticker-size="md"
+                      data-sticker-tone="neutral"
+                      aria-label={t("conversationShell.viewInChannel2")}
+                      title={t("conversationShell.viewInChannel2")}
+                      onClick={onViewInChannel}
+                      className="flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                    >
+                      <ArrowUpRightIcon className="size-3.5" />
+                    </button>
+                  ) : null}
+                </>
+              }
+            >
+              <SidePanelHeaderTitle
+                icon={<ThreadIcon className="size-3.5 shrink-0 text-text-muted" />}
+                title={t("conversationShell.thread")}
+                subtitle={t("conversationShell.threadReplies", { count: replyCount })}
               />
-            </div>
+            </SidePanelHeader>
           )}
 
-          <SelectionQuoteToolbar
-            boundaryRef={listRef}
-            draftKey={threadDraftKey(channelId, rootMessageId)}
-          />
+          <div data-chat-wallpaper-host className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            <ChatWallpaperLayer />
+            {rootCtx.isError ? (
+              // Root unavailable (404 / legacy thread target / fetch failure).
+              // Distinct from "no replies yet" — the thread can't be shown at
+              // all, and replying would have no valid target.
+              <div className="relative z-1 flex flex-1 items-center justify-center px-4 text-center text-xs text-text-muted">
+                {t("conversationShell.thisMessageCantBe")}
+              </div>
+            ) : rootCtx.isLoading && !rootCtx.root ? (
+              // Root still loading: the shared message skeleton under the thread
+              // header, matching every other conversation-loading surface.
+              <div className="relative z-1 flex min-h-0 flex-1 flex-col">
+                <MessageRowsSkeleton />
+              </div>
+            ) : (
+              <div ref={listRef} className="relative z-1 flex min-h-0 flex-1 flex-col">
+                <MessageList
+                  key={rootMessageId}
+                  channelId={channelId}
+                  workspaceId={workspaceId}
+                  streamKey={threadDraftKey(channelId, rootMessageId)}
+                  onLocateOffWindow={locateOffWindow}
+                  messages={replyMessages}
+                  leadingMessage={rootCtx.root ?? null}
+                  emptyState={
+                    <div className="flex flex-1 items-center justify-center px-4 py-6 text-center text-xs text-text-muted">
+                      {t("conversationShell.noRepliesYet")}
+                    </div>
+                  }
+                  isLoading={threadClusterShowsLoader({ isLoading: cluster.isLoading, jumpPhase })}
+                  hasMoreBefore={!!hasPreviousPage}
+                  isFetchingEarlier={isFetchingPreviousPage}
+                  onLoadEarlier={loadEarlier}
+                  hasMoreAfter={!!hasNextPage}
+                  isFetchingLater={isFetchingNextPage}
+                  onLoadLater={loadLater}
+                  windowRows={windowRows}
+                  onTrimWindow={trimWindow}
+                  agentAvatarUrls={agentAvatarUrls}
+                  exportHeader={exportHeader}
+                  // Located only once this open's around-window is authoritative:
+                  // a stale window still on screen while priming must not start the
+                  // flash, whose `onJumped` releases the window lock (#task:1317).
+                  jumpToMessageId={threadLocateAllowed(jumpPhase) ? (jumpMessageId ?? null) : null}
+                  onJumped={onJumped}
+                  isAtTail={isAtTail}
+                  hasNewerLiveGap={hasNewerLiveGap}
+                  onResetToLatest={resetToLatest}
+                  onAtBottomChange={setAtBottom}
+                  conversationRefsById={conversationRefsById}
+                  onOpenConversationRef={onOpenConversationRef}
+                  onOpenAttachment={onOpenAttachment}
+                  onExpandAttachment={onExpandAttachment}
+                  onOpenChannelRef={handleOpenChannelRef}
+                  canReact={!closed && !archived && canParticipate}
+                  canSave={canParticipate}
+                  canParticipate={canParticipate}
+                  canMutateLinkedTask={!closed && !archived && gate.allowMutations}
+                />
+              </div>
+            )}
 
-          {gate.showComposer ? (
-            <Composer
-              key={threadDraftKey(channelId, rootMessageId)}
-              conversationId={channelId}
-              directory={directory}
-              threadRootId={rootMessageId}
-              disabled={closed || rootCtx.isError || !rootCtx.root}
-              archived={archived}
-              activityAgentIds={followerAgentIds}
-            />
-          ) : gate.showJoin ? (
-            // Resolved non-member browsing a public channel's thread: Join (the
-            // parent channel) replaces the reply composer. `unknown` (still
-            // resolving) shows NEITHER — a neutral state — so we never flash a Join
-            // affordance we might revoke.
-            <ChannelJoinBar
+            <SelectionQuoteToolbar
+              boundaryRef={listRef}
               draftKey={threadDraftKey(channelId, rootMessageId)}
-              onJoin={() => joinChannel.mutate(channelId)}
-              joining={joinChannel.isPending}
-              channelTitle={parentChannelTitle}
-              disabled={closed || rootCtx.isError || !rootCtx.root}
             />
-          ) : null}
-        </div>
-      </aside>
+
+            {gate.showComposer ? (
+              <Composer
+                key={threadDraftKey(channelId, rootMessageId)}
+                conversationId={channelId}
+                directory={directory}
+                threadRootId={rootMessageId}
+                disabled={closed || rootCtx.isError || !rootCtx.root}
+                archived={archived}
+                activityAgentIds={followerAgentIds}
+              />
+            ) : gate.showJoin ? (
+              // Resolved non-member browsing a public channel's thread: Join (the
+              // parent channel) replaces the reply composer. `unknown` (still
+              // resolving) shows NEITHER — a neutral state — so we never flash a Join
+              // affordance we might revoke.
+              <ChannelJoinBar
+                draftKey={threadDraftKey(channelId, rootMessageId)}
+                onJoin={() => joinChannel.mutate(channelId)}
+                joining={joinChannel.isPending}
+                channelTitle={parentChannelTitle}
+                disabled={closed || rootCtx.isError || !rootCtx.root}
+              />
+            ) : null}
+          </div>
+        </aside>
+      </ArtifactRefContextProvider>
     </TaskRefContextProvider>
   );
 }

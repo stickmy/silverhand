@@ -416,6 +416,8 @@ export type NavigationTarget =
   | { kind: "conversation-members"; conversationId: string; add?: boolean }
   | { kind: "attachments"; of?: string }
   | { kind: "attachment"; attachmentId: string; of?: string }
+  | { kind: "artifacts"; of?: string }
+  | { kind: "artifact"; artifactId: string; of?: string }
   | { kind: "threads"; of?: string }
   | { kind: "tasks-list"; of?: string }
   | { kind: "tasks-item"; taskId: string; of?: string }
@@ -483,6 +485,16 @@ export function resolveNavigationTarget(
         const id = of(target.of)(routeId, panes);
         return id ? { kind: "files", of: id, attachment: target.attachmentId } : null;
       });
+    case "artifacts":
+      return open((routeId, panes) => {
+        const id = of(target.of)(routeId, panes);
+        return id ? { kind: "artifacts", of: id, artifact: null } : null;
+      });
+    case "artifact":
+      return open((routeId, panes) => {
+        const id = of(target.of)(routeId, panes);
+        return id ? { kind: "artifacts", of: id, artifact: target.artifactId } : null;
+      });
     case "tasks-list":
       return open((routeId, panes) => {
         const id = of(target.of)(routeId, panes);
@@ -519,7 +531,8 @@ function paneConversation(
 ): string | null {
   if (of !== undefined) return of;
   const owned = panes.findLast(
-    (p) => p.kind === "threads" || p.kind === "files" || p.kind === "tasks",
+    (p) =>
+      p.kind === "threads" || p.kind === "files" || p.kind === "artifacts" || p.kind === "tasks",
   );
   return owned && "of" in owned ? owned.of : routeId;
 }
@@ -604,7 +617,10 @@ export function useNav() {
       }),
     [edit],
   );
-  const openIn = (kind: "threads" | "files" | "tasks", of: string | undefined): boolean => {
+  const openIn = (
+    kind: "threads" | "files" | "artifacts" | "tasks",
+    of: string | undefined,
+  ): boolean => {
     const routeId = pathChannelId(pathname);
     const panes = parsePanes(new URLSearchParams(search), routeId);
     const id = paneConversation(panes, routeId, of);
@@ -664,6 +680,19 @@ export function useNav() {
         openIn("files", of)
           ? close(ofKind("files", (p) => of === undefined || p.of === of))
           : navigate({ kind: "attachments", of }),
+      openArtifactsList: () => navigate({ kind: "artifacts" }),
+      closeArtifactsList: () => close(ofKind("artifacts")),
+      toggleArtifactsList: (of?: string) =>
+        openIn("artifacts", of)
+          ? close(ofKind("artifacts", (p) => of === undefined || p.of === of))
+          : navigate({ kind: "artifacts", of }),
+      openArtifactPanel: (artifactId: string, of?: string) =>
+        navigate({ kind: "artifact", artifactId, of }),
+      closeArtifactPanel: () =>
+        close(
+          ofKind("artifacts", (p) => p.artifact !== null),
+          true,
+        ),
       openTasksList: () => navigate({ kind: "tasks-list" }),
       closeTasksList: () => close(ofKind("tasks")),
       toggleTasksList: (of?: string) =>

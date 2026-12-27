@@ -348,6 +348,37 @@ extension SilverhandClientPlugin {
     }
   }
 
+  @objc public func previewArtifactUrl(_ call: CAPPluginCall) {
+    guard
+      let rawUrl = call.getString("url")?.trimmingCharacters(in: .whitespacesAndNewlines),
+      let url = URL(string: rawUrl),
+      let scheme = url.scheme?.lowercased(),
+      scheme == "https" || scheme == "http"
+    else {
+      call.reject("Invalid artifact preview URL")
+      return
+    }
+    let title = call.getString("title") ?? ""
+    let closeLabel = call.getString("closeLabel") ?? "Close"
+    onMain {
+      guard let host = self.navigationHost ?? self.bridge?.viewController,
+        host.view.window != nil,
+        host.presentedViewController == nil
+      else {
+        call.reject("Unable to present artifact preview")
+        return
+      }
+      ArtifactUrlPreviewController.present(
+        url: url,
+        title: title,
+        closeLabel: closeLabel,
+        from: host
+      ) {
+        call.resolve()
+      }
+    }
+  }
+
   @objc public func previewMedia(_ call: CAPPluginCall) {
     guard let attachmentId = call.getString("attachmentId"), !attachmentId.isEmpty else {
       call.reject("Missing attachment id")

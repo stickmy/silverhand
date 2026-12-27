@@ -86,9 +86,11 @@ beforeEach(() => {
       openThread: vi.fn(),
       toggleThreadsList: vi.fn(),
       toggleFilesList: vi.fn(),
+      toggleArtifactsList: vi.fn(),
       toggleTasksList: vi.fn(),
       openTaskInList: vi.fn(),
       openAttachmentPanel: vi.fn(),
+      openArtifactPanel: vi.fn(),
       openChannelMembers: vi.fn(),
       closePane: vi.fn(),
       backPane: vi.fn(() => {
@@ -211,6 +213,20 @@ describe("attached panes", () => {
     expect(model.props).toMatchObject({ channelId: "c2", workspaceId: "w2" });
     model.props.onOpenAttachment?.({ id: "a" } as never);
     expect(ctx.commands.openAttachmentPanel).toHaveBeenCalledExactlyOnceWith("a", "c2");
+  });
+
+  it("previews inside Artifacts, backs to the list, and expands into the owner's tab", () => {
+    const model = expectKind(build({ kind: "artifacts", of: "c", artifact: "art1" }), "artifacts");
+    if (!model.preview?.onExpand) throw new Error("Expected expandable artifact preview");
+    model.preview.onExpand({ id: "art1", title: "Spec" });
+    expect(openConversationTab).toHaveBeenCalledExactlyOnceWith("c", {
+      kind: "artifact",
+      artifactId: "art1",
+      title: "Spec",
+    });
+    expect(ctx.commands.backPane).toHaveBeenCalledExactlyOnceWith("artifacts:c");
+    model.preview.onClose();
+    expect(ctx.commands.closePane).toHaveBeenCalledExactlyOnceWith("artifacts:c");
   });
 
   it("opens a thread from the list inside the same conversation's pane", () => {

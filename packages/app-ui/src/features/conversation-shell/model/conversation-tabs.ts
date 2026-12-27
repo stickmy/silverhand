@@ -39,6 +39,13 @@ export type Tab =
       contentType: string;
     }
   | {
+      kind: "artifact";
+      /** Stable artifact id — opening the same artifact twice focuses the existing tab. */
+      artifactId: string;
+      /** Presented tab label. */
+      title: string;
+    }
+  | {
       kind: "panel";
       /** Which conversation surface this tab hosts. The kind IS the whole
        *  identity, so one conversation holds at most one tab per surface and
@@ -49,7 +56,7 @@ export type Tab =
     };
 
 /** The conversation surfaces that can be opened as a tab. */
-export type PanelTabKind = "attachments" | "threads";
+export type PanelTabKind = "attachments" | "threads" | "artifacts";
 
 /** Derived from a total map rather than a bare array, so adding a
  *  {@link PanelTabKind} without extending validation is a type error instead of
@@ -57,12 +64,19 @@ export type PanelTabKind = "attachments" | "threads";
 const PANEL_TAB_KINDS = {
   attachments: true,
   threads: true,
+  artifacts: true,
 } as const satisfies Record<PanelTabKind, true>;
 
-function isPanelTabKind(value: unknown): value is PanelTabKind {
+export function isPanelTabKind(value: unknown): value is PanelTabKind {
   // `Object.hasOwn`, not `in`: `in` walks the prototype chain, so a persisted
   // `"toString"` would validate as a surface and mount a blank tab.
   return typeof value === "string" && Object.hasOwn(PANEL_TAB_KINDS, value);
+}
+
+/** True for conversation-bound preview tabs (attachments and artifacts) that
+ *  fold in the file segment and close inline rather than persisting globally. */
+export function isFileLikeTab(tab: Tab): boolean {
+  return tab.kind === "attachment" || tab.kind === "artifact";
 }
 
 /** The builtin kinds, in their default leading order. */
@@ -83,7 +97,7 @@ export const DEFAULT_TABS: readonly Tab[] = [
  *  (attachment previewers and panel surfaces) can be removed from a
  *  conversation. */
 export function isRemovable(tab: Tab): boolean {
-  return tab.kind === "attachment" || tab.kind === "panel";
+  return tab.kind === "attachment" || tab.kind === "artifact" || tab.kind === "panel";
 }
 
 /**
@@ -95,6 +109,8 @@ export function tabKey(tab: Tab): string {
   switch (tab.kind) {
     case "attachment":
       return `attachment:${tab.attachmentId}`;
+    case "artifact":
+      return `artifact:${tab.artifactId}`;
     case "panel":
       return `panel:${tab.panel}`;
     default:
@@ -214,6 +230,8 @@ export function parseTab(value: unknown): Tab | null {
     attachmentId?: unknown;
     filename?: unknown;
     contentType?: unknown;
+    artifactId?: unknown;
+    title?: unknown;
     panel?: unknown;
   };
   if (v.kind === "chat" || v.kind === "tasks") return { kind: v.kind };
@@ -226,6 +244,15 @@ export function parseTab(value: unknown): Tab | null {
       attachmentId: v.attachmentId,
       filename: v.filename,
       contentType: v.contentType,
+    };
+  }
+  if (v.kind === "artifact") {
+    if (typeof v.artifactId !== "string" || v.artifactId.length === 0) return null;
+    if (typeof v.title !== "string" || v.title.length === 0) return null;
+    return {
+      kind: "artifact",
+      artifactId: v.artifactId,
+      title: v.title,
     };
   }
   if (v.kind === "panel") {
@@ -272,8 +299,8 @@ export function partitionTabs(
   activeKey: string,
   visibleFiles: number = VISIBLE_FILE_TABS,
 ): { views: Tab[]; files: Tab[]; overflow: Tab[] } {
-  const views = tabs.filter((tab) => tab.kind !== "attachment");
-  const all = tabs.filter((tab) => tab.kind === "attachment");
+  const views = tabs.filter((tab) => !isFileLikeTab(tab));
+  const all = tabs.filter((tab) => isFileLikeTab(tab));
   if (all.length <= visibleFiles) return { views, files: all, overflow: [] };
   const inline = new Set(all.slice(-visibleFiles));
   const active = all.find((tab) => tabKey(tab) === activeKey);

@@ -17,6 +17,8 @@ import { ChannelThreadsPanel } from "@/features/conversation-shell/components/ch
 import { ChannelAttachmentsPanel } from "@/features/conversation-shell/components/channel-attachments-panel";
 import { ChannelTasksPanel } from "@/features/conversation-shell/components/channel-tasks-panel";
 import { AttachmentSidePanel } from "@/features/conversation-shell/components/attachment-side-panel";
+import { ChannelArtifactsPanel } from "@/features/artifacts/components/channel-artifacts-panel";
+import { ArtifactSidePanel } from "@/features/artifacts/components/artifact-side-panel";
 import { TaskDetailPanel } from "@/features/tasks/components/task-detail-panel";
 import { AgentView } from "@/features/agents/components/agent-view";
 import { ConversationPaneCapabilitiesProvider } from "@/features/conversations/pane-capabilities-context";
@@ -47,6 +49,14 @@ function AttachedPaneContent({ model }: { model: AttachedPaneModel }) {
           list={<ChannelAttachmentsPanel {...model.props} />}
           detailKey={model.preview?.attachmentId ?? null}
           detail={model.preview ? <AttachmentSidePanel {...model.preview} /> : null}
+        />
+      );
+    case "artifacts":
+      return (
+        <DrillInPane
+          list={<ChannelArtifactsPanel {...model.props} />}
+          detailKey={model.preview?.artifactId ?? null}
+          detail={model.preview ? <ArtifactSidePanel {...model.preview} /> : null}
         />
       );
     case "tasks":

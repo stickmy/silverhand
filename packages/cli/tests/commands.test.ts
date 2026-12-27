@@ -69,6 +69,10 @@ describe('command catalogue', () => {
       .map(({ label }) => label)
       .sort();
     expect(positional).toEqual([
+      'artifact pull', // <artifact> (alias of --artifact)
+      'artifact push', // <path> (alias of --path)
+      'artifact read', // <artifact> (alias of --artifact)
+      'artifact settle', // <artifact> (alias of --artifact)
       'file update', // <attachment_id> (alias of --attachment-id)
       'file upload', // <abs_path> (alias of --path)
       'file view', // <attachment_id> (alias of --attachment-id)

@@ -31,6 +31,7 @@ pub(super) async fn compose_after_audit(
                 scope_authority,
                 unread_read_model,
                 direct_pair_read_model,
+                artifact_store,
             },
         workspace_identity:
             WorkspaceIdentityResources {
@@ -161,6 +162,7 @@ pub(super) async fn compose_after_audit(
     // authority the send door uses. `SqliteTargetAddress` is a shared-pool clone and keeps
     // the same direct-pair-open hub + refusal observer; no parallel resolver is constructed.
     let agent_attachment_target = target_address.clone();
+    let agent_artifact_target = target_address.clone();
     // The task board list reads its board/capability/participation authority from the SAME
     // `MessagingStore` the send door holds; captured before `send_routers` consumes it as the
     // send unit-of-work.
@@ -766,6 +768,39 @@ pub(super) async fn compose_after_audit(
         hub.attachment_publisher(),
         config.max_attachment_bytes,
     );
+    let artifact_ticket_key =
+        silverhand_backend_core::conversation_messaging::messaging::collaboration::artifact::PreviewTicketKey::generate(&OsEntropy)
+            .map_err(|source| StartupError::Composition {
+                name: "artifact preview ticket key",
+                source: Box::new(source),
+            })?;
+    let human_artifacts =
+        silverhand_backend_server::conversation_messaging::messaging::collaboration::artifact::human_artifacts_router(
+            artifact_store.clone(),
+            blob_store.clone(),
+            hub.artifact_publisher(),
+            artifact_ticket_key.clone(),
+            config.artifact_preview_origin.clone(),
+        );
+    let agent_artifacts =
+        silverhand_backend_server::conversation_messaging::messaging::collaboration::artifact::agent_artifacts_router(
+            agent_artifact_target,
+            artifact_store.clone(),
+            blob_store.clone(),
+            hub.artifact_publisher(),
+        );
+    let artifact_preview_router =
+        silverhand_backend_server::conversation_messaging::messaging::collaboration::artifact::artifact_preview_router(
+            artifact_store,
+            blob_store.clone(),
+            artifact_ticket_key,
+            config.artifact_preview_origin.clone(),
+            config
+                .allowed_origins
+                .iter()
+                .map(|o| o.as_str().to_owned())
+                .collect(),
+        );
     let agent_attachment_products = agent_attachment_upload_router_with_limit(
         agent_attachment_target,
         agent_attachments.clone(),
@@ -1294,6 +1329,7 @@ pub(super) async fn compose_after_audit(
             .merge(human_reactions)
             .merge(human_message_options)
             .merge(human_attachments)
+            .merge(human_artifacts)
             // Host-resources read lane, Wave 3A checkpoint A5 (#2198). Rides its own
             // by-path cold-read pool captured above, kept distinct from the teardown
             // resource authority.
@@ -1378,6 +1414,7 @@ pub(super) async fn compose_after_audit(
             .merge(agent_reactions)
             .merge(agent_message_options)
             .merge(agent_attachment_products)
+            .merge(agent_artifacts)
             // #2250: the CLI preflight-trace door (POST `/internal/agents/{aid}/cli-trace`),
             // behind the SAME runtime-credential perimeter, recording each typed preflight
             // failure through the required audit sink exactly once. The route and the
@@ -1594,6 +1631,7 @@ pub(super) async fn compose_after_audit(
             .merge(daemon_router)
             .merge(server_info_router)
             .merge(invite_public_router)
+            .merge(artifact_preview_router)
             .merge(health_router)
             // #2219: the connect-token resolve door is allowlisted past the bearer gate
             // (daemon-authenticated in-handler), so it mounts here at the top level ahead

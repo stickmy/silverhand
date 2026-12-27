@@ -1,3 +1,4 @@
+import { invalidateArtifactsForConversation } from "@/features/artifacts/hooks/use-artifacts";
 import { confirmLogicalSend } from "@/features/channels/logical-send";
 import {
   messagesKey,
@@ -9,6 +10,7 @@ import { useEffect } from "react";
 import { useQueryClient, notifyManager } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  ARTIFACT_CHANGED_EVENT,
   ATTACHMENT_CHANGED_EVENT,
   MESSAGE_OPTIONS_CHANGED_EVENT,
   MESSAGE_REACTION_CHANGED_EVENT,
@@ -17,6 +19,7 @@ import {
 } from "@silverhand/shared";
 import type {
   AgentRunState,
+  ArtifactChangedEvent,
   AttachmentChangedEvent,
   ConversationActivityEvent,
   MessageDto,
@@ -176,6 +179,12 @@ export const REPLAY_SAFETY_CONTRACTS = {
     summary:
       "side scope blob-URL cache generation; attachment_changed bumps the named id revision (and invalidates the open files-panel list so its size refreshes), snapshot_required coarse-bumps the epoch, both self-heal via no-store refetch of the latest bytes (holds no message content)",
   },
+  artifact_cache_refresh: {
+    cursor: "cursor-inert",
+    recovery: "side-scope-self-healing",
+    summary:
+      "side scope artifact cache invalidation; artifact_changed invalidates conversation artifact list/detail/by-number queries, snapshot_required invalidates conversation artifacts broadly",
+  },
 } as const satisfies Record<string, ReplaySafetySpec>;
 
 type ReplaySafetyContracts = typeof REPLAY_SAFETY_CONTRACTS;
@@ -214,6 +223,7 @@ export const SIDE_KIND_CONTRACTS = {
   agent_status: ["channel_agents"],
   conversation_activity: ["agent_activity_feed"],
   [ATTACHMENT_CHANGED_EVENT]: ["attachment_blob_generation"],
+  [ARTIFACT_CHANGED_EVENT]: ["artifact_cache_refresh"],
 } as const satisfies Record<string, readonly ReplayEffectId[]>;
 
 type SideKind = keyof typeof SIDE_KIND_CONTRACTS;
@@ -762,6 +772,7 @@ function ingestSideSnapshotRequired(qc: QueryClient, channelId: string): void {
   // every displayed preview refetches the latest bytes; the precise per-id
   // revision bust only covers the no-gap path.
   bumpAttachmentBlobEpoch();
+  invalidateArtifactsForConversation(qc, channelId);
 }
 
 /**
@@ -908,6 +919,12 @@ export function ingestConversationFrame(qc: QueryClient, frame: ServerFrame): vo
       if (hasActiveChannelAttachmentsReader(qc, sideId)) {
         void invalidateChannelAttachmentsList(qc, sideId);
       }
+    }
+  } else if (sideKind === ARTIFACT_CHANGED_EVENT) {
+    const ev = frame.payload as ArtifactChangedEvent | undefined;
+    if (ev?.artifact_id) {
+      cursorInertEffect("artifact_cache_refresh");
+      invalidateArtifactsForConversation(qc, sideId, ev.artifact_id, ev.artifact_number);
     }
   }
 }

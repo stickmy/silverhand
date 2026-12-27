@@ -23,10 +23,11 @@ const write = (panes: Panes, search = ""): string => {
 describe("panes URL", () => {
   it("round-trips the pane list in order and keeps unrelated params", () => {
     const search =
-      "utm=1&pane=files.a1&pane=threads.r1&pane=tasks.t2&pane=settings.members&pane=task.t1";
+      "utm=1&pane=files.a1&pane=artifacts.art1&pane=threads.r1&pane=tasks.t2&pane=settings.members&pane=task.t1";
     const panes = parse(search);
     expect(panes).toEqual([
       { kind: "files", of: "c1", attachment: "a1" },
+      { kind: "artifacts", of: "c1", artifact: "art1" },
       { kind: "threads", of: "c1", thread: "r1" },
       { kind: "tasks", of: "c1", task: "t2" },
       { kind: "settings", of: "c1", page: "members" },
