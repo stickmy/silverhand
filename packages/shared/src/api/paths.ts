@@ -547,6 +547,13 @@ export const apiPaths = {
   artifactPreviewTicket: (artifactId: string, version: number) =>
     `/api/artifacts/${artifactId}/versions/${version}/preview-ticket`,
   artifactSettle: (artifactId: string) => `/api/artifacts/${artifactId}/settle`,
+  artifactComments: (artifactId: string) => `/api/artifacts/${artifactId}/comments`,
+  artifactComment: (artifactId: string, commentId: string) =>
+    `/api/artifacts/${artifactId}/comments/${encodeURIComponent(commentId)}`,
+  artifactCommentResolve: (artifactId: string, commentId: string) =>
+    `/api/artifacts/${artifactId}/comments/${encodeURIComponent(commentId)}/resolve`,
+  artifactReviews: (artifactId: string) => `/api/artifacts/${artifactId}/reviews`,
+  artifactFollow: (artifactId: string) => `/api/artifacts/${artifactId}/follow`,
 } as const;
 
 export const probePaths = {
@@ -712,4 +719,9 @@ export const internalPaths = {
   agentDownloadArtifactFile: (aid: string, artifactId: string) =>
     `/internal/agents/${aid}/artifacts/${artifactId}/file`,
   agentSettleArtifact: (aid: string) => `/internal/agents/${aid}/artifacts/settle`,
+  agentArtifactComments: (aid: string) => `/internal/agents/${aid}/artifacts/comments`,
+  agentArtifactComment: (aid: string) => `/internal/agents/${aid}/artifacts/comment`,
+  agentArtifactResolve: (aid: string) => `/internal/agents/${aid}/artifacts/resolve`,
+  agentArtifactFollow: (aid: string) => `/internal/agents/${aid}/artifacts/follow`,
+  agentArtifactUnfollow: (aid: string) => `/internal/agents/${aid}/artifacts/unfollow`,
 } as const;

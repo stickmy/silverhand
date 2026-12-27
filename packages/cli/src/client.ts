@@ -29,7 +29,11 @@ import {
   type AgentSearchMessagesDto,
   type AgentSearchMessagesInput,
   type AgentSendStaleResolutionReason,
+  type ArtifactCommentDto,
+  type ArtifactCommentsPageDto,
+  type ArtifactCommentStatus,
   type ArtifactDetailDto,
+  type ArtifactFollowResponse,
   type ArtifactListResponse,
   type ArtifactStatus,
   type AttachmentDto,
@@ -644,6 +648,7 @@ export class BackendClient {
     entryPath?: string;
     note?: string;
     reusedManifest?: { rel_path: string; sha256: string }[];
+    deletedPaths?: string[];
     files: { relPath: string; buffer: Buffer }[];
   }): Promise<ArtifactDetailDto> {
     const url = this.env.serverUrl + internalPaths.agentPushArtifact(this.env.agentId);
@@ -661,6 +666,9 @@ export class BackendClient {
     if (input.note) form.append('note', input.note);
     if (input.reusedManifest && input.reusedManifest.length > 0) {
       form.append('reused_manifest', JSON.stringify(input.reusedManifest));
+    }
+    if (input.deletedPaths && input.deletedPaths.length > 0) {
+      form.append('deleted_paths', JSON.stringify(input.deletedPaths));
     }
     for (const f of input.files) {
       const blob = new Blob([f.buffer]);
@@ -725,6 +733,82 @@ export class BackendClient {
       ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
       ...(input.target ? { target: input.target } : {}),
       status: input.status,
+    });
+  }
+
+  listArtifactComments(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+    status?: ArtifactCommentStatus | 'all';
+  }): Promise<ArtifactCommentsPageDto> {
+    return this.request('GET', internalPaths.agentArtifactComments(this.env.agentId), undefined, {
+      id: input.id,
+      artifact_number: input.artifactNumber,
+      target: input.target,
+      status: input.status,
+    });
+  }
+
+  createArtifactComment(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+    body: string;
+    version?: number;
+    parentCommentId?: string;
+    attachmentIds?: string[];
+  }): Promise<ArtifactCommentDto> {
+    return this.request('POST', internalPaths.agentArtifactComment(this.env.agentId), {
+      ...(input.id ? { id: input.id } : {}),
+      ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
+      ...(input.target ? { target: input.target } : {}),
+      body: input.body,
+      ...(input.version !== undefined ? { version: input.version } : {}),
+      ...(input.parentCommentId ? { parent_comment_id: input.parentCommentId } : {}),
+      ...(input.attachmentIds && input.attachmentIds.length > 0
+        ? { attachment_ids: input.attachmentIds }
+        : {}),
+    });
+  }
+
+  resolveArtifactComment(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+    commentId: string;
+    status: ArtifactCommentStatus;
+  }): Promise<ArtifactCommentDto> {
+    return this.request('POST', internalPaths.agentArtifactResolve(this.env.agentId), {
+      ...(input.id ? { id: input.id } : {}),
+      ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
+      ...(input.target ? { target: input.target } : {}),
+      comment_id: input.commentId,
+      status: input.status,
+    });
+  }
+
+  followArtifact(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+  }): Promise<ArtifactFollowResponse> {
+    return this.request('POST', internalPaths.agentArtifactFollow(this.env.agentId), {
+      ...(input.id ? { id: input.id } : {}),
+      ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
+      ...(input.target ? { target: input.target } : {}),
+    });
+  }
+
+  unfollowArtifact(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+  }): Promise<ArtifactFollowResponse> {
+    return this.request('POST', internalPaths.agentArtifactUnfollow(this.env.agentId), {
+      ...(input.id ? { id: input.id } : {}),
+      ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
+      ...(input.target ? { target: input.target } : {}),
     });
   }
 }

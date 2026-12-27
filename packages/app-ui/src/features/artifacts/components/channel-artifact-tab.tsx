@@ -1,9 +1,11 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Select from "@radix-ui/react-select";
-import type { ArtifactDetailDto } from "@silverhand/shared";
+import type { ArtifactAnchor, ArtifactDetailDto } from "@silverhand/shared";
 import { getPlatform } from "@/platform";
 import { DocumentSkeleton } from "@/components/layout/document-skeleton";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { RangeInput } from "@/components/ui/range-input";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   FILTER_SELECT_CONTENT_CLASS,
   FILTER_SELECT_ITEM_CLASS,
@@ -15,26 +17,44 @@ import {
 } from "@/components/menus/app-context-menu";
 import {
   ArrowLeftIcon,
+  BellIcon,
+  BellOffIcon,
   CheckIcon,
   ChevronDownIcon,
   CollapseIcon,
+  DeleteIcon,
+  DownloadIcon,
+  EditIcon,
   FolderIcon,
   LayersIcon,
   LockIcon,
   MoreIcon,
+  SelectTextIcon,
+  ThreadIcon,
   UnlockIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from "@/icons";
 import {
+  useArtifactComments,
   useArtifactDetail,
   useArtifactFileText,
   useArtifactPreviewTicket,
+  useDiscardArtifactDrafts,
+  useSetArtifactFollow,
   useSettleArtifact,
+  useSubmitArtifactReview,
 } from "@/features/artifacts/hooks/use-artifacts";
+import { saveArtifactToDisk } from "@/features/artifacts/model/save-artifact";
 import { Markdown } from "@/features/messages/components/markdown";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { toast } from "@/lib/toast";
+import { ArtifactCommentsDrawer, type ArtifactCommentsTab } from "./artifact-comments-drawer";
+import { ArtifactFollowersStrip } from "./artifact-followers-strip";
+import { FloatingCommentPopover, type FloatingPopoverRect } from "./floating-comment-popover";
+import { highlightMarkdownTextQuote, MarkdownSelectionComment } from "./markdown-selection-comment";
+import { RenameArtifactDialog } from "./rename-artifact-dialog";
 
 export type ArtifactViewMode = "preview" | "files";
 
@@ -42,6 +62,17 @@ const HTML_ZOOM_MIN = 0.5;
 const HTML_ZOOM_MAX = 2;
 const HTML_ZOOM_STEP = 1.25;
 const clampZoom = (v: number): number => Math.min(HTML_ZOOM_MAX, Math.max(HTML_ZOOM_MIN, v));
+
+interface IframeFloatingComment {
+  rect: FloatingPopoverRect;
+  anchor: ArtifactAnchor;
+}
+
+function makeBridgeToken(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 export const ARTIFACT_ACTION_BUTTON_CLASS =
   "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline disabled:opacity-40";
@@ -76,10 +107,31 @@ export function useArtifactViewer(artifactId: string) {
   const [mode, setMode] = useState<ArtifactViewMode>("preview");
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsTab, setCommentsTab] = useState<ArtifactCommentsTab>("open");
+  const [discardDraftsConfirmOpen, setDiscardDraftsConfirmOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [pendingAnchor, setPendingAnchor] = useState<ArtifactAnchor | null>(null);
+  const [pickElementMode, setPickElementMode] = useState(false);
+  const [iframeComment, setIframeComment] = useState<IframeFloatingComment | null>(null);
+
+  const markdownBoundaryRef = useRef<HTMLDivElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const bridgeTokenRef = useRef<string>(makeBridgeToken());
 
   const detailQuery = useArtifactDetail(artifactId, selectedVersion);
   const detail = detailQuery.data ?? null;
+  const commentsQuery = useArtifactComments(artifactId, Boolean(detail));
   const settleMutation = useSettleArtifact();
+  const followMutation = useSetArtifactFollow(artifactId);
+  const submitReviewMutation = useSubmitArtifactReview(
+    artifactId,
+    detail?.home_conversation_id ?? "",
+  );
+  const discardDraftsMutation = useDiscardArtifactDrafts(
+    artifactId,
+    detail?.home_conversation_id ?? "",
+  );
 
   const activeVersion = selectedVersion ?? detail?.current_version ?? null;
   const activeVersionMeta = useMemo(
@@ -130,14 +182,33 @@ export function useArtifactViewer(artifactId: string) {
 
   const nativePreviewUrl = getPlatform().files.previewArtifactUrl;
 
+  const iframeUrl = useMemo(() => {
+    const raw = ticketQuery.data?.resolvedUrl;
+    if (!raw) return null;
+    const base = raw.split("#")[0] ?? raw;
+    return `${base}#__sh_bridge=${bridgeTokenRef.current}`;
+  }, [ticketQuery.data?.resolvedUrl]);
+
+  const openCommentCount =
+    commentsQuery.data?.open_comment_count ?? detail?.open_comment_count ?? 0;
+  const draftIds = useMemo(
+    () => (commentsQuery.data?.drafts ?? []).map((d) => d.id),
+    [commentsQuery.data?.drafts],
+  );
+  const draftCount = draftIds.length;
+  const following = commentsQuery.data?.following ?? false;
+
   const zoomTo = useCallback((raw: number) => {
     setZoom(clampZoom(raw));
+    setIframeComment(null);
   }, []);
 
   const selectVersion = useCallback(
     (next: number) => {
       if (!detail) return;
       setSelectedVersion(next === detail.current_version ? null : next);
+      setPickElementMode(false);
+      setIframeComment(null);
     },
     [detail],
   );
@@ -150,9 +221,227 @@ export function useArtifactViewer(artifactId: string) {
     });
   }, [detail, settleMutation]);
 
+  const toggleFollow = useCallback(() => {
+    if (followMutation.isPending) return;
+    followMutation.mutate(!following, {
+      onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+    });
+  }, [followMutation, following]);
+
+  const submitDrafts = useCallback(() => {
+    if (!detail || draftCount === 0 || submitReviewMutation.isPending) return;
+    submitReviewMutation.mutate(undefined, {
+      onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+    });
+  }, [detail, draftCount, submitReviewMutation]);
+
+  const confirmDiscardDrafts = useCallback(async () => {
+    if (!detail || draftIds.length === 0) return;
+    await discardDraftsMutation.mutateAsync(draftIds);
+  }, [detail, discardDraftsMutation, draftIds]);
+
+  const openDraftsView = useCallback(() => {
+    setCommentsTab("drafts");
+    setCommentsOpen(true);
+  }, []);
+
+  const downloadArtifact = useCallback(() => {
+    if (!detail) return;
+    void saveArtifactToDisk(detail, activeVersion ?? detail.current_version);
+  }, [activeVersion, detail]);
+
   const toggleFilesView = useCallback(() => {
     setMode((prev) => (prev === "files" ? "preview" : "files"));
+    setPickElementMode(false);
+    setIframeComment(null);
   }, []);
+
+  const toggleComments = useCallback(() => {
+    setCommentsOpen((prev) => !prev);
+  }, []);
+
+  const openRename = useCallback(() => {
+    setRenameOpen(true);
+  }, []);
+
+  const startAnchoredComment = useCallback((anchor: ArtifactAnchor) => {
+    setPendingAnchor(anchor);
+    setCommentsOpen(true);
+    setIframeComment(null);
+  }, []);
+
+  const clearPendingAnchor = useCallback(() => {
+    setPendingAnchor(null);
+  }, []);
+
+  const togglePickElementMode = useCallback(() => {
+    setPickElementMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setMode("preview");
+        setIframeComment(null);
+      }
+      return next;
+    });
+  }, []);
+
+  // Push pick-element mode state into the sandboxed HTML iframe whenever it toggles.
+  useEffect(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win || !isHtmlSandbox || mode !== "preview") return;
+    win.postMessage(
+      {
+        type: "sh:artifact:pick-mode",
+        token: bridgeTokenRef.current,
+        enabled: pickElementMode,
+      },
+      "*",
+    );
+  }, [isHtmlSandbox, mode, pickElementMode]);
+
+  // Esc in host window exits pick-element mode cleanly.
+  useEffect(() => {
+    if (!pickElementMode) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPickElementMode(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pickElementMode]);
+
+  // Listen to read-only Host Bridge messages from our sandboxed HTML iframe.
+  useEffect(() => {
+    if (!isHtmlSandbox || nativePreviewUrl) return;
+    const onMessage = (event: MessageEvent) => {
+      const iframe = iframeRef.current;
+      if (!iframe || event.source !== iframe.contentWindow) return;
+      const data = event.data as Record<string, unknown> | null;
+      if (!data || typeof data !== "object") return;
+      if (data.token !== bridgeTokenRef.current) return;
+
+      const msgType = data.type;
+      if (msgType === "sh:artifact:selection") {
+        const quote = typeof data.quote === "string" ? data.quote.trim() : "";
+        const rect = data.rect as
+          | { top?: number; bottom?: number; left?: number; right?: number }
+          | undefined;
+        if (!quote || !rect || typeof rect.top !== "number" || typeof rect.left !== "number") {
+          return;
+        }
+        const frameRect = iframe.getBoundingClientRect();
+        const top = frameRect.top + rect.top * zoom;
+        const bottom = frameRect.top + (rect.bottom ?? rect.top) * zoom;
+        const left = frameRect.left + rect.left * zoom;
+        const right = frameRect.left + (rect.right ?? rect.left) * zoom;
+        setIframeComment({
+          rect: { top, bottom, centerX: (left + right) / 2 },
+          anchor: {
+            kind: "text_quote",
+            file: effectiveEntryPath ?? "index.html",
+            quote,
+            prefix: typeof data.prefix === "string" && data.prefix ? data.prefix : undefined,
+            suffix: typeof data.suffix === "string" && data.suffix ? data.suffix : undefined,
+          },
+        });
+      } else if (msgType === "sh:artifact:selection-clear") {
+        setIframeComment((prev) => (prev?.anchor.kind === "text_quote" ? null : prev));
+      } else if (msgType === "sh:artifact:element-picked") {
+        const selector = typeof data.selector === "string" ? data.selector.trim() : "";
+        if (!selector) return;
+        const rawPoint = data.point as { x?: number; y?: number } | undefined;
+        const point =
+          rawPoint && typeof rawPoint.x === "number" && typeof rawPoint.y === "number"
+            ? { x: rawPoint.x, y: rawPoint.y }
+            : undefined;
+        const anchor: ArtifactAnchor = {
+          kind: "element",
+          file: effectiveEntryPath ?? "index.html",
+          selector,
+          label: typeof data.label === "string" && data.label ? data.label : undefined,
+          text_excerpt:
+            typeof data.text_excerpt === "string" && data.text_excerpt
+              ? data.text_excerpt
+              : undefined,
+          point,
+        };
+        setPickElementMode(false);
+        const frameRect = iframe.getBoundingClientRect();
+        const rawRect = data.rect as
+          | { top?: number; bottom?: number; left?: number; right?: number }
+          | undefined;
+        let rect: FloatingPopoverRect;
+        if (rawRect && typeof rawRect.top === "number" && typeof rawRect.left === "number") {
+          const top = frameRect.top + rawRect.top * zoom;
+          const bottom = frameRect.top + (rawRect.bottom ?? rawRect.top) * zoom;
+          const left = frameRect.left + rawRect.left * zoom;
+          const right = frameRect.left + (rawRect.right ?? rawRect.left) * zoom;
+          rect = { top, bottom, centerX: (left + right) / 2 };
+        } else {
+          const xFrac = point ? Math.min(0.95, Math.max(0.05, point.x)) : 0.5;
+          const yFrac = point ? Math.min(0.85, Math.max(0.1, point.y)) : 0.35;
+          const cy = frameRect.top + yFrac * frameRect.height;
+          rect = {
+            top: cy - 12,
+            bottom: cy + 12,
+            centerX: frameRect.left + xFrac * frameRect.width,
+          };
+        }
+        setIframeComment({ rect, anchor });
+      } else if (msgType === "sh:artifact:pick-mode-ended") {
+        setPickElementMode(false);
+      } else if (msgType === "sh:artifact:highlight-result") {
+        if (data.found === false) {
+          toast(t("conversationShell.artifactAnchorNotFound"));
+        }
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [effectiveEntryPath, isHtmlSandbox, nativePreviewUrl, startAnchoredComment, zoom]);
+
+  const highlightAnchor = useCallback(
+    (anchor: ArtifactAnchor, closeDrawerIfCompact = false) => {
+      if (mode !== "preview") {
+        setMode("preview");
+      }
+      if (closeDrawerIfCompact) {
+        setCommentsOpen(false);
+      }
+      if (isMarkdownEntry && anchor.kind === "text_quote") {
+        window.setTimeout(() => {
+          const container = markdownBoundaryRef.current;
+          if (!container) return;
+          const found = highlightMarkdownTextQuote(container, anchor);
+          if (!found) {
+            toast(t("conversationShell.artifactAnchorNotFound"));
+          }
+        }, 40);
+        return;
+      }
+      if (isHtmlSandbox && !nativePreviewUrl) {
+        window.setTimeout(() => {
+          const win = iframeRef.current?.contentWindow;
+          if (!win) return;
+          const color =
+            getComputedStyle(document.documentElement)
+              .getPropertyValue("--search-hit-bg-active")
+              .trim() || "#ffd75e";
+          win.postMessage(
+            {
+              type: "sh:artifact:highlight",
+              token: bridgeTokenRef.current,
+              anchor,
+              color,
+            },
+            "*",
+          );
+        }, 40);
+      }
+    },
+    [isHtmlSandbox, isMarkdownEntry, mode, nativePreviewUrl],
+  );
 
   return {
     artifactId,
@@ -160,6 +449,7 @@ export function useArtifactViewer(artifactId: string) {
     isLoading: detailQuery.isLoading,
     isError: detailQuery.isError,
     activeVersion,
+    effectiveEntryPath,
     mode,
     setMode,
     inspectedFileMeta,
@@ -173,10 +463,43 @@ export function useArtifactViewer(artifactId: string) {
     entryTextQuery,
     inspectedFileQuery,
     ticketQuery,
+    iframeUrl,
     nativePreviewUrl,
     settlePending: settleMutation.isPending,
+    followPending: followMutation.isPending,
+    submitDraftsPending: submitReviewMutation.isPending,
+    discardDraftsPending: discardDraftsMutation.isPending,
+    discardDraftsConfirmOpen,
+    setDiscardDraftsConfirmOpen,
+    following,
+    openCommentCount,
+    draftCount,
+    commentsOpen,
+    setCommentsOpen,
+    commentsTab,
+    setCommentsTab,
+    openDraftsView,
+    toggleComments,
+    renameOpen,
+    setRenameOpen,
+    openRename,
+    pendingAnchor,
+    startAnchoredComment,
+    clearPendingAnchor,
+    highlightAnchor,
+    pickElementMode,
+    setPickElementMode,
+    togglePickElementMode,
+    iframeComment,
+    setIframeComment,
+    markdownBoundaryRef,
+    iframeRef,
     selectVersion,
     toggleSettle,
+    toggleFollow,
+    submitDrafts,
+    confirmDiscardDrafts,
+    downloadArtifact,
     toggleFilesView,
   };
 }
@@ -184,21 +507,31 @@ export function useArtifactViewer(artifactId: string) {
 export type ArtifactViewerState = ReturnType<typeof useArtifactViewer>;
 
 /**
- * Overflow menu for secondary and upcoming artifact actions (Files inspection,
- * Settle/Reopen, and future Download / Rename / Delete).
+ * Overflow menu for secondary artifact actions: Files inspection, Download,
+ * Follow / Unfollow, and Settle / Reopen.
  */
 export function ArtifactMoreMenu({
   detail,
   mode,
+  following,
+  followPending,
   settlePending,
+  onRename,
   onToggleFiles,
+  onDownload,
+  onToggleFollow,
   onToggleSettle,
   flat = false,
 }: {
   detail: ArtifactDetailDto;
   mode: ArtifactViewMode;
+  following: boolean;
+  followPending: boolean;
   settlePending: boolean;
+  onRename: () => void;
   onToggleFiles: () => void;
+  onDownload: () => void;
+  onToggleFollow: () => void;
   onToggleSettle: () => void;
   flat?: boolean;
 }): JSX.Element {
@@ -221,6 +554,15 @@ export function ArtifactMoreMenu({
         </button>
       }
     >
+      <AppDropdownMenuItem icon={<EditIcon className="size-3.5" aria-hidden />} onSelect={onRename}>
+        {t("conversationShell.artifactRename")}
+      </AppDropdownMenuItem>
+      <AppDropdownMenuItem
+        icon={<DownloadIcon className="size-3.5" aria-hidden />}
+        onSelect={onDownload}
+      >
+        {t("messages.download")}
+      </AppDropdownMenuItem>
       <AppDropdownMenuItem
         icon={<FolderIcon className="size-3.5" aria-hidden />}
         trailing={
@@ -229,6 +571,22 @@ export function ArtifactMoreMenu({
         onSelect={onToggleFiles}
       >
         {t("conversationShell.artifactFilesCount", { count: detail.files.length })}
+      </AppDropdownMenuItem>
+      <AppDropdownMenuItem
+        icon={
+          following ? (
+            <BellIcon className="size-3.5" aria-hidden />
+          ) : (
+            <BellOffIcon className="size-3.5" aria-hidden />
+          )
+        }
+        trailing={following ? <CheckIcon className="size-3.5 text-text-primary" /> : undefined}
+        disabled={followPending}
+        onSelect={onToggleFollow}
+      >
+        {following
+          ? t("conversationShell.artifactFollowing")
+          : t("conversationShell.artifactFollow")}
       </AppDropdownMenuItem>
       <AppDropdownMenuSeparator />
       <AppDropdownMenuItem
@@ -327,7 +685,8 @@ export function ArtifactControlsStrip({
   const { detail, activeVersion, mode, setMode, isHtmlSandbox, nativePreviewUrl } = viewer;
   if (!detail || !activeVersion) return null;
 
-  const showZoom = mode === "preview" && isHtmlSandbox && !nativePreviewUrl;
+  const showHtmlControls = mode === "preview" && isHtmlSandbox && !nativePreviewUrl;
+  const commentBadge = viewer.openCommentCount + viewer.draftCount;
 
   return (
     <div
@@ -338,35 +697,27 @@ export function ArtifactControlsStrip({
       )}
     >
       <div className="flex min-w-0 items-center gap-(--space-item)">
+        {mode === "files" ? (
+          <button
+            type="button"
+            data-sticker
+            data-sticker-size="md"
+            data-sticker-tone="neutral"
+            data-sticker-flat
+            onClick={() => setMode("preview")}
+            className="inline-flex h-7 items-center gap-1 rounded-(--control-radius) border-[length:var(--control-border-width)] border-border bg-bg-floating px-2 text-xs font-semibold text-text-primary transition-colors hover:bg-bg-hover focus-outline"
+            title={t("conversationShell.artifactBackToPreview")}
+          >
+            <ArrowLeftIcon className="size-3.5" aria-hidden />
+            {t("common.back")}
+          </button>
+        ) : null}
         <ArtifactVersionSelect
           detail={detail}
           activeVersion={activeVersion}
           onSelectVersion={viewer.selectVersion}
         />
-        {detail.status === "settled" ? (
-          <span
-            data-panel-pill
-            className="inline-flex shrink-0 items-center gap-1 bg-success-soft px-1.5 py-0.5 text-(length:--text-meta) font-medium text-success"
-          >
-            <CheckIcon className="size-3" aria-hidden />
-            {t("conversationShell.artifactSettled")}
-          </span>
-        ) : null}
-      </div>
-
-      <div className="flex shrink-0 items-center gap-(--space-item)">
-        {mode === "files" ? (
-          <button
-            type="button"
-            onClick={() => setMode("preview")}
-            className="inline-flex h-7 items-center gap-1 rounded-(--control-radius) border-[length:var(--control-border-width)] border-border bg-bg-floating px-2 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
-          >
-            <ArrowLeftIcon className="size-3" aria-hidden />
-            {t("conversationShell.artifactBackToPreview")}
-          </button>
-        ) : null}
-
-        {showZoom ? (
+        {showHtmlControls ? (
           <div
             className="flex shrink-0 items-center gap-1"
             role="group"
@@ -432,7 +783,153 @@ export function ArtifactControlsStrip({
             </button>
           </div>
         ) : null}
+        {detail.status === "settled" ? (
+          <span
+            data-panel-pill
+            className="inline-flex shrink-0 items-center gap-1 bg-success-soft px-1.5 py-0.5 text-(length:--text-meta) font-medium text-success"
+          >
+            <CheckIcon className="size-3" aria-hidden />
+            {t("conversationShell.artifactSettled")}
+          </span>
+        ) : null}
       </div>
+
+      <TooltipProvider>
+        <div className="flex shrink-0 items-center gap-(--space-item)">
+          <ArtifactFollowersStrip
+            followers={detail.followers}
+            conversationId={detail.home_conversation_id}
+            maxVisible={compact ? 3 : 6}
+          />
+
+          {showHtmlControls ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  data-sticker
+                  data-sticker-size="md"
+                  data-sticker-tone={viewer.pickElementMode ? "workspace" : "neutral"}
+                  data-sticker-flat
+                  onClick={viewer.togglePickElementMode}
+                  aria-pressed={viewer.pickElementMode}
+                  aria-label={t("conversationShell.artifactPickElement")}
+                  className={cn(
+                    ARTIFACT_ACTION_BUTTON_CLASS,
+                    viewer.pickElementMode &&
+                      "bg-chip-selected text-text-chip-selected hover:bg-chip-selected hover:text-text-chip-selected",
+                  )}
+                >
+                  <SelectTextIcon className="size-3.5" aria-hidden />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {viewer.pickElementMode
+                  ? t("conversationShell.artifactPickElementActive")
+                  : t("conversationShell.artifactPickElement")}
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                data-sticker
+                data-sticker-size="md"
+                data-sticker-tone={viewer.commentsOpen ? "workspace" : "neutral"}
+                data-sticker-flat
+                onClick={viewer.toggleComments}
+                aria-pressed={viewer.commentsOpen}
+                aria-label={t("conversationShell.artifactComments")}
+                className={cn(
+                  "inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-(--control-radius) px-2 text-xs transition-colors focus-outline",
+                  viewer.commentsOpen
+                    ? "bg-chip-selected font-medium text-text-chip-selected"
+                    : "text-text-secondary hover:bg-bg-hover hover:text-text-primary",
+                )}
+              >
+                <ThreadIcon className="size-3.5" aria-hidden />
+                {commentBadge > 0 ? <span className="tabular-nums">{commentBadge}</span> : null}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{t("conversationShell.artifactComments")}</TooltipContent>
+          </Tooltip>
+
+          <ArtifactMoreMenu
+            detail={detail}
+            mode={viewer.mode}
+            following={viewer.following}
+            followPending={viewer.followPending}
+            settlePending={viewer.settlePending}
+            onRename={viewer.openRename}
+            onToggleFiles={viewer.toggleFilesView}
+            onDownload={viewer.downloadArtifact}
+            onToggleFollow={viewer.toggleFollow}
+            onToggleSettle={viewer.toggleSettle}
+            flat
+          />
+        </div>
+      </TooltipProvider>
+    </div>
+  );
+}
+
+function ArtifactDraftsFloatingBar({
+  draftCount,
+  pending,
+  discardPending,
+  onDiscardDrafts,
+  onViewDrafts,
+  onSubmitDrafts,
+}: {
+  draftCount: number;
+  pending: boolean;
+  discardPending: boolean;
+  onDiscardDrafts: () => void;
+  onViewDrafts: () => void;
+  onSubmitDrafts: () => void;
+}): JSX.Element {
+  return (
+    <div
+      data-artifact-drafts-bar
+      className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4"
+    >
+      <TooltipProvider>
+        <div className="pointer-events-auto inline-flex items-center gap-1.5 rounded-(--floating-radius) border border-white/15 bg-(--bg-structure-dark) p-1.5 text-(--text-on-structure) shadow-popover">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                disabled={pending || discardPending}
+                onClick={onDiscardDrafts}
+                aria-label={t("conversationShell.artifactDiscardDrafts")}
+                className="inline-flex size-7 items-center justify-center rounded-(--control-radius) text-(--text-on-structure)/70 transition-colors hover:bg-white/12 hover:text-danger focus-outline disabled:pointer-events-none disabled:opacity-50"
+              >
+                <DeleteIcon className="size-3.5" aria-hidden />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {t("conversationShell.artifactDiscardDrafts")}
+            </TooltipContent>
+          </Tooltip>
+          <button
+            type="button"
+            onClick={onViewDrafts}
+            className="inline-flex h-7 items-center justify-center rounded-(--control-radius) px-2.5 text-xs font-medium text-(--text-on-structure)/85 transition-colors hover:bg-white/12 hover:text-(--text-on-structure) focus-outline"
+          >
+            {t("conversationShell.artifactViewDrafts")}
+          </button>
+          <button
+            type="button"
+            disabled={pending || discardPending}
+            onClick={onSubmitDrafts}
+            className="inline-flex h-7 items-center justify-center rounded-(--control-radius) bg-(--bg-control-primary) px-3 text-xs font-medium text-(--text-on-control-primary) transition-colors hover:bg-(--bg-control-primary-hover) focus-outline disabled:pointer-events-none disabled:opacity-50"
+          >
+            {t("conversationShell.artifactSendDrafts", { count: draftCount })}
+          </button>
+        </div>
+      </TooltipProvider>
     </div>
   );
 }
@@ -450,16 +947,32 @@ export function ArtifactViewerBody({
     isLoading,
     isError,
     activeVersion,
+    effectiveEntryPath,
     mode,
     isMarkdownEntry,
     isHtmlSandbox,
     entryTextQuery,
     ticketQuery,
+    iframeUrl,
     nativePreviewUrl,
     zoom,
     inspectedFileMeta,
     setSelectedFile,
     inspectedFileQuery,
+    markdownBoundaryRef,
+    iframeRef,
+    iframeComment,
+    setIframeComment,
+    pickElementMode,
+    draftCount,
+    commentsOpen,
+    openDraftsView,
+    submitDrafts,
+    submitDraftsPending,
+    discardDraftsPending,
+    discardDraftsConfirmOpen,
+    setDiscardDraftsConfirmOpen,
+    confirmDiscardDrafts,
   } = viewer;
 
   if (isLoading) {
@@ -474,15 +987,19 @@ export function ArtifactViewerBody({
     );
   }
 
+  const showDraftsBar = draftCount > 0 && !commentsOpen;
+
+  let content: JSX.Element;
   if (mode === "preview" && isMarkdownEntry) {
-    return (
+    content = (
       <div
         className={cn(
           "min-h-0 flex-1 overflow-y-auto",
           compact ? "px-4 py-3" : "px-(--space-section) py-(--space-surface)",
+          showDraftsBar && "pb-16",
         )}
       >
-        <div className={cn(!compact && "mx-auto max-w-3xl")}>
+        <div ref={markdownBoundaryRef} className={cn(!compact && "mx-auto max-w-3xl")}>
           {entryTextQuery.isLoading ? (
             <DocumentSkeleton label={t("conversationShell.artifactLoading")} />
           ) : entryTextQuery.isError ? (
@@ -493,23 +1010,26 @@ export function ArtifactViewerBody({
             <Markdown content={entryTextQuery.data ?? ""} renderBudget="unbounded" />
           )}
         </div>
+        <MarkdownSelectionComment
+          boundaryRef={markdownBoundaryRef}
+          entryPath={effectiveEntryPath ?? detail.entry_path}
+          artifactId={detail.id}
+          conversationId={detail.home_conversation_id}
+          activeVersion={activeVersion}
+        />
       </div>
     );
-  }
-
-  if (mode === "preview" && isHtmlSandbox) {
+  } else if (mode === "preview" && isHtmlSandbox) {
     if (ticketQuery.isLoading) {
-      return <DocumentSkeleton label={t("conversationShell.artifactPreparingSandbox")} />;
-    }
-    if (ticketQuery.isError || !ticketQuery.data) {
-      return (
+      content = <DocumentSkeleton label={t("conversationShell.artifactPreparingSandbox")} />;
+    } else if (ticketQuery.isError || !ticketQuery.data || !iframeUrl) {
+      content = (
         <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-xs text-text-muted">
           {t("conversationShell.artifactSandboxError")}
         </div>
       );
-    }
-    if (nativePreviewUrl) {
-      return (
+    } else if (nativePreviewUrl) {
+      content = (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-(--space-group) p-(--space-section) text-center">
           <div className="flex size-10 items-center justify-center rounded-(--control-radius) bg-bg-inset text-text-secondary">
             <LayersIcon className="size-5" aria-hidden />
@@ -517,7 +1037,7 @@ export function ArtifactViewerBody({
           <div className="space-y-1">
             <div className="text-sm font-medium text-text-primary">{detail.title}</div>
             <div className="font-mono text-xs text-text-muted tabular-nums">
-              v{activeVersion} ·{" "}
+              v{activeVersion}{" "}
               {t("conversationShell.artifactFileCount", { count: detail.files.length })}
             </div>
           </div>
@@ -536,83 +1056,135 @@ export function ArtifactViewerBody({
           </button>
         </div>
       );
+    } else {
+      content = (
+        <div className="relative min-h-0 flex-1 overflow-hidden bg-(--pane-bg)">
+          {pickElementMode ? (
+            <div className="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-(--floating-radius) border border-border bg-bg-floating px-2.5 py-1 text-(length:--text-meta) font-medium text-text-primary shadow-popover">
+              {t("conversationShell.artifactPickElementActive")}
+            </div>
+          ) : null}
+          <iframe
+            ref={iframeRef}
+            key={`${artifactId}:${activeVersion}:${ticketQuery.data.ticket}`}
+            title={`${detail.title} v${activeVersion}`}
+            src={iframeUrl}
+            sandbox="allow-scripts allow-forms"
+            referrerPolicy="no-referrer"
+            className="border-0 bg-white"
+            style={{
+              width: `${100 / zoom}%`,
+              height: `${100 / zoom}%`,
+              transform: zoom === 1 ? undefined : `scale(${zoom})`,
+              transformOrigin: "top left",
+            }}
+          />
+          {iframeComment ? (
+            <FloatingCommentPopover
+              rect={iframeComment.rect}
+              anchor={iframeComment.anchor}
+              artifactId={detail.id}
+              conversationId={detail.home_conversation_id}
+              activeVersion={activeVersion}
+              onClose={() => setIframeComment(null)}
+            />
+          ) : null}
+        </div>
+      );
     }
-    return (
-      <div className="min-h-0 flex-1 overflow-hidden bg-(--pane-bg)">
-        <iframe
-          key={`${artifactId}:${activeVersion}:${ticketQuery.data.ticket}`}
-          title={`${detail.title} v${activeVersion}`}
-          src={ticketQuery.data.resolvedUrl}
-          sandbox="allow-scripts allow-forms"
-          referrerPolicy="no-referrer"
-          className="border-0 bg-white"
-          style={{
-            width: `${100 / zoom}%`,
-            height: `${100 / zoom}%`,
-            transform: zoom === 1 ? undefined : `scale(${zoom})`,
-            transformOrigin: "top left",
-          }}
-        />
+  } else {
+    /* Files view (entered via the More menu, or fallback for non-MD/non-HTML files) */
+    content = (
+      <div className={cn("flex min-h-0 flex-1", compact ? "flex-col" : "flex-row")}>
+        <div
+          className={cn(
+            "shrink-0 overflow-y-auto p-2",
+            compact
+              ? "max-h-44 border-b border-border-subtle"
+              : "w-56 border-r border-border-subtle",
+          )}
+        >
+          <div className="flex flex-col gap-0.5">
+            {detail.files.map((file) => {
+              const active = inspectedFileMeta?.rel_path === file.rel_path;
+              return (
+                <button
+                  key={file.rel_path}
+                  type="button"
+                  onClick={() => setSelectedFile(file.rel_path)}
+                  className={cn(
+                    "flex w-full items-center justify-between gap-2 rounded-(--chip-radius) px-2 py-1.5 text-left text-xs transition-colors focus-outline",
+                    active
+                      ? "bg-bg-selected font-medium text-text-selected"
+                      : "text-text-secondary hover:bg-bg-hover hover:text-text-primary",
+                  )}
+                >
+                  <span className="truncate font-mono">{file.rel_path}</span>
+                  <span className="shrink-0 font-mono text-(length:--text-badge) tabular-nums text-text-muted">
+                    {formatArtifactBytes(file.size)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div
+          className={cn(
+            "min-h-0 min-w-0 flex-1 overflow-auto bg-bg-island p-(--space-surface)",
+            showDraftsBar && "pb-16",
+          )}
+        >
+          {!inspectedFileMeta ? null : isTextReadableFile(
+              inspectedFileMeta.rel_path,
+              inspectedFileMeta.content_type,
+            ) ? (
+            inspectedFileQuery.isLoading ? (
+              <div className="text-xs text-text-muted">
+                {t("conversationShell.artifactLoadingFile")}
+              </div>
+            ) : (
+              <pre className="whitespace-pre-wrap wrap-break-word font-mono text-xs leading-relaxed text-text-island">
+                {inspectedFileQuery.data ?? ""}
+              </pre>
+            )
+          ) : (
+            <div className="text-xs text-text-muted">
+              {t("conversationShell.artifactBinaryFile", {
+                type: inspectedFileMeta.content_type,
+                size: formatArtifactBytes(inspectedFileMeta.size),
+              })}
+            </div>
+          )}
+        </div>
       </div>
     );
   }
 
-  /* Files view (entered via the More menu, or fallback for non-MD/non-HTML files) */
   return (
-    <div className={cn("flex min-h-0 flex-1", compact ? "flex-col" : "flex-row")}>
-      <div
-        className={cn(
-          "shrink-0 overflow-y-auto p-2",
-          compact ? "max-h-44 border-b border-border-subtle" : "w-56 border-r border-border-subtle",
-        )}
-      >
-        <div className="flex flex-col gap-0.5">
-          {detail.files.map((file) => {
-            const active = inspectedFileMeta?.rel_path === file.rel_path;
-            return (
-              <button
-                key={file.rel_path}
-                type="button"
-                onClick={() => setSelectedFile(file.rel_path)}
-                className={cn(
-                  "flex w-full items-center justify-between gap-2 rounded-(--chip-radius) px-2 py-1.5 text-left text-xs transition-colors focus-outline",
-                  active
-                    ? "bg-bg-selected font-medium text-text-selected"
-                    : "text-text-secondary hover:bg-bg-hover hover:text-text-primary",
-                )}
-              >
-                <span className="truncate font-mono">{file.rel_path}</span>
-                <span className="shrink-0 font-mono text-(length:--text-badge) tabular-nums text-text-muted">
-                  {formatArtifactBytes(file.size)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto bg-bg-island p-(--space-surface)">
-        {!inspectedFileMeta ? null : isTextReadableFile(
-            inspectedFileMeta.rel_path,
-            inspectedFileMeta.content_type,
-          ) ? (
-          inspectedFileQuery.isLoading ? (
-            <div className="text-xs text-text-muted">
-              {t("conversationShell.artifactLoadingFile")}
-            </div>
-          ) : (
-            <pre className="whitespace-pre-wrap wrap-break-word font-mono text-xs leading-relaxed text-text-island">
-              {inspectedFileQuery.data ?? ""}
-            </pre>
-          )
-        ) : (
-          <div className="text-xs text-text-muted">
-            {t("conversationShell.artifactBinaryFile", {
-              type: inspectedFileMeta.content_type,
-              size: formatArtifactBytes(inspectedFileMeta.size),
-            })}
-          </div>
-        )}
-      </div>
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      {content}
+      {showDraftsBar ? (
+        <ArtifactDraftsFloatingBar
+          draftCount={draftCount}
+          pending={submitDraftsPending}
+          discardPending={discardDraftsPending}
+          onDiscardDrafts={() => setDiscardDraftsConfirmOpen(true)}
+          onViewDrafts={openDraftsView}
+          onSubmitDrafts={submitDrafts}
+        />
+      ) : null}
+      <ConfirmDialog
+        open={discardDraftsConfirmOpen}
+        onOpenChange={setDiscardDraftsConfirmOpen}
+        title={t("conversationShell.artifactDiscardDraftsTitle")}
+        description={t("conversationShell.artifactDiscardDraftsDescription", {
+          count: draftCount,
+        })}
+        confirmLabel={t("conversationShell.artifactDiscardDrafts")}
+        variant="destructive"
+        pending={discardDraftsPending}
+        onConfirm={confirmDiscardDrafts}
+      />
     </div>
   );
 }
@@ -626,7 +1198,7 @@ export function ChannelArtifactTab({
   onCollapse?: () => void;
 }): JSX.Element {
   const viewer = useArtifactViewer(artifactId);
-  const { detail } = viewer;
+  const { detail, activeVersion } = viewer;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-(--pane-bg)">
@@ -659,19 +1231,35 @@ export function ChannelArtifactTab({
                 <CollapseIcon className="size-3.5" aria-hidden />
               </button>
             ) : null}
-            <ArtifactMoreMenu
-              detail={detail}
-              mode={viewer.mode}
-              settlePending={viewer.settlePending}
-              onToggleFiles={viewer.toggleFilesView}
-              onToggleSettle={viewer.toggleSettle}
-              flat
-            />
           </div>
         </div>
       ) : null}
 
-      <ArtifactViewerBody viewer={viewer} />
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <ArtifactViewerBody viewer={viewer} />
+        {viewer.commentsOpen && detail && activeVersion ? (
+          <ArtifactCommentsDrawer
+            artifactId={detail.id}
+            conversationId={detail.home_conversation_id}
+            activeVersion={activeVersion}
+            pendingAnchor={viewer.pendingAnchor}
+            onClearPendingAnchor={viewer.clearPendingAnchor}
+            onSelectAnchor={(anchor) => viewer.highlightAnchor(anchor, false)}
+            activeTab={viewer.commentsTab}
+            onTabChange={viewer.setCommentsTab}
+            onClose={() => viewer.setCommentsOpen(false)}
+          />
+        ) : null}
+      </div>
+
+      {detail ? (
+        <RenameArtifactDialog
+          open={viewer.renameOpen}
+          onOpenChange={viewer.setRenameOpen}
+          artifactId={detail.id}
+          currentTitle={detail.title}
+        />
+      ) : null}
     </div>
   );
 }

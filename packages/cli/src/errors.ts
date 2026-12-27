@@ -169,6 +169,10 @@ export type ErrorSubkind =
    *  A cross-conversation create is a dispatch (filed unclaimed so a destination
    *  member picks it up), so the self-claim is refused. Omit `--claim`. */
   | 'cross_conversation_claim'
+  /** `file upload` was given an HTML or Markdown file without `--force`.
+   *  Suggests `silverhand artifact push` so deliverables stay versioned and
+   *  commentable; pass `--force` to upload as a plain attachment anyway. */
+  | 'prefer_artifact'
   /** `message stale-receive` non-custody arbitration failures (#task:1614),
    *  mirroring the daemon's typed codes 1:1 — the pull call could not
    *  arbitrate; custody and the stale event are unchanged. */

@@ -130,6 +130,18 @@ function entryBasename(relPath: string): string {
   return parts.at(-1) ?? relPath;
 }
 
+function singleFileDownloadName(title: string, entryPath: string): string {
+  const base = entryBasename(entryPath);
+  const dot = base.lastIndexOf(".");
+  const ext = dot > 0 ? base.slice(dot) : "";
+  const stem = safeFileStem(title, "");
+  if (!stem) return base;
+  if (ext && stem.toLowerCase().endsWith(ext.toLowerCase())) {
+    return stem;
+  }
+  return `${stem}${ext}`;
+}
+
 /**
  * Downloads an artifact to disk using the platform's native save dialog:
  * single-file artifacts save their entry file directly; multi-file bundles
@@ -149,7 +161,7 @@ export async function saveArtifactToDisk(
 
     if (artifact.file_count <= 1) {
       const fetched = await fetchArtifactFileBytes(artifact.id, targetVersion, artifact.entry_path);
-      filename = entryBasename(artifact.entry_path);
+      filename = singleFileDownloadName(artifact.title, artifact.entry_path);
       bytes = fetched.bytes;
     } else {
       const detail = await api<ArtifactDetailDto>(

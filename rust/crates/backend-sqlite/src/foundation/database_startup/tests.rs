@@ -38,7 +38,7 @@ async fn snapshot(
     db: &mut SqliteConnection,
     omit_retired_preferences: bool,
 ) -> Vec<(String, Vec<String>)> {
-    let tables: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB 'message_search_*' AND name NOT IN ('_migrations','avatar_designs','password_recovery_state','agent_runtime_credentials','message_options','agent_env_vars','direct_pair_hidden','changelogs','invite_links','user_client_versions','artifacts','artifact_versions','artifact_version_files') ORDER BY name").fetch_all(&mut *db).await.unwrap();
+    let tables: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB 'message_search_*' AND name NOT IN ('_migrations','avatar_designs','password_recovery_state','agent_runtime_credentials','message_options','agent_env_vars','direct_pair_hidden','changelogs','invite_links','user_client_versions','artifacts','artifact_versions','artifact_version_files','artifact_comments','artifact_read_state','artifact_subscriptions') ORDER BY name").fetch_all(&mut *db).await.unwrap();
     let mut result = vec![];
     for table in tables {
         let columns: Vec<String> =
@@ -67,6 +67,8 @@ async fn snapshot(
                         || !matches!(c.as_str(), "status" | "closed_at" | "close_summary"))
                     && (table != "agents" || !matches!(c.as_str(), "fast_mode" | "service_tier"))
                     && (table != "hosts" || c.as_str() != "daemon_version")
+                    && (table != "conversation_inboxes"
+                        || !matches!(c.as_str(), "notice_kind" | "notice_payload"))
                     && c.as_str() != "avatar_design_id"
             })
             .map(|c| format!("quote({})", quoted(c)))

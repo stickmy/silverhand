@@ -545,7 +545,7 @@ function ActiveChannelView({
   // and a ROSTER surface: a pair's two endpoints are not a roster, so the mode
   // withholds it outright (shiki, #task:2039).
   const compact = useCompactLayout();
-  // Threads, files and settings fold into the header's ⋯ menu; search and tasks stay out.
+  // Threads and settings fold into the header's ⋯ menu; search, tasks and files stay out.
   const hasSecondaryUnread = Boolean(
     onToggleThreadsList && gate.allowMemberEffects && hasFollowedThreadUnread,
   );
@@ -559,15 +559,6 @@ function ActiveChannelView({
             <span aria-hidden className="block size-1.5 rounded-full bg-(--unread)" />
           ) : undefined,
           onSelect: onToggleThreadsList,
-        }
-      : null,
-    onToggleFilesList && gate.allowMemberEffects
-      ? {
-          key: "files",
-          icon: <AttachmentIcon className="size-3.5" />,
-          label: t("conversationShell.files"),
-          trailing: undefined,
-          onSelect: onToggleFilesList,
         }
       : null,
     canOpenSettings && !compact
@@ -905,6 +896,26 @@ function ActiveChannelView({
                         }
                       >
                         <TaskIcon className="size-3.5" />
+                      </button>
+                    ) : null}
+                    {onToggleFilesList && gate.allowMemberEffects ? (
+                      <button
+                        type="button"
+                        data-sticker
+                        data-sticker-size="md"
+                        data-sticker-tone="neutral"
+                        onClick={onToggleFilesList}
+                        aria-label={t("conversationShell.files")}
+                        aria-pressed={filesListActive}
+                        title={t("conversationShell.files")}
+                        className={
+                          "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) " +
+                          (filesListActive
+                            ? "bg-bg-hover text-text-primary"
+                            : "text-text-secondary hover:bg-bg-hover hover:text-text-primary")
+                        }
+                      >
+                        <AttachmentIcon className="size-3.5" />
                       </button>
                     ) : null}
                     {secondaryActions.length > 0 ? (

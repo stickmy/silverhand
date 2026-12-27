@@ -3,11 +3,11 @@
  */
 import { constants } from 'node:fs';
 import { access, mkdir, rename, stat, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { type AttachmentLocateDto } from '@silverhand/shared';
 import { defaultAppRoot, resolveDesktopAppPaths } from '@silverhand/shared/app-data-layout';
 import { CliError } from '../errors.js';
-import { flagString, type ParsedArgs } from '../parse.js';
+import { flagBool, flagString, type ParsedArgs } from '../parse.js';
 import { requireTargetFlag } from '../target-flag.js';
 import { reachHelpErrorRow } from '../reach-help.js';
 import type { Command } from './index.js';
@@ -34,11 +34,35 @@ function operandOrFlag(args: ParsedArgs, verb: string, flag: string): string | u
   return tokens[0];
 }
 
+function shellSingleQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function detectPreferArtifactKind(
+  path: string,
+  filename?: string,
+  contentType?: string,
+): 'HTML' | 'Markdown' | null {
+  if (contentType) {
+    const normalizedMime = contentType.split(';')[0]?.trim().toLowerCase();
+    if (normalizedMime === 'text/html' || normalizedMime === 'application/xhtml+xml') {
+      return 'HTML';
+    }
+    if (normalizedMime === 'text/markdown' || normalizedMime === 'text/x-markdown') {
+      return 'Markdown';
+    }
+  }
+  const ext = extname(filename ?? path).toLowerCase();
+  if (ext === '.html' || ext === '.htm') return 'HTML';
+  if (ext === '.md' || ext === '.markdown' || ext === '.mdx') return 'Markdown';
+  return null;
+}
+
 const uploadCommand: Command = {
   verb: 'upload',
   summary: 'Upload a local file as an attachment of an addressed conversation.',
   help: `silverhand file upload --target <address> (--path <abs_path> | <abs_path>)
-                        [--filename <name>] [--content-type <mime>]
+                        [--filename <name>] [--content-type <mime>] [--force]
 
 Reads the file at --path (must be absolute) and uploads it as an
 attachment of the conversation --target names. Returns an attachment id
@@ -50,6 +74,10 @@ parent's files, so --target must name a conversation: a
 \`/thread:<root_message_id>\` suffix is refused
 (\`thread_suffix_not_supported\`) rather than silently dropped. Upload to
 the parent and send the message into the thread.
+
+HTML and Markdown files are held by default (\`prefer_artifact\`) because
+they are better shared via \`silverhand artifact push\` for inline preview,
+versioning, and comments. Pass \`--force\` to upload as a plain attachment.
 
 Flags:
   --target         Required. The conversation to attach the file to, e.g.
@@ -64,6 +92,8 @@ Flags:
                    The backend sanitizes path separators and control chars.
   --content-type   Optional MIME hint. Backend sniffs magic bytes and
                    falls back to file extension when omitted.
+  --force          Optional. Bypass the HTML/Markdown \`prefer_artifact\`
+                   guard and upload as a one-off attachment.
 
 stdout: AttachmentDto JSON.
 
@@ -77,8 +107,12 @@ Errors:
                                      nobody holds gets
   thread_suffix_not_supported (400)  --target named a reply cluster
 ${reachHelpErrorRow('file_upload', 37)}  capability_denied (403)            you lack \`upload_attachments\` where
-                                     --target points`,
+                                     --target points
+  prefer_artifact (validation)       HTML or Markdown file uploaded without
+                                     \`--force\`; use \`silverhand artifact push\`
+                                     or re-run with \`--force\``,
   flags: ['target', 'path', 'filename', 'content-type'] as const,
+  booleanFlags: ['force'] as const,
   allowPositional: true,
   async run({ env, client, args }) {
     const target = requireTargetFlag(flagString(args, 'target'), env, {
@@ -98,6 +132,28 @@ ${reachHelpErrorRow('file_upload', 37)}  capability_denied (403)            you 
     }
     const filename = flagString(args, 'filename');
     const contentType = flagString(args, 'content-type');
+    const force = flagBool(args, 'force') === true;
+    if (!force) {
+      const preferKind = detectPreferArtifactKind(path, filename, contentType);
+      if (preferKind) {
+        const suggestedCommand = `silverhand artifact push ${shellSingleQuote(path)} --target ${shellSingleQuote(target)}`;
+        throw new CliError({
+          code: 'validation_error',
+          subkind: 'prefer_artifact',
+          message:
+            `${preferKind} files are better shared as a versioned Artifact so humans can preview and comment in place. ` +
+            `Run \`${suggestedCommand}\`, or re-run with \`--force\` if you intentionally want a one-off attachment.`,
+          retriable: false,
+          details: {
+            command: 'file upload',
+            kind: preferKind,
+            path,
+            target,
+            suggested_command: suggestedCommand,
+          },
+        });
+      }
+    }
     return client.uploadAttachment({
       path,
       target,
@@ -114,7 +170,7 @@ const updateCommand: Command = {
 
 Replace the CONTENT of an attachment you previously uploaded, in place.
 The attachment id, filename, and content-type stay fixed — only the bytes
-change. Use this when iterating on an artifact (e.g. a mockup) so a
+change. Use this when iterating on an image attachment (e.g. a PNG mockup) so a
 reviewer's resolved local path from \`silverhand file view\` stays valid
 across rounds instead of changing every re-upload.
 

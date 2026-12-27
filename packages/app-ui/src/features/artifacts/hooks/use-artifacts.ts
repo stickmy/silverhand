@@ -1,12 +1,19 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   apiPaths,
+  type ArtifactAnchor,
+  type ArtifactCommentDto,
+  type ArtifactCommentsPageDto,
+  type ArtifactCommentStatus,
   type ArtifactDetailDto,
+  type ArtifactFollowResponse,
   type ArtifactListResponse,
   type ArtifactPreviewTicketDto,
   type ArtifactStatus,
+  type SubmitArtifactReviewResponse,
 } from "@silverhand/shared";
 import { api, fetchBackendBytes, getBackendInfo } from "@/lib/api";
+import { renameConversationArtifactTab } from "@/features/conversations/use-conversation-tabs";
 
 export const artifactListQueryKey = (conversationId: string) =>
   ["conversation-artifacts", conversationId] as const;
@@ -23,6 +30,9 @@ export const artifactFileTextQueryKey = (artifactId: string, version: number, re
 export const artifactPreviewTicketQueryKey = (artifactId: string, version: number) =>
   ["artifact-preview-ticket", artifactId, version] as const;
 
+export const artifactCommentsQueryKey = (artifactId: string) =>
+  ["artifact-comments", artifactId] as const;
+
 export function invalidateArtifactsForConversation(
   qc: QueryClient,
   conversationId: string,
@@ -32,8 +42,10 @@ export function invalidateArtifactsForConversation(
   void qc.invalidateQueries({ queryKey: artifactListQueryKey(conversationId) });
   if (artifactId) {
     void qc.invalidateQueries({ queryKey: ["artifact-detail", artifactId] });
+    void qc.invalidateQueries({ queryKey: artifactCommentsQueryKey(artifactId) });
   } else {
     void qc.invalidateQueries({ queryKey: ["artifact-detail"] });
+    void qc.invalidateQueries({ queryKey: ["artifact-comments"] });
   }
   if (artifactNumber !== undefined) {
     void qc.invalidateQueries({
@@ -141,6 +153,173 @@ export function useSettleArtifact() {
         detail.id,
         detail.artifact_number,
       );
+    },
+  });
+}
+
+export function useRenameArtifact() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ artifactId, title }: { artifactId: string; title: string }) =>
+      api<ArtifactDetailDto>(apiPaths.artifact(artifactId), {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+      }),
+    onSuccess: (detail) => {
+      renameConversationArtifactTab(detail.home_conversation_id, detail.id, detail.title);
+      invalidateArtifactsForConversation(
+        qc,
+        detail.home_conversation_id,
+        detail.id,
+        detail.artifact_number,
+      );
+    },
+  });
+}
+
+export function useArtifactComments(artifactId: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: artifactCommentsQueryKey(artifactId ?? ""),
+    queryFn: () => api<ArtifactCommentsPageDto>(apiPaths.artifactComments(artifactId!)),
+    enabled: Boolean(enabled && artifactId),
+    staleTime: 10_000,
+  });
+}
+
+export function useCreateArtifactComment(artifactId: string, conversationId?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      body: string;
+      version?: number;
+      parentCommentId?: string;
+      anchor?: ArtifactAnchor | null;
+      attachmentIds?: string[];
+      draft?: boolean;
+    }) =>
+      api<ArtifactCommentDto>(apiPaths.artifactComments(artifactId), {
+        method: "POST",
+        body: JSON.stringify({
+          body: input.body,
+          ...(input.version !== undefined ? { version: input.version } : {}),
+          ...(input.parentCommentId ? { parent_comment_id: input.parentCommentId } : {}),
+          ...(input.anchor ? { anchor: input.anchor } : {}),
+          ...(input.attachmentIds && input.attachmentIds.length > 0
+            ? { attachment_ids: input.attachmentIds }
+            : {}),
+          draft: Boolean(input.draft),
+        }),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: artifactCommentsQueryKey(artifactId) });
+      void qc.invalidateQueries({ queryKey: ["artifact-detail", artifactId] });
+      if (conversationId) {
+        void qc.invalidateQueries({ queryKey: artifactListQueryKey(conversationId) });
+      }
+    },
+  });
+}
+
+export function useUpdateArtifactComment(artifactId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ commentId, body }: { commentId: string; body: string }) =>
+      api<ArtifactCommentDto>(apiPaths.artifactComment(artifactId, commentId), {
+        method: "PATCH",
+        body: JSON.stringify({ body }),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: artifactCommentsQueryKey(artifactId) });
+    },
+  });
+}
+
+export function useDeleteArtifactComment(artifactId: string, conversationId?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (commentId: string) =>
+      api<{ deleted: boolean }>(apiPaths.artifactComment(artifactId, commentId), {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: artifactCommentsQueryKey(artifactId) });
+      void qc.invalidateQueries({ queryKey: ["artifact-detail", artifactId] });
+      if (conversationId) {
+        void qc.invalidateQueries({ queryKey: artifactListQueryKey(conversationId) });
+      }
+    },
+  });
+}
+
+export function useDiscardArtifactDrafts(artifactId: string, conversationId?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (draftIds: readonly string[]) => {
+      await Promise.all(
+        draftIds.map((commentId) =>
+          api<{ deleted: boolean }>(apiPaths.artifactComment(artifactId, commentId), {
+            method: "DELETE",
+          }),
+        ),
+      );
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: artifactCommentsQueryKey(artifactId) });
+      void qc.invalidateQueries({ queryKey: ["artifact-detail", artifactId] });
+      if (conversationId) {
+        void qc.invalidateQueries({ queryKey: artifactListQueryKey(conversationId) });
+      }
+    },
+  });
+}
+
+export function useSubmitArtifactReview(artifactId: string, conversationId?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api<SubmitArtifactReviewResponse>(apiPaths.artifactReviews(artifactId), {
+        method: "POST",
+        body: JSON.stringify({}),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: artifactCommentsQueryKey(artifactId) });
+      void qc.invalidateQueries({ queryKey: ["artifact-detail", artifactId] });
+      if (conversationId) {
+        void qc.invalidateQueries({ queryKey: artifactListQueryKey(conversationId) });
+      }
+    },
+  });
+}
+
+export function useResolveArtifactComment(artifactId: string, conversationId?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ commentId, status }: { commentId: string; status: ArtifactCommentStatus }) =>
+      api<ArtifactCommentDto>(apiPaths.artifactCommentResolve(artifactId, commentId), {
+        method: "POST",
+        body: JSON.stringify({ status }),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: artifactCommentsQueryKey(artifactId) });
+      void qc.invalidateQueries({ queryKey: ["artifact-detail", artifactId] });
+      if (conversationId) {
+        void qc.invalidateQueries({ queryKey: artifactListQueryKey(conversationId) });
+      }
+    },
+  });
+}
+
+export function useSetArtifactFollow(artifactId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (follow: boolean) =>
+      api<ArtifactFollowResponse>(apiPaths.artifactFollow(artifactId), {
+        method: "POST",
+        body: JSON.stringify({ follow }),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: artifactCommentsQueryKey(artifactId) });
+      void qc.invalidateQueries({ queryKey: ["artifact-detail", artifactId] });
     },
   });
 }

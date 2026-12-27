@@ -4,10 +4,13 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { ArtifactDetailDto, ArtifactStatus } from '@silverhand/shared';
+import type { ArtifactCommentStatus, ArtifactDetailDto, ArtifactStatus } from '@silverhand/shared';
 import { CliError } from '../errors.js';
-import { flagString, type ParsedArgs } from '../parse.js';
+import { flagBool, flagString, flagStringArray, type ParsedArgs } from '../parse.js';
+import { decodeStdinUtf8, readAllStdin } from '../stdin.js';
 import type { Command } from './index.js';
+
+const ARTIFACT_COMMENT_MAX_BYTES = 32 * 1024;
 
 const ARTIFACT_META_FILENAME = '.silverhand-artifact.json';
 const IGNORED_NAMES = new Set(['.git', 'node_modules', '.DS_Store', ARTIFACT_META_FILENAME]);
@@ -176,6 +179,7 @@ const pushCommand: Command = {
                          [--target <address>] [--artifact <ref>]
                          [--title <title>] [--entry <rel_path>]
                          [--note <note>] [--base-version <n>]
+                         [--delete <rel_path> ...]
 
 Publishes a local file (e.g. .md, .html, .pdf) or multi-file directory as a
 versioned Artifact. When pushing a directory pulled earlier (containing
@@ -193,9 +197,19 @@ Flags:
   --entry         Optional relative entry file path (defaults to index.html or sole file).
   --note          Optional version note describing what changed.
   --base-version  Optional optimistic-concurrency version check when updating.
+  --delete        Optional relative file path(s) intentionally removed (repeatable).
 
 stdout: ArtifactDetailDto JSON.`,
-  flags: ['path', 'target', 'artifact', 'title', 'entry', 'note', 'base-version'] as const,
+  flags: [
+    'path',
+    'target',
+    'artifact',
+    'title',
+    'entry',
+    'note',
+    'base-version',
+    'delete',
+  ] as const,
   allowPositional: true,
   async run({ client, args }) {
     const rawPath = operandOrFlag(args, 'push', 'path');
@@ -218,6 +232,7 @@ stdout: ArtifactDetailDto JSON.`,
       flagString(args, 'base-version'),
       'base-version',
     );
+    const explicitDeleted = flagStringArray(args, 'delete') ?? [];
 
     let artifactId: string | undefined;
     let artifactNumber: number | undefined;
@@ -234,6 +249,17 @@ stdout: ArtifactDetailDto JSON.`,
     const knownShas = new Set<string>(
       artifactId && localMeta?.files ? Object.values(localMeta.files) : [],
     );
+
+    const presentPaths = new Set(files.map((f) => f.relPath));
+    const deletedSet = new Set<string>(explicitDeleted.map((p) => p.trim()).filter(Boolean));
+    if (isDirectory && artifactId && localMeta?.files) {
+      for (const prevPath of Object.keys(localMeta.files)) {
+        if (!presentPaths.has(prevPath)) {
+          deletedSet.add(prevPath);
+        }
+      }
+    }
+    const deletedPaths = [...deletedSet];
 
     const reusedManifest: { rel_path: string; sha256: string }[] = [];
     const uploadFiles: { relPath: string; buffer: Buffer }[] = [];
@@ -254,6 +280,7 @@ stdout: ArtifactDetailDto JSON.`,
       entryPath,
       note,
       reusedManifest,
+      deletedPaths,
       files: uploadFiles,
     });
 
@@ -451,10 +478,248 @@ stdout: ArtifactDetailDto JSON.`,
   },
 };
 
+function parseCommentStatusFilter(
+  raw: string | undefined,
+): ArtifactCommentStatus | 'all' | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed !== 'open' && trimmed !== 'resolved' && trimmed !== 'all') {
+    throw new CliError({
+      code: 'validation_error',
+      message: '--status must be "open", "resolved", or "all"',
+      retriable: false,
+    });
+  }
+  return trimmed;
+}
+
+const commentsCommand: Command = {
+  verb: 'comments',
+  summary: 'List review comments on an artifact and advance your read cursor.',
+  help: `silverhand artifact comments (--artifact <ref> | <ref>)
+                             [--status open|resolved|all] [--target <address>]
+
+Lists published review comments for an artifact and marks comments up to the
+latest sequence as read (clearing any freshness hold before your next push).
+
+Flags:
+  --artifact  Required. Artifact reference (\`#artifact:<n>\`, number, or id);
+              may also be given as the positional operand.
+  --status    Optional filter: \`open\`, \`resolved\`, or \`all\` (default: all).
+  --target    Optional conversation address when resolving \`#artifact:<n>\`,
+              e.g. \`#conv:<conversation_id>\`, \`dm:@<handle>\`, or
+              \`#<workspace>/<title>\`.
+
+stdout: ArtifactCommentsPageDto JSON.`,
+  flags: ['artifact', 'status', 'target'] as const,
+  allowPositional: true,
+  async run({ client, args }) {
+    const rawRef = operandOrFlag(args, 'comments', 'artifact');
+    if (!rawRef) {
+      throw new CliError({
+        code: 'validation_error',
+        message: '--artifact is required',
+        retriable: false,
+      });
+    }
+    const status = parseCommentStatusFilter(flagString(args, 'status'));
+    const target = flagString(args, 'target');
+    const ref = parseArtifactRef(rawRef);
+    return client.listArtifactComments({
+      id: ref.id,
+      artifactNumber: ref.artifactNumber,
+      target,
+      status,
+    });
+  },
+};
+
+const commentCommand: Command = {
+  verb: 'comment',
+  summary: 'Post a comment or reply on an artifact (body read from STDIN).',
+  help: `silverhand artifact comment (--artifact <ref> | <ref>)
+                            [--reply-to <comment_id>] [--version <n>]
+                            [--attachment-id <id> ...] [--target <address>]
+
+Reads the comment body from STDIN and posts a comment (or thread reply when
+\`--reply-to\` is given) on the artifact.
+
+  printf "%s" "Fixed in v2" | silverhand artifact comment #artifact:1 --reply-to cmt_123
+
+Flags:
+  --artifact       Required. Artifact reference (\`#artifact:<n>\`, number, or id);
+                   may also be given as the positional operand.
+  --reply-to       Optional parent comment id to reply in its thread.
+  --version        Optional artifact version this comment targets (defaults to latest).
+  --attachment-id  Optional attachment id(s) to reference (repeatable).
+  --target         Optional conversation address when resolving \`#artifact:<n>\`.
+
+stdout: ArtifactCommentDto JSON.`,
+  flags: ['artifact', 'reply-to', 'version', 'attachment-id', 'target'] as const,
+  allowPositional: true,
+  async run({ client, args }) {
+    const rawRef = operandOrFlag(args, 'comment', 'artifact');
+    if (!rawRef) {
+      throw new CliError({
+        code: 'validation_error',
+        message: '--artifact is required',
+        retriable: false,
+      });
+    }
+    const rawBuf = await readAllStdin(ARTIFACT_COMMENT_MAX_BYTES);
+    const body = decodeStdinUtf8(rawBuf, 'comment body').trim();
+    if (!body) {
+      throw new CliError({
+        code: 'validation_error',
+        message: 'comment body from STDIN must not be empty',
+        retriable: false,
+      });
+    }
+    const parentCommentId = flagString(args, 'reply-to');
+    const version = parsePositiveIntFlag(flagString(args, 'version'), 'version');
+    const attachmentIds = flagStringArray(args, 'attachment-id');
+    const target = flagString(args, 'target');
+    const ref = parseArtifactRef(rawRef);
+    return client.createArtifactComment({
+      id: ref.id,
+      artifactNumber: ref.artifactNumber,
+      target,
+      body,
+      version,
+      parentCommentId,
+      attachmentIds,
+    });
+  },
+};
+
+const resolveCommand: Command = {
+  verb: 'resolve',
+  summary: 'Mark an artifact comment thread as resolved or reopen it.',
+  help: `silverhand artifact resolve (--artifact <ref> | <ref>)
+                            --comment <comment_id> [--reopen]
+                            [--target <address>]
+
+Marks a root comment thread as \`resolved\` (or reopens it with \`--reopen\`).
+
+Flags:
+  --artifact  Required. Artifact reference (\`#artifact:<n>\`, number, or id);
+              may also be given as the positional operand.
+  --comment   Required. Comment id to resolve or reopen.
+  --reopen    Reopen a resolved comment thread instead of resolving it.
+  --target    Optional conversation address when resolving \`#artifact:<n>\`.
+
+stdout: ArtifactCommentDto JSON.`,
+  flags: ['artifact', 'comment', 'target'] as const,
+  booleanFlags: ['reopen'] as const,
+  allowPositional: true,
+  async run({ client, args }) {
+    const rawRef = operandOrFlag(args, 'resolve', 'artifact');
+    if (!rawRef) {
+      throw new CliError({
+        code: 'validation_error',
+        message: '--artifact is required',
+        retriable: false,
+      });
+    }
+    const commentId = flagString(args, 'comment');
+    if (!commentId) {
+      throw new CliError({
+        code: 'validation_error',
+        message: '--comment is required',
+        retriable: false,
+      });
+    }
+    const reopen = flagBool(args, 'reopen') ?? false;
+    const target = flagString(args, 'target');
+    const ref = parseArtifactRef(rawRef);
+    return client.resolveArtifactComment({
+      id: ref.id,
+      artifactNumber: ref.artifactNumber,
+      target,
+      commentId,
+      status: reopen ? 'open' : 'resolved',
+    });
+  },
+};
+
+const followCommand: Command = {
+  verb: 'follow',
+  summary: 'Follow an artifact for out-of-channel review notifications.',
+  help: `silverhand artifact follow (--artifact <ref> | <ref>) [--target <address>]
+
+Subscribes to out-of-channel review notifications for an artifact.
+
+Flags:
+  --artifact  Required. Artifact reference (\`#artifact:<n>\`, number, or id);
+              may also be given as the positional operand.
+  --target    Optional conversation address when resolving \`#artifact:<n>\`.
+
+stdout: ArtifactFollowResponse JSON.`,
+  flags: ['artifact', 'target'] as const,
+  allowPositional: true,
+  async run({ client, args }) {
+    const rawRef = operandOrFlag(args, 'follow', 'artifact');
+    if (!rawRef) {
+      throw new CliError({
+        code: 'validation_error',
+        message: '--artifact is required',
+        retriable: false,
+      });
+    }
+    const target = flagString(args, 'target');
+    const ref = parseArtifactRef(rawRef);
+    return client.followArtifact({
+      id: ref.id,
+      artifactNumber: ref.artifactNumber,
+      target,
+    });
+  },
+};
+
+const unfollowCommand: Command = {
+  verb: 'unfollow',
+  summary: 'Stop following an artifact for review notifications.',
+  help: `silverhand artifact unfollow (--artifact <ref> | <ref>) [--target <address>]
+
+Unsubscribes from out-of-channel review notifications for an artifact.
+Direct @mentions in comments still wake you.
+
+Flags:
+  --artifact  Required. Artifact reference (\`#artifact:<n>\`, number, or id);
+              may also be given as the positional operand.
+  --target    Optional conversation address when resolving \`#artifact:<n>\`.
+
+stdout: ArtifactFollowResponse JSON.`,
+  flags: ['artifact', 'target'] as const,
+  allowPositional: true,
+  async run({ client, args }) {
+    const rawRef = operandOrFlag(args, 'unfollow', 'artifact');
+    if (!rawRef) {
+      throw new CliError({
+        code: 'validation_error',
+        message: '--artifact is required',
+        retriable: false,
+      });
+    }
+    const target = flagString(args, 'target');
+    const ref = parseArtifactRef(rawRef);
+    return client.unfollowArtifact({
+      id: ref.id,
+      artifactNumber: ref.artifactNumber,
+      target,
+    });
+  },
+};
+
 export const artifactCommands: readonly Command[] = [
   pushCommand,
   pullCommand,
   listCommand,
   readCommand,
   settleCommand,
+  commentsCommand,
+  commentCommand,
+  resolveCommand,
+  followCommand,
+  unfollowCommand,
 ];

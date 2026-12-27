@@ -4713,6 +4713,135 @@ export const migrations: Migration[] = [
         ON artifact_version_files(artifact_id, sha256);
     `,
   },
+  {
+    version: 118,
+    name: 'artifacts_m2',
+    foreignKeyEscape: true,
+    // Artifacts M2 (#task:3386):
+    // 1. Out-of-channel agent notices in `conversation_inboxes` (nullable `message_id`
+    //    + `notice_kind`/`notice_payload`) so artifact review wakes reuse leasing,
+    //    settlement, and turn/observe semantics without polluting `messages`.
+    // 2. `artifact_comments` (published threads + private personal drafts + anchors),
+    //    `artifact_read_state` (freshness hold watermark), and `artifact_subscriptions`
+    //    (Follow/Unfollow).
+    up: `
+      CREATE TABLE conversation_inboxes_next (
+        id              INTEGER PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        agent_id        TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+        message_id      TEXT REFERENCES messages(id) ON DELETE CASCADE,
+        delivered_at    INTEGER,
+        created_at      INTEGER NOT NULL,
+        in_flight_owner TEXT,
+        in_flight_at    INTEGER,
+        failed_at       INTEGER,
+        failed_reason   TEXT,
+        delivery_kind   TEXT,
+        notice_kind     TEXT,
+        notice_payload  TEXT,
+        CHECK (
+          (message_id IS NOT NULL AND notice_kind IS NULL AND notice_payload IS NULL)
+          OR (message_id IS NULL AND notice_kind IS NOT NULL AND notice_payload IS NOT NULL)
+        )
+      );
+
+      INSERT INTO conversation_inboxes_next (
+        id, conversation_id, agent_id, message_id, delivered_at, created_at,
+        in_flight_owner, in_flight_at, failed_at, failed_reason, delivery_kind,
+        notice_kind, notice_payload
+      )
+      SELECT
+        id, conversation_id, agent_id, message_id, delivered_at, created_at,
+        in_flight_owner, in_flight_at, failed_at, failed_reason, delivery_kind,
+        NULL, NULL
+      FROM conversation_inboxes;
+
+      DROP TABLE conversation_inboxes;
+      ALTER TABLE conversation_inboxes_next RENAME TO conversation_inboxes;
+
+      CREATE INDEX idx_conversation_inbox_pending
+        ON conversation_inboxes(conversation_id, agent_id, delivered_at);
+      CREATE UNIQUE INDEX uniq_conversation_inbox_delivery
+        ON conversation_inboxes(conversation_id, agent_id, message_id);
+      CREATE INDEX idx_conversation_inbox_replay_pending
+        ON conversation_inboxes(conversation_id, agent_id, delivered_at, failed_at, in_flight_owner, id);
+      CREATE INDEX idx_conversation_inbox_in_flight_owner
+        ON conversation_inboxes(in_flight_owner, delivered_at, failed_at);
+      CREATE INDEX idx_conversation_inboxes_message
+        ON conversation_inboxes(message_id);
+
+      CREATE TRIGGER conversation_inboxes_settlement_state_insert BEFORE INSERT ON conversation_inboxes
+        WHEN (NEW.in_flight_owner IS NULL) != (NEW.in_flight_at IS NULL)
+          OR (NEW.delivered_at IS NOT NULL AND NEW.failed_at IS NOT NULL)
+          OR (NEW.in_flight_owner IS NOT NULL
+              AND (NEW.delivered_at IS NOT NULL OR NEW.failed_at IS NOT NULL))
+        BEGIN SELECT RAISE(ABORT, 'invalid conversation inbox settlement state'); END;
+
+      CREATE TRIGGER conversation_inboxes_settlement_state_update
+        BEFORE UPDATE OF delivered_at, failed_at, in_flight_owner, in_flight_at ON conversation_inboxes
+        WHEN (NEW.in_flight_owner IS NULL) != (NEW.in_flight_at IS NULL)
+          OR (NEW.delivered_at IS NOT NULL AND NEW.failed_at IS NOT NULL)
+          OR (NEW.in_flight_owner IS NOT NULL
+              AND (NEW.delivered_at IS NOT NULL OR NEW.failed_at IS NOT NULL))
+        BEGIN SELECT RAISE(ABORT, 'invalid conversation inbox settlement state'); END;
+
+      CREATE TABLE artifact_comments (
+        id                TEXT PRIMARY KEY,
+        artifact_id       TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        comment_seq       INTEGER NOT NULL DEFAULT 0 CHECK (comment_seq >= 0),
+        version           INTEGER NOT NULL CHECK (version >= 1),
+        parent_comment_id TEXT REFERENCES artifact_comments(id) ON DELETE CASCADE,
+        review_id         TEXT,
+        anchor_json       TEXT,
+        body              TEXT NOT NULL,
+        attachment_ids    TEXT NOT NULL DEFAULT '[]',
+        state             TEXT NOT NULL DEFAULT 'published'
+          CHECK (state IN ('draft', 'published')),
+        status            TEXT NOT NULL DEFAULT 'open'
+          CHECK (status IN ('open', 'resolved')),
+        author_kind       TEXT NOT NULL CHECK (author_kind IN ('user', 'agent')),
+        author_id         TEXT NOT NULL,
+        resolved_at       INTEGER,
+        resolved_version  INTEGER,
+        resolved_by_kind  TEXT
+          CHECK (resolved_by_kind IS NULL OR resolved_by_kind IN ('user', 'agent')),
+        resolved_by_id    TEXT,
+        created_at        INTEGER NOT NULL,
+        updated_at        INTEGER NOT NULL
+      );
+
+      CREATE UNIQUE INDEX uniq_artifact_comments_seq
+        ON artifact_comments(artifact_id, comment_seq)
+        WHERE state = 'published' AND comment_seq > 0;
+      CREATE INDEX idx_artifact_comments_artifact
+        ON artifact_comments(artifact_id, state, comment_seq);
+      CREATE INDEX idx_artifact_comments_drafts
+        ON artifact_comments(artifact_id, author_kind, author_id, created_at)
+        WHERE state = 'draft';
+
+      CREATE TABLE artifact_read_state (
+        artifact_id           TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        actor_kind            TEXT NOT NULL CHECK (actor_kind IN ('user', 'agent')),
+        actor_id              TEXT NOT NULL,
+        last_seen_version     INTEGER NOT NULL DEFAULT 0 CHECK (last_seen_version >= 0),
+        last_seen_comment_seq INTEGER NOT NULL DEFAULT 0 CHECK (last_seen_comment_seq >= 0),
+        updated_at            INTEGER NOT NULL,
+        PRIMARY KEY (artifact_id, actor_kind, actor_id)
+      );
+
+      CREATE TABLE artifact_subscriptions (
+        artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        actor_kind  TEXT NOT NULL CHECK (actor_kind IN ('user', 'agent')),
+        actor_id    TEXT NOT NULL,
+        subscribed  INTEGER NOT NULL DEFAULT 1 CHECK (subscribed IN (0, 1)),
+        updated_at  INTEGER NOT NULL,
+        PRIMARY KEY (artifact_id, actor_kind, actor_id)
+      );
+
+      CREATE INDEX idx_artifact_subscriptions_active
+        ON artifact_subscriptions(artifact_id, subscribed);
+    `,
+  },
 ];
 
 /**

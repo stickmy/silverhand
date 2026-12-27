@@ -40,6 +40,26 @@ export function openConversationTab(conversationId: string, tab: Tab): void {
   recordConversationActiveTab(conversationId, tabKey(tab));
 }
 
+/** Keeps an open artifact tab's label in sync after a rename. */
+export function renameConversationArtifactTab(
+  conversationId: string,
+  artifactId: string,
+  title: string,
+): void {
+  const current = getConversationTabs(conversationId);
+  let changed = false;
+  const next = current.map((tab) => {
+    if (tab.kind === "artifact" && tab.artifactId === artifactId && tab.title !== title) {
+      changed = true;
+      return { ...tab, title };
+    }
+    return tab;
+  });
+  if (changed) {
+    recordConversationTabs(conversationId, next);
+  }
+}
+
 /** Shared preferences carry no channel data; each consumer still reads its own target. */
 export function useConversationTabs(conversationId: string): ConversationTabsController {
   const version = useSyncExternalStore(subscribeConversationTabs, () =>

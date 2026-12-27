@@ -140,8 +140,14 @@
   --sticker-shadow: var(--sticker-hover-shadow);
 }
 
-[data-theme="poster"] button[data-sticker][data-sticker-flat]:hover:not(:disabled) {
+[data-theme="poster"]
+  button[data-sticker][data-sticker-flat][data-sticker-tone="neutral"]:hover:not(:disabled) {
   --sticker-bg: var(--bg-hover);
+}
+
+[data-theme="poster"]
+  button[data-sticker][data-sticker-flat][data-sticker-tone="workspace"]:hover:not(:disabled) {
+  --sticker-bg: var(--accent-hover);
 }
 
 [data-theme="poster"] button[data-sticker]:not(.focus-outline):focus-visible {

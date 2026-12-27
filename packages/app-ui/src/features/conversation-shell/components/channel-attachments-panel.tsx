@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { paneChrome } from "@/components/layout/pane-chrome";
 import dayjs from "dayjs";
 import { GroupedVirtuoso } from "react-virtuoso";
+import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/lib/toast";
 import * as Select from "@radix-ui/react-select";
 import {
@@ -14,6 +15,7 @@ import {
   ClockIcon,
   DocumentIcon,
   DownloadIcon,
+  EditIcon,
   ImageIcon,
   LayersIcon,
   MembersIcon,
@@ -90,6 +92,7 @@ import {
 } from "@/features/attachments/use-attachment-image";
 import type { MessageJumpTarget } from "@/features/channels/use-message-jump-controller";
 import { useConversationArtifacts } from "@/features/artifacts/hooks/use-artifacts";
+import { RenameArtifactDialog } from "@/features/artifacts/components/rename-artifact-dialog";
 import { findArtifactMessage, saveArtifactToDisk } from "@/features/artifacts/model/save-artifact";
 import { t } from "@/lib/i18n";
 
@@ -476,7 +479,7 @@ export function ChannelAttachmentsContent({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col">
         {isCurrentLoading ? (
           <AttachmentsSkeleton />
         ) : isCurrentError ? (
@@ -494,44 +497,36 @@ export function ChannelAttachmentsContent({
           </div>
         ) : flatEntries.length === 0 ? (
           filterActive ? (
-            <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-              {category === "artifacts" ? (
-                <LayersIcon className="size-6 text-text-muted/50" />
-              ) : (
-                <AttachmentIcon className="size-6 text-text-muted/50" />
-              )}
-              <p className="text-sm text-text-primary">
-                {category === "media"
+            <EmptyState
+              size="compact"
+              fill
+              title={
+                category === "media"
                   ? t("conversationShell.noMatchingAttachments")
-                  : t("conversationShell.noMatchingFiles")}
-              </p>
-              <button
-                type="button"
-                onClick={() => setFilter(ALL_ATTACHMENTS_FILTER)}
-                className="mt-1 rounded-(--control-radius) px-2 py-1 text-xs text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-              >
-                {t("conversationShell.clearFilters")}
-              </button>
-            </div>
+                  : t("conversationShell.noMatchingFiles")
+              }
+              action={{
+                label: t("conversationShell.clearFilters"),
+                onClick: () => setFilter(ALL_ATTACHMENTS_FILTER),
+              }}
+            />
           ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-              {category === "artifacts" ? (
-                <LayersIcon className="size-6 text-text-muted/50" />
-              ) : (
-                <AttachmentIcon className="size-6 text-text-muted/50" />
-              )}
-              <p className="text-sm text-text-primary">
-                {category === "artifacts"
+            <EmptyState
+              size="compact"
+              fill
+              title={
+                category === "artifacts"
                   ? t("conversationShell.noArtifactsYet")
                   : category === "media"
                     ? t("conversationShell.noAttachmentsYet")
-                    : t("conversationShell.noFilesYet")}
-              </p>
-            </div>
+                    : t("conversationShell.noFilesYet")
+              }
+            />
           )
         ) : (
           <GroupedVirtuoso
             key={attachWindow.mountEpoch}
+            className="min-h-0 flex-1"
             style={{ height: "100%" }}
             firstItemIndex={attachWindow.firstItemIndex}
             groupCounts={groupCounts}
@@ -621,6 +616,7 @@ function ArtifactFileRow({
 }): JSX.Element {
   const [downloading, setDownloading] = useState(false);
   const [jumping, setJumping] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
   const updated = dayjs(artifact.updated_at);
   const actor: AttachmentSenderActor =
     artifact.creator.kind === "agent"
@@ -725,20 +721,29 @@ function ArtifactFileRow({
 
         <FileRowMoreMenu
           busy={downloading || jumping}
+          onRename={() => setRenameOpen(true)}
           onDownload={() => void handleDownload()}
           onJump={() => void handleJump()}
         />
       </CollectionItemCard>
+      <RenameArtifactDialog
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
+        artifactId={artifact.id}
+        currentTitle={artifact.title}
+      />
     </div>
   );
 }
 
 function FileRowMoreMenu({
   busy,
+  onRename,
   onDownload,
   onJump,
 }: {
   busy: boolean;
+  onRename?: () => void;
   onDownload: () => void;
   onJump: () => void;
 }): JSX.Element {
@@ -762,6 +767,14 @@ function FileRowMoreMenu({
         </button>
       }
     >
+      {onRename ? (
+        <AppDropdownMenuItem
+          icon={<EditIcon className="size-3.5" aria-hidden />}
+          onSelect={onRename}
+        >
+          {t("conversationShell.artifactRename")}
+        </AppDropdownMenuItem>
+      ) : null}
       <AppDropdownMenuItem
         icon={<DownloadIcon className="size-3.5" aria-hidden />}
         onSelect={onDownload}

@@ -2,15 +2,27 @@ import { paneChrome } from "@/components/layout/pane-chrome";
 import { SidePanelHeader, SidePanelHeaderTitle } from "@/components/layout/side-panel-header";
 import { iconMarkup } from "@/components/layout/native-page-bar";
 import { useCompactLayout } from "@/navigation/layout";
-import { ExpandIcon, FolderIcon, LayersIcon, LockIcon, UnlockIcon } from "@/icons";
+import {
+  BellIcon,
+  BellOffIcon,
+  DownloadIcon,
+  EditIcon,
+  ExpandIcon,
+  FolderIcon,
+  LayersIcon,
+  LockIcon,
+  ThreadIcon,
+  UnlockIcon,
+} from "@/icons";
 import { t } from "@/lib/i18n";
+import { ArtifactCommentsDrawer } from "./artifact-comments-drawer";
 import {
   ARTIFACT_ACTION_BUTTON_CLASS,
   ArtifactControlsStrip,
-  ArtifactMoreMenu,
   ArtifactViewerBody,
   useArtifactViewer,
 } from "./channel-artifact-tab";
+import { RenameArtifactDialog } from "./rename-artifact-dialog";
 
 /**
  * An artifact previewed in the right side panel beside the conversation,
@@ -31,7 +43,7 @@ export function ArtifactSidePanel({
 }): JSX.Element {
   const compact = useCompactLayout();
   const viewer = useArtifactViewer(artifactId);
-  const { detail } = viewer;
+  const { detail, activeVersion } = viewer;
 
   const title = detail?.title ?? t("conversationShell.artifacts");
   const subtitle = detail ? `#${detail.artifact_number}` : undefined;
@@ -58,12 +70,36 @@ export function ArtifactSidePanel({
             ? [
                 [
                   {
+                    id: "comments",
+                    label: t("conversationShell.artifactComments"),
+                    icon: iconMarkup(ThreadIcon),
+                    selected: viewer.commentsOpen,
+                  },
+                  {
                     id: "files",
                     label: t("conversationShell.artifactFilesCount", {
                       count: detail.files.length,
                     }),
                     icon: iconMarkup(FolderIcon),
                     selected: viewer.mode === "files",
+                  },
+                  {
+                    id: "rename",
+                    label: t("conversationShell.artifactRename"),
+                    icon: iconMarkup(EditIcon),
+                  },
+                  {
+                    id: "download",
+                    label: t("messages.download"),
+                    icon: iconMarkup(DownloadIcon),
+                  },
+                  {
+                    id: "follow",
+                    label: viewer.following
+                      ? t("conversationShell.artifactFollowing")
+                      : t("conversationShell.artifactFollow"),
+                    icon: iconMarkup(viewer.following ? BellIcon : BellOffIcon),
+                    selected: viewer.following,
                   },
                   {
                     id: "settle",
@@ -81,38 +117,35 @@ export function ArtifactSidePanel({
         }}
         nativeHandlers={{
           action: ({ id }) => {
-            if (id === "files") {
+            if (id === "comments") {
+              viewer.toggleComments();
+            } else if (id === "rename") {
+              viewer.openRename();
+            } else if (id === "files") {
               viewer.toggleFilesView();
+            } else if (id === "download") {
+              viewer.downloadArtifact();
+            } else if (id === "follow") {
+              viewer.toggleFollow();
             } else if (id === "settle") {
               viewer.toggleSettle();
             }
           },
         }}
         actions={
-          detail ? (
-            <>
-              {expand ? (
-                <button
-                  type="button"
-                  onClick={expand}
-                  data-sticker
-                  data-sticker-size="md"
-                  data-sticker-tone="neutral"
-                  className={ARTIFACT_ACTION_BUTTON_CLASS}
-                  aria-label={t("conversationShell.openInMainPane")}
-                  title={t("conversationShell.openInMainPane")}
-                >
-                  <ExpandIcon className="size-3.5" aria-hidden />
-                </button>
-              ) : null}
-              <ArtifactMoreMenu
-                detail={detail}
-                mode={viewer.mode}
-                settlePending={viewer.settlePending}
-                onToggleFiles={viewer.toggleFilesView}
-                onToggleSettle={viewer.toggleSettle}
-              />
-            </>
+          expand ? (
+            <button
+              type="button"
+              onClick={expand}
+              data-sticker
+              data-sticker-size="md"
+              data-sticker-tone="neutral"
+              className={ARTIFACT_ACTION_BUTTON_CLASS}
+              aria-label={t("conversationShell.openInMainPane")}
+              title={t("conversationShell.openInMainPane")}
+            >
+              <ExpandIcon className="size-3.5" aria-hidden />
+            </button>
           ) : undefined
         }
       >
@@ -125,8 +158,33 @@ export function ArtifactSidePanel({
         />
       </SidePanelHeader>
 
-      <ArtifactControlsStrip viewer={viewer} compact />
-      <ArtifactViewerBody viewer={viewer} compact />
+      {viewer.commentsOpen && detail && activeVersion ? (
+        <ArtifactCommentsDrawer
+          artifactId={detail.id}
+          conversationId={detail.home_conversation_id}
+          activeVersion={activeVersion}
+          pendingAnchor={viewer.pendingAnchor}
+          onClearPendingAnchor={viewer.clearPendingAnchor}
+          onSelectAnchor={(anchor) => viewer.highlightAnchor(anchor, true)}
+          activeTab={viewer.commentsTab}
+          onTabChange={viewer.setCommentsTab}
+          onBack={() => viewer.setCommentsOpen(false)}
+          compact
+        />
+      ) : (
+        <>
+          <ArtifactControlsStrip viewer={viewer} compact />
+          <ArtifactViewerBody viewer={viewer} compact />
+        </>
+      )}
+      {detail ? (
+        <RenameArtifactDialog
+          open={viewer.renameOpen}
+          onOpenChange={viewer.setRenameOpen}
+          artifactId={detail.id}
+          currentTitle={detail.title}
+        />
+      ) : null}
     </aside>
   );
 }

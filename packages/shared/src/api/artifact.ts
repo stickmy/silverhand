@@ -53,6 +53,7 @@ export const ArtifactSummaryDtoSchema = z.object({
   creator: ArtifactActorSchema,
   settled_at: z.number().nullable(),
   settled_version: z.number().int().positive().nullable(),
+  open_comment_count: z.number().int().nonnegative().default(0),
   created_at: z.number(),
   updated_at: z.number(),
 });
@@ -62,6 +63,8 @@ export const ArtifactDetailDtoSchema = ArtifactSummaryDtoSchema.extend({
   versions: z.array(ArtifactVersionDtoSchema),
   files_version: z.number().int().positive(),
   files: z.array(ArtifactFileDtoSchema),
+  followers: z.array(ArtifactActorSchema).default([]),
+  merged_files: z.array(z.string()).optional(),
 });
 export type ArtifactDetailDto = z.infer<typeof ArtifactDetailDtoSchema>;
 
@@ -82,13 +85,103 @@ export const SettleArtifactInputSchema = z.object({
 });
 export type SettleArtifactInput = z.infer<typeof SettleArtifactInputSchema>;
 
+export const RenameArtifactInputSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+});
+export type RenameArtifactInput = z.infer<typeof RenameArtifactInputSchema>;
+
 export const ArtifactChangedReasonSchema = z.enum([
   'created',
   'version_pushed',
+  'renamed',
   'settled',
   'reopened',
+  'comment_added',
+  'comment_resolved',
+  'review_submitted',
+  'followers_changed',
 ]);
 export type ArtifactChangedReason = z.infer<typeof ArtifactChangedReasonSchema>;
+
+/** M2 anchor payload stored as structured JSON on root comments (#task:3386). */
+export const ArtifactTextQuoteAnchorSchema = z.object({
+  kind: z.literal('text_quote'),
+  file: z.string(),
+  quote: z.string(),
+  prefix: z.string().optional(),
+  suffix: z.string().optional(),
+});
+export type ArtifactTextQuoteAnchor = z.infer<typeof ArtifactTextQuoteAnchorSchema>;
+
+export const ArtifactElementAnchorSchema = z.object({
+  kind: z.literal('element'),
+  file: z.string(),
+  selector: z.string(),
+  label: z.string().optional(),
+  text_excerpt: z.string().optional(),
+  point: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+    })
+    .optional(),
+});
+export type ArtifactElementAnchor = z.infer<typeof ArtifactElementAnchorSchema>;
+
+export const ArtifactAnchorSchema = z.discriminatedUnion('kind', [
+  ArtifactTextQuoteAnchorSchema,
+  ArtifactElementAnchorSchema,
+]);
+export type ArtifactAnchor = z.infer<typeof ArtifactAnchorSchema>;
+
+export const ArtifactCommentStateSchema = z.enum(['draft', 'published']);
+export type ArtifactCommentState = z.infer<typeof ArtifactCommentStateSchema>;
+
+export const ArtifactCommentStatusSchema = z.enum(['open', 'resolved']);
+export type ArtifactCommentStatus = z.infer<typeof ArtifactCommentStatusSchema>;
+
+export const ArtifactCommentDtoSchema = z.object({
+  id: z.string(),
+  artifact_id: z.string(),
+  comment_seq: z.number().int().positive(),
+  version: z.number().int().positive(),
+  parent_comment_id: z.string().nullable(),
+  review_id: z.string().nullable(),
+  anchor: ArtifactAnchorSchema.nullable(),
+  body: z.string(),
+  attachment_ids: z.array(z.string()),
+  state: ArtifactCommentStateSchema,
+  status: ArtifactCommentStatusSchema,
+  author: ArtifactActorSchema,
+  resolved_at: z.number().nullable(),
+  resolved_version: z.number().int().positive().nullable(),
+  resolved_by: ArtifactActorSchema.nullable(),
+  created_at: z.number(),
+  updated_at: z.number(),
+});
+export type ArtifactCommentDto = z.infer<typeof ArtifactCommentDtoSchema>;
+
+export const ArtifactCommentsPageDtoSchema = z.object({
+  artifact_id: z.string(),
+  artifact_number: z.number().int().positive(),
+  current_version: z.number().int().positive(),
+  comments: z.array(ArtifactCommentDtoSchema),
+  drafts: z.array(ArtifactCommentDtoSchema),
+  open_comment_count: z.number().int().nonnegative(),
+  following: z.boolean(),
+});
+export type ArtifactCommentsPageDto = z.infer<typeof ArtifactCommentsPageDtoSchema>;
+
+export const SubmitArtifactReviewResponseSchema = z.object({
+  review_id: z.string(),
+  comments: z.array(ArtifactCommentDtoSchema),
+});
+export type SubmitArtifactReviewResponse = z.infer<typeof SubmitArtifactReviewResponseSchema>;
+
+export const ArtifactFollowResponseSchema = z.object({
+  following: z.boolean(),
+});
+export type ArtifactFollowResponse = z.infer<typeof ArtifactFollowResponseSchema>;
 
 /** Emitted on `conversation-side:{home_conversation_id}` after an artifact commit. */
 export const ArtifactChangedEventSchema = z.object({

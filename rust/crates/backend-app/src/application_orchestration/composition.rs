@@ -278,6 +278,7 @@ pub(super) async fn compose_after_audit(
     // hub argument that could name a second transport.
     // One wake queue for both, so a recipient's wakes never run concurrently.
     let detached_wakes = daemon_runtime.effects().detached();
+    let artifact_waker = std::sync::Arc::new(detached_wakes.clone());
     let aftermath = hub.messaging_aftermath(
         detached_wakes.clone(),
         messaging_store.clone(),
@@ -779,6 +780,7 @@ pub(super) async fn compose_after_audit(
             artifact_store.clone(),
             blob_store.clone(),
             hub.artifact_publisher(),
+            artifact_waker.clone(),
             artifact_ticket_key.clone(),
             config.artifact_preview_origin.clone(),
         );
@@ -788,6 +790,7 @@ pub(super) async fn compose_after_audit(
             artifact_store.clone(),
             blob_store.clone(),
             hub.artifact_publisher(),
+            artifact_waker,
         );
     let artifact_preview_router =
         silverhand_backend_server::conversation_messaging::messaging::collaboration::artifact::artifact_preview_router(

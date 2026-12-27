@@ -250,5 +250,35 @@
     "suffix": "artifacts/settle",
     "noun": "artifact",
     "verb": "settle"
+  },
+  {
+    "method": "GET",
+    "suffix": "artifacts/comments",
+    "noun": "artifact",
+    "verb": "comments"
+  },
+  {
+    "method": "POST",
+    "suffix": "artifacts/comment",
+    "noun": "artifact",
+    "verb": "comment"
+  },
+  {
+    "method": "POST",
+    "suffix": "artifacts/resolve",
+    "noun": "artifact",
+    "verb": "resolve"
+  },
+  {
+    "method": "POST",
+    "suffix": "artifacts/follow",
+    "noun": "artifact",
+    "verb": "follow"
+  },
+  {
+    "method": "POST",
+    "suffix": "artifacts/unfollow",
+    "noun": "artifact",
+    "verb": "unfollow"
   }
 ]

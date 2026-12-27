@@ -16,7 +16,7 @@ use axum::{
     extract::{DefaultBodyLimit, Extension, Multipart, Path, Query, State},
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -30,10 +30,14 @@ use silverhand_backend_core::{
             ARTIFACT_MAX_FILE_BYTES, ARTIFACT_MAX_FILES, ARTIFACT_MAX_TOTAL_BYTES,
             ARTIFACT_NOTE_MAX_CHARS, ARTIFACT_TITLE_MAX_CHARS, ArtifactAgentSelector,
             ArtifactChangedFact, ArtifactChangedPublisher, ArtifactChangedReason,
+            ArtifactCommentRecord, ArtifactCommentStatus, ArtifactCommentsPageRecord,
             ArtifactDetailRecord, ArtifactFileInput, ArtifactFileRecord, ArtifactKind,
-            ArtifactStatus, ArtifactStorePort, ArtifactStoreRefusal, ArtifactSummaryRecord,
-            ArtifactVersionRecord, ArtifactWriteActor, CreateArtifactCommand, NormalizedRelPath,
-            PreviewTicketKey, PushArtifactVersionCommand, SettleArtifactCommand, build_preview_csp,
+            ArtifactNoticeWaker, ArtifactStatus, ArtifactStorePort, ArtifactStoreRefusal,
+            ArtifactSummaryRecord, ArtifactVersionRecord, ArtifactWriteActor,
+            CreateArtifactCommand, CreateArtifactCommentCommand, DeleteArtifactCommentCommand,
+            NormalizedRelPath, PreviewTicketKey, PushArtifactVersionCommand, RenameArtifactCommand,
+            ResolveArtifactCommentCommand, SetArtifactFollowCommand, SettleArtifactCommand,
+            SubmitArtifactReviewCommand, UpdateArtifactCommentCommand, build_preview_csp,
         },
     },
     foundation::{
@@ -54,12 +58,25 @@ pub const HUMAN_ARTIFACT_FILE_PATH: &str =
 pub const HUMAN_ARTIFACT_PREVIEW_TICKET_PATH: &str =
     "/api/artifacts/{id}/versions/{version}/preview-ticket";
 pub const HUMAN_ARTIFACT_SETTLE_PATH: &str = "/api/artifacts/{id}/settle";
+pub const HUMAN_ARTIFACT_COMMENTS_PATH: &str = "/api/artifacts/{id}/comments";
+pub const HUMAN_ARTIFACT_COMMENT_PATH: &str = "/api/artifacts/{id}/comments/{comment_id}";
+pub const HUMAN_ARTIFACT_COMMENT_RESOLVE_PATH: &str =
+    "/api/artifacts/{id}/comments/{comment_id}/resolve";
+pub const HUMAN_ARTIFACT_REVIEWS_PATH: &str = "/api/artifacts/{id}/reviews";
+pub const HUMAN_ARTIFACT_FOLLOW_PATH: &str = "/api/artifacts/{id}/follow";
 
 pub const INTERNAL_AGENT_ARTIFACTS_LIST_PATH: &str = "/internal/agents/{aid}/artifacts";
 pub const INTERNAL_AGENT_ARTIFACTS_PUSH_PATH: &str = "/internal/agents/{aid}/artifacts/push";
 pub const INTERNAL_AGENT_ARTIFACTS_DETAIL_PATH: &str = "/internal/agents/{aid}/artifacts/detail";
 pub const INTERNAL_AGENT_ARTIFACTS_FILE_PATH: &str = "/internal/agents/{aid}/artifacts/{id}/file";
 pub const INTERNAL_AGENT_ARTIFACTS_SETTLE_PATH: &str = "/internal/agents/{aid}/artifacts/settle";
+pub const INTERNAL_AGENT_ARTIFACTS_COMMENTS_PATH: &str =
+    "/internal/agents/{aid}/artifacts/comments";
+pub const INTERNAL_AGENT_ARTIFACTS_COMMENT_PATH: &str = "/internal/agents/{aid}/artifacts/comment";
+pub const INTERNAL_AGENT_ARTIFACTS_RESOLVE_PATH: &str = "/internal/agents/{aid}/artifacts/resolve";
+pub const INTERNAL_AGENT_ARTIFACTS_FOLLOW_PATH: &str = "/internal/agents/{aid}/artifacts/follow";
+pub const INTERNAL_AGENT_ARTIFACTS_UNFOLLOW_PATH: &str =
+    "/internal/agents/{aid}/artifacts/unfollow";
 
 pub const PUBLIC_ARTIFACT_PREVIEW_PATH: &str = "/artifacts/t/{ticket}/{*rel_path}";
 
@@ -186,8 +203,55 @@ fn summary_json(s: &ArtifactSummaryRecord) -> Value {
         },
         "settled_at": s.settled_at,
         "settled_version": s.settled_version,
+        "open_comment_count": s.open_comment_count,
         "created_at": s.created_at,
         "updated_at": s.updated_at,
+    })
+}
+
+fn comment_json(c: &ArtifactCommentRecord) -> Value {
+    let anchor = c
+        .anchor_json
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok());
+    json!({
+        "id": c.id,
+        "artifact_id": c.artifact_id,
+        "comment_seq": c.comment_seq,
+        "version": c.version,
+        "parent_comment_id": c.parent_comment_id,
+        "review_id": c.review_id,
+        "anchor": anchor,
+        "body": c.body,
+        "attachment_ids": c.attachment_ids,
+        "state": c.state.as_str(),
+        "status": c.status.as_str(),
+        "author": {
+            "kind": c.author.kind.as_str(),
+            "id": c.author.id,
+            "name": c.author.name,
+        },
+        "resolved_at": c.resolved_at,
+        "resolved_version": c.resolved_version,
+        "resolved_by": c.resolved_by.as_ref().map(|a| json!({
+            "kind": a.kind.as_str(),
+            "id": a.id,
+            "name": a.name,
+        })),
+        "created_at": c.created_at,
+        "updated_at": c.updated_at,
+    })
+}
+
+fn comments_page_json(p: &ArtifactCommentsPageRecord) -> Value {
+    json!({
+        "artifact_id": p.artifact_id,
+        "artifact_number": p.artifact_number,
+        "current_version": p.current_version,
+        "comments": p.comments.iter().map(comment_json).collect::<Vec<_>>(),
+        "drafts": p.drafts.iter().map(comment_json).collect::<Vec<_>>(),
+        "open_comment_count": p.open_comment_count,
+        "following": p.following,
     })
 }
 
@@ -229,6 +293,21 @@ fn detail_json(d: &ArtifactDetailRecord) -> Value {
             "files".to_owned(),
             Value::Array(d.files.iter().map(file_json).collect()),
         );
+        map.insert(
+            "followers".to_owned(),
+            Value::Array(
+                d.followers
+                    .iter()
+                    .map(|f| {
+                        json!({
+                            "kind": f.kind.as_str(),
+                            "id": f.id,
+                            "name": f.name,
+                        })
+                    })
+                    .collect(),
+            ),
+        );
     }
     obj
 }
@@ -237,6 +316,9 @@ fn refusal_response(err: ArtifactStoreRefusal) -> Response {
     match err {
         ArtifactStoreRefusal::NotFound => {
             coded_error(StatusCode::NOT_FOUND, "artifact not found", "not_found")
+        }
+        ArtifactStoreRefusal::CommentNotFound => {
+            coded_error(StatusCode::NOT_FOUND, "comment not found", "comment_not_found")
         }
         ArtifactStoreRefusal::Forbidden => {
             coded_error(StatusCode::FORBIDDEN, "forbidden", "forbidden")
@@ -261,6 +343,7 @@ fn refusal_response(err: ArtifactStoreRefusal) -> Response {
         ArtifactStoreRefusal::BaseVersionConflict {
             expected_version,
             current_version,
+            conflicting_files,
         } => (
             StatusCode::CONFLICT,
             Json(json!({
@@ -271,6 +354,34 @@ fn refusal_response(err: ArtifactStoreRefusal) -> Response {
                 "details": {
                     "expected_version": expected_version,
                     "current_version": current_version,
+                    "conflicting_files": conflicting_files,
+                },
+            })),
+        )
+            .into_response(),
+        ArtifactStoreRefusal::FreshnessHold {
+            artifact_number,
+            unread_count,
+            unread_comments,
+        } => (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": format!(
+                    "artifact #{artifact_number} has {unread_count} unread review comment(s); run `silverhand artifact comments '#artifact:{artifact_number}'` before pushing"
+                ),
+                "code": "artifact_stale",
+                "details": {
+                    "artifact_number": artifact_number,
+                    "unread_count": unread_count,
+                    "unread_comments": unread_comments.iter().map(|c| json!({
+                        "id": c.id,
+                        "comment_seq": c.comment_seq,
+                        "version": c.version,
+                        "author_name": c.author_name,
+                        "body_excerpt": c.body_excerpt,
+                        "anchor_summary": c.anchor_summary,
+                        "created_at": c.created_at,
+                    })).collect::<Vec<_>>(),
                 },
             })),
         )
@@ -337,6 +448,7 @@ struct ParsedPushMultipart {
     thread_root_id: Option<String>,
     source_message_id: Option<String>,
     reused_manifest: Vec<ManifestReuseEntry>,
+    deleted_paths: Vec<NormalizedRelPath>,
     uploaded_files: Vec<(NormalizedRelPath, String, Vec<u8>)>,
 }
 
@@ -351,6 +463,7 @@ async fn parse_push_multipart(mut multipart: Multipart) -> Result<ParsedPushMult
     let mut thread_root_id = None;
     let mut source_message_id = None;
     let mut reused_manifest = Vec::new();
+    let mut deleted_paths: Vec<NormalizedRelPath> = Vec::new();
     let mut uploaded_files: Vec<(NormalizedRelPath, String, Vec<u8>)> = Vec::new();
     let mut seen_paths: HashSet<String> = HashSet::new();
     let mut total_bytes: usize = 0;
@@ -498,6 +611,20 @@ async fn parse_push_multipart(mut multipart: Multipart) -> Result<ParsedPushMult
                     )
                 })?;
             }
+            "deleted_paths" if !trimmed.is_empty() => {
+                let raw_list: Vec<String> = serde_json::from_str(&trimmed).map_err(|e| {
+                    coded_error(
+                        StatusCode::BAD_REQUEST,
+                        format!("invalid deleted_paths JSON: {e}"),
+                        "validation_error",
+                    )
+                })?;
+                for raw in raw_list {
+                    let parsed_path = NormalizedRelPath::parse(&raw)
+                        .map_err(|e| coded_error(StatusCode::BAD_REQUEST, e, "validation_error"))?;
+                    deleted_paths.push(parsed_path);
+                }
+            }
             _ => {}
         }
     }
@@ -513,6 +640,7 @@ async fn parse_push_multipart(mut multipart: Multipart) -> Result<ParsedPushMult
         thread_root_id,
         source_message_id,
         reused_manifest,
+        deleted_paths,
         uploaded_files,
     })
 }
@@ -742,6 +870,7 @@ struct HumanState<S, B, P> {
     store: S,
     blobs: B,
     publisher: P,
+    waker: Arc<dyn ArtifactNoticeWaker>,
     ticket_key: PreviewTicketKey,
     preview_origin: Option<String>,
 }
@@ -758,6 +887,7 @@ pub fn human_artifacts_router<S, B, P>(
     store: S,
     blobs: B,
     publisher: P,
+    waker: Arc<dyn ArtifactNoticeWaker>,
     ticket_key: PreviewTicketKey,
     preview_origin: Option<String>,
 ) -> Router
@@ -770,6 +900,7 @@ where
         store,
         blobs,
         publisher,
+        waker,
         ticket_key,
         preview_origin: preview_origin.map(|s| s.trim_end_matches('/').to_owned()),
     }));
@@ -782,7 +913,10 @@ where
             HUMAN_ARTIFACT_BY_NUMBER_PATH,
             get(human_by_number::<S, B, P>),
         )
-        .route(HUMAN_ARTIFACT_DETAIL_PATH, get(human_detail::<S, B, P>))
+        .route(
+            HUMAN_ARTIFACT_DETAIL_PATH,
+            get(human_detail::<S, B, P>).patch(human_rename::<S, B, P>),
+        )
         .route(
             HUMAN_ARTIFACT_VERSIONS_PATH,
             post(human_push_version::<S, B, P>),
@@ -793,6 +927,26 @@ where
             post(human_preview_ticket::<S, B, P>),
         )
         .route(HUMAN_ARTIFACT_SETTLE_PATH, post(human_settle::<S, B, P>))
+        .route(
+            HUMAN_ARTIFACT_COMMENTS_PATH,
+            get(human_list_comments::<S, B, P>).post(human_create_comment::<S, B, P>),
+        )
+        .route(
+            HUMAN_ARTIFACT_COMMENT_PATH,
+            patch(human_update_comment::<S, B, P>).delete(human_delete_comment::<S, B, P>),
+        )
+        .route(
+            HUMAN_ARTIFACT_COMMENT_RESOLVE_PATH,
+            post(human_resolve_comment::<S, B, P>),
+        )
+        .route(
+            HUMAN_ARTIFACT_REVIEWS_PATH,
+            post(human_submit_review::<S, B, P>),
+        )
+        .route(
+            HUMAN_ARTIFACT_FOLLOW_PATH,
+            post(human_set_follow::<S, B, P>),
+        )
         .layer(DefaultBodyLimit::max(MULTIPART_ENVELOPE_MAX_BYTES))
         .with_state(state)
 }
@@ -1064,17 +1218,23 @@ where
             kind,
             note: parsed.note,
             files,
+            deleted_paths: parsed.deleted_paths,
             now_ms: now_ms(),
         })
         .await
     {
-        Ok(detail) => {
+        Ok(outcome) => {
             publish_detail_change(
                 &state.0.publisher,
-                &detail,
+                &outcome.detail,
                 ArtifactChangedReason::VersionPushed,
             );
-            (StatusCode::CREATED, Json(detail_json(&detail))).into_response()
+            state.0.waker.wake_agents(outcome.wakes);
+            let mut body = detail_json(&outcome.detail);
+            if let Some(map) = body.as_object_mut() {
+                map.insert("merged_files".to_owned(), json!(outcome.merged_files));
+            }
+            (StatusCode::CREATED, Json(body)).into_response()
         }
         Err(err) => {
             cleanup_blobs(&state.0.blobs, &written_blobs).await;
@@ -1168,6 +1328,41 @@ where
 }
 
 #[derive(Deserialize)]
+struct RenameBody {
+    title: String,
+}
+
+async fn human_rename<S, B, P>(
+    State(state): State<SharedHumanState<S, B, P>>,
+    Extension(viewer): Extension<UserId>,
+    Path(artifact_id): Path<String>,
+    Json(body): Json<RenameBody>,
+) -> Response
+where
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    match state
+        .0
+        .store
+        .rename_artifact(RenameArtifactCommand {
+            artifact_id,
+            actor: ArtifactWriteActor::Human(viewer),
+            title: body.title,
+            now_ms: now_ms(),
+        })
+        .await
+    {
+        Ok(detail) => {
+            publish_detail_change(&state.0.publisher, &detail, ArtifactChangedReason::Renamed);
+            (StatusCode::OK, Json(detail_json(&detail))).into_response()
+        }
+        Err(err) => refusal_response(err),
+    }
+}
+
+#[derive(Deserialize)]
 struct SettleBody {
     status: String,
 }
@@ -1213,6 +1408,338 @@ where
     }
 }
 
+// ── Human Comment, Review & Follow Handlers ───────────────────────────────
+
+#[derive(Deserialize)]
+struct CommentsQuery {
+    status: Option<String>,
+}
+
+fn parse_comment_status_filter(
+    raw: Option<&str>,
+) -> Result<Option<ArtifactCommentStatus>, Response> {
+    match raw.map(str::trim).filter(|s| !s.is_empty() && *s != "all") {
+        None => Ok(None),
+        Some(s) => ArtifactCommentStatus::parse(s).map(Some).ok_or_else(|| {
+            coded_error(
+                StatusCode::BAD_REQUEST,
+                "invalid status filter (expected open, resolved, or all)",
+                "validation_error",
+            )
+        }),
+    }
+}
+
+async fn human_list_comments<S, B, P>(
+    State(state): State<SharedHumanState<S, B, P>>,
+    Extension(viewer): Extension<UserId>,
+    Path(artifact_id): Path<String>,
+    Query(query): Query<CommentsQuery>,
+) -> Response
+where
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    let status = match parse_comment_status_filter(query.status.as_deref()) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    match state
+        .0
+        .store
+        .list_comments_for_human(&viewer, &artifact_id, status)
+        .await
+    {
+        Ok(page) => (StatusCode::OK, Json(comments_page_json(&page))).into_response(),
+        Err(err) => refusal_response(err),
+    }
+}
+
+#[derive(Deserialize)]
+struct CreateCommentBody {
+    body: String,
+    version: Option<i64>,
+    parent_comment_id: Option<String>,
+    anchor: Option<Value>,
+    #[serde(default)]
+    attachment_ids: Vec<String>,
+    #[serde(default)]
+    draft: bool,
+}
+
+async fn human_create_comment<S, B, P>(
+    State(state): State<SharedHumanState<S, B, P>>,
+    Extension(viewer): Extension<UserId>,
+    Path(artifact_id): Path<String>,
+    Json(payload): Json<CreateCommentBody>,
+) -> Response
+where
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    let comment_id = match mint_artifact_id() {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    let anchor_json = payload.anchor.map(|v| v.to_string());
+    let is_draft = payload.draft;
+    match state
+        .0
+        .store
+        .create_comment(CreateArtifactCommentCommand {
+            id: comment_id,
+            artifact_id,
+            actor: ArtifactWriteActor::Human(viewer),
+            version: payload.version,
+            parent_comment_id: payload.parent_comment_id,
+            anchor_json,
+            body: payload.body,
+            attachment_ids: payload.attachment_ids,
+            draft: is_draft,
+            now_ms: now_ms(),
+        })
+        .await
+    {
+        Ok(outcome) => {
+            if !is_draft {
+                state
+                    .0
+                    .publisher
+                    .publish_artifact_changed(&ArtifactChangedFact {
+                        artifact_id: outcome.comment.artifact_id.clone(),
+                        artifact_number: outcome.artifact_number,
+                        home_conversation_id: outcome.home_conversation_id,
+                        current_version: outcome.current_version,
+                        status: outcome.artifact_status,
+                        reason: ArtifactChangedReason::CommentAdded,
+                    });
+                state.0.waker.wake_agents(outcome.wakes);
+            }
+            (StatusCode::CREATED, Json(comment_json(&outcome.comment))).into_response()
+        }
+        Err(err) => refusal_response(err),
+    }
+}
+
+#[derive(Deserialize)]
+struct CommentPathParams {
+    id: String,
+    comment_id: String,
+}
+
+#[derive(Deserialize)]
+struct UpdateCommentBody {
+    body: String,
+}
+
+async fn human_update_comment<S, B, P>(
+    State(state): State<SharedHumanState<S, B, P>>,
+    Extension(viewer): Extension<UserId>,
+    Path(params): Path<CommentPathParams>,
+    Json(payload): Json<UpdateCommentBody>,
+) -> Response
+where
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    match state
+        .0
+        .store
+        .update_comment(UpdateArtifactCommentCommand {
+            artifact_id: params.id,
+            comment_id: params.comment_id,
+            actor: ArtifactWriteActor::Human(viewer),
+            body: payload.body,
+            now_ms: now_ms(),
+        })
+        .await
+    {
+        Ok(outcome) => (StatusCode::OK, Json(comment_json(&outcome.comment))).into_response(),
+        Err(err) => refusal_response(err),
+    }
+}
+
+async fn human_delete_comment<S, B, P>(
+    State(state): State<SharedHumanState<S, B, P>>,
+    Extension(viewer): Extension<UserId>,
+    Path(params): Path<CommentPathParams>,
+) -> Response
+where
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    match state
+        .0
+        .store
+        .delete_comment(DeleteArtifactCommentCommand {
+            artifact_id: params.id,
+            comment_id: params.comment_id,
+            actor: ArtifactWriteActor::Human(viewer),
+        })
+        .await
+    {
+        Ok(maybe_fact) => {
+            if let Some(fact) = maybe_fact {
+                state.0.publisher.publish_artifact_changed(&fact);
+            }
+            (StatusCode::OK, Json(json!({ "deleted": true }))).into_response()
+        }
+        Err(err) => refusal_response(err),
+    }
+}
+
+#[derive(Deserialize)]
+struct ResolveCommentBody {
+    #[serde(default = "default_resolved_status")]
+    status: String,
+}
+
+fn default_resolved_status() -> String {
+    "resolved".to_owned()
+}
+
+async fn human_resolve_comment<S, B, P>(
+    State(state): State<SharedHumanState<S, B, P>>,
+    Extension(viewer): Extension<UserId>,
+    Path(params): Path<CommentPathParams>,
+    Json(payload): Json<ResolveCommentBody>,
+) -> Response
+where
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    let Some(status) = ArtifactCommentStatus::parse(payload.status.trim()) else {
+        return coded_error(
+            StatusCode::BAD_REQUEST,
+            "status must be 'resolved' or 'open'",
+            "validation_error",
+        );
+    };
+    match state
+        .0
+        .store
+        .resolve_comment(ResolveArtifactCommentCommand {
+            artifact_id: params.id,
+            comment_id: params.comment_id,
+            actor: ArtifactWriteActor::Human(viewer),
+            status,
+            now_ms: now_ms(),
+        })
+        .await
+    {
+        Ok(outcome) => {
+            state
+                .0
+                .publisher
+                .publish_artifact_changed(&ArtifactChangedFact {
+                    artifact_id: outcome.comment.artifact_id.clone(),
+                    artifact_number: outcome.artifact_number,
+                    home_conversation_id: outcome.home_conversation_id,
+                    current_version: outcome.current_version,
+                    status: outcome.artifact_status,
+                    reason: ArtifactChangedReason::CommentResolved,
+                });
+            (StatusCode::OK, Json(comment_json(&outcome.comment))).into_response()
+        }
+        Err(err) => refusal_response(err),
+    }
+}
+
+async fn human_submit_review<S, B, P>(
+    State(state): State<SharedHumanState<S, B, P>>,
+    Extension(viewer): Extension<UserId>,
+    Path(artifact_id): Path<String>,
+) -> Response
+where
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    let review_id = match mint_artifact_id() {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    match state
+        .0
+        .store
+        .submit_review(SubmitArtifactReviewCommand {
+            artifact_id: artifact_id.clone(),
+            actor: ArtifactWriteActor::Human(viewer),
+            review_id,
+            now_ms: now_ms(),
+        })
+        .await
+    {
+        Ok(outcome) => {
+            state
+                .0
+                .publisher
+                .publish_artifact_changed(&ArtifactChangedFact {
+                    artifact_id,
+                    artifact_number: outcome.artifact_number,
+                    home_conversation_id: outcome.home_conversation_id,
+                    current_version: outcome.current_version,
+                    status: outcome.artifact_status,
+                    reason: ArtifactChangedReason::ReviewSubmitted,
+                });
+            state.0.waker.wake_agents(outcome.wakes);
+            (
+                StatusCode::CREATED,
+                Json(json!({
+                    "review_id": outcome.review_id,
+                    "comments": outcome.comments.iter().map(comment_json).collect::<Vec<_>>(),
+                })),
+            )
+                .into_response()
+        }
+        Err(err) => refusal_response(err),
+    }
+}
+
+#[derive(Deserialize)]
+struct SetFollowBody {
+    follow: bool,
+}
+
+async fn human_set_follow<S, B, P>(
+    State(state): State<SharedHumanState<S, B, P>>,
+    Extension(viewer): Extension<UserId>,
+    Path(artifact_id): Path<String>,
+    Json(payload): Json<SetFollowBody>,
+) -> Response
+where
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    match state
+        .0
+        .store
+        .set_follow(SetArtifactFollowCommand {
+            artifact_id,
+            actor: ArtifactWriteActor::Human(viewer),
+            follow: payload.follow,
+            now_ms: now_ms(),
+        })
+        .await
+    {
+        Ok(outcome) => {
+            state.0.publisher.publish_artifact_changed(&outcome.fact);
+            (
+                StatusCode::OK,
+                Json(json!({ "following": outcome.following })),
+            )
+                .into_response()
+        }
+        Err(err) => refusal_response(err),
+    }
+}
+
 // ── Agent Router (`/internal/agents/{aid}/artifacts...`) ───────────────────
 
 struct AgentState<T, S, B, P> {
@@ -1220,6 +1747,7 @@ struct AgentState<T, S, B, P> {
     store: S,
     blobs: B,
     publisher: P,
+    waker: Arc<dyn ArtifactNoticeWaker>,
 }
 
 struct SharedAgentState<T, S, B, P>(Arc<AgentState<T, S, B, P>>);
@@ -1230,7 +1758,13 @@ impl<T, S, B, P> Clone for SharedAgentState<T, S, B, P> {
     }
 }
 
-pub fn agent_artifacts_router<T, S, B, P>(targets: T, store: S, blobs: B, publisher: P) -> Router
+pub fn agent_artifacts_router<T, S, B, P>(
+    targets: T,
+    store: S,
+    blobs: B,
+    publisher: P,
+    waker: Arc<dyn ArtifactNoticeWaker>,
+) -> Router
 where
     T: TargetAddress + Send + Sync + 'static,
     S: ArtifactStorePort + Send + Sync + 'static,
@@ -1242,6 +1776,7 @@ where
         store,
         blobs,
         publisher,
+        waker,
     }));
     Router::new()
         .route(
@@ -1263,6 +1798,26 @@ where
         .route(
             INTERNAL_AGENT_ARTIFACTS_SETTLE_PATH,
             post(agent_settle::<T, S, B, P>),
+        )
+        .route(
+            INTERNAL_AGENT_ARTIFACTS_COMMENTS_PATH,
+            get(agent_list_comments::<T, S, B, P>),
+        )
+        .route(
+            INTERNAL_AGENT_ARTIFACTS_COMMENT_PATH,
+            post(agent_create_comment::<T, S, B, P>),
+        )
+        .route(
+            INTERNAL_AGENT_ARTIFACTS_RESOLVE_PATH,
+            post(agent_resolve_comment::<T, S, B, P>),
+        )
+        .route(
+            INTERNAL_AGENT_ARTIFACTS_FOLLOW_PATH,
+            post(agent_follow::<T, S, B, P>),
+        )
+        .route(
+            INTERNAL_AGENT_ARTIFACTS_UNFOLLOW_PATH,
+            post(agent_unfollow::<T, S, B, P>),
         )
         .layer(DefaultBodyLimit::max(MULTIPART_ENVELOPE_MAX_BYTES))
         .with_state(state)
@@ -1479,17 +2034,23 @@ where
                 kind,
                 note: parsed.note,
                 files,
+                deleted_paths: parsed.deleted_paths,
                 now_ms: now_ms(),
             })
             .await
         {
-            Ok(detail) => {
+            Ok(outcome) => {
                 publish_detail_change(
                     &state.0.publisher,
-                    &detail,
+                    &outcome.detail,
                     ArtifactChangedReason::VersionPushed,
                 );
-                (StatusCode::CREATED, Json(detail_json(&detail))).into_response()
+                state.0.waker.wake_agents(outcome.wakes);
+                let mut body = detail_json(&outcome.detail);
+                if let Some(map) = body.as_object_mut() {
+                    map.insert("merged_files".to_owned(), json!(outcome.merged_files));
+                }
+                (StatusCode::CREATED, Json(body)).into_response()
             }
             Err(err) => {
                 cleanup_blobs(&state.0.blobs, &written_blobs).await;
@@ -1825,6 +2386,403 @@ where
     }
 }
 
+async fn resolve_agent_artifact_id<T, S, B, P>(
+    state: &SharedAgentState<T, S, B, P>,
+    agent_id: &AgentId,
+    source_conv: Option<ConversationId>,
+    id: Option<String>,
+    artifact_number: Option<i64>,
+    target: Option<&str>,
+) -> Result<String, Response>
+where
+    T: TargetAddress,
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    if let Some(id) = id.filter(|s| !s.trim().is_empty()) {
+        return Ok(id);
+    }
+    let Some(num) = artifact_number else {
+        return Err(coded_error(
+            StatusCode::BAD_REQUEST,
+            "either id or artifact_number is required",
+            "validation_error",
+        ));
+    };
+    let conv_id = if let Some(target_raw) = target.filter(|s| !s.trim().is_empty()) {
+        match state
+            .0
+            .targets
+            .resolve(
+                agent_id,
+                target_raw,
+                DirectPairAllocation::Forbidden,
+                DeliveryIntent::Read,
+            )
+            .await
+        {
+            Ok(Ok(stream)) => stream.conversation,
+            Ok(Err(refusal)) => return Err(address_refusal_response(refusal)),
+            Err(_) => return Err(plain_500()),
+        }
+    } else if let Some(src) = source_conv {
+        src
+    } else {
+        return Err(coded_error(
+            StatusCode::BAD_REQUEST,
+            "target is required to resolve artifact_number",
+            "target_required",
+        ));
+    };
+    state
+        .0
+        .store
+        .detail_for_agent(
+            agent_id,
+            ArtifactAgentSelector::ByNumberInConversation {
+                conversation_id: conv_id,
+                artifact_number: num,
+            },
+            None,
+        )
+        .await
+        .map(|d| d.summary.id)
+        .map_err(refusal_response)
+}
+
+#[derive(Deserialize)]
+struct AgentCommentsQuery {
+    id: Option<String>,
+    artifact_number: Option<i64>,
+    target: Option<String>,
+    status: Option<String>,
+}
+
+async fn agent_list_comments<T, S, B, P>(
+    State(state): State<SharedAgentState<T, S, B, P>>,
+    principal: Option<Extension<RuntimePrincipal>>,
+    Path(aid): Path<String>,
+    Query(query): Query<AgentCommentsQuery>,
+) -> Response
+where
+    T: TargetAddress,
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    let (agent_id, source_conv) = match verify_agent_principal(principal, &aid) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let status = match parse_comment_status_filter(query.status.as_deref()) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let selector = if let Some(id) = query.id.filter(|s| !s.trim().is_empty()) {
+        ArtifactAgentSelector::ById(id)
+    } else if let Some(num) = query.artifact_number {
+        let conv_id =
+            if let Some(target_raw) = query.target.as_deref().filter(|s| !s.trim().is_empty()) {
+                match state
+                    .0
+                    .targets
+                    .resolve(
+                        &agent_id,
+                        target_raw,
+                        DirectPairAllocation::Forbidden,
+                        DeliveryIntent::Read,
+                    )
+                    .await
+                {
+                    Ok(Ok(stream)) => stream.conversation,
+                    Ok(Err(refusal)) => return address_refusal_response(refusal),
+                    Err(_) => return plain_500(),
+                }
+            } else if let Some(src) = source_conv {
+                src
+            } else {
+                return coded_error(
+                    StatusCode::BAD_REQUEST,
+                    "target is required to resolve artifact_number",
+                    "target_required",
+                );
+            };
+        ArtifactAgentSelector::ByNumberInConversation {
+            conversation_id: conv_id,
+            artifact_number: num,
+        }
+    } else {
+        return coded_error(
+            StatusCode::BAD_REQUEST,
+            "either id or artifact_number is required",
+            "validation_error",
+        );
+    };
+
+    match state
+        .0
+        .store
+        .list_comments_for_agent(&agent_id, selector, status, now_ms())
+        .await
+    {
+        Ok(page) => (StatusCode::OK, Json(comments_page_json(&page))).into_response(),
+        Err(err) => refusal_response(err),
+    }
+}
+
+#[derive(Deserialize)]
+struct AgentCreateCommentBody {
+    id: Option<String>,
+    artifact_number: Option<i64>,
+    target: Option<String>,
+    body: String,
+    version: Option<i64>,
+    parent_comment_id: Option<String>,
+    anchor: Option<Value>,
+    #[serde(default)]
+    attachment_ids: Vec<String>,
+}
+
+async fn agent_create_comment<T, S, B, P>(
+    State(state): State<SharedAgentState<T, S, B, P>>,
+    principal: Option<Extension<RuntimePrincipal>>,
+    Path(aid): Path<String>,
+    Json(payload): Json<AgentCreateCommentBody>,
+) -> Response
+where
+    T: TargetAddress,
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    let (agent_id, source_conv) = match verify_agent_principal(principal, &aid) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let artifact_id = match resolve_agent_artifact_id(
+        &state,
+        &agent_id,
+        source_conv,
+        payload.id,
+        payload.artifact_number,
+        payload.target.as_deref(),
+    )
+    .await
+    {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    let comment_id = match mint_artifact_id() {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    let anchor_json = payload.anchor.map(|v| v.to_string());
+    match state
+        .0
+        .store
+        .create_comment(CreateArtifactCommentCommand {
+            id: comment_id,
+            artifact_id,
+            actor: ArtifactWriteActor::Agent(agent_id),
+            version: payload.version,
+            parent_comment_id: payload.parent_comment_id,
+            anchor_json,
+            body: payload.body,
+            attachment_ids: payload.attachment_ids,
+            draft: false,
+            now_ms: now_ms(),
+        })
+        .await
+    {
+        Ok(outcome) => {
+            state
+                .0
+                .publisher
+                .publish_artifact_changed(&ArtifactChangedFact {
+                    artifact_id: outcome.comment.artifact_id.clone(),
+                    artifact_number: outcome.artifact_number,
+                    home_conversation_id: outcome.home_conversation_id,
+                    current_version: outcome.current_version,
+                    status: outcome.artifact_status,
+                    reason: ArtifactChangedReason::CommentAdded,
+                });
+            state.0.waker.wake_agents(outcome.wakes);
+            (StatusCode::CREATED, Json(comment_json(&outcome.comment))).into_response()
+        }
+        Err(err) => refusal_response(err),
+    }
+}
+
+#[derive(Deserialize)]
+struct AgentResolveCommentBody {
+    id: Option<String>,
+    artifact_number: Option<i64>,
+    target: Option<String>,
+    comment_id: String,
+    #[serde(default = "default_resolved_status")]
+    status: String,
+}
+
+async fn agent_resolve_comment<T, S, B, P>(
+    State(state): State<SharedAgentState<T, S, B, P>>,
+    principal: Option<Extension<RuntimePrincipal>>,
+    Path(aid): Path<String>,
+    Json(payload): Json<AgentResolveCommentBody>,
+) -> Response
+where
+    T: TargetAddress,
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    let (agent_id, source_conv) = match verify_agent_principal(principal, &aid) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let Some(status) = ArtifactCommentStatus::parse(payload.status.trim()) else {
+        return coded_error(
+            StatusCode::BAD_REQUEST,
+            "status must be 'resolved' or 'open'",
+            "validation_error",
+        );
+    };
+    let artifact_id = match resolve_agent_artifact_id(
+        &state,
+        &agent_id,
+        source_conv,
+        payload.id,
+        payload.artifact_number,
+        payload.target.as_deref(),
+    )
+    .await
+    {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    match state
+        .0
+        .store
+        .resolve_comment(ResolveArtifactCommentCommand {
+            artifact_id,
+            comment_id: payload.comment_id,
+            actor: ArtifactWriteActor::Agent(agent_id),
+            status,
+            now_ms: now_ms(),
+        })
+        .await
+    {
+        Ok(outcome) => {
+            state
+                .0
+                .publisher
+                .publish_artifact_changed(&ArtifactChangedFact {
+                    artifact_id: outcome.comment.artifact_id.clone(),
+                    artifact_number: outcome.artifact_number,
+                    home_conversation_id: outcome.home_conversation_id,
+                    current_version: outcome.current_version,
+                    status: outcome.artifact_status,
+                    reason: ArtifactChangedReason::CommentResolved,
+                });
+            (StatusCode::OK, Json(comment_json(&outcome.comment))).into_response()
+        }
+        Err(err) => refusal_response(err),
+    }
+}
+
+#[derive(Deserialize)]
+struct AgentFollowBody {
+    id: Option<String>,
+    artifact_number: Option<i64>,
+    target: Option<String>,
+    #[serde(default)]
+    follow: Option<bool>,
+}
+
+async fn agent_follow<T, S, B, P>(
+    State(state): State<SharedAgentState<T, S, B, P>>,
+    principal: Option<Extension<RuntimePrincipal>>,
+    Path(aid): Path<String>,
+    Json(payload): Json<AgentFollowBody>,
+) -> Response
+where
+    T: TargetAddress,
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    let follow = payload.follow.unwrap_or(true);
+    handle_agent_follow(state, principal, aid, payload, follow).await
+}
+
+async fn agent_unfollow<T, S, B, P>(
+    State(state): State<SharedAgentState<T, S, B, P>>,
+    principal: Option<Extension<RuntimePrincipal>>,
+    Path(aid): Path<String>,
+    Json(payload): Json<AgentFollowBody>,
+) -> Response
+where
+    T: TargetAddress,
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    handle_agent_follow(state, principal, aid, payload, false).await
+}
+
+async fn handle_agent_follow<T, S, B, P>(
+    state: SharedAgentState<T, S, B, P>,
+    principal: Option<Extension<RuntimePrincipal>>,
+    aid: String,
+    payload: AgentFollowBody,
+    follow: bool,
+) -> Response
+where
+    T: TargetAddress,
+    S: ArtifactStorePort,
+    B: BlobStore,
+    P: ArtifactChangedPublisher,
+{
+    let (agent_id, source_conv) = match verify_agent_principal(principal, &aid) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let artifact_id = match resolve_agent_artifact_id(
+        &state,
+        &agent_id,
+        source_conv,
+        payload.id,
+        payload.artifact_number,
+        payload.target.as_deref(),
+    )
+    .await
+    {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    match state
+        .0
+        .store
+        .set_follow(SetArtifactFollowCommand {
+            artifact_id,
+            actor: ArtifactWriteActor::Agent(agent_id),
+            follow,
+            now_ms: now_ms(),
+        })
+        .await
+    {
+        Ok(outcome) => {
+            state.0.publisher.publish_artifact_changed(&outcome.fact);
+            (
+                StatusCode::OK,
+                Json(json!({ "following": outcome.following })),
+            )
+                .into_response()
+        }
+        Err(err) => refusal_response(err),
+    }
+}
+
 // ── Public Unauthenticated Preview Router (`/artifacts/t/{ticket}/{*rel_path}`) ──
 
 struct PreviewState<S, B> {
@@ -1927,6 +2885,24 @@ fn sanitize_host_origin(
     Some(format!("{proto}://{raw_host}"))
 }
 
+const PREVIEW_HOST_BRIDGE_SCRIPT: &str = r##"<script data-silverhand-host-bridge="1">(function(){if(window.parent===window)return;var m=/(?:^|[#&])__sh_bridge=([A-Za-z0-9_-]+)/.exec(location.hash||"");if(!m)return;var T=m[1],pick=false,hoverEl=null,hoverBox=null,hoverTag=null,hiTimer=0,hiNodes=[];function post(type,extra){var msg={type:type,token:T};if(extra){for(var k in extra)msg[k]=extra[k];}window.parent.postMessage(msg,"*");}function cssEsc(s){return (window.CSS&&CSS.escape)?CSS.escape(s):String(s).replace(/([^\w-])/g,"\\$1");}function buildSelector(el){if(!el||el.nodeType!==1)return "";if(el.id)return "#"+cssEsc(el.id);var tid=el.getAttribute("data-testid");if(tid)return '[data-testid="'+cssEsc(tid)+'"]';var parts=[],cur=el,depth=0;while(cur&&cur.nodeType===1&&cur!==document.body&&cur!==document.documentElement&&depth<4){var tag=cur.tagName.toLowerCase();if(cur.id){parts.unshift("#"+cssEsc(cur.id));break;}var idx=1,sib=cur.previousElementSibling;while(sib){if(sib.tagName===cur.tagName)idx++;sib=sib.previousElementSibling;}parts.unshift(tag+":nth-of-type("+idx+")");cur=cur.parentElement;depth++;}return parts.join(" > ")||el.tagName.toLowerCase();}function elemLabel(el){var aria=el.getAttribute("aria-label")||el.getAttribute("title")||el.getAttribute("alt")||"";if(aria.trim())return aria.trim().slice(0,80);var txt=(el.innerText||el.textContent||"").replace(/\s+/g," ").trim();if(txt)return txt.slice(0,60);var tag=el.tagName.toLowerCase();return el.id?tag+"#"+el.id:"<"+tag+">";}function ensureHover(){if(!hoverBox){hoverBox=document.createElement("div");hoverBox.setAttribute("data-sh-bridge-ui","1");hoverBox.style.cssText="position:fixed;pointer-events:none;z-index:2147483646;border:1.5px solid #d99b00;background:rgba(255,215,94,0.18);box-shadow:0 0 0 3px rgba(255,215,94,0.28);border-radius:5px;box-sizing:border-box;display:none;";hoverTag=document.createElement("div");hoverTag.style.cssText="position:absolute;top:-22px;left:-1.5px;background:#18181b;color:#ffd75e;font:500 11px/16px ui-monospace,SFMono-Regular,Menlo,monospace;padding:1px 6px;border-radius:4px;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis;";hoverBox.appendChild(hoverTag);document.documentElement.appendChild(hoverBox);}}function setPickMode(on){pick=!!on;document.documentElement.style.cursor=pick?"crosshair":"";if(!pick){hoverEl=null;if(hoverBox)hoverBox.style.display="none";}else{ensureHover();post("sh:artifact:selection-clear");}}function collectText(){var w=document.createTreeWalker(document.body||document.documentElement,NodeFilter.SHOW_TEXT),segs=[],full="",n;while((n=w.nextNode())){var p=n.parentElement;if(p&&(p.tagName==="SCRIPT"||p.tagName==="STYLE"||p.closest("[data-sh-bridge-ui]")))continue;var v=n.nodeValue||"";if(v.length){segs.push({node:n,start:full.length,end:full.length+v.length});full+=v;}}return {full:full,segs:segs};}function emitSelection(){if(pick)return;var sel=window.getSelection();if(!sel||sel.isCollapsed||sel.rangeCount===0){post("sh:artifact:selection-clear");return;}var text=sel.toString().trim();if(!text){post("sh:artifact:selection-clear");return;}var range=sel.getRangeAt(0),r=range.getBoundingClientRect();if(r.width===0&&r.height===0){post("sh:artifact:selection-clear");return;}var quote=text.slice(0,240),prefix="",suffix="";var col=collectText(),idx=col.full.indexOf(quote);if(idx>=0){prefix=col.full.slice(Math.max(0,idx-32),idx).replace(/\s+/g," ").trimStart();suffix=col.full.slice(idx+quote.length,idx+quote.length+32).replace(/\s+/g," ").trimEnd();}post("sh:artifact:selection",{quote:quote,prefix:prefix,suffix:suffix,rect:{top:r.top,bottom:r.bottom,left:r.left,right:r.right}});}function clearHi(){if(hiTimer){clearTimeout(hiTimer);hiTimer=0;}for(var i=0;i<hiNodes.length;i++){if(hiNodes[i].parentNode)hiNodes[i].parentNode.removeChild(hiNodes[i]);}hiNodes=[];}function safeColor(c){return (typeof c==="string"&&/^(#[0-9a-fA-F]{3,8}|rgb\([0-9,.\s%]+\))$/.test(c.trim()))?c.trim():"#ffd75e";}function flashRects(rects,isText,color){clearHi();var c=safeColor(color);for(var i=0;i<rects.length;i++){var r=rects[i];if(!r||r.width<=0||r.height<=0)continue;var padX=isText?2:3,padY=isText?1:3;var d=document.createElement("div");d.setAttribute("data-sh-bridge-ui","1");d.style.cssText="position:fixed;pointer-events:none;z-index:2147483645;left:"+(r.left-padX)+"px;top:"+(r.top-padY)+"px;width:"+(r.width+padX*2)+"px;height:"+(r.height+padY*2)+"px;opacity:0;transition:opacity 240ms ease;"+(isText?"background:color-mix(in srgb,"+c+" 52%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,"+c+" 80%,transparent);border-radius:3px;":"background:color-mix(in srgb,"+c+" 28%,transparent);box-shadow:inset 0 0 0 2px "+c+",0 0 0 4px color-mix(in srgb,"+c+" 30%,transparent);border-radius:6px;");document.documentElement.appendChild(d);hiNodes.push(d);}requestAnimationFrame(function(){for(var k=0;k<hiNodes.length;k++)hiNodes[k].style.opacity="1";});hiTimer=setTimeout(function(){for(var j=0;j<hiNodes.length;j++){hiNodes[j].style.transition="opacity 420ms ease";hiNodes[j].style.opacity="0";}hiTimer=setTimeout(clearHi,450);},2000);}function findQuoteRange(anchor){var needle=(anchor.quote||"").trim();if(!needle)return null;var col=collectText(),full=col.full,segs=col.segs,start=-1,end=-1,cands=[],from=0;while(from<=full.length){var i=full.indexOf(needle,from);if(i<0)break;cands.push(i);from=i+Math.max(1,needle.length);}if(cands.length===1){start=cands[0];end=start+needle.length;}else if(cands.length>1){var wp=(anchor.prefix||"").trim(),ws=(anchor.suffix||"").trim(),best=cands[0],bs=-1;for(var k=0;k<cands.length;k++){var ci=cands[k],sc=0;if(wp&&full.slice(Math.max(0,ci-40),ci).replace(/\s+/g," ").trimEnd().endsWith(wp))sc+=2;if(ws&&full.slice(ci+needle.length,ci+needle.length+40).replace(/\s+/g," ").trimStart().startsWith(ws))sc+=2;if(sc>bs){bs=sc;best=ci;}}start=best;end=best+needle.length;}else{var nc=[],map=[],sp=false;for(var j=0;j<full.length;j++){var ch=full[j];if(/\s/.test(ch)){if(!sp&&nc.length){nc.push(" ");map.push(j);sp=true;}}else{nc.push(ch.toLowerCase());map.push(j);sp=false;}}var nn=needle.replace(/\s+/g," ").toLowerCase(),hit=nc.join("").indexOf(nn);if(hit>=0){start=map[hit];end=map[Math.min(map.length-1,hit+nn.length-1)]+1;}}if(start<0||end<=start)return null;var sn=null,so=0,en=null,eo=0;for(var s=0;s<segs.length;s++){var g=segs[s];if(!sn&&g.end>start){sn=g.node;so=Math.max(0,start-g.start);}if(g.end>=end){en=g.node;eo=Math.max(0,end-g.start);break;}}if(!sn||!en)return null;var rng=document.createRange();rng.setStart(sn,so);rng.setEnd(en,eo);return rng;}function highlightAnchor(anchor,color){if(!anchor)return false;if(anchor.kind==="element"){var el=null;try{el=document.querySelector(anchor.selector);}catch(e){}if(el){el.scrollIntoView({behavior:"smooth",block:"center"});setTimeout(function(){flashRects([el.getBoundingClientRect()],false,color);},220);return true;}if(anchor.point&&typeof anchor.point.x==="number"&&typeof anchor.point.y==="number"){var docW=Math.max(document.documentElement.scrollWidth,window.innerWidth),docH=Math.max(document.documentElement.scrollHeight,window.innerHeight);var px=anchor.point.x*docW,py=anchor.point.y*docH;window.scrollTo({top:Math.max(0,py-window.innerHeight/2),behavior:"smooth"});setTimeout(function(){flashRects([{left:px-window.scrollX-14,top:py-window.scrollY-14,width:28,height:28}],false,color);},220);return true;}return false;}if(anchor.kind==="text_quote"){var rng=findQuoteRange(anchor);if(!rng)return false;var pe=rng.startContainer.nodeType===3?rng.startContainer.parentElement:rng.startContainer;if(pe&&pe.scrollIntoView)pe.scrollIntoView({behavior:"smooth",block:"center"});setTimeout(function(){var list=rng.getClientRects(),arr=[];for(var i=0;i<list.length;i++)arr.push(list[i]);if(arr.length===0)arr.push(rng.getBoundingClientRect());flashRects(arr,true,color);},220);return true;}return false;}document.addEventListener("mouseup",function(){setTimeout(emitSelection,0);});document.addEventListener("keyup",function(e){if(e.shiftKey)setTimeout(emitSelection,0);});document.addEventListener("selectionchange",function(){var s=window.getSelection();if(!s||s.isCollapsed)post("sh:artifact:selection-clear");});document.addEventListener("scroll",function(){post("sh:artifact:selection-clear");},true);document.addEventListener("mousemove",function(e){if(!pick)return;var el=document.elementFromPoint(e.clientX,e.clientY);if(!el||el.closest("[data-sh-bridge-ui]")){if(hoverBox)hoverBox.style.display="none";hoverEl=null;return;}hoverEl=el;ensureHover();var r=el.getBoundingClientRect();hoverBox.style.display="block";hoverBox.style.left=r.left+"px";hoverBox.style.top=r.top+"px";hoverBox.style.width=r.width+"px";hoverBox.style.height=r.height+"px";hoverTag.textContent=elemLabel(el);},true);document.addEventListener("click",function(e){if(!pick)return;e.preventDefault();e.stopPropagation();var el=hoverEl||document.elementFromPoint(e.clientX,e.clientY);setPickMode(false);if(!el)return;var docW=Math.max(document.documentElement.scrollWidth,window.innerWidth)||1;var docH=Math.max(document.documentElement.scrollHeight,window.innerHeight)||1;var excerpt=(el.innerText||el.textContent||"").replace(/\s+/g," ").trim().slice(0,120);var er=el.getBoundingClientRect();post("sh:artifact:element-picked",{selector:buildSelector(el),label:elemLabel(el),text_excerpt:excerpt,rect:{top:er.top,bottom:er.bottom,left:er.left,right:er.right},point:{x:Math.min(1,Math.max(0,(e.clientX+window.scrollX)/docW)),y:Math.min(1,Math.max(0,(e.clientY+window.scrollY)/docH))}});},true);document.addEventListener("keydown",function(e){if(e.key==="Escape"){if(pick){setPickMode(false);post("sh:artifact:pick-mode-ended");}else{post("sh:artifact:selection-clear");}}},true);window.addEventListener("message",function(e){var d=e.data;if(!d||typeof d!=="object"||d.token!==T)return;if(d.type==="sh:artifact:pick-mode"){setPickMode(!!d.enabled);}else if(d.type==="sh:artifact:highlight"){var ok=highlightAnchor(d.anchor,d.color);post("sh:artifact:highlight-result",{found:ok});}});})();</script>"##;
+
+fn inject_preview_host_bridge(bytes: Vec<u8>) -> Vec<u8> {
+    let Ok(html) = String::from_utf8(bytes.clone()) else {
+        return bytes;
+    };
+    let lower = html.to_ascii_lowercase();
+    let insert_at = lower
+        .rfind("</body>")
+        .or_else(|| lower.rfind("</html>"))
+        .unwrap_or(html.len());
+    let mut out = String::with_capacity(html.len() + PREVIEW_HOST_BRIDGE_SCRIPT.len());
+    out.push_str(&html[..insert_at]);
+    out.push_str(PREVIEW_HOST_BRIDGE_SCRIPT);
+    out.push_str(&html[insert_at..]);
+    out.into_bytes()
+}
+
 async fn serve_preview_file<S, B>(
     State(state): State<SharedPreviewState<S, B>>,
     headers: HeaderMap,
@@ -1974,7 +2950,20 @@ where
         }
     };
 
-    let mut resp = (StatusCode::OK, Body::from(bytes)).into_response();
+    let lower = file.rel_path.to_ascii_lowercase();
+    let is_html = lower.ends_with(".html")
+        || lower.ends_with(".htm")
+        || file
+            .content_type
+            .to_ascii_lowercase()
+            .starts_with("text/html");
+    let body_bytes = if is_html {
+        inject_preview_host_bridge(bytes)
+    } else {
+        bytes
+    };
+
+    let mut resp = (StatusCode::OK, Body::from(body_bytes)).into_response();
     let h = resp.headers_mut();
     if let Ok(ct) = HeaderValue::from_str(&file.content_type) {
         h.insert(header::CONTENT_TYPE, ct);
@@ -2000,13 +2989,6 @@ where
         HeaderValue::from_static("private, max-age=31536000, immutable"),
     );
 
-    let lower = file.rel_path.to_ascii_lowercase();
-    let is_html = lower.ends_with(".html")
-        || lower.ends_with(".htm")
-        || file
-            .content_type
-            .to_ascii_lowercase()
-            .starts_with("text/html");
     if is_html {
         let origin = sanitize_host_origin(
             &headers,
@@ -2154,6 +3136,7 @@ mod tests {
             store.clone(),
             blobs.clone(),
             publisher.clone(),
+            Arc::new(silverhand_backend_core::conversation_messaging::messaging::collaboration::artifact::NoopArtifactNoticeWaker),
             key.clone(),
             None,
         );
@@ -2315,6 +3298,7 @@ mod tests {
                     storage: StorageKind::Local,
                     storage_key: html_blob.key().clone(),
                 }],
+                deleted_paths: Vec::new(),
                 now_ms: 3100,
             })
             .await
@@ -2323,5 +3307,489 @@ mod tests {
             push_err,
             ArtifactStoreRefusal::ArtifactSettled { current_version: 1 }
         ));
+    }
+
+    #[tokio::test]
+    async fn m2_comments_drafts_out_of_channel_notices_freshness_and_merge() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db_path = tmp.path().join("db.sqlite");
+        prepare_database(&db_path, false).await.unwrap();
+        let pool = open_shared(&db_path).await.unwrap();
+        let blobs = LocalBlobStore::open(&tmp.path().join("blobs"))
+            .await
+            .unwrap();
+
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, name, display_name, created_at, updated_at) \
+             VALUES ('u1', 'shiki', 'Shiki', 1000, 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO hosts (id, name, kind, created_at) \
+             VALUES ('h1', 'mac', 'local', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO agents (id, host_id, name, display_name, runtime, created_by_user_id, created_at, updated_at) \
+             VALUES ('a1', 'h1', 'Shannon', 'Shannon', 'claude', 'u1', 1000, 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO workspaces (id, name, name_key, created_at, updated_at, owner_user_id) \
+             VALUES ('ws1', 'silverhand', 'silverhand', 1000, 1000, 'u1')",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO workspace_users (workspace_id, user_id, role, joined_at) \
+             VALUES ('ws1', 'u1', 'owner', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversations (id, workspace_id, placement_kind, title, title_key, visibility, roster_policy, created_at, updated_at) \
+             VALUES ('conv1', 'ws1', 'workspace', 'general', 'general', 'public', 'open', 1000, 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_users (conversation_id, user_id, joined_at) \
+             VALUES ('conv1', 'u1', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_agents (conversation_id, agent_id, joined_at) \
+             VALUES ('conv1', 'a1', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let store = SqliteArtifactStore::from_pool(pool.clone());
+        let ns = BlobNamespace::from_segments(["artifacts", "art_m2"]).unwrap();
+        let f1_v1 = b"# Spec v1".to_vec();
+        let f2_v1 = b"const x = 1;".to_vec();
+        let b1 = blobs
+            .put(&ns, "text/markdown", f1_v1.clone())
+            .await
+            .unwrap();
+        let b2 = blobs
+            .put(&ns, "application/javascript", f2_v1.clone())
+            .await
+            .unwrap();
+
+        let a1 = AgentId::parse("a1").unwrap();
+        let u1 = UserId::parse("u1").unwrap();
+        let conv1 = ConversationId::parse("conv1").unwrap();
+
+        // 1. Agent creates 2-file artifact (auto-follows a1).
+        store
+            .create_artifact(CreateArtifactCommand {
+                id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                home_conversation_id: conv1.clone(),
+                thread_root_id: None,
+                title: "Spec".to_owned(),
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: "v1".to_owned(),
+                source_message_id: None,
+                files: vec![
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                        content_type: "text/markdown; charset=utf-8".to_owned(),
+                        size: f1_v1.len() as i64,
+                        sha256: sha256_hex(&f1_v1),
+                        storage: StorageKind::Local,
+                        storage_key: b1.key().clone(),
+                    },
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("app.js").unwrap(),
+                        content_type: "application/javascript".to_owned(),
+                        size: f2_v1.len() as i64,
+                        sha256: sha256_hex(&f2_v1),
+                        storage: StorageKind::Local,
+                        storage_key: b2.key().clone(),
+                    },
+                ],
+                now_ms: 2000,
+            })
+            .await
+            .unwrap();
+
+        // 2. Human saves 2 drafts: zero notices, zero wakes, zero messages.
+        for (cid, body) in [("c_d1", "Tighten title"), ("c_d2", "Fix spacing")] {
+            let out = store
+                .create_comment(CreateArtifactCommentCommand {
+                    id: cid.to_owned(),
+                    artifact_id: "art_m2".to_owned(),
+                    actor: ArtifactWriteActor::Human(u1.clone()),
+                    version: Some(1),
+                    parent_comment_id: None,
+                    anchor_json: Some(
+                        json!({"file":"spec.md","kind":"text_quote","quote":"Spec v1"}).to_string(),
+                    ),
+                    body: body.to_owned(),
+                    attachment_ids: Vec::new(),
+                    draft: true,
+                    now_ms: 2100,
+                })
+                .await
+                .unwrap();
+            assert!(out.wakes.is_empty());
+        }
+        let inbox_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_inboxes")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(inbox_count, 0);
+
+        // 3. Human submits review -> 1 combined turn notice in conversation_inboxes, 0 rows in messages.
+        let review = store
+            .submit_review(SubmitArtifactReviewCommand {
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                review_id: "rev_1".to_owned(),
+                now_ms: 2200,
+            })
+            .await
+            .unwrap();
+        assert_eq!(review.comments.len(), 2);
+        assert_eq!(review.wakes.len(), 1);
+        assert_eq!(review.wakes[0].agent_id, a1);
+
+        let msg_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            msg_count, 0,
+            "artifact review must NOT insert channel messages"
+        );
+        let notice_row: (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT message_id, notice_kind, delivery_kind FROM conversation_inboxes",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(notice_row.0, None);
+        assert_eq!(notice_row.1.as_deref(), Some("artifact"));
+        assert_eq!(notice_row.2.as_deref(), Some("turn"));
+
+        // 4. Agent tries to push without reading comments -> FreshnessHold (artifact_stale).
+        let f1_v2 = b"# Spec v2".to_vec();
+        let b1_v2 = blobs
+            .put(&ns, "text/markdown", f1_v2.clone())
+            .await
+            .unwrap();
+        let stale = store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                base_version: Some(1),
+                title: None,
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: "v2".to_owned(),
+                files: vec![
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                        content_type: "text/markdown; charset=utf-8".to_owned(),
+                        size: f1_v2.len() as i64,
+                        sha256: sha256_hex(&f1_v2),
+                        storage: StorageKind::Local,
+                        storage_key: b1_v2.key().clone(),
+                    },
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("app.js").unwrap(),
+                        content_type: "application/javascript".to_owned(),
+                        size: f2_v1.len() as i64,
+                        sha256: sha256_hex(&f2_v1),
+                        storage: StorageKind::Local,
+                        storage_key: b2.key().clone(),
+                    },
+                ],
+                deleted_paths: Vec::new(),
+                now_ms: 2300,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            stale,
+            ArtifactStoreRefusal::FreshnessHold {
+                unread_count: 2,
+                ..
+            }
+        ));
+
+        // 5. Agent reads comments (advances read watermark), then pushes v2 (editing spec.md).
+        let page = store
+            .list_comments_for_agent(
+                &a1,
+                ArtifactAgentSelector::ById("art_m2".to_owned()),
+                None,
+                2350,
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.comments.len(), 2);
+        assert_eq!(page.open_comment_count, 2);
+
+        let v2 = store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                base_version: Some(1),
+                title: None,
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: "v2".to_owned(),
+                files: vec![
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                        content_type: "text/markdown; charset=utf-8".to_owned(),
+                        size: f1_v2.len() as i64,
+                        sha256: sha256_hex(&f1_v2),
+                        storage: StorageKind::Local,
+                        storage_key: b1_v2.key().clone(),
+                    },
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("app.js").unwrap(),
+                        content_type: "application/javascript".to_owned(),
+                        size: f2_v1.len() as i64,
+                        sha256: sha256_hex(&f2_v1),
+                        storage: StorageKind::Local,
+                        storage_key: b2.key().clone(),
+                    },
+                ],
+                deleted_paths: Vec::new(),
+                now_ms: 2400,
+            })
+            .await
+            .unwrap();
+        assert_eq!(v2.detail.summary.current_version, 2);
+
+        // 6. Human pushes with stale base_version=1 editing ONLY app.js -> disjoint auto-merge preserves spec.md v2!
+        let f2_v3 = b"const x = 2;".to_vec();
+        let b2_v3 = blobs
+            .put(&ns, "application/javascript", f2_v3.clone())
+            .await
+            .unwrap();
+        let v3 = store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                base_version: Some(1),
+                title: None,
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: "update js".to_owned(),
+                files: vec![
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                        content_type: "text/markdown; charset=utf-8".to_owned(),
+                        size: f1_v1.len() as i64,
+                        sha256: sha256_hex(&f1_v1),
+                        storage: StorageKind::Local,
+                        storage_key: b1.key().clone(),
+                    },
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("app.js").unwrap(),
+                        content_type: "application/javascript".to_owned(),
+                        size: f2_v3.len() as i64,
+                        sha256: sha256_hex(&f2_v3),
+                        storage: StorageKind::Local,
+                        storage_key: b2_v3.key().clone(),
+                    },
+                ],
+                deleted_paths: Vec::new(),
+                now_ms: 2500,
+            })
+            .await
+            .unwrap();
+        assert_eq!(v3.detail.summary.current_version, 3);
+        assert_eq!(v3.merged_files, vec!["spec.md".to_owned()]);
+
+        // 7. Overlapping edit on spec.md from base_version=1 -> BaseVersionConflict naming spec.md!
+        let f1_conflict = b"# Spec conflicting".to_vec();
+        let b1_conflict = blobs
+            .put(&ns, "text/markdown", f1_conflict.clone())
+            .await
+            .unwrap();
+        let conflict = store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                base_version: Some(1),
+                title: None,
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: "conflict".to_owned(),
+                files: vec![
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                        content_type: "text/markdown; charset=utf-8".to_owned(),
+                        size: f1_conflict.len() as i64,
+                        sha256: sha256_hex(&f1_conflict),
+                        storage: StorageKind::Local,
+                        storage_key: b1_conflict.key().clone(),
+                    },
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("app.js").unwrap(),
+                        content_type: "application/javascript".to_owned(),
+                        size: f2_v1.len() as i64,
+                        sha256: sha256_hex(&f2_v1),
+                        storage: StorageKind::Local,
+                        storage_key: b2.key().clone(),
+                    },
+                ],
+                deleted_paths: Vec::new(),
+                now_ms: 2600,
+            })
+            .await
+            .unwrap_err();
+        match conflict {
+            ArtifactStoreRefusal::BaseVersionConflict {
+                conflicting_files, ..
+            } => assert_eq!(conflicting_files, vec!["spec.md".to_owned()]),
+            other => panic!("expected BaseVersionConflict, got {other:?}"),
+        }
+
+        // 8. Pre-M2 artifact compatibility: clearing artifact_subscriptions rows simulates
+        // an artifact created before v118. Its creator agent is still implicitly following
+        // and gets woken on a human comment until they explicitly unfollow.
+        sqlx::query("DELETE FROM artifact_subscriptions WHERE artifact_id = 'art_m2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let pre_m2_page = store
+            .list_comments_for_agent(
+                &a1,
+                ArtifactAgentSelector::ById("art_m2".to_owned()),
+                None,
+                2650,
+            )
+            .await
+            .unwrap();
+        assert!(pre_m2_page.following);
+
+        let pre_m2_cmt = store
+            .create_comment(CreateArtifactCommentCommand {
+                id: "cmt_pre_m2".to_owned(),
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                version: Some(3),
+                parent_comment_id: None,
+                anchor_json: None,
+                body: "Can you see this on a pre-M2 artifact?".to_owned(),
+                attachment_ids: Vec::new(),
+                draft: false,
+                now_ms: 2700,
+            })
+            .await
+            .unwrap();
+        assert_eq!(pre_m2_cmt.wakes.len(), 1);
+        assert_eq!(pre_m2_cmt.wakes[0].agent_id, a1);
+
+        // Explicit unfollow silences even the creator's implicit follow.
+        let follow_outcome = store
+            .set_follow(SetArtifactFollowCommand {
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                follow: false,
+                now_ms: 2750,
+            })
+            .await
+            .unwrap();
+        assert!(!follow_outcome.following);
+        assert_eq!(
+            follow_outcome.fact.reason,
+            ArtifactChangedReason::FollowersChanged
+        );
+        let after_unfollow_detail = store.detail_for_human(&u1, "art_m2", None).await.unwrap();
+        assert!(
+            !after_unfollow_detail
+                .followers
+                .iter()
+                .any(|f| f.id == a1.as_str()),
+            "explicitly unfollowed agent must not appear in detail.followers"
+        );
+        assert!(
+            after_unfollow_detail
+                .followers
+                .iter()
+                .any(|f| f.id == u1.as_str()),
+            "commenting human remains in detail.followers"
+        );
+
+        // Rename updates title and rejects blank titles.
+        let renamed = store
+            .rename_artifact(RenameArtifactCommand {
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                title: "  Renamed M2 Spec  ".to_owned(),
+                now_ms: 2780,
+            })
+            .await
+            .unwrap();
+        assert_eq!(renamed.summary.title, "Renamed M2 Spec");
+        assert!(matches!(
+            store
+                .rename_artifact(RenameArtifactCommand {
+                    artifact_id: "art_m2".to_owned(),
+                    actor: ArtifactWriteActor::Human(u1.clone()),
+                    title: "   ".to_owned(),
+                    now_ms: 2790,
+                })
+                .await,
+            Err(ArtifactStoreRefusal::InvalidInput(_))
+        ));
+
+        let after_unfollow = store
+            .create_comment(CreateArtifactCommentCommand {
+                id: "cmt_after_unfollow".to_owned(),
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                version: Some(3),
+                parent_comment_id: None,
+                anchor_json: None,
+                body: "Quiet comment without mention".to_owned(),
+                attachment_ids: Vec::new(),
+                draft: false,
+                now_ms: 2800,
+            })
+            .await
+            .unwrap();
+        assert!(after_unfollow.wakes.is_empty());
+    }
+
+    #[test]
+    fn preview_host_bridge_injects_before_body_close_and_handles_fragments() {
+        let full = b"<!doctype html><html><body><h1>Hi</h1></body></html>".to_vec();
+        let injected = String::from_utf8(inject_preview_host_bridge(full)).unwrap();
+        assert!(injected.contains(r#"data-silverhand-host-bridge="1""#));
+        assert!(injected.ends_with("</body></html>"));
+
+        let fragment = b"<div>fragment</div>".to_vec();
+        let injected_frag = String::from_utf8(inject_preview_host_bridge(fragment)).unwrap();
+        assert!(injected_frag.starts_with("<div>fragment</div>"));
+        assert!(injected_frag.contains(r#"data-silverhand-host-bridge="1""#));
+
+        // Non-UTF-8 bytes pass through untouched.
+        let invalid = vec![0xff, 0xfe, 0x00];
+        assert_eq!(inject_preview_host_bridge(invalid.clone()), invalid);
     }
 }

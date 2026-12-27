@@ -212,6 +212,7 @@ export function buildPlatformPrompt(input: PlatformPromptInput): string {
   const sendMessage = t('send_message');
   const createChannel = t('create_channel');
   const addMember = t('add_member');
+  const uploadFile = t('upload_file');
   const listTasks = t('list_tasks');
   const unclaimTask = t('unclaim_task');
   const sessionContextBlock = renderSessionContext(input.sessionContext, input.agentId);
@@ -347,6 +348,8 @@ These invariants always hold. Everything else in this manual serves them.
   A \`task_edit\` changes the definition, not status. Inspect the task before
   deciding whether it affects you.
   Quote replies add \`quote=<msg_id>\`.
+  Artifact notices use \`notice=artifact\` with \`artifact=#<n>\` instead of
+  \`msg_id\`; inspect and reply inside the artifact rather than in channel chat.
 ${reachContract}
 - **Respect conversation privacy.** Do not disclose private content from one
   conversation in another unless the current user instruction or task explicitly
@@ -446,6 +449,19 @@ human decisions, contract changes, and channel-wide updates. A thread must
 never be the only carrier of a decision the channel needs. Use
 \`silverhand thread --help\` to manage following.
 
+### Artifacts
+Use \`silverhand artifact push\` for deliverables that will be reviewed or
+revised (Markdown, HTML, or multi-file bundles), and reference them in chat as
+\`#artifact:<n>\`. Reserve ${uploadFile} for one-off files and images.
+
+Keep artifact review discussion inside the artifact with
+\`silverhand artifact comment\` (\`--reply-to\` for thread replies) instead of
+echoing it to the main channel. Pushing or commenting auto-follows the
+artifact; use \`silverhand artifact unfollow\` when stepping off. If a push fails
+with \`artifact_stale\`, inspect unread comments (\`silverhand artifact comments\`)
+or pull the latest version before pushing again. Use
+\`silverhand artifact --help\` for full commands and flags.
+
 ### Cross-computer work
 When someone on another computer depends on your work, iterate on your own
 computer and report at a stable boundary. Do not follow intermediate activity or
@@ -496,7 +512,8 @@ These are chat-output contracts. Copy values from CLI output; never invent ids.
 ### Participant references
 - \`<silverhand://agent/<name>>\` and \`<silverhand://human/<name>>\` address a
   participant. Copy \`kind\` and \`name\` from the header or member list.
-- \`@<name>\` is display only. \`#task:<n>\` identifies a workspace task.
+- \`@<name>\` is display only. \`#task:<n>\` identifies a workspace task;
+  \`#artifact:<n>\` identifies a conversation artifact.
 - Participant references address only in prose; code spans, fences, and quotations
   are literal. CLI arguments take raw values, including complete address tokens.
 
@@ -704,8 +721,8 @@ examples, outputs, and recovery guidance.
   On wake, confirm that the action remains necessary.
 
 ### Pitfalls
-- **Message bodies come from STDIN.** For non-trivial text use a single-quoted
-  heredoc so \`$\`, backticks, and \`\\\` remain literal:
+- **Message and artifact comment bodies come from STDIN.** For non-trivial text
+  use a single-quoted heredoc so \`$\`, backticks, and \`\\\` remain literal:
 
   \`\`\`bash
   silverhand message send --target '#conv:<conversation_id>' <<'SILVERHAND_EOF'

@@ -26,6 +26,10 @@ pub const ARTIFACT_MAX_TOTAL_BYTES: usize = 100 * 1024 * 1024;
 pub const ARTIFACT_MAX_FILES: usize = 200;
 pub const ARTIFACT_TITLE_MAX_CHARS: usize = 200;
 pub const ARTIFACT_NOTE_MAX_CHARS: usize = 500;
+pub const ARTIFACT_COMMENT_MAX_CHARS: usize = 10_000;
+pub const ARTIFACT_ANCHOR_MAX_BYTES: usize = 8 * 1024;
+pub const ARTIFACT_COMMENT_MAX_ATTACHMENTS: usize = 4;
+pub const ARTIFACT_MAX_DRAFTS_PER_ACTOR: i64 = 50;
 pub const PREVIEW_TICKET_TTL_MS: i64 = 15 * 60 * 1000;
 
 const PREVIEW_TICKET_PURPOSE: &[u8] = b"silverhand.artifact-preview-ticket.v1";
@@ -221,8 +225,143 @@ pub struct ArtifactSummaryRecord {
     pub creator: ArtifactActor,
     pub settled_at: Option<i64>,
     pub settled_version: Option<i64>,
+    pub open_comment_count: i64,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArtifactCommentState {
+    Draft,
+    Published,
+}
+
+impl ArtifactCommentState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Published => "published",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "draft" => Some(Self::Draft),
+            "published" => Some(Self::Published),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArtifactCommentStatus {
+    Open,
+    Resolved,
+}
+
+impl ArtifactCommentStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Resolved => "resolved",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "open" => Some(Self::Open),
+            "resolved" => Some(Self::Resolved),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactCommentRecord {
+    pub id: String,
+    pub artifact_id: String,
+    pub comment_seq: i64,
+    pub version: i64,
+    pub parent_comment_id: Option<String>,
+    pub review_id: Option<String>,
+    pub anchor_json: Option<String>,
+    pub body: String,
+    pub attachment_ids: Vec<String>,
+    pub state: ArtifactCommentState,
+    pub status: ArtifactCommentStatus,
+    pub author: ArtifactActor,
+    pub resolved_at: Option<i64>,
+    pub resolved_version: Option<i64>,
+    pub resolved_by: Option<ArtifactActor>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactCommentsPageRecord {
+    pub artifact_id: String,
+    pub artifact_number: i64,
+    pub current_version: i64,
+    pub comments: Vec<ArtifactCommentRecord>,
+    pub drafts: Vec<ArtifactCommentRecord>,
+    pub open_comment_count: i64,
+    pub following: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UnreadArtifactCommentExcerpt {
+    pub id: String,
+    pub comment_seq: i64,
+    pub version: i64,
+    pub author_name: String,
+    pub body_excerpt: String,
+    pub anchor_summary: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactNoticeTarget {
+    pub conversation_id: ConversationId,
+    pub agent_id: AgentId,
+}
+
+pub trait ArtifactNoticeWaker: Send + Sync {
+    fn wake_agents(&self, targets: Vec<ArtifactNoticeTarget>);
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct NoopArtifactNoticeWaker;
+
+impl ArtifactNoticeWaker for NoopArtifactNoticeWaker {
+    fn wake_agents(&self, _targets: Vec<ArtifactNoticeTarget>) {}
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactPushOutcome {
+    pub detail: ArtifactDetailRecord,
+    pub merged_files: Vec<String>,
+    pub wakes: Vec<ArtifactNoticeTarget>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactCommentMutationOutcome {
+    pub comment: ArtifactCommentRecord,
+    pub home_conversation_id: ConversationId,
+    pub artifact_number: i64,
+    pub current_version: i64,
+    pub artifact_status: ArtifactStatus,
+    pub wakes: Vec<ArtifactNoticeTarget>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactReviewOutcome {
+    pub review_id: String,
+    pub comments: Vec<ArtifactCommentRecord>,
+    pub home_conversation_id: ConversationId,
+    pub artifact_number: i64,
+    pub current_version: i64,
+    pub artifact_status: ArtifactStatus,
+    pub wakes: Vec<ArtifactNoticeTarget>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -231,6 +370,13 @@ pub struct ArtifactDetailRecord {
     pub versions: Vec<ArtifactVersionRecord>,
     pub files_version: i64,
     pub files: Vec<ArtifactFileRecord>,
+    pub followers: Vec<ArtifactActor>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactFollowOutcome {
+    pub following: bool,
+    pub fact: ArtifactChangedFact,
 }
 
 #[derive(Clone, Debug)]
@@ -268,6 +414,7 @@ pub struct PushArtifactVersionCommand {
     pub kind: ArtifactKind,
     pub note: String,
     pub files: Vec<ArtifactFileInput>,
+    pub deleted_paths: Vec<NormalizedRelPath>,
     pub now_ms: i64,
 }
 
@@ -276,6 +423,69 @@ pub struct SettleArtifactCommand {
     pub artifact_id: String,
     pub actor: ArtifactWriteActor,
     pub status: ArtifactStatus,
+    pub now_ms: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct RenameArtifactCommand {
+    pub artifact_id: String,
+    pub actor: ArtifactWriteActor,
+    pub title: String,
+    pub now_ms: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct CreateArtifactCommentCommand {
+    pub id: String,
+    pub artifact_id: String,
+    pub actor: ArtifactWriteActor,
+    pub version: Option<i64>,
+    pub parent_comment_id: Option<String>,
+    pub anchor_json: Option<String>,
+    pub body: String,
+    pub attachment_ids: Vec<String>,
+    pub draft: bool,
+    pub now_ms: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct UpdateArtifactCommentCommand {
+    pub artifact_id: String,
+    pub comment_id: String,
+    pub actor: ArtifactWriteActor,
+    pub body: String,
+    pub now_ms: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct DeleteArtifactCommentCommand {
+    pub artifact_id: String,
+    pub comment_id: String,
+    pub actor: ArtifactWriteActor,
+}
+
+#[derive(Clone, Debug)]
+pub struct SubmitArtifactReviewCommand {
+    pub artifact_id: String,
+    pub actor: ArtifactWriteActor,
+    pub review_id: String,
+    pub now_ms: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct ResolveArtifactCommentCommand {
+    pub artifact_id: String,
+    pub comment_id: String,
+    pub actor: ArtifactWriteActor,
+    pub status: ArtifactCommentStatus,
+    pub now_ms: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct SetArtifactFollowCommand {
+    pub artifact_id: String,
+    pub actor: ArtifactWriteActor,
+    pub follow: bool,
     pub now_ms: i64,
 }
 
@@ -296,8 +506,13 @@ pub enum ArtifactAgentSelector {
 pub enum ArtifactChangedReason {
     Created,
     VersionPushed,
+    Renamed,
     Settled,
     Reopened,
+    CommentAdded,
+    CommentResolved,
+    ReviewSubmitted,
+    FollowersChanged,
 }
 
 impl ArtifactChangedReason {
@@ -305,8 +520,13 @@ impl ArtifactChangedReason {
         match self {
             Self::Created => "created",
             Self::VersionPushed => "version_pushed",
+            Self::Renamed => "renamed",
             Self::Settled => "settled",
             Self::Reopened => "reopened",
+            Self::CommentAdded => "comment_added",
+            Self::CommentResolved => "comment_resolved",
+            Self::ReviewSubmitted => "review_submitted",
+            Self::FollowersChanged => "followers_changed",
         }
     }
 }
@@ -329,6 +549,8 @@ pub trait ArtifactChangedPublisher: Send + Sync {
 pub enum ArtifactStoreRefusal {
     #[error("artifact or conversation not found")]
     NotFound,
+    #[error("comment not found")]
+    CommentNotFound,
     #[error("forbidden")]
     Forbidden,
     #[error("conversation is read-only")]
@@ -343,6 +565,15 @@ pub enum ArtifactStoreRefusal {
     BaseVersionConflict {
         expected_version: i64,
         current_version: i64,
+        conflicting_files: Vec<String>,
+    },
+    #[error(
+        "artifact #{artifact_number} has {unread_count} unread review comment(s); read them before pushing"
+    )]
+    FreshnessHold {
+        artifact_number: i64,
+        unread_count: i64,
+        unread_comments: Vec<UnreadArtifactCommentExcerpt>,
     },
     #[error(transparent)]
     Persistence(#[from] PersistenceFailure),
@@ -557,12 +788,62 @@ pub trait ArtifactStorePort: Send + Sync {
     fn push_version(
         &self,
         cmd: PushArtifactVersionCommand,
-    ) -> impl Future<Output = Result<ArtifactDetailRecord, ArtifactStoreRefusal>> + Send;
+    ) -> impl Future<Output = Result<ArtifactPushOutcome, ArtifactStoreRefusal>> + Send;
 
     fn settle_artifact(
         &self,
         cmd: SettleArtifactCommand,
     ) -> impl Future<Output = Result<ArtifactDetailRecord, ArtifactStoreRefusal>> + Send;
+
+    fn rename_artifact(
+        &self,
+        cmd: RenameArtifactCommand,
+    ) -> impl Future<Output = Result<ArtifactDetailRecord, ArtifactStoreRefusal>> + Send;
+
+    fn list_comments_for_human(
+        &self,
+        viewer: &UserId,
+        artifact_id: &str,
+        status: Option<ArtifactCommentStatus>,
+    ) -> impl Future<Output = Result<ArtifactCommentsPageRecord, ArtifactStoreRefusal>> + Send;
+
+    fn list_comments_for_agent(
+        &self,
+        agent_id: &AgentId,
+        selector: ArtifactAgentSelector,
+        status: Option<ArtifactCommentStatus>,
+        now_ms: i64,
+    ) -> impl Future<Output = Result<ArtifactCommentsPageRecord, ArtifactStoreRefusal>> + Send;
+
+    fn create_comment(
+        &self,
+        cmd: CreateArtifactCommentCommand,
+    ) -> impl Future<Output = Result<ArtifactCommentMutationOutcome, ArtifactStoreRefusal>> + Send;
+
+    fn update_comment(
+        &self,
+        cmd: UpdateArtifactCommentCommand,
+    ) -> impl Future<Output = Result<ArtifactCommentMutationOutcome, ArtifactStoreRefusal>> + Send;
+
+    fn delete_comment(
+        &self,
+        cmd: DeleteArtifactCommentCommand,
+    ) -> impl Future<Output = Result<Option<ArtifactChangedFact>, ArtifactStoreRefusal>> + Send;
+
+    fn submit_review(
+        &self,
+        cmd: SubmitArtifactReviewCommand,
+    ) -> impl Future<Output = Result<ArtifactReviewOutcome, ArtifactStoreRefusal>> + Send;
+
+    fn resolve_comment(
+        &self,
+        cmd: ResolveArtifactCommentCommand,
+    ) -> impl Future<Output = Result<ArtifactCommentMutationOutcome, ArtifactStoreRefusal>> + Send;
+
+    fn set_follow(
+        &self,
+        cmd: SetArtifactFollowCommand,
+    ) -> impl Future<Output = Result<ArtifactFollowOutcome, ArtifactStoreRefusal>> + Send;
 }
 
 #[cfg(test)]
