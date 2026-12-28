@@ -71,12 +71,18 @@ function MessageArtifactCard({
             {data.title}
           </span>
           {hasUnread && mentionCount > 0 ? (
-            <span className="shrink-0 rounded-(--control-radius) bg-accent-soft px-1 py-px text-(length:--text-badge) font-medium leading-tight tabular-nums text-accent">
+            <span
+              data-attention-badge="mention"
+              className="inline-flex shrink-0 items-center rounded-(--control-radius) px-1.5 py-0.5 text-(length:--text-badge) font-semibold leading-none tabular-nums"
+            >
               @{mentionCount > 99 ? "99+" : mentionCount}
             </span>
           ) : null}
           {hasUnread && data.has_new_version ? (
-            <span className="shrink-0 rounded-(--control-radius) bg-bg-inset px-1 py-px font-mono text-(length:--text-badge) font-medium leading-tight tabular-nums text-text-secondary">
+            <span
+              data-attention-badge="version"
+              className="inline-flex shrink-0 items-center rounded-(--control-radius) px-1.5 py-0.5 font-mono text-(length:--text-badge) font-semibold leading-none tabular-nums"
+            >
               v{data.current_version}
             </span>
           ) : null}

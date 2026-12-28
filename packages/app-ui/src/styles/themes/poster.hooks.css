@@ -807,6 +807,14 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   background-color: color-mix(in srgb, var(--accent) calc(var(--soft-alpha) + 8%), transparent);
 }
 
+/* Poster's accent is monochrome ink, so new-version attention badges use poster
+   cobalt to stay distinct beside `--unread` mentions. */
+[data-theme="poster"] [data-attention-badge="version"] {
+  background-color: color-mix(in srgb, var(--poster-blue) 12%, transparent);
+  color: var(--poster-blue);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--poster-blue) 42%, transparent);
+}
+
 /* Touch keeps the desktop's dark wall behind the paper panes in the wide
    layout; the native titlebar is told so (`NativeTitlebar`). */
 @media (pointer: coarse) {

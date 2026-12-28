@@ -708,14 +708,22 @@ function ActivityRow({
   // item 2). Mentions get their own `@N`; "N new" shows only the rest's existence.
   const pill =
     "shrink-0 rounded-(--control-radius) bg-accent-soft px-1.5 py-px text-xs font-medium leading-tight tabular-nums text-accent";
+  const mentionPill =
+    "inline-flex shrink-0 items-center rounded-(--control-radius) px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums";
   const versionPill =
-    "shrink-0 rounded-(--control-radius) bg-bg-inset px-1.5 py-px font-mono text-xs font-medium leading-tight tabular-nums text-text-secondary";
+    "inline-flex shrink-0 items-center rounded-(--control-radius) px-1.5 py-0.5 font-mono text-xs font-semibold leading-none tabular-nums";
   const mentions = item.mention_count ?? 0;
   const countEl = isArtifact ? (
     <>
-      {mentions > 0 ? <span className={pill}>@{mentions > 99 ? "99+" : mentions}</span> : null}
+      {mentions > 0 ? (
+        <span data-attention-badge="mention" className={mentionPill}>
+          @{mentions > 99 ? "99+" : mentions}
+        </span>
+      ) : null}
       {item.artifact_has_new_version && item.artifact_version ? (
-        <span className={versionPill}>v{item.artifact_version}</span>
+        <span data-attention-badge="version" className={versionPill}>
+          v{item.artifact_version}
+        </span>
       ) : null}
       {!item.artifact_has_new_version &&
       item.unread_count != null &&
@@ -727,7 +735,11 @@ function ActivityRow({
     </>
   ) : (
     <>
-      {mentions > 0 ? <span className={pill}>@{mentions > 99 ? "99+" : mentions}</span> : null}
+      {mentions > 0 ? (
+        <span data-attention-badge="mention" className={mentionPill}>
+          @{mentions > 99 ? "99+" : mentions}
+        </span>
+      ) : null}
       {item.unread_count != null && item.unread_count > mentions ? (
         <span className={pill}>
           {t("activity.newCount", { n: item.unread_count > 99 ? "99+" : item.unread_count })}
