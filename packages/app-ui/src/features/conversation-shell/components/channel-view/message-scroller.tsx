@@ -12,6 +12,7 @@ import {
   type Ref,
 } from "react";
 import { cn } from "@/lib/cn";
+import { evaluateEdgeReach } from "@/features/conversation-shell/model/message-list-window";
 
 const ANCHOR_ROWS = 4;
 // Rows mounted in the first frame, around the initial anchor: enough to fill
@@ -50,6 +51,8 @@ export function MessageScroller<T>({
   reachEdgeDistance,
   onReachTop,
   onReachBottom,
+  allowSettlePrefetchTop = true,
+  onCannotScrollChange,
   onAtBottomChange,
   onTopItemChange,
   controlRef,
@@ -70,6 +73,12 @@ export function MessageScroller<T>({
   reachEdgeDistance: number;
   onReachTop: () => void;
   onReachBottom: () => void;
+  /** Whether a passive layout settle may trigger `onReachTop` (false once the
+   *  bounded page window is full so settling never evicts the tail page). */
+  allowSettlePrefetchTop?: boolean;
+  /** Reports whether the rendered stream fits inside the viewport and cannot
+   *  be scrolled to reach the top edge. */
+  onCannotScrollChange?: (cannotScroll: boolean) => void;
   onAtBottomChange: (atBottom: boolean) => void;
   onTopItemChange: (key: string) => void;
   controlRef: Ref<MessageScrollerHandle>;
@@ -85,6 +94,7 @@ export function MessageScroller<T>({
   // can change key when older rows merge into it (an activity cluster).
   const anchorRef = useRef<{ key: string; offset: number }[]>([]);
   const atBottomRef = useRef<boolean | null>(null);
+  const cannotScrollRef = useRef<boolean | null>(null);
   const lastScrollTopRef = useRef(0);
   // Content height at the last settle. When it differs, the DOM changed size
   // since the anchor was taken, and the anchor must be applied, not re-read.
@@ -93,10 +103,22 @@ export function MessageScroller<T>({
   // where they are reading, even at the bottom, instead of being pinned under
   // the composer; collapsing must not leave it out of view.
   const toggledRef = useRef<HTMLElement | null>(null);
-  const latest = useRef({ follow, atBottomThreshold, reachEdgeDistance });
-  latest.current = { follow, atBottomThreshold, reachEdgeDistance };
-  const callbacks = useRef({ onReachTop, onReachBottom, onAtBottomChange, onTopItemChange });
-  callbacks.current = { onReachTop, onReachBottom, onAtBottomChange, onTopItemChange };
+  const latest = useRef({ follow, atBottomThreshold, reachEdgeDistance, allowSettlePrefetchTop });
+  latest.current = { follow, atBottomThreshold, reachEdgeDistance, allowSettlePrefetchTop };
+  const callbacks = useRef({
+    onReachTop,
+    onReachBottom,
+    onCannotScrollChange,
+    onAtBottomChange,
+    onTopItemChange,
+  });
+  callbacks.current = {
+    onReachTop,
+    onReachBottom,
+    onCannotScrollChange,
+    onAtBottomChange,
+    onTopItemChange,
+  };
   const initialAnchorRef = useRef(initialAnchor);
 
   // Mounting a whole window (100+ rows of markdown) costs several hundred ms,
@@ -169,47 +191,65 @@ export function MessageScroller<T>({
     anchorRef.current = anchors;
   }, [visibleScroller]);
 
-  const sync = useCallback(() => {
-    const scroller = visibleScroller();
-    if (!scroller) {
-      return;
-    }
-    const previousKey = anchorRef.current[0]?.key;
-    captureAnchor();
-    const key = anchorRef.current[0]?.key;
-    if (key && key !== previousKey) {
-      callbacks.current.onTopItemChange(key);
-    }
+  const sync = useCallback(
+    (reason: "scroll" | "settle") => {
+      const scroller = visibleScroller();
+      if (!scroller) {
+        return;
+      }
+      const previousKey = anchorRef.current[0]?.key;
+      captureAnchor();
+      const key = anchorRef.current[0]?.key;
+      if (key && key !== previousKey) {
+        callbacks.current.onTopItemChange(key);
+      }
 
-    // A partial first paint has artificial ends: neither the bottom nor an
-    // edge of the window has been reached yet.
-    if (partialRef.current) {
-      settledHeightRef.current = scroller.scrollHeight;
+      // A partial first paint has artificial ends: neither the bottom nor an
+      // edge of the window has been reached yet.
+      if (partialRef.current) {
+        settledHeightRef.current = scroller.scrollHeight;
+        lastScrollTopRef.current = scroller.scrollTop;
+        return;
+      }
+
+      // Only scrolling up leaves the bottom. Content that grew since the last
+      // settle (an image, the next row) would otherwise read as the reader
+      // having left, and the bottom would stop being held.
+      const previousScrollTop = lastScrollTopRef.current;
+      const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      const scrolledUp = scroller.scrollTop < previousScrollTop;
       lastScrollTopRef.current = scroller.scrollTop;
-      return;
-    }
+      const atBottom =
+        distance <= latest.current.atBottomThreshold ||
+        (atBottomRef.current === true && !scrolledUp);
+      if (atBottom !== atBottomRef.current) {
+        atBottomRef.current = atBottom;
+        callbacks.current.onAtBottomChange(atBottom);
+      }
 
-    // Only scrolling up leaves the bottom. Content that grew since the last
-    // settle (an image, the next row) would otherwise read as the reader
-    // having left, and the bottom would stop being held.
-    const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-    const scrolledUp = scroller.scrollTop < lastScrollTopRef.current;
-    lastScrollTopRef.current = scroller.scrollTop;
-    const atBottom =
-      distance <= latest.current.atBottomThreshold || (atBottomRef.current === true && !scrolledUp);
-    if (atBottom !== atBottomRef.current) {
-      atBottomRef.current = atBottom;
-      callbacks.current.onAtBottomChange(atBottom);
-    }
-
-    settledHeightRef.current = scroller.scrollHeight;
-    if (scroller.scrollTop <= latest.current.reachEdgeDistance) {
-      callbacks.current.onReachTop();
-    }
-    if (distance <= latest.current.reachEdgeDistance) {
-      callbacks.current.onReachBottom();
-    }
-  }, [captureAnchor, visibleScroller]);
+      settledHeightRef.current = scroller.scrollHeight;
+      const edge = evaluateEdgeReach({
+        reason,
+        scrollTop: scroller.scrollTop,
+        previousScrollTop,
+        scrollHeight: scroller.scrollHeight,
+        clientHeight: scroller.clientHeight,
+        reachEdgeDistance: latest.current.reachEdgeDistance,
+        allowSettlePrefetchTop: latest.current.allowSettlePrefetchTop,
+      });
+      if (edge.cannotScroll !== cannotScrollRef.current) {
+        cannotScrollRef.current = edge.cannotScroll;
+        callbacks.current.onCannotScrollChange?.(edge.cannotScroll);
+      }
+      if (edge.reachTop) {
+        callbacks.current.onReachTop();
+      }
+      if (edge.reachBottom) {
+        callbacks.current.onReachBottom();
+      }
+    },
+    [captureAnchor, visibleScroller],
+  );
 
   // Re-places the reader after content or viewport changed size. Runs before
   // paint (layout effect, ResizeObserver), so the intermediate layout is never
@@ -248,7 +288,7 @@ export function MessageScroller<T>({
         scroller.scrollTop += rect.top - top;
       }
     }
-    sync();
+    sync("settle");
   }, [findRow, sync, visibleScroller]);
 
   const handleClickCapture = useCallback(
@@ -280,7 +320,7 @@ export function MessageScroller<T>({
     if (scroller && scroller.scrollHeight !== settledHeightRef.current) {
       settle();
     } else {
-      sync();
+      sync("scroll");
     }
   }, [settle, sync, visibleScroller]);
 
@@ -295,7 +335,7 @@ export function MessageScroller<T>({
       const offset =
         align === "center" ? Math.max(0, (scroller.clientHeight - rowRect.height) / 2) : 0;
       scroller.scrollTop += rowRect.top - scroller.getBoundingClientRect().top - offset;
-      sync();
+      sync("settle");
       return true;
     },
     [findRow, sync],
@@ -310,7 +350,7 @@ export function MessageScroller<T>({
           return;
         }
         scroller.scrollTop = scroller.scrollHeight;
-        sync();
+        sync("settle");
       },
       scrollToKey,
     }),
@@ -338,7 +378,7 @@ export function MessageScroller<T>({
       return;
     }
     scroller.scrollTop = scroller.scrollHeight;
-    sync();
+    sync("settle");
   }, [scrollToKey, sync]);
 
   useLayoutEffect(() => {

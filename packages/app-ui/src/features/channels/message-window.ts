@@ -249,6 +249,7 @@ export function useChannelMessages(channelId: string | null) {
    *  contiguous with latest, and stitching disjoint ranges would
    *  invalidate before/after cursors on either side. */
   const windowRows = MESSAGE_PAGE_LIMIT[layout] * MESSAGE_WINDOW_PAGES;
+  const windowAtPageLimit = (query.data?.pages.length ?? 0) >= MESSAGE_WINDOW_PAGES;
   const trimWindow = useCallback(
     (keep: "latest" | "earliest") => {
       if (!channelId) return;
@@ -287,6 +288,7 @@ export function useChannelMessages(channelId: string | null) {
     hasNewerLiveGap,
     resetToLatest,
     windowRows,
+    windowAtPageLimit,
     trimWindow,
     replyCountsByRoot,
     replySummariesByRoot,
@@ -444,6 +446,7 @@ export function useThreadCluster(
   }, [qc, channelId, rootMessageId, key]);
 
   const windowRows = MESSAGE_PAGE_LIMIT[layout] * MESSAGE_WINDOW_PAGES;
+  const windowAtPageLimit = (query.data?.pages.length ?? 0) >= MESSAGE_WINDOW_PAGES;
   const trimWindow = useCallback(
     (keep: "latest" | "earliest") => {
       qc.setQueryData<MessagesCache>(key, (data) => trimMessagesWindow(data, windowRows, keep));
@@ -493,6 +496,7 @@ export function useThreadCluster(
     hasNewerLiveGap,
     resetToLatest,
     windowRows,
+    windowAtPageLimit,
     trimWindow,
     streamHeadSeq,
     windowFetchSucceededAt: epochQuery.data ?? 0,

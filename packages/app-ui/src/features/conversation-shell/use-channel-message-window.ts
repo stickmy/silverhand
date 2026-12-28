@@ -43,6 +43,7 @@ export function useChannelMessageWindow({
     hasNewerLiveGap,
     resetToLatest,
     windowRows,
+    windowAtPageLimit,
     trimWindow,
     replyCountsByRoot,
     replySummariesByRoot,
@@ -150,6 +151,7 @@ export function useChannelMessageWindow({
       isFetchingLater: isFetchingNextPage,
       onLoadLater: loadLaterMessages,
       windowRows,
+      windowAtPageLimit,
       onTrimWindow: trimWindow,
       jumpToMessageId: effectiveJumpMessageId,
       // Only this pane's prop-driven jump (the App-orchestrated saved/task

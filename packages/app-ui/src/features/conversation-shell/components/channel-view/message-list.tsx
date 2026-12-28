@@ -72,6 +72,7 @@ export function MessageList({
   isFetchingLater = false,
   onLoadLater,
   windowRows,
+  windowAtPageLimit = false,
   onTrimWindow,
   agentAvatarUrls,
   leadingSlot,
@@ -123,6 +124,10 @@ export function MessageList({
   /** The most rows the window may hold. Past it, `onTrimWindow` asks the
    *  owner to drop rows from the end farther from the reader. */
   windowRows?: number;
+  /** True when the infinite query already holds its max page count, so loading
+   *  another page would evict the opposite end. Suppresses passive settle
+   *  auto-prefetch at the top edge. */
+  windowAtPageLimit?: boolean;
   onTrimWindow?: (keep: "latest" | "earliest") => void;
   /** Map of agent id → avatar object URL. Lifted into ActiveChannelView
    *  so message authors, member chips, and the activity strip share a
@@ -355,6 +360,7 @@ export function MessageList({
 
   const scrollerRef = useRef<MessageScrollerHandle>(null);
   const [isAtBottom, setIsAtBottom] = useState(true);
+  const [cannotScroll, setCannotScroll] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [flashedMessageId, setFlashedMessageId] = useState<string | null>(null);
   // Bumped on a disjoint window replacement (latest ↔ around-message). It
@@ -395,6 +401,7 @@ export function MessageList({
   useEffect(() => {
     dispatchBottomAnchor({ type: "cancel" });
     setIsAtBottom(true);
+    setCannotScroll(false);
     setShowScrollBottom(false);
     setFlashedMessageId(null);
   }, [channelId]);
@@ -726,6 +733,14 @@ export function MessageList({
     [renderItem, itemKey, dayLabels, streamTrack],
   );
 
+  const allowSettlePrefetchTop = !windowAtPageLimit && isAtTail && !jumpToMessageId;
+  const showManualLoadEarlier =
+    hasMoreBefore &&
+    cannotScroll &&
+    !allowSettlePrefetchTop &&
+    !isFetchingEarlier &&
+    !jumpToMessageId;
+
   const nativeStream = getOptionalPlatform()?.messageStream;
 
   return (
@@ -824,6 +839,18 @@ export function MessageList({
                 scroller, so rows scroll beneath it. */}
                   <div aria-hidden data-pane-chrome-spacer />
                   {!hasMoreBefore && beginningSlot ? beginningSlot : null}
+                  {showManualLoadEarlier ? (
+                    <div className="flex justify-center py-2">
+                      <button
+                        type="button"
+                        data-load-earlier
+                        onClick={handleStartReached}
+                        className="rounded-(--control-radius) px-3 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+                      >
+                        {t("conversationShell.loadEarlierMessages")}
+                      </button>
+                    </div>
+                  ) : null}
                   {leadingSlot ? (
                     <div className={`${streamTrack} mb-1 px-(--message-list-gutter)`}>
                       {leadingSlot}
@@ -848,6 +875,8 @@ export function MessageList({
               follow={shouldFollowBottom({ hasJumpTarget: jumpToMessageId != null, isAtTail })}
               atBottomThreshold={20}
               reachEdgeDistance={preloadDistance}
+              allowSettlePrefetchTop={allowSettlePrefetchTop}
+              onCannotScrollChange={setCannotScroll}
               onReachTop={handleStartReached}
               onReachBottom={handleEndReached}
               onAtBottomChange={handleAtBottomChange}

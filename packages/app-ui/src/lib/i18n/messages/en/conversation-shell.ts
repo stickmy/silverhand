@@ -92,6 +92,7 @@ export const conversationShell = {
   movePaneLeft: "Move left",
   movePaneRight: "Move right",
   noMessagesYet: "No messages yet",
+  loadEarlierMessages: "Load earlier messages",
   loadingEarlierMessages: "Loading earlier messages",
   jumpToLatest: "Jump to latest",
   scrollToBottom: "Scroll to bottom",
