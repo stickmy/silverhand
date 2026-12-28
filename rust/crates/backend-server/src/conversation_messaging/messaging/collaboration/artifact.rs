@@ -4716,6 +4716,43 @@ mod tests {
             .unwrap_err();
         assert!(matches!(held, ArtifactStoreRefusal::FreshnessHold { unread_count: 2, .. }));
 
+        // Out-of-range after_seq (> existing watermark) must not skip unread comments.
+        let skipped_probe = store
+            .list_comments_for_agent(
+                &a1,
+                ArtifactAgentSelector::ById("art_clean".to_owned()),
+                ArtifactCommentsQuery {
+                    status: None,
+                    after_seq: Some(999),
+                    limit: Some(5),
+                },
+                1365,
+            )
+            .await
+            .unwrap();
+        assert!(skipped_probe.comments.is_empty());
+        assert!(!skipped_probe.has_more);
+        let still_held = store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_clean".to_owned(),
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                base_version: Some(1),
+                title: None,
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: String::new(),
+                files: vec![base_file.clone()],
+                deleted_paths: Vec::new(),
+                single_file_mode: false,
+                now_ms: 1368,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            still_held,
+            ArtifactStoreRefusal::FreshnessHold { unread_count: 2, .. }
+        ));
+
         // Reading the remaining page advances watermark to seq 3.
         let p2 = store
             .list_comments_for_agent(

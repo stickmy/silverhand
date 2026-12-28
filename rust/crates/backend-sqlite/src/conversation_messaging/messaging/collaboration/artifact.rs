@@ -1483,13 +1483,15 @@ impl ArtifactStorePort for SqliteArtifactStore {
         .fetch_optional(&mut *tx)
         .await
         .map_err(driver)?;
+        let existing_seen_seq = seen_row.map_or(0, |(_, seq)| seq);
         let returned_max_seq = page
             .comments
             .iter()
             .map(|c| c.comment_seq)
             .max()
             .unwrap_or(0);
-        let target_seq = if !page.has_more && query.status.is_none() {
+        let after_seq_within_seen = query.after_seq.is_none_or(|seq| seq <= existing_seen_seq);
+        let target_seq = if !page.has_more && query.status.is_none() && after_seq_within_seen {
             let all_max_seq: i64 = sqlx::query_scalar(
                 "SELECT COALESCE(MAX(comment_seq), 0) FROM artifact_comments \
                   WHERE artifact_id = ?1 AND state = 'published'",
