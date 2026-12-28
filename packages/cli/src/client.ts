@@ -29,6 +29,13 @@ import {
   type AgentSearchMessagesDto,
   type AgentSearchMessagesInput,
   type AgentSendStaleResolutionReason,
+  type ArtifactCommentDto,
+  type ArtifactCommentsPageDto,
+  type ArtifactCommentStatus,
+  type ArtifactDetailDto,
+  type ArtifactFollowResponse,
+  type ArtifactListResponse,
+  type ArtifactStatus,
   type AttachmentDto,
   type AttachmentLocateDto,
   type ClaimTasksInput,
@@ -606,6 +613,214 @@ export class BackendClient {
       buffer,
       contentType: res.headers.get('content-type') ?? 'application/octet-stream',
     };
+  }
+
+  listArtifacts(input: {
+    target?: string;
+    status?: ArtifactStatus;
+  }): Promise<ArtifactListResponse> {
+    return this.request('GET', internalPaths.agentListArtifacts(this.env.agentId), undefined, {
+      target: input.target,
+      status: input.status,
+    });
+  }
+
+  readArtifact(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+    version?: number;
+  }): Promise<ArtifactDetailDto> {
+    return this.request('GET', internalPaths.agentReadArtifact(this.env.agentId), undefined, {
+      id: input.id,
+      artifact_number: input.artifactNumber,
+      target: input.target,
+      version: input.version,
+    });
+  }
+
+  async pushArtifact(input: {
+    target?: string;
+    artifactId?: string;
+    artifactNumber?: number;
+    baseVersion?: number;
+    title?: string;
+    entryPath?: string;
+    note?: string;
+    singleFile?: boolean;
+    reusedManifest?: { rel_path: string; sha256: string }[];
+    deletedPaths?: string[];
+    files: { relPath: string; buffer: Buffer }[];
+  }): Promise<ArtifactDetailDto> {
+    const url = this.env.serverUrl + internalPaths.agentPushArtifact(this.env.agentId);
+    const form = new FormData();
+    if (input.target) form.append('target', input.target);
+    if (input.artifactId) form.append('artifact_id', input.artifactId);
+    if (input.artifactNumber !== undefined) {
+      form.append('artifact_number', String(input.artifactNumber));
+    }
+    if (input.baseVersion !== undefined) {
+      form.append('base_version', String(input.baseVersion));
+    }
+    if (input.title) form.append('title', input.title);
+    if (input.entryPath) form.append('entry_path', input.entryPath);
+    if (input.note) form.append('note', input.note);
+    if (input.singleFile) form.append('single_file', '1');
+    if (input.reusedManifest && input.reusedManifest.length > 0) {
+      form.append('reused_manifest', JSON.stringify(input.reusedManifest));
+    }
+    if (input.deletedPaths && input.deletedPaths.length > 0) {
+      form.append('deleted_paths', JSON.stringify(input.deletedPaths));
+    }
+    for (const f of input.files) {
+      const blob = new Blob([f.buffer]);
+      form.append('file', blob, f.relPath);
+    }
+    let res: Response;
+    markRequestAttempted();
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          [AUTH_TOKEN_HEADER]: `Bearer ${this.env.authToken}`,
+          'X-Agent-Hub-Caller': 'silverhand-cli',
+        },
+        body: form,
+      });
+    } catch (err) {
+      throw fromNetworkError(err);
+    }
+    if (!res.ok) {
+      const text = await safeReadText(res);
+      throw mapHttpError(res.status, text);
+    }
+    return (await res.json()) as ArtifactDetailDto;
+  }
+
+  async downloadArtifactFile(input: {
+    artifactId: string;
+    version: number;
+    path: string;
+    target?: string;
+  }): Promise<Buffer> {
+    markRequestAttempted();
+    const qs = buildQueryString({
+      version: input.version,
+      path: input.path,
+      target: input.target,
+    });
+    const url =
+      this.env.serverUrl +
+      internalPaths.agentDownloadArtifactFile(this.env.agentId, input.artifactId) +
+      qs;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: 'GET',
+        headers: this.headers(),
+      });
+    } catch (err) {
+      throw fromNetworkError(err);
+    }
+    if (!res.ok) {
+      const text = await safeReadText(res);
+      throw mapHttpError(res.status, text);
+    }
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  settleArtifact(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+    status: ArtifactStatus;
+  }): Promise<ArtifactDetailDto> {
+    return this.request('POST', internalPaths.agentSettleArtifact(this.env.agentId), {
+      ...(input.id ? { id: input.id } : {}),
+      ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
+      ...(input.target ? { target: input.target } : {}),
+      status: input.status,
+    });
+  }
+
+  listArtifactComments(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+    status?: ArtifactCommentStatus | 'all';
+    afterSeq?: number;
+    limit?: number;
+  }): Promise<ArtifactCommentsPageDto> {
+    return this.request('GET', internalPaths.agentArtifactComments(this.env.agentId), undefined, {
+      id: input.id,
+      artifact_number: input.artifactNumber,
+      target: input.target,
+      status: input.status,
+      after_seq: input.afterSeq,
+      limit: input.limit,
+    });
+  }
+
+  createArtifactComment(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+    body: string;
+    version?: number;
+    parentCommentId?: string;
+    attachmentIds?: string[];
+  }): Promise<ArtifactCommentDto> {
+    return this.request('POST', internalPaths.agentArtifactComment(this.env.agentId), {
+      ...(input.id ? { id: input.id } : {}),
+      ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
+      ...(input.target ? { target: input.target } : {}),
+      body: input.body,
+      ...(input.version !== undefined ? { version: input.version } : {}),
+      ...(input.parentCommentId ? { parent_comment_id: input.parentCommentId } : {}),
+      ...(input.attachmentIds && input.attachmentIds.length > 0
+        ? { attachment_ids: input.attachmentIds }
+        : {}),
+    });
+  }
+
+  resolveArtifactComment(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+    commentId: string;
+    status: ArtifactCommentStatus;
+  }): Promise<ArtifactCommentDto> {
+    return this.request('POST', internalPaths.agentArtifactResolve(this.env.agentId), {
+      ...(input.id ? { id: input.id } : {}),
+      ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
+      ...(input.target ? { target: input.target } : {}),
+      comment_id: input.commentId,
+      status: input.status,
+    });
+  }
+
+  followArtifact(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+  }): Promise<ArtifactFollowResponse> {
+    return this.request('POST', internalPaths.agentArtifactFollow(this.env.agentId), {
+      ...(input.id ? { id: input.id } : {}),
+      ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
+      ...(input.target ? { target: input.target } : {}),
+    });
+  }
+
+  unfollowArtifact(input: {
+    id?: string;
+    artifactNumber?: number;
+    target?: string;
+  }): Promise<ArtifactFollowResponse> {
+    return this.request('POST', internalPaths.agentArtifactUnfollow(this.env.agentId), {
+      ...(input.id ? { id: input.id } : {}),
+      ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
+      ...(input.target ? { target: input.target } : {}),
+    });
   }
 }
 

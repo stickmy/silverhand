@@ -28,6 +28,7 @@ import { channelCommands } from './channel.js';
 import { memberCommands } from './member.js';
 import { workspaceCommands } from './workspace.js';
 import { scheduleCommands } from './schedule.js';
+import { artifactCommands } from './artifact.js';
 import { fileCommands } from './file.js';
 import { profileFacets, profileCommands } from './profile.js';
 
@@ -111,6 +112,7 @@ const COMMAND_IMPLEMENTATIONS: Record<SilverhandCommandNoun, readonly Command[]>
   thread: threadCommands,
   channel: channelCommands,
   member: memberCommands,
+  artifact: artifactCommands,
   file: fileCommands,
   schedule: scheduleCommands,
   workspace: workspaceCommands,

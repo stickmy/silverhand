@@ -34,9 +34,11 @@
  */
 
 import {
+  ARTIFACT_REFUSAL_CODES,
   CONVERSATION_TARGET_SUFFIX_REFUSAL_CODE,
   DELIVERY_TARGET_REFUSAL_CODES,
   SLOT_REACH_REFUSAL_CODE,
+  type ArtifactRefusalCode,
 } from '@silverhand/shared';
 
 export const ERROR_CODES = [
@@ -169,12 +171,24 @@ export type ErrorSubkind =
    *  A cross-conversation create is a dispatch (filed unclaimed so a destination
    *  member picks it up), so the self-claim is refused. Omit `--claim`. */
   | 'cross_conversation_claim'
+  /** `file upload` was given an HTML or Markdown file without `--force`.
+   *  Suggests `silverhand artifact push` so deliverables stay versioned and
+   *  commentable; pass `--force` to upload as a plain attachment anyway. */
+  | 'prefer_artifact'
+  /** `artifact push` created a version on the server (or `artifact pull` fetched
+   *  the manifest), but syncing files to the local directory was blocked or failed.
+   *  Do not blindly retry `push`; resolve blocking local files and run `artifact pull`. */
+  | 'artifact_sync_failed'
   /** `message stale-receive` non-custody arbitration failures (#task:1614),
    *  mirroring the daemon's typed codes 1:1 — the pull call could not
    *  arbitrate; custody and the stale event are unchanged. */
   | 'pull_already_active'
   | 'stale_event_replaced'
-  | 'runtime_replaced';
+  | 'runtime_replaced'
+  /** Backend artifact refusal codes adopted verbatim so agents can branch on
+   *  missing base version (`artifact_base_required`), freshness holds (`artifact_stale`),
+   *  version conflicts (`artifact_conflict`), locked state (`artifact_settled`), and upload limits. */
+  | ArtifactRefusalCode;
 
 export interface CliErrorPayload {
   code: ErrorCode;
@@ -230,6 +244,7 @@ const ADOPTED_REFUSAL_SUBKINDS: readonly string[] = [
   ...DELIVERY_TARGET_REFUSAL_CODES,
   CONVERSATION_TARGET_SUFFIX_REFUSAL_CODE,
   SLOT_REACH_REFUSAL_CODE,
+  ...ARTIFACT_REFUSAL_CODES,
 ];
 
 /** Map an HTTP status + an error body from the backend onto a `CliError` with a

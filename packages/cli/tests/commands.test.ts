@@ -69,6 +69,15 @@ describe('command catalogue', () => {
       .map(({ label }) => label)
       .sort();
     expect(positional).toEqual([
+      'artifact comment', // <artifact> (alias of --artifact)
+      'artifact comments', // <artifact> (alias of --artifact)
+      'artifact follow', // <artifact> (alias of --artifact)
+      'artifact pull', // <artifact> (alias of --artifact)
+      'artifact push', // <path> (alias of --path)
+      'artifact read', // <artifact> (alias of --artifact)
+      'artifact resolve', // <artifact> (alias of --artifact)
+      'artifact settle', // <artifact> (alias of --artifact)
+      'artifact unfollow', // <artifact> (alias of --artifact)
       'file update', // <attachment_id> (alias of --attachment-id)
       'file upload', // <abs_path> (alias of --path)
       'file view', // <attachment_id> (alias of --attachment-id)
@@ -1081,7 +1090,7 @@ describe('file upload --target <address>', () => {
   const CONV = 'convAAAAAAAAAA01';
   const ROOT = 'rootBBBBBBBBBB02';
 
-  function run(flags: Record<string, string>, client: BackendClient) {
+  function run(flags: Record<string, string | boolean>, client: BackendClient) {
     const cmd = findCommand('file', 'upload');
     expect(cmd).toBeDefined();
     return cmd!.run({
@@ -1097,7 +1106,7 @@ describe('file upload --target <address>', () => {
     } as any);
   }
 
-  function capture(flags: Record<string, string>) {
+  function capture(flags: Record<string, string | boolean>) {
     let captured: unknown;
     let calls = 0;
     const client = {
@@ -1175,6 +1184,79 @@ describe('file upload --target <address>', () => {
 
   it('declares --target as a flag of the upload door', () => {
     expect(findCommand('file', 'upload')!.flags).toContain('target');
+    expect(findCommand('file', 'upload')!.booleanFlags).toContain('force');
+  });
+
+  it.each<{ label: string; flags: Record<string, string | boolean>; kind: 'HTML' | 'Markdown' }>([
+    {
+      label: '.html path',
+      flags: { path: '/tmp/mockup.html', target: `#conv:${CONV}` },
+      kind: 'HTML',
+    },
+    { label: '.htm path', flags: { path: '/tmp/page.HTM', target: `#conv:${CONV}` }, kind: 'HTML' },
+    {
+      label: '.md path',
+      flags: { path: '/tmp/spec.md', target: `#conv:${CONV}` },
+      kind: 'Markdown',
+    },
+    {
+      label: '.markdown path',
+      flags: { path: '/tmp/notes.markdown', target: `#conv:${CONV}` },
+      kind: 'Markdown',
+    },
+    {
+      label: '--filename .md override',
+      flags: { path: '/tmp/blob', filename: 'report.md', target: `#conv:${CONV}` },
+      kind: 'Markdown',
+    },
+    {
+      label: '--content-type text/html',
+      flags: {
+        path: '/tmp/blob',
+        'content-type': 'text/html; charset=utf-8',
+        target: `#conv:${CONV}`,
+      },
+      kind: 'HTML',
+    },
+    {
+      label: '--content-type text/markdown',
+      flags: { path: '/tmp/blob', 'content-type': 'text/markdown', target: `#conv:${CONV}` },
+      kind: 'Markdown',
+    },
+  ])(
+    'refuses $label with prefer_artifact before uploading and suggests artifact push',
+    async ({ flags, kind }) => {
+      await expect(run(flags, refusing)).rejects.toMatchObject({
+        code: 'validation_error',
+        subkind: 'prefer_artifact',
+        message:
+          'HTML and Markdown are published as artifacts; use `silverhand artifact push`, or pass `--force`.',
+        retriable: false,
+        details: {
+          command: 'file upload',
+          kind,
+          suggested_command: `silverhand artifact push '${flags.path}' --target '#conv:${CONV}'`,
+        },
+      });
+    },
+  );
+
+  it('allows HTML and Markdown uploads when --force is passed', async () => {
+    const html = await capture({
+      path: '/tmp/mockup.html',
+      target: `#conv:${CONV}`,
+      force: true,
+    });
+    expect(html.calls).toBe(1);
+    expect(html.input).toEqual({ path: '/tmp/mockup.html', target: `#conv:${CONV}` });
+
+    const md = await capture({
+      path: '/tmp/spec.md',
+      target: `#conv:${CONV}`,
+      force: true,
+    });
+    expect(md.calls).toBe(1);
+    expect(md.input).toEqual({ path: '/tmp/spec.md', target: `#conv:${CONV}` });
   });
 });
 
