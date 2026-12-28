@@ -77,6 +77,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { plainTextFromMarkdown } from "@/lib/plain-text-from-markdown";
+import { useCompactLayout } from "@/navigation/layout";
 import { describeArtifactActionError } from "@/features/artifacts/model/artifact-errors";
 import {
   ArtifactComposerShell,
@@ -497,6 +498,7 @@ export function ArtifactCommentsDrawer({
   );
   const composerDraftKey = artifactDrawerComposerDraftKey(artifactId);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const mobileLayout = useCompactLayout();
   const nativeComposer = useNativeComposerPlatform() && compact;
   const [body, setBody] = useState(() => getArtifactCommentDraft(composerDraftKey).body);
   const [caret, setCaret] = useState(body.length);
@@ -1403,7 +1405,7 @@ export function ArtifactCommentsDrawer({
         <div
           className={cn(
             "flex shrink-0 items-center border-t border-border-subtle",
-            compact
+            mobileLayout
               ? "gap-3 px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))]"
               : "justify-end gap-2 px-4 py-3",
           )}
@@ -1411,8 +1413,8 @@ export function ArtifactCommentsDrawer({
           <Button
             type="button"
             variant="cancel"
-            size={compact ? "lg" : "sm"}
-            className={compact ? "flex-1 rounded-full" : "h-7"}
+            size={mobileLayout ? "lg" : "sm"}
+            className={mobileLayout ? "flex-1" : undefined}
             disabled={discardDraftsMutation.isPending || submitReviewMutation.isPending}
             onClick={() => setDiscardConfirmOpen(true)}
           >
@@ -1420,11 +1422,9 @@ export function ArtifactCommentsDrawer({
           </Button>
           <Button
             type="button"
-            variant={compact ? "primary" : "default"}
-            size={compact ? "lg" : "sm"}
-            data-sticker={!compact ? "" : undefined}
-            data-sticker-size={!compact ? "md" : undefined}
-            className={compact ? "flex-1 rounded-full" : "h-7"}
+            variant="primary"
+            size={mobileLayout ? "lg" : "sm"}
+            className={mobileLayout ? "flex-1" : undefined}
             disabled={submitReviewMutation.isPending || discardDraftsMutation.isPending}
             onClick={() => {
               submitReviewMutation.mutate(undefined, {
