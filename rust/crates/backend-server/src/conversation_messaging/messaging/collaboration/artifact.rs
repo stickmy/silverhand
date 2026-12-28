@@ -48,6 +48,8 @@ use silverhand_backend_core::{
 };
 
 use crate::foundation::http_error::{coded_error, json_error, plain_500};
+use crate::foundation::wire_admission::ValidatedJson;
+use garde::Validate;
 
 pub const HUMAN_CONVERSATION_ARTIFACTS_PATH: &str = "/api/conversations/{id}/artifacts";
 pub const HUMAN_ARTIFACT_BY_NUMBER_PATH: &str = "/api/artifacts/by-number";
@@ -89,6 +91,7 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+#[allow(clippy::result_large_err)]
 fn mint_artifact_id() -> Result<String, Response> {
     let mut bytes = [0u8; 12];
     getrandom::fill(&mut bytes).map_err(|_| plain_500())?;
@@ -344,21 +347,38 @@ fn refusal_response(err: ArtifactStoreRefusal) -> Response {
             expected_version,
             current_version,
             conflicting_files,
-        } => (
-            StatusCode::CONFLICT,
-            Json(json!({
-                "error": format!(
-                    "artifact has advanced to v{current_version} (expected base_version v{expected_version}); pull before pushing"
-                ),
-                "code": "artifact_conflict",
-                "details": {
-                    "expected_version": expected_version,
-                    "current_version": current_version,
-                    "conflicting_files": conflicting_files,
-                },
-            })),
-        )
-            .into_response(),
+        } => {
+            if expected_version == 0 {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({
+                        "error": format!(
+                            "base_version is required when updating an artifact (current version is v{current_version}); pass --base-version <n>: the version this edit started from (`silverhand artifact read` shows current_version)"
+                        ),
+                        "code": "artifact_base_required",
+                        "details": {
+                            "current_version": current_version,
+                        },
+                    })),
+                )
+                    .into_response();
+            }
+            (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": format!(
+                        "artifact has advanced to v{current_version} (expected base_version v{expected_version}); pull before pushing"
+                    ),
+                    "code": "artifact_conflict",
+                    "details": {
+                        "expected_version": expected_version,
+                        "current_version": current_version,
+                        "conflicting_files": conflicting_files,
+                    },
+                })),
+            )
+                .into_response()
+        }
         ArtifactStoreRefusal::FreshnessHold {
             artifact_number,
             unread_count,
@@ -447,11 +467,13 @@ struct ParsedPushMultipart {
     note: String,
     thread_root_id: Option<String>,
     source_message_id: Option<String>,
+    single_file_mode: bool,
     reused_manifest: Vec<ManifestReuseEntry>,
     deleted_paths: Vec<NormalizedRelPath>,
     uploaded_files: Vec<(NormalizedRelPath, String, Vec<u8>)>,
 }
 
+#[allow(clippy::result_large_err)]
 async fn parse_push_multipart(mut multipart: Multipart) -> Result<ParsedPushMultipart, Response> {
     let mut target = None;
     let mut artifact_id = None;
@@ -462,6 +484,7 @@ async fn parse_push_multipart(mut multipart: Multipart) -> Result<ParsedPushMult
     let mut note = String::new();
     let mut thread_root_id = None;
     let mut source_message_id = None;
+    let mut single_file_mode = false;
     let mut reused_manifest = Vec::new();
     let mut deleted_paths: Vec<NormalizedRelPath> = Vec::new();
     let mut uploaded_files: Vec<(NormalizedRelPath, String, Vec<u8>)> = Vec::new();
@@ -602,6 +625,9 @@ async fn parse_push_multipart(mut multipart: Multipart) -> Result<ParsedPushMult
             }
             "thread_root_id" if !trimmed.is_empty() => thread_root_id = Some(trimmed),
             "source_message_id" if !trimmed.is_empty() => source_message_id = Some(trimmed),
+            "single_file" if trimmed == "1" || trimmed.eq_ignore_ascii_case("true") => {
+                single_file_mode = true;
+            }
             "reused_manifest" if !trimmed.is_empty() => {
                 reused_manifest = serde_json::from_str(&trimmed).map_err(|e| {
                     coded_error(
@@ -639,12 +665,14 @@ async fn parse_push_multipart(mut multipart: Multipart) -> Result<ParsedPushMult
         note,
         thread_root_id,
         source_message_id,
+        single_file_mode,
         reused_manifest,
         deleted_paths,
         uploaded_files,
     })
 }
 
+#[allow(clippy::result_large_err)]
 fn choose_entry_path(
     explicit: Option<&str>,
     files: &[ArtifactFileInput],
@@ -686,6 +714,7 @@ fn choose_entry_path(
     Ok(files[0].rel_path.clone())
 }
 
+#[allow(clippy::result_large_err)]
 async fn store_and_assemble_files<S, B>(
     store: &S,
     blobs: &B,
@@ -1219,6 +1248,7 @@ where
             note: parsed.note,
             files,
             deleted_paths: parsed.deleted_paths,
+            single_file_mode: parsed.single_file_mode,
             now_ms: now_ms(),
         })
         .await
@@ -1327,8 +1357,9 @@ where
         .into_response()
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 struct RenameBody {
+    #[garde(skip)]
     title: String,
 }
 
@@ -1336,7 +1367,7 @@ async fn human_rename<S, B, P>(
     State(state): State<SharedHumanState<S, B, P>>,
     Extension(viewer): Extension<UserId>,
     Path(artifact_id): Path<String>,
-    Json(body): Json<RenameBody>,
+    ValidatedJson(body): ValidatedJson<RenameBody>,
 ) -> Response
 where
     S: ArtifactStorePort,
@@ -1362,8 +1393,9 @@ where
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 struct SettleBody {
+    #[garde(skip)]
     status: String,
 }
 
@@ -1371,7 +1403,7 @@ async fn human_settle<S, B, P>(
     State(state): State<SharedHumanState<S, B, P>>,
     Extension(viewer): Extension<UserId>,
     Path(artifact_id): Path<String>,
-    Json(body): Json<SettleBody>,
+    ValidatedJson(body): ValidatedJson<SettleBody>,
 ) -> Response
 where
     S: ArtifactStorePort,
@@ -1415,6 +1447,7 @@ struct CommentsQuery {
     status: Option<String>,
 }
 
+#[allow(clippy::result_large_err)]
 fn parse_comment_status_filter(
     raw: Option<&str>,
 ) -> Result<Option<ArtifactCommentStatus>, Response> {
@@ -1456,15 +1489,21 @@ where
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 struct CreateCommentBody {
+    #[garde(skip)]
     body: String,
+    #[garde(skip)]
     version: Option<i64>,
+    #[garde(skip)]
     parent_comment_id: Option<String>,
+    #[garde(skip)]
     anchor: Option<Value>,
     #[serde(default)]
+    #[garde(skip)]
     attachment_ids: Vec<String>,
     #[serde(default)]
+    #[garde(skip)]
     draft: bool,
 }
 
@@ -1472,7 +1511,7 @@ async fn human_create_comment<S, B, P>(
     State(state): State<SharedHumanState<S, B, P>>,
     Extension(viewer): Extension<UserId>,
     Path(artifact_id): Path<String>,
-    Json(payload): Json<CreateCommentBody>,
+    ValidatedJson(payload): ValidatedJson<CreateCommentBody>,
 ) -> Response
 where
     S: ArtifactStorePort,
@@ -1529,8 +1568,9 @@ struct CommentPathParams {
     comment_id: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 struct UpdateCommentBody {
+    #[garde(skip)]
     body: String,
 }
 
@@ -1538,7 +1578,7 @@ async fn human_update_comment<S, B, P>(
     State(state): State<SharedHumanState<S, B, P>>,
     Extension(viewer): Extension<UserId>,
     Path(params): Path<CommentPathParams>,
-    Json(payload): Json<UpdateCommentBody>,
+    ValidatedJson(payload): ValidatedJson<UpdateCommentBody>,
 ) -> Response
 where
     S: ArtifactStorePort,
@@ -1592,9 +1632,10 @@ where
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 struct ResolveCommentBody {
     #[serde(default = "default_resolved_status")]
+    #[garde(skip)]
     status: String,
 }
 
@@ -1606,7 +1647,7 @@ async fn human_resolve_comment<S, B, P>(
     State(state): State<SharedHumanState<S, B, P>>,
     Extension(viewer): Extension<UserId>,
     Path(params): Path<CommentPathParams>,
-    Json(payload): Json<ResolveCommentBody>,
+    ValidatedJson(payload): ValidatedJson<ResolveCommentBody>,
 ) -> Response
 where
     S: ArtifactStorePort,
@@ -1701,8 +1742,9 @@ where
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 struct SetFollowBody {
+    #[garde(skip)]
     follow: bool,
 }
 
@@ -1710,7 +1752,7 @@ async fn human_set_follow<S, B, P>(
     State(state): State<SharedHumanState<S, B, P>>,
     Extension(viewer): Extension<UserId>,
     Path(artifact_id): Path<String>,
-    Json(payload): Json<SetFollowBody>,
+    ValidatedJson(payload): ValidatedJson<SetFollowBody>,
 ) -> Response
 where
     S: ArtifactStorePort,
@@ -1823,6 +1865,7 @@ where
         .with_state(state)
 }
 
+#[allow(clippy::result_large_err)]
 fn verify_agent_principal(
     principal: Option<Extension<RuntimePrincipal>>,
     aid: &str,
@@ -1834,6 +1877,26 @@ fn verify_agent_principal(
         return Err(json_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     }
     Ok((rp.agent().clone(), rp.source().cloned()))
+}
+
+/// When running under a conversation-scoped session (`source_conv` is `Some`),
+/// raw-id access to an artifact must stay confined to that conversation unless
+/// cross-conversation addressing is explicitly resolved via `--target`.
+#[allow(clippy::result_large_err)]
+fn enforce_agent_id_scope(
+    source_conv: Option<&ConversationId>,
+    home_conv: &ConversationId,
+) -> Result<(), Response> {
+    if let Some(src) = source_conv
+        && src != home_conv
+    {
+        return Err(coded_error(
+            StatusCode::FORBIDDEN,
+            "this conversation-scoped session cannot access artifacts in another conversation by raw id; pass --target or run from that conversation",
+            "slot_out_of_scope",
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -1937,51 +2000,19 @@ where
 
     // Update mode when `artifact_id` or `artifact_number` is supplied
     if parsed.artifact_id.is_some() || parsed.artifact_number.is_some() {
-        let resolved_artifact_id = if let Some(id) = parsed.artifact_id.clone() {
-            id
-        } else {
-            let num = parsed.artifact_number.unwrap();
-            let conv_id = if let Some(ref target_raw) = parsed.target {
-                match state
-                    .0
-                    .targets
-                    .resolve(
-                        &agent_id,
-                        target_raw,
-                        DirectPairAllocation::Forbidden,
-                        DeliveryIntent::Write,
-                    )
-                    .await
-                {
-                    Ok(Ok(stream)) => stream.conversation,
-                    Ok(Err(refusal)) => return address_refusal_response(refusal),
-                    Err(_) => return plain_500(),
-                }
-            } else if let Some(src) = source_conv {
-                src
-            } else {
-                return coded_error(
-                    StatusCode::BAD_REQUEST,
-                    "target is required to resolve artifact_number",
-                    "target_required",
-                );
-            };
-            match state
-                .0
-                .store
-                .detail_for_agent(
-                    &agent_id,
-                    ArtifactAgentSelector::ByNumberInConversation {
-                        conversation_id: conv_id,
-                        artifact_number: num,
-                    },
-                    None,
-                )
-                .await
-            {
-                Ok(detail) => detail.summary.id,
-                Err(err) => return refusal_response(err),
-            }
+        let resolved_artifact_id = match resolve_agent_artifact_id(
+            &state,
+            &agent_id,
+            source_conv,
+            parsed.artifact_id.clone(),
+            parsed.artifact_number,
+            parsed.target.as_deref(),
+            DeliveryIntent::Write,
+        )
+        .await
+        {
+            Ok(id) => id,
+            Err(resp) => return resp,
         };
 
         let (_, _, status) = match state
@@ -2035,6 +2066,7 @@ where
                 note: parsed.note,
                 files,
                 deleted_paths: parsed.deleted_paths,
+                single_file_mode: parsed.single_file_mode,
                 now_ms: now_ms(),
             })
             .await
@@ -2183,46 +2215,21 @@ where
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let selector = if let Some(id) = query.id.filter(|s| !s.trim().is_empty()) {
-        ArtifactAgentSelector::ById(id)
-    } else if let Some(num) = query.artifact_number {
-        let conv_id =
-            if let Some(target_raw) = query.target.as_deref().filter(|s| !s.trim().is_empty()) {
-                match state
-                    .0
-                    .targets
-                    .resolve(
-                        &agent_id,
-                        target_raw,
-                        DirectPairAllocation::Forbidden,
-                        DeliveryIntent::Read,
-                    )
-                    .await
-                {
-                    Ok(Ok(stream)) => stream.conversation,
-                    Ok(Err(refusal)) => return address_refusal_response(refusal),
-                    Err(_) => return plain_500(),
-                }
-            } else if let Some(src) = source_conv {
-                src
-            } else {
-                return coded_error(
-                    StatusCode::BAD_REQUEST,
-                    "target is required to resolve artifact_number",
-                    "target_required",
-                );
-            };
-        ArtifactAgentSelector::ByNumberInConversation {
-            conversation_id: conv_id,
-            artifact_number: num,
-        }
-    } else {
-        return coded_error(
-            StatusCode::BAD_REQUEST,
-            "either id or artifact_number is required",
-            "validation_error",
-        );
+    let artifact_id = match resolve_agent_artifact_id(
+        &state,
+        &agent_id,
+        source_conv,
+        query.id,
+        query.artifact_number,
+        query.target.as_deref(),
+        DeliveryIntent::Read,
+    )
+    .await
+    {
+        Ok(id) => id,
+        Err(resp) => return resp,
     };
+    let selector = ArtifactAgentSelector::ById(artifact_id);
 
     match state
         .0
@@ -2245,6 +2252,7 @@ struct AgentFilePath {
 struct AgentFileQuery {
     version: i64,
     path: String,
+    target: Option<String>,
 }
 
 async fn agent_download_file<T, S, B, P>(
@@ -2259,8 +2267,22 @@ where
     B: BlobStore,
     P: ArtifactChangedPublisher,
 {
-    let (agent_id, _) = match verify_agent_principal(principal, &params.aid) {
+    let (agent_id, source_conv) = match verify_agent_principal(principal, &params.aid) {
         Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let artifact_id = match resolve_agent_artifact_id(
+        &state,
+        &agent_id,
+        source_conv,
+        Some(params.id.clone()),
+        None,
+        query.target.as_deref(),
+        DeliveryIntent::Read,
+    )
+    .await
+    {
+        Ok(id) => id,
         Err(resp) => return resp,
     };
     let rel_path = match NormalizedRelPath::parse(&query.path) {
@@ -2270,7 +2292,7 @@ where
     let file = match state
         .0
         .store
-        .get_file_for_agent(&agent_id, &params.id, query.version, &rel_path)
+        .get_file_for_agent(&agent_id, &artifact_id, query.version, &rel_path)
         .await
     {
         Ok(f) => f,
@@ -2279,11 +2301,15 @@ where
     serve_authenticated_file(&state.0.blobs, &file).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 struct AgentSettleBody {
+    #[garde(skip)]
     id: Option<String>,
+    #[garde(skip)]
     artifact_number: Option<i64>,
+    #[garde(skip)]
     target: Option<String>,
+    #[garde(skip)]
     status: String,
 }
 
@@ -2291,7 +2317,7 @@ async fn agent_settle<T, S, B, P>(
     State(state): State<SharedAgentState<T, S, B, P>>,
     principal: Option<Extension<RuntimePrincipal>>,
     Path(aid): Path<String>,
-    Json(body): Json<AgentSettleBody>,
+    ValidatedJson(body): ValidatedJson<AgentSettleBody>,
 ) -> Response
 where
     T: TargetAddress,
@@ -2310,57 +2336,19 @@ where
             "validation_error",
         );
     };
-    let artifact_id = if let Some(id) = body.id.filter(|s| !s.trim().is_empty()) {
-        id
-    } else if let Some(num) = body.artifact_number {
-        let conv_id =
-            if let Some(target_raw) = body.target.as_deref().filter(|s| !s.trim().is_empty()) {
-                match state
-                    .0
-                    .targets
-                    .resolve(
-                        &agent_id,
-                        target_raw,
-                        DirectPairAllocation::Forbidden,
-                        DeliveryIntent::Write,
-                    )
-                    .await
-                {
-                    Ok(Ok(stream)) => stream.conversation,
-                    Ok(Err(refusal)) => return address_refusal_response(refusal),
-                    Err(_) => return plain_500(),
-                }
-            } else if let Some(src) = source_conv {
-                src
-            } else {
-                return coded_error(
-                    StatusCode::BAD_REQUEST,
-                    "target is required to resolve artifact_number",
-                    "target_required",
-                );
-            };
-        match state
-            .0
-            .store
-            .detail_for_agent(
-                &agent_id,
-                ArtifactAgentSelector::ByNumberInConversation {
-                    conversation_id: conv_id,
-                    artifact_number: num,
-                },
-                None,
-            )
-            .await
-        {
-            Ok(detail) => detail.summary.id,
-            Err(err) => return refusal_response(err),
-        }
-    } else {
-        return coded_error(
-            StatusCode::BAD_REQUEST,
-            "either id or artifact_number is required",
-            "validation_error",
-        );
+    let artifact_id = match resolve_agent_artifact_id(
+        &state,
+        &agent_id,
+        source_conv,
+        body.id,
+        body.artifact_number,
+        body.target.as_deref(),
+        DeliveryIntent::Write,
+    )
+    .await
+    {
+        Ok(id) => id,
+        Err(resp) => return resp,
     };
 
     match state
@@ -2386,6 +2374,7 @@ where
     }
 }
 
+#[allow(clippy::result_large_err)]
 async fn resolve_agent_artifact_id<T, S, B, P>(
     state: &SharedAgentState<T, S, B, P>,
     agent_id: &AgentId,
@@ -2393,6 +2382,7 @@ async fn resolve_agent_artifact_id<T, S, B, P>(
     id: Option<String>,
     artifact_number: Option<i64>,
     target: Option<&str>,
+    intent: DeliveryIntent,
 ) -> Result<String, Response>
 where
     T: TargetAddress,
@@ -2401,7 +2391,39 @@ where
     P: ArtifactChangedPublisher,
 {
     if let Some(id) = id.filter(|s| !s.trim().is_empty()) {
-        return Ok(id);
+        let (resolved_id, home) = state
+            .0
+            .store
+            .resolve_agent_artifact_home(agent_id, ArtifactAgentSelector::ById(id))
+            .await
+            .map_err(refusal_response)?;
+        if let Some(target_raw) = target.filter(|s| !s.trim().is_empty()) {
+            let target_conv = match state
+                .0
+                .targets
+                .resolve(
+                    agent_id,
+                    target_raw,
+                    DirectPairAllocation::Forbidden,
+                    intent,
+                )
+                .await
+            {
+                Ok(Ok(stream)) => stream.conversation,
+                Ok(Err(refusal)) => return Err(address_refusal_response(refusal)),
+                Err(_) => return Err(plain_500()),
+            };
+            if target_conv != home {
+                return Err(coded_error(
+                    StatusCode::NOT_FOUND,
+                    "artifact not found in target conversation",
+                    "not_found",
+                ));
+            }
+        } else {
+            enforce_agent_id_scope(source_conv.as_ref(), &home)?;
+        }
+        return Ok(resolved_id);
     }
     let Some(num) = artifact_number else {
         return Err(coded_error(
@@ -2418,7 +2440,7 @@ where
                 agent_id,
                 target_raw,
                 DirectPairAllocation::Forbidden,
-                DeliveryIntent::Read,
+                intent,
             )
             .await
         {
@@ -2438,16 +2460,15 @@ where
     state
         .0
         .store
-        .detail_for_agent(
+        .resolve_agent_artifact_home(
             agent_id,
             ArtifactAgentSelector::ByNumberInConversation {
                 conversation_id: conv_id,
                 artifact_number: num,
             },
-            None,
         )
         .await
-        .map(|d| d.summary.id)
+        .map(|(id, _)| id)
         .map_err(refusal_response)
 }
 
@@ -2479,46 +2500,21 @@ where
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let selector = if let Some(id) = query.id.filter(|s| !s.trim().is_empty()) {
-        ArtifactAgentSelector::ById(id)
-    } else if let Some(num) = query.artifact_number {
-        let conv_id =
-            if let Some(target_raw) = query.target.as_deref().filter(|s| !s.trim().is_empty()) {
-                match state
-                    .0
-                    .targets
-                    .resolve(
-                        &agent_id,
-                        target_raw,
-                        DirectPairAllocation::Forbidden,
-                        DeliveryIntent::Read,
-                    )
-                    .await
-                {
-                    Ok(Ok(stream)) => stream.conversation,
-                    Ok(Err(refusal)) => return address_refusal_response(refusal),
-                    Err(_) => return plain_500(),
-                }
-            } else if let Some(src) = source_conv {
-                src
-            } else {
-                return coded_error(
-                    StatusCode::BAD_REQUEST,
-                    "target is required to resolve artifact_number",
-                    "target_required",
-                );
-            };
-        ArtifactAgentSelector::ByNumberInConversation {
-            conversation_id: conv_id,
-            artifact_number: num,
-        }
-    } else {
-        return coded_error(
-            StatusCode::BAD_REQUEST,
-            "either id or artifact_number is required",
-            "validation_error",
-        );
+    let artifact_id = match resolve_agent_artifact_id(
+        &state,
+        &agent_id,
+        source_conv,
+        query.id,
+        query.artifact_number,
+        query.target.as_deref(),
+        DeliveryIntent::Read,
+    )
+    .await
+    {
+        Ok(id) => id,
+        Err(resp) => return resp,
     };
+    let selector = ArtifactAgentSelector::ById(artifact_id);
 
     match state
         .0
@@ -2531,16 +2527,24 @@ where
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 struct AgentCreateCommentBody {
+    #[garde(skip)]
     id: Option<String>,
+    #[garde(skip)]
     artifact_number: Option<i64>,
+    #[garde(skip)]
     target: Option<String>,
+    #[garde(skip)]
     body: String,
+    #[garde(skip)]
     version: Option<i64>,
+    #[garde(skip)]
     parent_comment_id: Option<String>,
+    #[garde(skip)]
     anchor: Option<Value>,
     #[serde(default)]
+    #[garde(skip)]
     attachment_ids: Vec<String>,
 }
 
@@ -2548,7 +2552,7 @@ async fn agent_create_comment<T, S, B, P>(
     State(state): State<SharedAgentState<T, S, B, P>>,
     principal: Option<Extension<RuntimePrincipal>>,
     Path(aid): Path<String>,
-    Json(payload): Json<AgentCreateCommentBody>,
+    ValidatedJson(payload): ValidatedJson<AgentCreateCommentBody>,
 ) -> Response
 where
     T: TargetAddress,
@@ -2567,6 +2571,7 @@ where
         payload.id,
         payload.artifact_number,
         payload.target.as_deref(),
+        DeliveryIntent::Write,
     )
     .await
     {
@@ -2614,13 +2619,18 @@ where
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 struct AgentResolveCommentBody {
+    #[garde(skip)]
     id: Option<String>,
+    #[garde(skip)]
     artifact_number: Option<i64>,
+    #[garde(skip)]
     target: Option<String>,
+    #[garde(skip)]
     comment_id: String,
     #[serde(default = "default_resolved_status")]
+    #[garde(skip)]
     status: String,
 }
 
@@ -2628,7 +2638,7 @@ async fn agent_resolve_comment<T, S, B, P>(
     State(state): State<SharedAgentState<T, S, B, P>>,
     principal: Option<Extension<RuntimePrincipal>>,
     Path(aid): Path<String>,
-    Json(payload): Json<AgentResolveCommentBody>,
+    ValidatedJson(payload): ValidatedJson<AgentResolveCommentBody>,
 ) -> Response
 where
     T: TargetAddress,
@@ -2654,6 +2664,7 @@ where
         payload.id,
         payload.artifact_number,
         payload.target.as_deref(),
+        DeliveryIntent::Write,
     )
     .await
     {
@@ -2690,12 +2701,16 @@ where
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 struct AgentFollowBody {
+    #[garde(skip)]
     id: Option<String>,
+    #[garde(skip)]
     artifact_number: Option<i64>,
+    #[garde(skip)]
     target: Option<String>,
     #[serde(default)]
+    #[garde(skip)]
     follow: Option<bool>,
 }
 
@@ -2703,7 +2718,7 @@ async fn agent_follow<T, S, B, P>(
     State(state): State<SharedAgentState<T, S, B, P>>,
     principal: Option<Extension<RuntimePrincipal>>,
     Path(aid): Path<String>,
-    Json(payload): Json<AgentFollowBody>,
+    ValidatedJson(payload): ValidatedJson<AgentFollowBody>,
 ) -> Response
 where
     T: TargetAddress,
@@ -2719,7 +2734,7 @@ async fn agent_unfollow<T, S, B, P>(
     State(state): State<SharedAgentState<T, S, B, P>>,
     principal: Option<Extension<RuntimePrincipal>>,
     Path(aid): Path<String>,
-    Json(payload): Json<AgentFollowBody>,
+    ValidatedJson(payload): ValidatedJson<AgentFollowBody>,
 ) -> Response
 where
     T: TargetAddress,
@@ -2754,6 +2769,7 @@ where
         payload.id,
         payload.artifact_number,
         payload.target.as_deref(),
+        DeliveryIntent::Write,
     )
     .await
     {
@@ -2885,7 +2901,7 @@ fn sanitize_host_origin(
     Some(format!("{proto}://{raw_host}"))
 }
 
-const PREVIEW_HOST_BRIDGE_SCRIPT: &str = r##"<script data-silverhand-host-bridge="1">(function(){if(window.parent===window)return;var m=/(?:^|[#&])__sh_bridge=([A-Za-z0-9_-]+)/.exec(location.hash||"");if(!m)return;var T=m[1],pick=false,hoverEl=null,hoverBox=null,hoverTag=null,hiTimer=0,hiNodes=[];function post(type,extra){var msg={type:type,token:T};if(extra){for(var k in extra)msg[k]=extra[k];}window.parent.postMessage(msg,"*");}function cssEsc(s){return (window.CSS&&CSS.escape)?CSS.escape(s):String(s).replace(/([^\w-])/g,"\\$1");}function buildSelector(el){if(!el||el.nodeType!==1)return "";if(el.id)return "#"+cssEsc(el.id);var tid=el.getAttribute("data-testid");if(tid)return '[data-testid="'+cssEsc(tid)+'"]';var parts=[],cur=el,depth=0;while(cur&&cur.nodeType===1&&cur!==document.body&&cur!==document.documentElement&&depth<4){var tag=cur.tagName.toLowerCase();if(cur.id){parts.unshift("#"+cssEsc(cur.id));break;}var idx=1,sib=cur.previousElementSibling;while(sib){if(sib.tagName===cur.tagName)idx++;sib=sib.previousElementSibling;}parts.unshift(tag+":nth-of-type("+idx+")");cur=cur.parentElement;depth++;}return parts.join(" > ")||el.tagName.toLowerCase();}function elemLabel(el){var aria=el.getAttribute("aria-label")||el.getAttribute("title")||el.getAttribute("alt")||"";if(aria.trim())return aria.trim().slice(0,80);var txt=(el.innerText||el.textContent||"").replace(/\s+/g," ").trim();if(txt)return txt.slice(0,60);var tag=el.tagName.toLowerCase();return el.id?tag+"#"+el.id:"<"+tag+">";}function ensureHover(){if(!hoverBox){hoverBox=document.createElement("div");hoverBox.setAttribute("data-sh-bridge-ui","1");hoverBox.style.cssText="position:fixed;pointer-events:none;z-index:2147483646;border:1.5px solid #d99b00;background:rgba(255,215,94,0.18);box-shadow:0 0 0 3px rgba(255,215,94,0.28);border-radius:5px;box-sizing:border-box;display:none;";hoverTag=document.createElement("div");hoverTag.style.cssText="position:absolute;top:-22px;left:-1.5px;background:#18181b;color:#ffd75e;font:500 11px/16px ui-monospace,SFMono-Regular,Menlo,monospace;padding:1px 6px;border-radius:4px;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis;";hoverBox.appendChild(hoverTag);document.documentElement.appendChild(hoverBox);}}function setPickMode(on){pick=!!on;document.documentElement.style.cursor=pick?"crosshair":"";if(!pick){hoverEl=null;if(hoverBox)hoverBox.style.display="none";}else{ensureHover();post("sh:artifact:selection-clear");}}function collectText(){var w=document.createTreeWalker(document.body||document.documentElement,NodeFilter.SHOW_TEXT),segs=[],full="",n;while((n=w.nextNode())){var p=n.parentElement;if(p&&(p.tagName==="SCRIPT"||p.tagName==="STYLE"||p.closest("[data-sh-bridge-ui]")))continue;var v=n.nodeValue||"";if(v.length){segs.push({node:n,start:full.length,end:full.length+v.length});full+=v;}}return {full:full,segs:segs};}function emitSelection(){if(pick)return;var sel=window.getSelection();if(!sel||sel.isCollapsed||sel.rangeCount===0){post("sh:artifact:selection-clear");return;}var text=sel.toString().trim();if(!text){post("sh:artifact:selection-clear");return;}var range=sel.getRangeAt(0),r=range.getBoundingClientRect();if(r.width===0&&r.height===0){post("sh:artifact:selection-clear");return;}var quote=text.slice(0,240),prefix="",suffix="";var col=collectText(),idx=col.full.indexOf(quote);if(idx>=0){prefix=col.full.slice(Math.max(0,idx-32),idx).replace(/\s+/g," ").trimStart();suffix=col.full.slice(idx+quote.length,idx+quote.length+32).replace(/\s+/g," ").trimEnd();}post("sh:artifact:selection",{quote:quote,prefix:prefix,suffix:suffix,rect:{top:r.top,bottom:r.bottom,left:r.left,right:r.right}});}function clearHi(){if(hiTimer){clearTimeout(hiTimer);hiTimer=0;}for(var i=0;i<hiNodes.length;i++){if(hiNodes[i].parentNode)hiNodes[i].parentNode.removeChild(hiNodes[i]);}hiNodes=[];}function safeColor(c){return (typeof c==="string"&&/^(#[0-9a-fA-F]{3,8}|rgb\([0-9,.\s%]+\))$/.test(c.trim()))?c.trim():"#ffd75e";}function flashRects(rects,isText,color){clearHi();var c=safeColor(color);for(var i=0;i<rects.length;i++){var r=rects[i];if(!r||r.width<=0||r.height<=0)continue;var padX=isText?2:3,padY=isText?1:3;var d=document.createElement("div");d.setAttribute("data-sh-bridge-ui","1");d.style.cssText="position:fixed;pointer-events:none;z-index:2147483645;left:"+(r.left-padX)+"px;top:"+(r.top-padY)+"px;width:"+(r.width+padX*2)+"px;height:"+(r.height+padY*2)+"px;opacity:0;transition:opacity 240ms ease;"+(isText?"background:color-mix(in srgb,"+c+" 52%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,"+c+" 80%,transparent);border-radius:3px;":"background:color-mix(in srgb,"+c+" 28%,transparent);box-shadow:inset 0 0 0 2px "+c+",0 0 0 4px color-mix(in srgb,"+c+" 30%,transparent);border-radius:6px;");document.documentElement.appendChild(d);hiNodes.push(d);}requestAnimationFrame(function(){for(var k=0;k<hiNodes.length;k++)hiNodes[k].style.opacity="1";});hiTimer=setTimeout(function(){for(var j=0;j<hiNodes.length;j++){hiNodes[j].style.transition="opacity 420ms ease";hiNodes[j].style.opacity="0";}hiTimer=setTimeout(clearHi,450);},2000);}function findQuoteRange(anchor){var needle=(anchor.quote||"").trim();if(!needle)return null;var col=collectText(),full=col.full,segs=col.segs,start=-1,end=-1,cands=[],from=0;while(from<=full.length){var i=full.indexOf(needle,from);if(i<0)break;cands.push(i);from=i+Math.max(1,needle.length);}if(cands.length===1){start=cands[0];end=start+needle.length;}else if(cands.length>1){var wp=(anchor.prefix||"").trim(),ws=(anchor.suffix||"").trim(),best=cands[0],bs=-1;for(var k=0;k<cands.length;k++){var ci=cands[k],sc=0;if(wp&&full.slice(Math.max(0,ci-40),ci).replace(/\s+/g," ").trimEnd().endsWith(wp))sc+=2;if(ws&&full.slice(ci+needle.length,ci+needle.length+40).replace(/\s+/g," ").trimStart().startsWith(ws))sc+=2;if(sc>bs){bs=sc;best=ci;}}start=best;end=best+needle.length;}else{var nc=[],map=[],sp=false;for(var j=0;j<full.length;j++){var ch=full[j];if(/\s/.test(ch)){if(!sp&&nc.length){nc.push(" ");map.push(j);sp=true;}}else{nc.push(ch.toLowerCase());map.push(j);sp=false;}}var nn=needle.replace(/\s+/g," ").toLowerCase(),hit=nc.join("").indexOf(nn);if(hit>=0){start=map[hit];end=map[Math.min(map.length-1,hit+nn.length-1)]+1;}}if(start<0||end<=start)return null;var sn=null,so=0,en=null,eo=0;for(var s=0;s<segs.length;s++){var g=segs[s];if(!sn&&g.end>start){sn=g.node;so=Math.max(0,start-g.start);}if(g.end>=end){en=g.node;eo=Math.max(0,end-g.start);break;}}if(!sn||!en)return null;var rng=document.createRange();rng.setStart(sn,so);rng.setEnd(en,eo);return rng;}function highlightAnchor(anchor,color){if(!anchor)return false;if(anchor.kind==="element"){var el=null;try{el=document.querySelector(anchor.selector);}catch(e){}if(el){el.scrollIntoView({behavior:"smooth",block:"center"});setTimeout(function(){flashRects([el.getBoundingClientRect()],false,color);},220);return true;}if(anchor.point&&typeof anchor.point.x==="number"&&typeof anchor.point.y==="number"){var docW=Math.max(document.documentElement.scrollWidth,window.innerWidth),docH=Math.max(document.documentElement.scrollHeight,window.innerHeight);var px=anchor.point.x*docW,py=anchor.point.y*docH;window.scrollTo({top:Math.max(0,py-window.innerHeight/2),behavior:"smooth"});setTimeout(function(){flashRects([{left:px-window.scrollX-14,top:py-window.scrollY-14,width:28,height:28}],false,color);},220);return true;}return false;}if(anchor.kind==="text_quote"){var rng=findQuoteRange(anchor);if(!rng)return false;var pe=rng.startContainer.nodeType===3?rng.startContainer.parentElement:rng.startContainer;if(pe&&pe.scrollIntoView)pe.scrollIntoView({behavior:"smooth",block:"center"});setTimeout(function(){var list=rng.getClientRects(),arr=[];for(var i=0;i<list.length;i++)arr.push(list[i]);if(arr.length===0)arr.push(rng.getBoundingClientRect());flashRects(arr,true,color);},220);return true;}return false;}document.addEventListener("mouseup",function(){setTimeout(emitSelection,0);});document.addEventListener("keyup",function(e){if(e.shiftKey)setTimeout(emitSelection,0);});document.addEventListener("selectionchange",function(){var s=window.getSelection();if(!s||s.isCollapsed)post("sh:artifact:selection-clear");});document.addEventListener("scroll",function(){post("sh:artifact:selection-clear");},true);document.addEventListener("mousemove",function(e){if(!pick)return;var el=document.elementFromPoint(e.clientX,e.clientY);if(!el||el.closest("[data-sh-bridge-ui]")){if(hoverBox)hoverBox.style.display="none";hoverEl=null;return;}hoverEl=el;ensureHover();var r=el.getBoundingClientRect();hoverBox.style.display="block";hoverBox.style.left=r.left+"px";hoverBox.style.top=r.top+"px";hoverBox.style.width=r.width+"px";hoverBox.style.height=r.height+"px";hoverTag.textContent=elemLabel(el);},true);document.addEventListener("click",function(e){if(!pick)return;e.preventDefault();e.stopPropagation();var el=hoverEl||document.elementFromPoint(e.clientX,e.clientY);setPickMode(false);if(!el)return;var docW=Math.max(document.documentElement.scrollWidth,window.innerWidth)||1;var docH=Math.max(document.documentElement.scrollHeight,window.innerHeight)||1;var excerpt=(el.innerText||el.textContent||"").replace(/\s+/g," ").trim().slice(0,120);var er=el.getBoundingClientRect();post("sh:artifact:element-picked",{selector:buildSelector(el),label:elemLabel(el),text_excerpt:excerpt,rect:{top:er.top,bottom:er.bottom,left:er.left,right:er.right},point:{x:Math.min(1,Math.max(0,(e.clientX+window.scrollX)/docW)),y:Math.min(1,Math.max(0,(e.clientY+window.scrollY)/docH))}});},true);document.addEventListener("keydown",function(e){if(e.key==="Escape"){if(pick){setPickMode(false);post("sh:artifact:pick-mode-ended");}else{post("sh:artifact:selection-clear");}}},true);window.addEventListener("message",function(e){var d=e.data;if(!d||typeof d!=="object"||d.token!==T)return;if(d.type==="sh:artifact:pick-mode"){setPickMode(!!d.enabled);}else if(d.type==="sh:artifact:highlight"){var ok=highlightAnchor(d.anchor,d.color);post("sh:artifact:highlight-result",{found:ok});}});})();</script>"##;
+const PREVIEW_HOST_BRIDGE_SCRIPT: &str = r##"<script data-silverhand-host-bridge="1">(function(){if(window.parent===window)return;var m=/(?:^|[#&])__sh_bridge=([A-Za-z0-9_-]+)/.exec(location.hash||"");if(!m)return;var T=m[1],pick=false,hoverEl=null,hoverBox=null,hoverTag=null,hiTimer=0,hiNodes=[];function post(type,extra){var msg={type:type,token:T};if(extra){for(var k in extra)msg[k]=extra[k];}window.parent.postMessage(msg,"*");}function cssEsc(s){return (window.CSS&&CSS.escape)?CSS.escape(s):String(s).replace(/([^\w-])/g,"\\$1");}function buildSelector(el){if(!el||el.nodeType!==1)return "";if(el.id)return "#"+cssEsc(el.id);var tid=el.getAttribute("data-testid");if(tid)return '[data-testid="'+cssEsc(tid)+'"]';var parts=[],cur=el,depth=0;while(cur&&cur.nodeType===1&&cur!==document.body&&cur!==document.documentElement&&depth<4){var tag=cur.tagName.toLowerCase();if(cur.id){parts.unshift("#"+cssEsc(cur.id));break;}var idx=1,sib=cur.previousElementSibling;while(sib){if(sib.tagName===cur.tagName)idx++;sib=sib.previousElementSibling;}parts.unshift(tag+":nth-of-type("+idx+")");cur=cur.parentElement;depth++;}return parts.join(" > ")||el.tagName.toLowerCase();}function elemLabel(el){var aria=el.getAttribute("aria-label")||el.getAttribute("title")||el.getAttribute("alt")||"";if(aria.trim())return aria.trim().slice(0,80);var txt=(el.innerText||el.textContent||"").replace(/\s+/g," ").trim();if(txt)return txt.slice(0,60);var tag=el.tagName.toLowerCase();return el.id?tag+"#"+el.id:"<"+tag+">";}function ensureHover(){if(!hoverBox){hoverBox=document.createElement("div");hoverBox.setAttribute("data-sh-bridge-ui","1");hoverBox.style.cssText="position:fixed;pointer-events:none;z-index:2147483646;border:1.5px solid #d99b00;background:rgba(255,215,94,0.18);box-shadow:0 0 0 3px rgba(255,215,94,0.28);border-radius:5px;box-sizing:border-box;display:none;";hoverTag=document.createElement("div");hoverTag.style.cssText="position:absolute;top:-22px;left:-1.5px;background:#18181b;color:#ffd75e;font:500 11px/16px ui-monospace,SFMono-Regular,Menlo,monospace;padding:1px 6px;border-radius:4px;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis;";hoverBox.appendChild(hoverTag);document.documentElement.appendChild(hoverBox);}}function setPickMode(on){pick=!!on;document.documentElement.style.cursor=pick?"crosshair":"";if(!pick){hoverEl=null;if(hoverBox)hoverBox.style.display="none";}else{ensureHover();post("sh:artifact:selection-clear");}}function collectText(){var w=document.createTreeWalker(document.body||document.documentElement,NodeFilter.SHOW_TEXT),segs=[],full="",n;while((n=w.nextNode())){var p=n.parentElement;if(p&&(p.tagName==="SCRIPT"||p.tagName==="STYLE"||p.closest("[data-sh-bridge-ui]")))continue;var v=n.nodeValue||"";if(v.length){segs.push({node:n,start:full.length,end:full.length+v.length});full+=v;}}return {full:full,segs:segs};}function emitSelection(){if(pick)return;var sel=window.getSelection();if(!sel||sel.isCollapsed||sel.rangeCount===0){post("sh:artifact:selection-clear");return;}var text=sel.toString().trim();if(!text){post("sh:artifact:selection-clear");return;}var range=sel.getRangeAt(0),r=range.getBoundingClientRect();if(r.width===0&&r.height===0){post("sh:artifact:selection-clear");return;}var quote=text.slice(0,240),prefix="",suffix="";var col=collectText(),idx=col.full.indexOf(quote);if(idx>=0){prefix=col.full.slice(Math.max(0,idx-32),idx).replace(/\s+/g," ").trimStart();suffix=col.full.slice(idx+quote.length,idx+quote.length+32).replace(/\s+/g," ").trimEnd();}post("sh:artifact:selection",{quote:quote,prefix:prefix,suffix:suffix,rect:{top:r.top,bottom:r.bottom,left:r.left,right:r.right}});}function clearHi(){if(hiTimer){clearTimeout(hiTimer);hiTimer=0;}for(var i=0;i<hiNodes.length;i++){if(hiNodes[i].parentNode)hiNodes[i].parentNode.removeChild(hiNodes[i]);}hiNodes=[];}function safeColor(c){return (typeof c==="string"&&/^(#[0-9a-fA-F]{3,8}|rgb\([0-9,.\s%]+\))$/.test(c.trim()))?c.trim():"#ffd75e";}function flashRects(rects,isText,color){clearHi();var c=safeColor(color);for(var i=0;i<rects.length;i++){var r=rects[i];if(!r||r.width<=0||r.height<=0)continue;var padX=isText?2:3,padY=isText?1:3;var d=document.createElement("div");d.setAttribute("data-sh-bridge-ui","1");d.style.cssText="position:fixed;pointer-events:none;z-index:2147483645;left:"+(r.left-padX)+"px;top:"+(r.top-padY)+"px;width:"+(r.width+padX*2)+"px;height:"+(r.height+padY*2)+"px;opacity:0;transition:opacity 240ms ease;"+(isText?"background:color-mix(in srgb,"+c+" 52%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,"+c+" 80%,transparent);border-radius:3px;":"background:color-mix(in srgb,"+c+" 28%,transparent);box-shadow:inset 0 0 0 2px "+c+",0 0 0 4px color-mix(in srgb,"+c+" 30%,transparent);border-radius:6px;");document.documentElement.appendChild(d);hiNodes.push(d);}requestAnimationFrame(function(){for(var k=0;k<hiNodes.length;k++)hiNodes[k].style.opacity="1";});hiTimer=setTimeout(function(){for(var j=0;j<hiNodes.length;j++){hiNodes[j].style.transition="opacity 420ms ease";hiNodes[j].style.opacity="0";}hiTimer=setTimeout(clearHi,450);},2000);}function findQuoteRange(anchor){var needle=(anchor.quote||"").trim();if(!needle)return null;var col=collectText(),full=col.full,segs=col.segs,start=-1,end=-1,cands=[],from=0;while(from<=full.length){var i=full.indexOf(needle,from);if(i<0)break;cands.push(i);from=i+Math.max(1,needle.length);}if(cands.length===1){start=cands[0];end=start+needle.length;}else if(cands.length>1){var wp=(anchor.prefix||"").trim(),ws=(anchor.suffix||"").trim(),best=cands[0],bs=-1;for(var k=0;k<cands.length;k++){var ci=cands[k],sc=0;if(wp&&full.slice(Math.max(0,ci-40),ci).replace(/\s+/g," ").trimEnd().endsWith(wp))sc+=2;if(ws&&full.slice(ci+needle.length,ci+needle.length+40).replace(/\s+/g," ").trimStart().startsWith(ws))sc+=2;if(sc>bs){bs=sc;best=ci;}}start=best;end=best+needle.length;}else{var nc=[],map=[],sp=false;for(var j=0;j<full.length;j++){var ch=full[j];if(/\s/.test(ch)){if(!sp&&nc.length){nc.push(" ");map.push(j);sp=true;}}else{nc.push(ch.toLowerCase());map.push(j);sp=false;}}var nn=needle.replace(/\s+/g," ").toLowerCase(),hit=nc.join("").indexOf(nn);if(hit>=0){start=map[hit];end=map[Math.min(map.length-1,hit+nn.length-1)]+1;}}if(start<0||end<=start)return null;var sn=null,so=0,en=null,eo=0;for(var s=0;s<segs.length;s++){var g=segs[s];if(!sn&&g.end>start){sn=g.node;so=Math.max(0,start-g.start);}if(g.end>=end){en=g.node;eo=Math.max(0,end-g.start);break;}}if(!sn||!en)return null;var rng=document.createRange();rng.setStart(sn,so);rng.setEnd(en,eo);return rng;}function highlightAnchor(anchor,color){if(!anchor)return false;if(anchor.kind==="element"){var el=null;try{el=document.querySelector(anchor.selector);}catch(e){}if(el){el.scrollIntoView({behavior:"smooth",block:"center"});setTimeout(function(){flashRects([el.getBoundingClientRect()],false,color);},220);return true;}if(anchor.point&&typeof anchor.point.x==="number"&&typeof anchor.point.y==="number"){var docW=Math.max(document.documentElement.scrollWidth,window.innerWidth),docH=Math.max(document.documentElement.scrollHeight,window.innerHeight);var px=anchor.point.x*docW,py=anchor.point.y*docH;window.scrollTo({top:Math.max(0,py-window.innerHeight/2),behavior:"smooth"});setTimeout(function(){flashRects([{left:px-window.scrollX-14,top:py-window.scrollY-14,width:28,height:28}],false,color);},220);return true;}return false;}if(anchor.kind==="text_quote"){var rng=findQuoteRange(anchor);if(!rng)return false;var pe=rng.startContainer.nodeType===3?rng.startContainer.parentElement:rng.startContainer;if(pe&&pe.scrollIntoView)pe.scrollIntoView({behavior:"smooth",block:"center"});setTimeout(function(){var list=rng.getClientRects(),arr=[];for(var i=0;i<list.length;i++)arr.push(list[i]);if(arr.length===0)arr.push(rng.getBoundingClientRect());flashRects(arr,true,color);},220);return true;}return false;}document.addEventListener("mouseup",function(){setTimeout(emitSelection,0);});document.addEventListener("keyup",function(e){if(e.shiftKey)setTimeout(emitSelection,0);});document.addEventListener("selectionchange",function(){var s=window.getSelection();if(!s||s.isCollapsed)post("sh:artifact:selection-clear");});document.addEventListener("scroll",function(){post("sh:artifact:selection-clear");},true);document.addEventListener("mousemove",function(e){if(!pick)return;var el=document.elementFromPoint(e.clientX,e.clientY);if(!el||el.closest("[data-sh-bridge-ui]")){if(hoverBox)hoverBox.style.display="none";hoverEl=null;return;}hoverEl=el;ensureHover();var r=el.getBoundingClientRect();hoverBox.style.display="block";hoverBox.style.left=r.left+"px";hoverBox.style.top=r.top+"px";hoverBox.style.width=r.width+"px";hoverBox.style.height=r.height+"px";hoverTag.textContent=elemLabel(el);},true);document.addEventListener("click",function(e){if(!pick)return;e.preventDefault();e.stopPropagation();var el=hoverEl||document.elementFromPoint(e.clientX,e.clientY);setPickMode(false);if(!el)return;var docW=Math.max(document.documentElement.scrollWidth,window.innerWidth)||1;var docH=Math.max(document.documentElement.scrollHeight,window.innerHeight)||1;var excerpt=(el.innerText||el.textContent||"").replace(/\s+/g," ").trim().slice(0,120);var er=el.getBoundingClientRect();post("sh:artifact:element-picked",{selector:buildSelector(el),label:elemLabel(el),text_excerpt:excerpt,rect:{top:er.top,bottom:er.bottom,left:er.left,right:er.right},point:{x:Math.min(1,Math.max(0,(e.clientX+window.scrollX)/docW)),y:Math.min(1,Math.max(0,(e.clientY+window.scrollY)/docH))}});},true);document.addEventListener("keydown",function(e){if(e.key==="Escape"){if(pick){setPickMode(false);post("sh:artifact:pick-mode-ended");}else{post("sh:artifact:selection-clear");}}},true);window.addEventListener("message",function(e){var d=e.data;if(!d||typeof d!=="object"||d.token!==T)return;if(d.type==="sh:artifact:pick-mode"){setPickMode(!!d.enabled);}else if(d.type==="sh:artifact:highlight"){var ok=highlightAnchor(d.anchor,d.color);post("sh:artifact:highlight-result",{found:ok});}});post("sh:artifact:ready");})();</script>"##;
 
 fn inject_preview_host_bridge(bytes: Vec<u8>) -> Vec<u8> {
     let Ok(html) = String::from_utf8(bytes.clone()) else {
@@ -2903,6 +2919,55 @@ fn inject_preview_host_bridge(bytes: Vec<u8>) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// Whitelist of MIME types allowed to render inline on the preview route.
+/// Active XML/SVG/XHTML and unknown declared types are forced to download (`attachment`).
+fn is_preview_inline_safe(content_type: &str) -> bool {
+    let mime = content_type
+        .split(';')
+        .next()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(
+        mime.as_str(),
+        "text/html"
+            | "text/css"
+            | "application/javascript"
+            | "text/javascript"
+            | "application/json"
+            | "text/plain"
+            | "text/markdown"
+            | "text/csv"
+            | "image/png"
+            | "image/jpeg"
+            | "image/webp"
+            | "image/gif"
+            | "image/avif"
+            | "image/x-icon"
+            | "font/woff2"
+            | "font/woff"
+            | "font/ttf"
+            | "font/otf"
+            | "application/wasm"
+    )
+}
+
+fn request_matches_configured_origin(headers: &HeaderMap, configured_origin: &str) -> bool {
+    let Some((_, configured_host)) = configured_origin.split_once("://") else {
+        return false;
+    };
+    let configured_host = configured_host.trim_end_matches('/').to_ascii_lowercase();
+    let Some(req_host) = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get(header::HOST))
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase())
+    else {
+        return false;
+    };
+    !req_host.is_empty() && req_host == configured_host
+}
+
 async fn serve_preview_file<S, B>(
     State(state): State<SharedPreviewState<S, B>>,
     headers: HeaderMap,
@@ -2912,6 +2977,13 @@ where
     S: ArtifactStorePort,
     B: BlobStore,
 {
+    // When a dedicated preview origin is configured, refuse preview traffic on
+    // any other host (e.g. the main API host) so untrusted content stays isolated.
+    if let Some(configured) = state.0.preview_origin.as_deref().filter(|s| !s.is_empty())
+        && !request_matches_configured_origin(&headers, configured)
+    {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    }
     // Deliberately ignores Cookie / Authorization headers — ticket is the sole authority.
     let Some(claims) = state.0.ticket_key.verify(&params.ticket, now_ms()) else {
         return (StatusCode::FORBIDDEN, "invalid or expired preview ticket").into_response();
@@ -2986,7 +3058,7 @@ where
     );
     h.insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("private, max-age=31536000, immutable"),
+        HeaderValue::from_static("private, no-store"),
     );
 
     if is_html {
@@ -3000,6 +3072,19 @@ where
         let csp = build_preview_csp(&ticket_prefix);
         if let Ok(csp_val) = HeaderValue::from_str(&csp) {
             h.insert(header::CONTENT_SECURITY_POLICY, csp_val);
+        }
+    } else {
+        // Every non-HTML preview response also gets a strict sandbox CSP so active
+        // payloads (SVG/XML/etc.) can never execute same-origin scripts.
+        h.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("default-src 'none'; sandbox"),
+        );
+        if !is_preview_inline_safe(&file.content_type) {
+            h.insert(
+                header::CONTENT_DISPOSITION,
+                HeaderValue::from_static("attachment"),
+            );
         }
     }
     resp
@@ -3032,12 +3117,20 @@ async fn serve_authenticated_file<B: BlobStore>(blobs: &B, file: &ArtifactFileRe
         h.insert(header::CONTENT_TYPE, ct);
     }
     h.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment"),
+    );
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
+    h.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
     h.insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("private, max-age=31536000, immutable"),
+        HeaderValue::from_static("private, no-store"),
     );
     resp
 }
@@ -3152,12 +3245,18 @@ mod tests {
         let ns = BlobNamespace::from_segments(["artifacts", "art_test_1"]).unwrap();
         let html_bytes = b"<!doctype html><script type='module' src='./app.js'></script>".to_vec();
         let js_bytes = b"console.log('hi');".to_vec();
+        let svg_bytes =
+            b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>".to_vec();
         let html_blob = blobs
             .put(&ns, "text/html", html_bytes.clone())
             .await
             .unwrap();
         let js_blob = blobs
             .put(&ns, "application/javascript", js_bytes.clone())
+            .await
+            .unwrap();
+        let svg_blob = blobs
+            .put(&ns, "image/svg+xml", svg_bytes.clone())
             .await
             .unwrap();
 
@@ -3189,6 +3288,14 @@ mod tests {
                         storage: StorageKind::Local,
                         storage_key: js_blob.key().clone(),
                     },
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("icon.svg").unwrap(),
+                        content_type: "image/svg+xml".to_owned(),
+                        size: svg_bytes.len() as i64,
+                        sha256: sha256_hex(&svg_bytes),
+                        storage: StorageKind::Local,
+                        storage_key: svg_blob.key().clone(),
+                    },
                 ],
                 now_ms: 2000,
             })
@@ -3196,7 +3303,7 @@ mod tests {
             .unwrap();
         assert_eq!(created.summary.artifact_number, 1);
         assert_eq!(created.summary.current_version, 1);
-        assert_eq!(created.files.len(), 2);
+        assert_eq!(created.files.len(), 3);
 
         // 2. Mint preview ticket via human route (Extension<UserId>)
         let mut req = Request::builder()
@@ -3246,7 +3353,7 @@ mod tests {
             "no-referrer"
         );
 
-        // 4. Fetch relative JS subresource with the same ticket
+        // 4. Fetch relative JS subresource with the same ticket (non-HTML still gets sandbox CSP + no-store)
         let req = Request::builder()
             .method("GET")
             .uri(format!("/artifacts/t/{ticket}/app.js"))
@@ -3254,12 +3361,98 @@ mod tests {
             .unwrap();
         let resp = preview_router.clone().oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
-        assert!(
-            resp.headers()
-                .get(header::CONTENT_SECURITY_POLICY)
-                .is_none()
+        assert_eq!(
+            resp.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(),
+            "default-src 'none'; sandbox"
         );
+        assert_eq!(
+            resp.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, no-store"
+        );
+        assert!(resp.headers().get(header::CONTENT_DISPOSITION).is_none());
         assert_eq!(read_body_bytes(resp).await, js_bytes);
+
+        // 4a. Active SVG preview is forced to attachment + strict sandbox CSP + nosniff
+        let svg_req = Request::builder()
+            .method("GET")
+            .uri(format!("/artifacts/t/{ticket}/icon.svg"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = preview_router.clone().oneshot(svg_req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers().get(header::CONTENT_DISPOSITION).unwrap(),
+            "attachment"
+        );
+        assert_eq!(
+            resp.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(),
+            "default-src 'none'; sandbox"
+        );
+        assert_eq!(
+            resp.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+            "nosniff"
+        );
+        assert_eq!(
+            resp.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, no-store"
+        );
+
+        // 4b. Configured preview origin refuses requests arriving on the main API host
+        let isolated_preview_router = artifact_preview_router(
+            store.clone(),
+            blobs.clone(),
+            key.clone(),
+            Some("https://preview.silverhand.build".to_owned()),
+            vec!["https://api.silverhand.build".to_owned()],
+        );
+        let wrong_host_req = Request::builder()
+            .method("GET")
+            .uri(format!("/artifacts/t/{ticket}/index.html"))
+            .header(header::HOST, "api.silverhand.build")
+            .body(Body::empty())
+            .unwrap();
+        let resp = isolated_preview_router
+            .clone()
+            .oneshot(wrong_host_req)
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        let right_host_req = Request::builder()
+            .method("GET")
+            .uri(format!("/artifacts/t/{ticket}/index.html"))
+            .header(header::HOST, "preview.silverhand.build")
+            .body(Body::empty())
+            .unwrap();
+        let resp = isolated_preview_router
+            .oneshot(right_host_req)
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        // 4c. Authenticated file endpoint forces attachment + sandbox CSP + no-store
+        let auth_file_req = Request::builder()
+            .method("GET")
+            .uri("/api/artifacts/art_test_1/versions/1/files/index.html")
+            .body(Body::empty())
+            .unwrap();
+        let mut auth_file_req = auth_file_req;
+        auth_file_req
+            .extensions_mut()
+            .insert(UserId::parse("u1").unwrap());
+        let resp = human_router.clone().oneshot(auth_file_req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers().get(header::CONTENT_DISPOSITION).unwrap(),
+            "attachment"
+        );
+        assert_eq!(
+            resp.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(),
+            "default-src 'none'; sandbox"
+        );
+        assert_eq!(
+            resp.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, no-store"
+        );
 
         // 5. Reject tampered ticket with 403
         let req = Request::builder()
@@ -3299,6 +3492,7 @@ mod tests {
                     storage_key: html_blob.key().clone(),
                 }],
                 deleted_paths: Vec::new(),
+                single_file_mode: false,
                 now_ms: 3100,
             })
             .await
@@ -3523,6 +3717,7 @@ mod tests {
                     },
                 ],
                 deleted_paths: Vec::new(),
+                single_file_mode: false,
                 now_ms: 2300,
             })
             .await
@@ -3534,6 +3729,238 @@ mod tests {
                 ..
             }
         ));
+
+        // 4b. `detail_for_agent` (read/pull) must NOT clear comment FreshnessHold.
+        let _detail = store
+            .detail_for_agent(&a1, ArtifactAgentSelector::ById("art_m2".to_owned()), None)
+            .await
+            .unwrap();
+        let still_stale = store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                base_version: Some(1),
+                title: None,
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: "v2".to_owned(),
+                files: vec![
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                        content_type: "text/markdown; charset=utf-8".to_owned(),
+                        size: f1_v2.len() as i64,
+                        sha256: sha256_hex(&f1_v2),
+                        storage: StorageKind::Local,
+                        storage_key: b1_v2.key().clone(),
+                    },
+                    ArtifactFileInput {
+                        rel_path: NormalizedRelPath::parse("app.js").unwrap(),
+                        content_type: "application/javascript".to_owned(),
+                        size: f2_v1.len() as i64,
+                        sha256: sha256_hex(&f2_v1),
+                        storage: StorageKind::Local,
+                        storage_key: b2.key().clone(),
+                    },
+                ],
+                deleted_paths: Vec::new(),
+                single_file_mode: false,
+                now_ms: 2320,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            still_stale,
+            ArtifactStoreRefusal::FreshnessHold {
+                unread_count: 2,
+                ..
+            }
+        ));
+
+        // 4c. Updating without base_version is refused with BaseVersionConflict.
+        let missing_base = store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                base_version: None,
+                title: None,
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: "no base".to_owned(),
+                files: vec![ArtifactFileInput {
+                    rel_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                    content_type: "text/markdown; charset=utf-8".to_owned(),
+                    size: f1_v2.len() as i64,
+                    sha256: sha256_hex(&f1_v2),
+                    storage: StorageKind::Local,
+                    storage_key: b1_v2.key().clone(),
+                }],
+                deleted_paths: Vec::new(),
+                single_file_mode: false,
+                now_ms: 2330,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            missing_base,
+            ArtifactStoreRefusal::BaseVersionConflict {
+                expected_version: 0,
+                current_version: 1,
+                ..
+            }
+        ));
+
+        // 4d. Single-file push onto a multi-file bundle (2 files) is refused.
+        let single_file_err = store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_m2".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                base_version: Some(1),
+                title: None,
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: "single file into bundle".to_owned(),
+                files: vec![ArtifactFileInput {
+                    rel_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                    content_type: "text/markdown; charset=utf-8".to_owned(),
+                    size: f1_v2.len() as i64,
+                    sha256: sha256_hex(&f1_v2),
+                    storage: StorageKind::Local,
+                    storage_key: b1_v2.key().clone(),
+                }],
+                deleted_paths: Vec::new(),
+                single_file_mode: true,
+                now_ms: 2340,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            single_file_err,
+            ArtifactStoreRefusal::InvalidInput(_)
+        ));
+
+        // 4e. Agent file download route honors conversation-slot scope:
+        // raw id without target from another conversation is 403 `slot_out_of_scope`,
+        // explicit matching `--target` is 200 OK, mismatched `--target` is 404,
+        // and same-conversation raw id without target is 200 OK.
+        #[derive(Clone, Copy)]
+        struct StubTargets;
+        impl TargetAddress for StubTargets {
+            type Error = std::convert::Infallible;
+            async fn resolve(
+                &self,
+                _agent: &AgentId,
+                target: &str,
+                _allocation: DirectPairAllocation,
+                _intent: DeliveryIntent,
+            ) -> Result<
+                Result<
+                    silverhand_backend_core::conversation_messaging::messaging::ResolvedStream,
+                    AddressRefusal,
+                >,
+                Self::Error,
+            > {
+                use silverhand_backend_core::conversation_messaging::messaging::ResolvedStream;
+                Ok(match target {
+                    "#conv:conv1" => Ok(ResolvedStream {
+                        conversation: ConversationId::parse("conv1").unwrap(),
+                        thread_root: None,
+                    }),
+                    "#conv:conv_other" => Ok(ResolvedStream {
+                        conversation: ConversationId::parse("conv_other").unwrap(),
+                        thread_root: None,
+                    }),
+                    _ => Err(AddressRefusal::Unresolved),
+                })
+            }
+        }
+        let agent_router = agent_artifacts_router(
+            StubTargets,
+            store.clone(),
+            blobs.clone(),
+            RecordingPublisher::default(),
+            Arc::new(
+                silverhand_backend_core::conversation_messaging::messaging::collaboration::artifact::NoopArtifactNoticeWaker,
+            ),
+        );
+        let custody =
+            silverhand_backend_core::host_runtime::runtime_credential::RuntimeCustody::new(
+                silverhand_backend_core::host_runtime::runtime_credential::RuntimeGeneration::new(
+                    1,
+                )
+                .unwrap(),
+                silverhand_backend_core::foundation::identity::DaemonInstanceId::parse("daemon-1")
+                    .unwrap(),
+            );
+        let other_slot = RuntimePrincipal::for_scope(
+            silverhand_backend_core::host_runtime::runtime_credential::RuntimeScope::ConversationSlot {
+                agent: a1.clone(),
+                source: ConversationId::parse("conv_other").unwrap(),
+            },
+            custody.clone(),
+        );
+        let home_slot = RuntimePrincipal::for_scope(
+            silverhand_backend_core::host_runtime::runtime_credential::RuntimeScope::ConversationSlot {
+                agent: a1.clone(),
+                source: conv1.clone(),
+            },
+            custody,
+        );
+
+        let mut req_cross_no_target = Request::builder()
+            .method("GET")
+            .uri("/internal/agents/a1/artifacts/art_m2/file?version=1&path=spec.md")
+            .body(Body::empty())
+            .unwrap();
+        req_cross_no_target
+            .extensions_mut()
+            .insert(other_slot.clone());
+        let resp = agent_router
+            .clone()
+            .oneshot(req_cross_no_target)
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        let body: Value = serde_json::from_slice(&read_body_bytes(resp).await).unwrap();
+        assert_eq!(body["code"], "slot_out_of_scope");
+
+        let mut req_cross_with_home_target = Request::builder()
+            .method("GET")
+            .uri("/internal/agents/a1/artifacts/art_m2/file?version=1&path=spec.md&target=%23conv%3Aconv1")
+            .body(Body::empty())
+            .unwrap();
+        req_cross_with_home_target
+            .extensions_mut()
+            .insert(other_slot.clone());
+        let resp = agent_router
+            .clone()
+            .oneshot(req_cross_with_home_target)
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(read_body_bytes(resp).await, f1_v1);
+
+        let mut req_cross_wrong_target = Request::builder()
+            .method("GET")
+            .uri("/internal/agents/a1/artifacts/art_m2/file?version=1&path=spec.md&target=%23conv%3Aconv_other")
+            .body(Body::empty())
+            .unwrap();
+        req_cross_wrong_target.extensions_mut().insert(other_slot);
+        let resp = agent_router
+            .clone()
+            .oneshot(req_cross_wrong_target)
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+        let mut req_same_no_target = Request::builder()
+            .method("GET")
+            .uri("/internal/agents/a1/artifacts/art_m2/file?version=1&path=spec.md")
+            .body(Body::empty())
+            .unwrap();
+        req_same_no_target.extensions_mut().insert(home_slot);
+        let resp = agent_router.oneshot(req_same_no_target).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(read_body_bytes(resp).await, f1_v1);
 
         // 5. Agent reads comments (advances read watermark), then pushes v2 (editing spec.md).
         let page = store
@@ -3576,6 +4003,7 @@ mod tests {
                     },
                 ],
                 deleted_paths: Vec::new(),
+                single_file_mode: false,
                 now_ms: 2400,
             })
             .await
@@ -3616,6 +4044,7 @@ mod tests {
                     },
                 ],
                 deleted_paths: Vec::new(),
+                single_file_mode: false,
                 now_ms: 2500,
             })
             .await
@@ -3657,6 +4086,7 @@ mod tests {
                     },
                 ],
                 deleted_paths: Vec::new(),
+                single_file_mode: false,
                 now_ms: 2600,
             })
             .await

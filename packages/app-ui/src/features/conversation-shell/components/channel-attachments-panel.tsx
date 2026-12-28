@@ -258,6 +258,9 @@ export function ChannelAttachmentsContent({
   const allArtifacts = artifactsQuery.data?.artifacts ?? EMPTY_ARTIFACTS;
 
   const filteredArtifacts = useMemo(() => {
+    // Sender and time filter controls are hidden under the Artifacts
+    // category, so ignore them there instead of silently narrowing results.
+    if (category === "artifacts") return allArtifacts;
     const since = dateFilterSince(filter.time, nowMs ?? Date.now());
     return allArtifacts.filter((artifact) => {
       if (filter.sender) {
@@ -272,7 +275,7 @@ export function ChannelAttachmentsContent({
       }
       return true;
     });
-  }, [allArtifacts, filter.sender, filter.time, nowMs]);
+  }, [allArtifacts, category, filter.sender, filter.time, nowMs]);
 
   // The directory maps drive only the sender-FILTER facet options (an
   // independent axis — an arbitrary distinct-senders list resolved by id, not
@@ -379,6 +382,7 @@ export function ChannelAttachmentsContent({
   }, [flatEntries, timelineSessionKey]);
 
   const filterActive = isAttachmentFilterActive(filter);
+  const effectiveFilterActive = category !== "artifacts" && filterActive;
   const bothLoading = isLoading && artifactsQuery.isLoading;
   const hasAnyContent = allArtifacts.length > 0 || items.length > 0;
   // Show the filter bar whenever the channel has any artifact or attachment,
@@ -411,7 +415,7 @@ export function ChannelAttachmentsContent({
     <div className="conversation-surface flex min-h-0 w-full flex-1 flex-col">
       {showFilterBar ? (
         <div data-attachments-filter-bar className="shrink-0">
-          <div className="flex flex-wrap items-center gap-2 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 py-2">
             <div
               data-panel-tabs
               role="tablist"
@@ -434,9 +438,9 @@ export function ChannelAttachmentsContent({
                     aria-selected={selected}
                     onClick={() => setCategory(tab.id)}
                     className={cn(
-                      "inline-flex cursor-pointer items-center px-2.5 transition-colors focus-outline",
+                      "inline-flex cursor-pointer items-center px-2.5 font-medium transition-colors focus-outline",
                       selected
-                        ? "bg-chip-selected font-medium text-text-chip-selected"
+                        ? "bg-chip-selected text-text-chip-selected"
                         : "text-text-muted hover:text-text-primary",
                     )}
                   >
@@ -447,7 +451,7 @@ export function ChannelAttachmentsContent({
             </div>
 
             {showMediaFilters ? (
-              <>
+              <div className="flex flex-wrap items-center gap-2">
                 <SenderFilterSelect
                   value={filter.sender}
                   facets={senderFacets}
@@ -473,7 +477,7 @@ export function ChannelAttachmentsContent({
                   triggerClassName="w-auto"
                   onChange={(time: DateFilterValue) => setFilter((f) => ({ ...f, time }))}
                 />
-              </>
+              </div>
             ) : null}
           </div>
         </div>
@@ -496,7 +500,7 @@ export function ChannelAttachmentsContent({
             ) : null}
           </div>
         ) : flatEntries.length === 0 ? (
-          filterActive ? (
+          effectiveFilterActive ? (
             <EmptyState
               size="compact"
               fill

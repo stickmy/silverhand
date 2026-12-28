@@ -45,6 +45,12 @@ import {
   useSettleArtifact,
   useSubmitArtifactReview,
 } from "@/features/artifacts/hooks/use-artifacts";
+import {
+  artifactAnchorDraftKey,
+  artifactDrawerComposerDraftKey,
+  getArtifactCommentDraft,
+  patchArtifactCommentDraftAnchor,
+} from "@/features/artifacts/model/comment-draft-cache";
 import { saveArtifactToDisk } from "@/features/artifacts/model/save-artifact";
 import { Markdown } from "@/features/messages/components/markdown";
 import { cn } from "@/lib/cn";
@@ -111,13 +117,33 @@ export function useArtifactViewer(artifactId: string) {
   const [commentsTab, setCommentsTab] = useState<ArtifactCommentsTab>("open");
   const [discardDraftsConfirmOpen, setDiscardDraftsConfirmOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
-  const [pendingAnchor, setPendingAnchor] = useState<ArtifactAnchor | null>(null);
+  const [pendingAnchor, setPendingAnchor] = useState<ArtifactAnchor | null>(
+    () => getArtifactCommentDraft(artifactDrawerComposerDraftKey(artifactId)).anchor ?? null,
+  );
   const [pickElementMode, setPickElementMode] = useState(false);
   const [iframeComment, setIframeComment] = useState<IframeFloatingComment | null>(null);
 
+  const markdownScrollRef = useRef<HTMLDivElement>(null);
   const markdownBoundaryRef = useRef<HTMLDivElement>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const iframeReadyRef = useRef(false);
+  const pendingHighlightRef = useRef<ArtifactAnchor | null>(null);
+  const pickElementModeRef = useRef(pickElementMode);
+  pickElementModeRef.current = pickElementMode;
   const bridgeTokenRef = useRef<string>(makeBridgeToken());
+
+  useEffect(() => {
+    setPendingAnchor(
+      getArtifactCommentDraft(artifactDrawerComposerDraftKey(artifactId)).anchor ?? null,
+    );
+  }, [artifactId]);
+
+  const setIframeElement = useCallback((node: HTMLIFrameElement | null) => {
+    if (iframeRef.current !== node) {
+      iframeRef.current = node;
+      iframeReadyRef.current = false;
+    }
+  }, []);
 
   const detailQuery = useArtifactDetail(artifactId, selectedVersion);
   const detail = detailQuery.data ?? null;
@@ -206,6 +232,7 @@ export function useArtifactViewer(artifactId: string) {
   const selectVersion = useCallback(
     (next: number) => {
       if (!detail) return;
+      pendingHighlightRef.current = null;
       setSelectedVersion(next === detail.current_version ? null : next);
       setPickElementMode(false);
       setIframeComment(null);
@@ -264,15 +291,20 @@ export function useArtifactViewer(artifactId: string) {
     setRenameOpen(true);
   }, []);
 
-  const startAnchoredComment = useCallback((anchor: ArtifactAnchor) => {
-    setPendingAnchor(anchor);
-    setCommentsOpen(true);
-    setIframeComment(null);
-  }, []);
+  const startAnchoredComment = useCallback(
+    (anchor: ArtifactAnchor) => {
+      setPendingAnchor(anchor);
+      patchArtifactCommentDraftAnchor(artifactDrawerComposerDraftKey(artifactId), anchor);
+      setCommentsOpen(true);
+      setIframeComment(null);
+    },
+    [artifactId],
+  );
 
   const clearPendingAnchor = useCallback(() => {
     setPendingAnchor(null);
-  }, []);
+    patchArtifactCommentDraftAnchor(artifactDrawerComposerDraftKey(artifactId), null);
+  }, [artifactId]);
 
   const togglePickElementMode = useCallback(() => {
     setPickElementMode((prev) => {
@@ -285,10 +317,41 @@ export function useArtifactViewer(artifactId: string) {
     });
   }, []);
 
-  // Push pick-element mode state into the sandboxed HTML iframe whenever it toggles.
-  useEffect(() => {
+  const postIframeHighlight = useCallback((anchor: ArtifactAnchor): boolean => {
     const win = iframeRef.current?.contentWindow;
-    if (!win || !isHtmlSandbox || mode !== "preview") return;
+    if (!win) return false;
+    const color = getComputedStyle(document.documentElement)
+      .getPropertyValue("--search-hit-bg-active")
+      .trim();
+    win.postMessage(
+      {
+        type: "sh:artifact:highlight",
+        token: bridgeTokenRef.current,
+        anchor,
+        color,
+      },
+      "*",
+    );
+    return true;
+  }, []);
+
+  // Clear any queued highlight when switching artifacts or versions so a delayed
+  // `ready` handshake never highlights on a different version.
+  useEffect(() => {
+    pendingHighlightRef.current = null;
+  }, [artifactId, activeVersion]);
+
+  // Reset iframe bridge readiness whenever the iframe target URL or preview mode changes.
+  useEffect(() => {
+    iframeReadyRef.current = false;
+  }, [iframeUrl, isHtmlSandbox, mode]);
+
+  // Push pick-element mode state into the sandboxed HTML iframe whenever it toggles
+  // and the bridge has completed its `ready` handshake.
+  useEffect(() => {
+    if (!iframeReadyRef.current || !isHtmlSandbox || mode !== "preview") return;
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
     win.postMessage(
       {
         type: "sh:artifact:pick-mode",
@@ -322,7 +385,25 @@ export function useArtifactViewer(artifactId: string) {
       if (data.token !== bridgeTokenRef.current) return;
 
       const msgType = data.type;
-      if (msgType === "sh:artifact:selection") {
+      if (msgType === "sh:artifact:ready") {
+        // Bridge loaded — flush any queued pick-mode or highlight request.
+        iframeReadyRef.current = true;
+        if (pickElementModeRef.current) {
+          iframe.contentWindow?.postMessage(
+            {
+              type: "sh:artifact:pick-mode",
+              token: bridgeTokenRef.current,
+              enabled: true,
+            },
+            "*",
+          );
+        }
+        const queued = pendingHighlightRef.current;
+        if (queued) {
+          pendingHighlightRef.current = null;
+          postIframeHighlight(queued);
+        }
+      } else if (msgType === "sh:artifact:selection") {
         const quote = typeof data.quote === "string" ? data.quote.trim() : "";
         const rect = data.rect as
           | { top?: number; bottom?: number; left?: number; right?: number }
@@ -399,48 +480,45 @@ export function useArtifactViewer(artifactId: string) {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [effectiveEntryPath, isHtmlSandbox, nativePreviewUrl, startAnchoredComment, zoom]);
+  }, [
+    effectiveEntryPath,
+    isHtmlSandbox,
+    nativePreviewUrl,
+    postIframeHighlight,
+    startAnchoredComment,
+    zoom,
+  ]);
 
   const highlightAnchor = useCallback(
     (anchor: ArtifactAnchor, closeDrawerIfCompact = false) => {
-      if (mode !== "preview") {
+      const switchingToPreview = mode !== "preview";
+      if (switchingToPreview) {
         setMode("preview");
       }
       if (closeDrawerIfCompact) {
         setCommentsOpen(false);
       }
       if (isMarkdownEntry && anchor.kind === "text_quote") {
-        window.setTimeout(() => {
+        window.requestAnimationFrame(() => {
           const container = markdownBoundaryRef.current;
           if (!container) return;
           const found = highlightMarkdownTextQuote(container, anchor);
           if (!found) {
             toast(t("conversationShell.artifactAnchorNotFound"));
           }
-        }, 40);
+        });
         return;
       }
       if (isHtmlSandbox && !nativePreviewUrl) {
-        window.setTimeout(() => {
-          const win = iframeRef.current?.contentWindow;
-          if (!win) return;
-          const color =
-            getComputedStyle(document.documentElement)
-              .getPropertyValue("--search-hit-bg-active")
-              .trim() || "#ffd75e";
-          win.postMessage(
-            {
-              type: "sh:artifact:highlight",
-              token: bridgeTokenRef.current,
-              anchor,
-              color,
-            },
-            "*",
-          );
-        }, 40);
+        // Only post immediately when the iframe stays mounted and has already
+        // completed its `sh:artifact:ready` handshake; otherwise queue for `ready`.
+        if (!switchingToPreview && !closeDrawerIfCompact && iframeReadyRef.current) {
+          if (postIframeHighlight(anchor)) return;
+        }
+        pendingHighlightRef.current = anchor;
       }
     },
-    [isHtmlSandbox, isMarkdownEntry, mode, nativePreviewUrl],
+    [isHtmlSandbox, isMarkdownEntry, mode, nativePreviewUrl, postIframeHighlight],
   );
 
   return {
@@ -492,8 +570,10 @@ export function useArtifactViewer(artifactId: string) {
     togglePickElementMode,
     iframeComment,
     setIframeComment,
+    markdownScrollRef,
     markdownBoundaryRef,
     iframeRef,
+    setIframeElement,
     selectVersion,
     toggleSettle,
     toggleFollow,
@@ -959,8 +1039,9 @@ export function ArtifactViewerBody({
     inspectedFileMeta,
     setSelectedFile,
     inspectedFileQuery,
+    markdownScrollRef,
     markdownBoundaryRef,
-    iframeRef,
+    setIframeElement,
     iframeComment,
     setIframeComment,
     pickElementMode,
@@ -993,6 +1074,7 @@ export function ArtifactViewerBody({
   if (mode === "preview" && isMarkdownEntry) {
     content = (
       <div
+        ref={markdownScrollRef}
         className={cn(
           "min-h-0 flex-1 overflow-y-auto",
           compact ? "px-4 py-3" : "px-(--space-section) py-(--space-surface)",
@@ -1012,6 +1094,7 @@ export function ArtifactViewerBody({
         </div>
         <MarkdownSelectionComment
           boundaryRef={markdownBoundaryRef}
+          scrollContainerRef={markdownScrollRef}
           entryPath={effectiveEntryPath ?? detail.entry_path}
           artifactId={detail.id}
           conversationId={detail.home_conversation_id}
@@ -1065,7 +1148,7 @@ export function ArtifactViewerBody({
             </div>
           ) : null}
           <iframe
-            ref={iframeRef}
+            ref={setIframeElement}
             key={`${artifactId}:${activeVersion}:${ticketQuery.data.ticket}`}
             title={`${detail.title} v${activeVersion}`}
             src={iframeUrl}
@@ -1081,6 +1164,7 @@ export function ArtifactViewerBody({
           />
           {iframeComment ? (
             <FloatingCommentPopover
+              key={artifactAnchorDraftKey(detail.id, iframeComment.anchor)}
               rect={iframeComment.rect}
               anchor={iframeComment.anchor}
               artifactId={detail.id}
@@ -1239,6 +1323,7 @@ export function ChannelArtifactTab({
         <ArtifactViewerBody viewer={viewer} />
         {viewer.commentsOpen && detail && activeVersion ? (
           <ArtifactCommentsDrawer
+            key={detail.id}
             artifactId={detail.id}
             conversationId={detail.home_conversation_id}
             activeVersion={activeVersion}

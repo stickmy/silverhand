@@ -647,6 +647,7 @@ export class BackendClient {
     title?: string;
     entryPath?: string;
     note?: string;
+    singleFile?: boolean;
     reusedManifest?: { rel_path: string; sha256: string }[];
     deletedPaths?: string[];
     files: { relPath: string; buffer: Buffer }[];
@@ -664,6 +665,7 @@ export class BackendClient {
     if (input.title) form.append('title', input.title);
     if (input.entryPath) form.append('entry_path', input.entryPath);
     if (input.note) form.append('note', input.note);
+    if (input.singleFile) form.append('single_file', '1');
     if (input.reusedManifest && input.reusedManifest.length > 0) {
       form.append('reused_manifest', JSON.stringify(input.reusedManifest));
     }
@@ -699,9 +701,14 @@ export class BackendClient {
     artifactId: string;
     version: number;
     path: string;
+    target?: string;
   }): Promise<Buffer> {
     markRequestAttempted();
-    const qs = buildQueryString({ version: input.version, path: input.path });
+    const qs = buildQueryString({
+      version: input.version,
+      path: input.path,
+      target: input.target,
+    });
     const url =
       this.env.serverUrl +
       internalPaths.agentDownloadArtifactFile(this.env.agentId, input.artifactId) +

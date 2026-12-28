@@ -2,9 +2,17 @@
  * `silverhand artifact` — push, pull, list, read, settle (#task:3383).
  */
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { ArtifactCommentStatus, ArtifactDetailDto, ArtifactStatus } from '@silverhand/shared';
+import { lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import {
+  ARTIFACT_MAX_FILE_BYTES,
+  ARTIFACT_MAX_FILES,
+  ARTIFACT_MAX_TOTAL_BYTES,
+  type ArtifactCommentStatus,
+  type ArtifactDetailDto,
+  type ArtifactStatus,
+} from '@silverhand/shared';
+import type { BackendClient } from '../client.js';
 import { CliError } from '../errors.js';
 import { flagBool, flagString, flagStringArray, type ParsedArgs } from '../parse.js';
 import { decodeStdinUtf8, readAllStdin } from '../stdin.js';
@@ -81,73 +89,553 @@ function parseStatusFlag(raw: string | undefined): ArtifactStatus | undefined {
   return trimmed;
 }
 
-async function collectFiles(rootPath: string): Promise<{
-  isDirectory: boolean;
-  files: { relPath: string; buffer: Buffer; sha256: string }[];
-  localMeta: LocalArtifactMeta | null;
-}> {
-  let st;
-  try {
-    st = await stat(rootPath);
-  } catch (err) {
-    throw new CliError({
+function wrapFsError(action: string, targetPath: string, err: unknown): CliError {
+  if (err instanceof CliError) return err;
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  const detail = err instanceof Error ? err.message : String(err);
+  if (code === 'ENOENT') {
+    return new CliError({
       code: 'not_found',
-      message: `cannot read ${rootPath}: ${err instanceof Error ? err.message : String(err)}`,
+      message: `cannot ${action} ${targetPath}: ${detail}`,
       retriable: false,
     });
   }
-
-  if (st.isFile()) {
-    const buffer = await readFile(rootPath);
-    return {
-      isDirectory: false,
-      files: [{ relPath: basename(rootPath), buffer, sha256: sha256Hex(buffer) }],
-      localMeta: null,
-    };
+  if (code === 'EACCES' || code === 'EPERM') {
+    return new CliError({
+      code: 'forbidden',
+      message: `cannot ${action} ${targetPath}: ${detail}`,
+      retriable: false,
+    });
   }
-  if (!st.isDirectory()) {
+  return new CliError({
+    code: 'internal',
+    message: `cannot ${action} ${targetPath}: ${detail}`,
+    retriable: false,
+  });
+}
+
+class SyncConflictError extends Error {
+  constructor(
+    public readonly blocking: string[],
+    public readonly dirtyEdits: string[],
+  ) {
+    super([...dirtyEdits, ...blocking].join(', '));
+  }
+}
+
+function resolveSafeDest(baseDir: string, relPath: string): string {
+  const root = resolve(baseDir);
+  const prefix = root.endsWith(sep) ? root : root + sep;
+  const dest = resolve(root, relPath);
+  if (!dest.startsWith(prefix)) {
     throw new CliError({
       code: 'validation_error',
-      message: `path must be a file or directory: ${rootPath}`,
+      message: `refusing unsafe artifact path: ${relPath}`,
       retriable: false,
     });
   }
+  return dest;
+}
 
-  let localMeta: LocalArtifactMeta | null = null;
+function metaMatchesArtifactRef(
+  meta: LocalArtifactMeta,
+  ref: { id?: string; artifactNumber?: number } | null,
+): boolean {
+  if (!ref) return true;
+  if (ref.id !== undefined) return meta.artifact_id === ref.id;
+  if (ref.artifactNumber !== undefined) return meta.artifact_number === ref.artifactNumber;
+  return false;
+}
+
+async function readLocalMeta(dir: string): Promise<LocalArtifactMeta | null> {
+  const metaPath = join(dir, ARTIFACT_META_FILENAME);
+  let rawMeta: string;
   try {
-    const rawMeta = await readFile(join(rootPath, ARTIFACT_META_FILENAME), 'utf8');
-    const parsed = JSON.parse(rawMeta) as Partial<LocalArtifactMeta>;
-    if (typeof parsed.artifact_id === 'string' && typeof parsed.version === 'number') {
-      localMeta = {
-        artifact_id: parsed.artifact_id,
-        artifact_number: typeof parsed.artifact_number === 'number' ? parsed.artifact_number : 0,
-        version: parsed.version,
-        files: parsed.files,
-      };
+    rawMeta = await readFile(metaPath, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+      return null;
     }
-  } catch {
-    // No local metadata file yet.
+    throw wrapFsError('read', metaPath, err);
   }
 
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawMeta);
+  } catch {
+    throw new CliError({
+      code: 'validation_error',
+      message: `corrupted ${ARTIFACT_META_FILENAME} in ${dir}: remove it or run \`silverhand artifact pull\` into a clean directory`,
+      retriable: false,
+    });
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new CliError({
+      code: 'validation_error',
+      message: `corrupted ${ARTIFACT_META_FILENAME} in ${dir}: remove it or run \`silverhand artifact pull\` into a clean directory`,
+      retriable: false,
+    });
+  }
+  const obj = parsed as Record<string, unknown>;
+  if (
+    typeof obj.artifact_id !== 'string' ||
+    obj.artifact_id.trim().length === 0 ||
+    typeof obj.version !== 'number' ||
+    !Number.isInteger(obj.version) ||
+    obj.version < 1
+  ) {
+    throw new CliError({
+      code: 'validation_error',
+      message: `corrupted ${ARTIFACT_META_FILENAME} in ${dir}: remove it or run \`silverhand artifact pull\` into a clean directory`,
+      retriable: false,
+    });
+  }
+  let files: Record<string, string> | undefined;
+  if (obj.files !== undefined) {
+    if (!obj.files || typeof obj.files !== 'object' || Array.isArray(obj.files)) {
+      throw new CliError({
+        code: 'validation_error',
+        message: `corrupted ${ARTIFACT_META_FILENAME} in ${dir}: remove it or run \`silverhand artifact pull\` into a clean directory`,
+        retriable: false,
+      });
+    }
+    const rawFiles = obj.files as Record<string, unknown>;
+    files = {};
+    for (const [k, v] of Object.entries(rawFiles)) {
+      if (typeof v !== 'string') {
+        throw new CliError({
+          code: 'validation_error',
+          message: `corrupted ${ARTIFACT_META_FILENAME} in ${dir}: remove it or run \`silverhand artifact pull\` into a clean directory`,
+          retriable: false,
+        });
+      }
+      files[k] = v;
+    }
+  }
+  return {
+    artifact_id: obj.artifact_id,
+    artifact_number:
+      typeof obj.artifact_number === 'number' && Number.isInteger(obj.artifact_number)
+        ? obj.artifact_number
+        : 0,
+    version: obj.version,
+    files,
+  };
+}
+
+/**
+ * Inspect every segment of `relPath` under `rootDir` using `lstat` without
+ * modifying disk. Used by both push collection and sync preflight so tracking
+ * and write safety share one definition.
+ */
+async function inspectPathChain(
+  rootDir: string,
+  relPath: string,
+): Promise<
+  | { kind: 'missing' }
+  | { kind: 'symlink'; at: string }
+  | { kind: 'blocked_ancestor'; at: string }
+  | { kind: 'file'; size: number }
+  | { kind: 'other' }
+> {
+  const root = resolve(rootDir);
+  const segments = relPath.split('/').filter(Boolean);
+  let cur = root;
+  for (let i = 0; i < segments.length; i++) {
+    cur = join(cur, segments[i]!);
+    const isLeaf = i === segments.length - 1;
+    let lst;
+    try {
+      lst = await lstat(cur);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+        return { kind: 'missing' };
+      }
+      throw wrapFsError('inspect', cur, err);
+    }
+    if (lst.isSymbolicLink()) {
+      return { kind: 'symlink', at: segments.slice(0, i + 1).join('/') };
+    }
+    if (!isLeaf) {
+      if (!lst.isDirectory()) {
+        return { kind: 'blocked_ancestor', at: segments.slice(0, i + 1).join('/') };
+      }
+    } else if (lst.isFile()) {
+      return { kind: 'file', size: lst.size };
+    } else {
+      return { kind: 'other' };
+    }
+  }
+  return { kind: 'missing' };
+}
+
+/**
+ * Preflight a full batch of writes and deletions before touching disk.
+ * Rejects the entire batch if any target traverses a symbolic link, would
+ * overwrite an untracked local file whose contents differ from remote, or
+ * would overwrite/delete a tracked file with unpushed local edits.
+ *
+ * Returns the subset of `writePaths` whose on-disk contents already match the
+ * remote sha256 so callers can skip redundant downloads/writes.
+ */
+async function preflightSyncPlan(input: {
+  rootDir: string;
+  writePaths: readonly string[];
+  deletePaths: readonly string[];
+  trackedFiles: Readonly<Record<string, string>>;
+  remoteFiles: ReadonlyMap<string, string>;
+}): Promise<{ unchangedPaths: Set<string> }> {
+  const blocking: string[] = [];
+  const dirtyEdits: string[] = [];
+  const unchangedPaths = new Set<string>();
+
+  for (const relPath of input.writePaths) {
+    const dest = resolveSafeDest(input.rootDir, relPath);
+    const state = await inspectPathChain(input.rootDir, relPath);
+    if (state.kind === 'symlink') {
+      blocking.push(`${relPath} (symbolic link at ${state.at})`);
+    } else if (state.kind === 'blocked_ancestor') {
+      blocking.push(`${relPath} (blocked by non-directory at ${state.at})`);
+    } else if (state.kind === 'other') {
+      blocking.push(`${relPath} (non-file exists at target path)`);
+    } else if (state.kind === 'file') {
+      let localBuf: Buffer;
+      try {
+        localBuf = await readFile(dest);
+      } catch (err) {
+        throw wrapFsError('read', dest, err);
+      }
+      const localSha = sha256Hex(localBuf);
+      const remoteSha = input.remoteFiles.get(relPath);
+      if (remoteSha !== undefined && localSha === remoteSha) {
+        unchangedPaths.add(relPath);
+        continue;
+      }
+      if (Object.prototype.hasOwnProperty.call(input.trackedFiles, relPath)) {
+        if (localSha !== input.trackedFiles[relPath]) {
+          dirtyEdits.push(relPath);
+        }
+      } else {
+        blocking.push(`${relPath} (untracked local file)`);
+      }
+    }
+  }
+
+  for (const relPath of input.deletePaths) {
+    const dest = resolveSafeDest(input.rootDir, relPath);
+    const state = await inspectPathChain(input.rootDir, relPath);
+    if (state.kind === 'symlink') {
+      blocking.push(`${relPath} (symbolic link at ${state.at})`);
+    } else if (state.kind === 'blocked_ancestor') {
+      blocking.push(`${relPath} (blocked by non-directory at ${state.at})`);
+    } else if (state.kind === 'other') {
+      blocking.push(`${relPath} (non-file exists at delete path)`);
+    } else if (state.kind === 'file') {
+      let localBuf: Buffer;
+      try {
+        localBuf = await readFile(dest);
+      } catch (err) {
+        throw wrapFsError('read', dest, err);
+      }
+      const localSha = sha256Hex(localBuf);
+      if (Object.prototype.hasOwnProperty.call(input.trackedFiles, relPath)) {
+        if (localSha !== input.trackedFiles[relPath]) {
+          dirtyEdits.push(relPath);
+        }
+      } else {
+        blocking.push(`${relPath} (untracked local file)`);
+      }
+    }
+  }
+
+  if (blocking.length > 0 || dirtyEdits.length > 0) {
+    throw new SyncConflictError(blocking, dirtyEdits);
+  }
+  return { unchangedPaths };
+}
+
+async function applySyncPlan(input: {
+  client: BackendClient;
+  detail: ArtifactDetailDto;
+  target?: string;
+  rootDir: string;
+  writePaths: readonly string[];
+  deletePaths: readonly string[];
+  trackedFiles: Readonly<Record<string, string>>;
+}): Promise<string[]> {
+  const remoteFiles = new Map<string, string>(
+    input.detail.files.map((f) => [f.rel_path, f.sha256] as const),
+  );
+  const { unchangedPaths } = await preflightSyncPlan({
+    rootDir: input.rootDir,
+    writePaths: input.writePaths,
+    deletePaths: input.deletePaths,
+    trackedFiles: input.trackedFiles,
+    remoteFiles,
+  });
+
+  // Download all changed files before modifying disk so network failures leave local files untouched.
+  const downloaded: { relPath: string; dest: string; bytes: Buffer }[] = [];
+  for (const relPath of input.writePaths) {
+    if (unchangedPaths.has(relPath)) continue;
+    const dest = resolveSafeDest(input.rootDir, relPath);
+    const bytes = await input.client.downloadArtifactFile({
+      artifactId: input.detail.id,
+      version: input.detail.files_version,
+      path: relPath,
+      target: input.target,
+    });
+    downloaded.push({ relPath, dest, bytes });
+  }
+
+  try {
+    await mkdir(input.rootDir, { recursive: true });
+  } catch (err) {
+    throw wrapFsError('create directory', input.rootDir, err);
+  }
+
+  for (const item of downloaded) {
+    try {
+      await mkdir(dirname(item.dest), { recursive: true });
+      await writeFile(item.dest, item.bytes);
+    } catch (err) {
+      throw wrapFsError('write', item.dest, err);
+    }
+  }
+
+  for (const relPath of input.deletePaths) {
+    const dest = resolveSafeDest(input.rootDir, relPath);
+    const state = await inspectPathChain(input.rootDir, relPath);
+    if (state.kind === 'file') {
+      try {
+        await rm(dest, { force: true });
+      } catch (err) {
+        throw wrapFsError('remove', dest, err);
+      }
+    }
+  }
+
+  await writeLocalMeta(input.rootDir, input.detail);
+  return [...input.writePaths];
+}
+
+async function collectFiles(
+  rootPath: string,
+  isDirectory: boolean,
+  fileSize: number,
+  effectiveMeta: LocalArtifactMeta | null,
+): Promise<{
+  files: { relPath: string; buffer: Buffer; sha256: string }[];
+  preservedTracked: { rel_path: string; sha256: string }[];
+  deletedTracked: string[];
+  skippedSymlinks: string[];
+  skippedDotfiles: string[];
+}> {
+  if (!isDirectory) {
+    if (fileSize > ARTIFACT_MAX_FILE_BYTES) {
+      throw new CliError({
+        code: 'validation_error',
+        subkind: 'artifact_file_too_large',
+        message: `file '${basename(rootPath)}' (${fileSize} bytes) exceeds maximum size of ${ARTIFACT_MAX_FILE_BYTES} bytes`,
+        retriable: false,
+      });
+    }
+    let buffer: Buffer;
+    try {
+      buffer = await readFile(rootPath);
+    } catch (err) {
+      throw wrapFsError('read', rootPath, err);
+    }
+    return {
+      files: [{ relPath: basename(rootPath), buffer, sha256: sha256Hex(buffer) }],
+      preservedTracked: [],
+      deletedTracked: [],
+      skippedSymlinks: [],
+      skippedDotfiles: [],
+    };
+  }
+
+  const trackedFiles = effectiveMeta?.files ?? {};
+  const trackedSet = new Set<string>(Object.keys(trackedFiles));
+  const trackedDirPrefixes = new Set<string>();
+  for (const p of trackedSet) {
+    let idx = p.indexOf('/');
+    while (idx !== -1) {
+      trackedDirPrefixes.add(p.slice(0, idx));
+      idx = p.indexOf('/', idx + 1);
+    }
+  }
   const collected: { relPath: string; buffer: Buffer; sha256: string }[] = [];
+  const preservedTracked: { rel_path: string; sha256: string }[] = [];
+  const deletedTracked: string[] = [];
+  const skippedSymlinks: string[] = [];
+  const skippedDotfiles: string[] = [];
+  let totalBytes = 0;
+
+  // 1. Meta is the sole tracking manifest: every tracked path stays in the
+  //    submitted manifest unless genuinely deleted (`ENOENT`). If a tracked path
+  //    was replaced by a symlink or is unreadable, preserve its meta sha256 so
+  //    the server never silently drops it.
+  for (const relPath of Object.keys(trackedFiles).sort((a, b) => a.localeCompare(b))) {
+    const trackedSha = trackedFiles[relPath]!;
+    const full = resolveSafeDest(rootPath, relPath);
+    const state = await inspectPathChain(rootPath, relPath);
+    if (state.kind === 'missing') {
+      deletedTracked.push(relPath);
+      continue;
+    }
+    if (state.kind === 'symlink') {
+      skippedSymlinks.push(relPath);
+      preservedTracked.push({ rel_path: relPath, sha256: trackedSha });
+      continue;
+    }
+    if (state.kind !== 'file') {
+      preservedTracked.push({ rel_path: relPath, sha256: trackedSha });
+      continue;
+    }
+    if (collected.length + preservedTracked.length >= ARTIFACT_MAX_FILES) {
+      throw new CliError({
+        code: 'validation_error',
+        subkind: 'artifact_too_many_files',
+        message: `directory exceeds maximum of ${ARTIFACT_MAX_FILES} files`,
+        retriable: false,
+      });
+    }
+    if (state.size > ARTIFACT_MAX_FILE_BYTES) {
+      throw new CliError({
+        code: 'validation_error',
+        subkind: 'artifact_file_too_large',
+        message: `file '${relPath}' (${state.size} bytes) exceeds maximum size of ${ARTIFACT_MAX_FILE_BYTES} bytes`,
+        retriable: false,
+      });
+    }
+    if (totalBytes + state.size > ARTIFACT_MAX_TOTAL_BYTES) {
+      throw new CliError({
+        code: 'validation_error',
+        subkind: 'artifact_too_large',
+        message: `directory exceeds maximum total size of ${ARTIFACT_MAX_TOTAL_BYTES} bytes`,
+        retriable: false,
+      });
+    }
+    let buffer: Buffer;
+    try {
+      buffer = await readFile(full);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      if (code === 'EACCES' || code === 'EPERM') {
+        preservedTracked.push({ rel_path: relPath, sha256: trackedSha });
+        continue;
+      }
+      throw wrapFsError('read', full, err);
+    }
+    if (buffer.length > ARTIFACT_MAX_FILE_BYTES) {
+      throw new CliError({
+        code: 'validation_error',
+        subkind: 'artifact_file_too_large',
+        message: `file '${relPath}' (${buffer.length} bytes) exceeds maximum size of ${ARTIFACT_MAX_FILE_BYTES} bytes`,
+        retriable: false,
+      });
+    }
+    totalBytes += buffer.length;
+    if (totalBytes > ARTIFACT_MAX_TOTAL_BYTES) {
+      throw new CliError({
+        code: 'validation_error',
+        subkind: 'artifact_too_large',
+        message: `directory exceeds maximum total size of ${ARTIFACT_MAX_TOTAL_BYTES} bytes`,
+        retriable: false,
+      });
+    }
+    collected.push({ relPath, buffer, sha256: sha256Hex(buffer) });
+  }
+
+  // 2. Walk untracked entries only; dotfiles/dotdirs and symlinks are skipped
+  //    for untracked paths so local secrets and link targets are never uploaded.
   async function walk(dir: string): Promise<void> {
-    const entries = await readdir(dir, { withFileTypes: true });
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch (err) {
+      throw wrapFsError('list directory', dir, err);
+    }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       if (IGNORED_NAMES.has(entry.name)) continue;
       const full = join(dir, entry.name);
+      const rel = relative(rootPath, full).split(sep).join('/');
+      if (trackedSet.has(rel)) continue;
+      if (entry.isSymbolicLink()) {
+        skippedSymlinks.push(rel);
+        continue;
+      }
+      if (entry.name.startsWith('.')) {
+        if (!(entry.isDirectory() && trackedDirPrefixes.has(rel))) {
+          skippedDotfiles.push(rel);
+        }
+        continue;
+      }
       if (entry.isDirectory()) {
         await walk(full);
       } else if (entry.isFile()) {
-        const rel = relative(rootPath, full).split(sep).join('/');
-        const buffer = await readFile(full);
+        if (collected.length + preservedTracked.length >= ARTIFACT_MAX_FILES) {
+          throw new CliError({
+            code: 'validation_error',
+            subkind: 'artifact_too_many_files',
+            message: `directory exceeds maximum of ${ARTIFACT_MAX_FILES} files`,
+            retriable: false,
+          });
+        }
+        let fst;
+        try {
+          fst = await stat(full);
+        } catch (err) {
+          throw wrapFsError('stat', full, err);
+        }
+        if (fst.size > ARTIFACT_MAX_FILE_BYTES) {
+          throw new CliError({
+            code: 'validation_error',
+            subkind: 'artifact_file_too_large',
+            message: `file '${rel}' (${fst.size} bytes) exceeds maximum size of ${ARTIFACT_MAX_FILE_BYTES} bytes`,
+            retriable: false,
+          });
+        }
+        if (totalBytes + fst.size > ARTIFACT_MAX_TOTAL_BYTES) {
+          throw new CliError({
+            code: 'validation_error',
+            subkind: 'artifact_too_large',
+            message: `directory exceeds maximum total size of ${ARTIFACT_MAX_TOTAL_BYTES} bytes`,
+            retriable: false,
+          });
+        }
+        let buffer: Buffer;
+        try {
+          buffer = await readFile(full);
+        } catch (err) {
+          throw wrapFsError('read', full, err);
+        }
+        if (buffer.length > ARTIFACT_MAX_FILE_BYTES) {
+          throw new CliError({
+            code: 'validation_error',
+            subkind: 'artifact_file_too_large',
+            message: `file '${rel}' (${buffer.length} bytes) exceeds maximum size of ${ARTIFACT_MAX_FILE_BYTES} bytes`,
+            retriable: false,
+          });
+        }
+        totalBytes += buffer.length;
+        if (totalBytes > ARTIFACT_MAX_TOTAL_BYTES) {
+          throw new CliError({
+            code: 'validation_error',
+            subkind: 'artifact_too_large',
+            message: `directory exceeds maximum total size of ${ARTIFACT_MAX_TOTAL_BYTES} bytes`,
+            retriable: false,
+          });
+        }
         collected.push({ relPath: rel, buffer, sha256: sha256Hex(buffer) });
       }
     }
   }
   await walk(rootPath);
 
-  if (collected.length === 0) {
+  if (collected.length + preservedTracked.length === 0) {
     throw new CliError({
       code: 'validation_error',
       message: `directory contains no publishable files: ${rootPath}`,
@@ -155,7 +643,8 @@ async function collectFiles(rootPath: string): Promise<{
     });
   }
 
-  return { isDirectory: true, files: collected, localMeta };
+  collected.sort((a, b) => a.relPath.localeCompare(b.relPath));
+  return { files: collected, preservedTracked, deletedTracked, skippedSymlinks, skippedDotfiles };
 }
 
 async function writeLocalMeta(dir: string, detail: ArtifactDetailDto): Promise<void> {
@@ -166,10 +655,17 @@ async function writeLocalMeta(dir: string, detail: ArtifactDetailDto): Promise<v
   const meta: LocalArtifactMeta = {
     artifact_id: detail.id,
     artifact_number: detail.artifact_number,
-    version: detail.current_version,
+    // Record the version of the files actually on disk (`files_version`),
+    // not `current_version` (which differs after `pull --version <older>`).
+    version: detail.files_version,
     files: filesMap,
   };
-  await writeFile(join(dir, ARTIFACT_META_FILENAME), `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+  const metaPath = join(dir, ARTIFACT_META_FILENAME);
+  try {
+    await writeFile(metaPath, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+  } catch (err) {
+    throw wrapFsError('write', metaPath, err);
+  }
 }
 
 const pushCommand: Command = {
@@ -182,9 +678,15 @@ const pushCommand: Command = {
                          [--delete <rel_path> ...]
 
 Publishes a local file (e.g. .md, .html, .pdf) or multi-file directory as a
-versioned Artifact. When pushing a directory pulled earlier (containing
-.silverhand-artifact.json), artifact identity and base_version are detected
-automatically and unchanged files reuse existing blobs by sha256.
+versioned Artifact. Directory pushes (including without .silverhand-artifact.json)
+replace the full manifest: files absent from the local directory are deleted.
+Pushing a single file onto a multi-file bundle is refused — pull the bundle
+directory first. Untracked dotfiles and symlinks are skipped (tracked dotfiles
+from .silverhand-artifact.json are preserved; skipped entries are reported in
+\`skipped_dotfiles\` and \`skipped_symlinks\`). When pushing a directory pulled
+earlier (containing .silverhand-artifact.json), artifact identity and
+base_version are detected automatically and unchanged files reuse existing blobs
+by sha256.
 
 Flags:
   --path          Required. Local file or directory path; may also be given as
@@ -196,10 +698,33 @@ Flags:
   --title         Optional display title (defaults to entry filename on create).
   --entry         Optional relative entry file path (defaults to index.html or sole file).
   --note          Optional version note describing what changed.
-  --base-version  Optional optimistic-concurrency version check when updating.
+  --base-version  Required when updating without local .silverhand-artifact.json;
+                  pass the version your edit started from (\`silverhand artifact read\`
+                  shows \`current_version\`).
   --delete        Optional relative file path(s) intentionally removed (repeatable).
 
-stdout: ArtifactDetailDto JSON.`,
+Errors:
+  artifact_base_required   Updating without local metadata requires \`--base-version <n>\`:
+                           pass the version this edit started from (\`silverhand artifact read\`
+                           shows \`current_version\`).
+  artifact_stale           Unread review comments exist; run \`silverhand artifact comments\`
+                           before pushing again.
+  artifact_conflict        Version has advanced since \`--base-version\`; move local edits aside
+                           or pull into a clean directory (\`silverhand artifact pull\`), then
+                           reapply before pushing again.
+  artifact_settled         Artifact is locked; reopen with \`silverhand artifact settle --status working\`.
+  artifact_blob_missing    Local .silverhand-artifact.json references a blob missing on the server;
+                           run \`silverhand artifact pull\` to refresh local metadata before pushing.
+  artifact_sync_failed     Server version was created, but local directory sync failed or was blocked
+                           by untracked files, symlinks, or local edits. Do not retry the push; it
+                           would create another version. Move blocking files aside and run the
+                           \`silverhand artifact pull\` command shown in the error.
+  artifact_too_many_files  Exceeds ${ARTIFACT_MAX_FILES} files per artifact; trim files before pushing.
+  artifact_file_too_large  Single file exceeds ${ARTIFACT_MAX_FILE_BYTES} bytes; reduce file size.
+  artifact_too_large       Total bundle size exceeds ${ARTIFACT_MAX_TOTAL_BYTES} bytes; reduce bundle size.
+  slot_out_of_scope        Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
+
+stdout: ArtifactDetailDto JSON (with optional \`skipped_symlinks\` / \`skipped_dotfiles\` arrays).`,
   flags: [
     'path',
     'target',
@@ -220,8 +745,21 @@ stdout: ArtifactDetailDto JSON.`,
         retriable: false,
       });
     }
-    const absPath = isAbsolute(rawPath) ? rawPath : resolve(rawPath);
-    const { isDirectory, files, localMeta } = await collectFiles(absPath);
+    const absPath = resolve(rawPath);
+    let rootStat;
+    try {
+      rootStat = await stat(absPath);
+    } catch (err) {
+      throw wrapFsError('read', absPath, err);
+    }
+    const isDirectory = rootStat.isDirectory();
+    if (!isDirectory && !rootStat.isFile()) {
+      throw new CliError({
+        code: 'validation_error',
+        message: `path must be a file or directory: ${absPath}`,
+        retriable: false,
+      });
+    }
 
     const target = flagString(args, 'target');
     const artifactFlag = flagString(args, 'artifact');
@@ -234,37 +772,45 @@ stdout: ArtifactDetailDto JSON.`,
     );
     const explicitDeleted = flagStringArray(args, 'delete') ?? [];
 
-    let artifactId: string | undefined;
-    let artifactNumber: number | undefined;
-    if (artifactFlag) {
-      const ref = parseArtifactRef(artifactFlag);
-      artifactId = ref.id;
-      artifactNumber = ref.artifactNumber;
-    } else if (localMeta) {
-      artifactId = localMeta.artifact_id;
+    const localMeta = isDirectory ? await readLocalMeta(absPath) : null;
+    const ref = artifactFlag ? parseArtifactRef(artifactFlag) : null;
+    const effectiveMeta = localMeta && metaMatchesArtifactRef(localMeta, ref) ? localMeta : null;
+    const ownsDirectoryMeta = !localMeta || effectiveMeta !== null;
+
+    // When `--artifact '#artifact:N'` matches the local checkout's meta, use
+    // `effectiveMeta.artifact_id` directly so global sessions without `--target`
+    // do not fail with `target_required`.
+    const artifactId = effectiveMeta ? effectiveMeta.artifact_id : ref?.id;
+    const artifactNumber = effectiveMeta ? undefined : ref?.artifactNumber;
+
+    const baseVersion = explicitBaseVersion ?? effectiveMeta?.version;
+    if ((artifactId !== undefined || artifactNumber !== undefined) && baseVersion === undefined) {
+      throw new CliError({
+        code: 'validation_error',
+        subkind: 'artifact_base_required',
+        message:
+          'pass `--base-version <n>`: the version this edit started from (`silverhand artifact read` shows `current_version`).',
+        retriable: false,
+      });
     }
 
-    const baseVersion =
-      explicitBaseVersion ?? (artifactId && localMeta ? localMeta.version : undefined);
+    const { files, preservedTracked, deletedTracked, skippedSymlinks, skippedDotfiles } =
+      await collectFiles(absPath, isDirectory, rootStat.size, effectiveMeta);
+
     const knownShas = new Set<string>(
-      artifactId && localMeta?.files ? Object.values(localMeta.files) : [],
+      effectiveMeta?.files ? Object.values(effectiveMeta.files) : [],
     );
 
-    const presentPaths = new Set(files.map((f) => f.relPath));
     const deletedSet = new Set<string>(explicitDeleted.map((p) => p.trim()).filter(Boolean));
-    if (isDirectory && artifactId && localMeta?.files) {
-      for (const prevPath of Object.keys(localMeta.files)) {
-        if (!presentPaths.has(prevPath)) {
-          deletedSet.add(prevPath);
-        }
-      }
+    for (const prevPath of deletedTracked) {
+      deletedSet.add(prevPath);
     }
     const deletedPaths = [...deletedSet];
 
-    const reusedManifest: { rel_path: string; sha256: string }[] = [];
+    const reusedManifest: { rel_path: string; sha256: string }[] = [...preservedTracked];
     const uploadFiles: { relPath: string; buffer: Buffer }[] = [];
     for (const f of files) {
-      if (artifactId && knownShas.has(f.sha256)) {
+      if (effectiveMeta && knownShas.has(f.sha256)) {
         reusedManifest.push({ rel_path: f.relPath, sha256: f.sha256 });
       } else {
         uploadFiles.push({ relPath: f.relPath, buffer: f.buffer });
@@ -279,15 +825,79 @@ stdout: ArtifactDetailDto JSON.`,
       title,
       entryPath,
       note,
+      singleFile: !isDirectory,
       reusedManifest,
       deletedPaths,
       files: uploadFiles,
     });
 
-    if (isDirectory) {
-      await writeLocalMeta(absPath, detail);
+    if (isDirectory && ownsDirectoryMeta) {
+      const merged = detail.merged_files ?? [];
+      const finalFilePaths = new Set(detail.files.map((f) => f.rel_path));
+      const writePaths = merged.filter((p) => finalFilePaths.has(p));
+      const deletePaths = merged.filter((p) => !finalFilePaths.has(p));
+      const trackedFiles: Record<string, string> = { ...(effectiveMeta?.files ?? {}) };
+      for (const f of files) {
+        trackedFiles[f.relPath] = f.sha256;
+      }
+      const resyncTarget = target ? ` --target '${target}'` : '';
+      try {
+        await applySyncPlan({
+          client,
+          detail,
+          target,
+          rootDir: absPath,
+          writePaths,
+          deletePaths,
+          trackedFiles,
+        });
+      } catch (err) {
+        if (err instanceof SyncConflictError) {
+          const parts: string[] = [];
+          if (err.dirtyEdits.length > 0) {
+            parts.push(`local edits to ${err.dirtyEdits.join(', ')} would be overwritten`);
+          }
+          if (err.blocking.length > 0) {
+            parts.push(`local files block sync: ${err.blocking.join(', ')}`);
+          }
+          const suffix =
+            err.dirtyEdits.length > 0
+              ? `Move them aside, then run \`silverhand artifact pull ${detail.id} --dir '${absPath}'${resyncTarget}\` and reapply.`
+              : `Move them aside, then run \`silverhand artifact pull ${detail.id} --dir '${absPath}'${resyncTarget}\` to resync.`;
+          throw new CliError({
+            code: 'conflict',
+            subkind: 'artifact_sync_failed',
+            message: `pushed as v${detail.files_version}; ${parts.join('; ')}. ${suffix}`,
+            retriable: false,
+            details: {
+              artifact_id: detail.id,
+              artifact_number: detail.artifact_number,
+              pushed_version: detail.files_version,
+              conflicts: [...err.dirtyEdits, ...err.blocking],
+            },
+          });
+        }
+        const mapped = err instanceof CliError ? err : wrapFsError('sync', absPath, err);
+        throw new CliError({
+          code: 'conflict',
+          subkind: 'artifact_sync_failed',
+          message:
+            `pushed as v${detail.files_version}; local sync failed (${mapped.message}): ` +
+            `run \`silverhand artifact pull ${detail.id} --dir '${absPath}'${resyncTarget}\` to resync.`,
+          retriable: false,
+          details: {
+            artifact_id: detail.id,
+            artifact_number: detail.artifact_number,
+            pushed_version: detail.files_version,
+          },
+        });
+      }
     }
-    return detail;
+    return {
+      ...detail,
+      ...(skippedSymlinks.length > 0 ? { skipped_symlinks: skippedSymlinks } : {}),
+      ...(skippedDotfiles.length > 0 ? { skipped_dotfiles: skippedDotfiles } : {}),
+    };
   },
 };
 
@@ -310,6 +920,13 @@ Flags:
   --target     Optional conversation address when resolving \`#artifact:<n>\`,
                e.g. \`#conv:<conversation_id>\`, \`dm:@<handle>\`, or
                \`#<workspace>/<title>\`.
+
+Errors:
+  not_found             Artifact or version not found; run \`silverhand artifact list\` or pass \`--target\`.
+  slot_out_of_scope     Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
+  artifact_sync_failed  Local edits, untracked files, symlinks, or another artifact's metadata block
+                        writing into \`--dir\`; move blocking files aside or pull into a clean directory,
+                        then reapply local edits.
 
 stdout: Pull summary JSON with local directory and written files.`,
   flags: ['artifact', 'dir', 'version', 'target'] as const,
@@ -342,30 +959,64 @@ stdout: Pull summary JSON with local directory and written files.`,
       version,
     });
 
-    const outDir = isAbsolute(dirFlag) ? dirFlag : resolve(dirFlag);
-    await mkdir(outDir, { recursive: true });
+    const outDir = resolve(dirFlag);
+    const existingMeta = await readLocalMeta(outDir);
+    if (existingMeta && existingMeta.artifact_id !== detail.id) {
+      throw new CliError({
+        code: 'conflict',
+        subkind: 'artifact_sync_failed',
+        message:
+          `directory ${outDir} is already tracked by artifact ${existingMeta.artifact_id} ` +
+          `(#artifact:${existingMeta.artifact_number}); pull ${detail.id} into a clean --dir.`,
+        retriable: false,
+        details: {
+          existing_artifact_id: existingMeta.artifact_id,
+          requested_artifact_id: detail.id,
+        },
+      });
+    }
+    const trackedFiles = existingMeta?.files ?? {};
+    const finalFilePaths = new Set(detail.files.map((f) => f.rel_path));
+    const writePaths = detail.files.map((f) => f.rel_path);
+    const deletePaths = Object.keys(trackedFiles).filter((p) => !finalFilePaths.has(p));
 
-    const written: string[] = [];
-    for (const file of detail.files) {
-      const dest = resolve(outDir, file.rel_path);
-      if (dest !== outDir && !dest.startsWith(outDir + sep)) {
+    let written: string[];
+    try {
+      written = await applySyncPlan({
+        client,
+        detail,
+        target,
+        rootDir: outDir,
+        writePaths,
+        deletePaths,
+        trackedFiles,
+      });
+    } catch (err) {
+      if (err instanceof SyncConflictError) {
+        let message: string;
+        if (err.dirtyEdits.length > 0 && err.blocking.length > 0) {
+          message =
+            `Local edits to ${err.dirtyEdits.join(', ')} would be overwritten; ` +
+            `local files block pull: ${err.blocking.join(', ')}. ` +
+            `Move them aside or pull into a clean directory, then reapply.`;
+        } else if (err.dirtyEdits.length > 0) {
+          message =
+            `Local edits to ${err.dirtyEdits.join(', ')} would be overwritten. ` +
+            `Move them aside or pull into a clean directory, then reapply.`;
+        } else {
+          message = `local files block pull: ${err.blocking.join(', ')}. Move them aside or pull into a clean --dir.`;
+        }
         throw new CliError({
-          code: 'validation_error',
-          message: `refusing unsafe artifact path: ${file.rel_path}`,
+          code: 'conflict',
+          subkind: 'artifact_sync_failed',
+          message,
           retriable: false,
+          details: { conflicts: [...err.dirtyEdits, ...err.blocking] },
         });
       }
-      const bytes = await client.downloadArtifactFile({
-        artifactId: detail.id,
-        version: detail.files_version,
-        path: file.rel_path,
-      });
-      await mkdir(dirname(dest), { recursive: true });
-      await writeFile(dest, bytes);
-      written.push(file.rel_path);
+      throw err;
     }
 
-    await writeLocalMeta(outDir, detail);
     return {
       artifact_id: detail.id,
       artifact_number: detail.artifact_number,
@@ -387,6 +1038,10 @@ Flags:
   --target   Conversation address, e.g. \`#conv:<conversation_id>\`,
              \`dm:@<handle>\`, or \`#<workspace>/<title>\`.
   --status   Optional filter: \`working\` or \`settled\`.
+
+Errors:
+  target_unresolved  Conversation address not found or inaccessible; verify \`--target\` via \`silverhand channel list\`.
+  slot_out_of_scope  Pass \`--target <address>\` or run from the target conversation.
 
 stdout: ArtifactListResponse JSON.`,
   flags: ['target', 'status'] as const,
@@ -412,6 +1067,10 @@ Flags:
   --target    Optional conversation address when resolving \`#artifact:<n>\`,
               e.g. \`#conv:<conversation_id>\`, \`dm:@<handle>\`, or
               \`#<workspace>/<title>\`.
+
+Errors:
+  not_found          Artifact or version not found; run \`silverhand artifact list\` or pass \`--target\`.
+  slot_out_of_scope  Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
 
 stdout: ArtifactDetailDto JSON.`,
   flags: ['artifact', 'version', 'target'] as const,
@@ -453,6 +1112,10 @@ Flags:
   --target    Optional conversation address when resolving \`#artifact:<n>\`,
               e.g. \`#conv:<conversation_id>\`, \`dm:@<handle>\`, or
               \`#<workspace>/<title>\`.
+
+Errors:
+  not_found          Artifact not found; run \`silverhand artifact list\` or pass \`--target\`.
+  slot_out_of_scope  Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
 
 stdout: ArtifactDetailDto JSON.`,
   flags: ['artifact', 'status', 'target'] as const,
@@ -510,6 +1173,10 @@ Flags:
               e.g. \`#conv:<conversation_id>\`, \`dm:@<handle>\`, or
               \`#<workspace>/<title>\`.
 
+Errors:
+  not_found          Artifact not found; run \`silverhand artifact list\` or pass \`--target\`.
+  slot_out_of_scope  Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
+
 stdout: ArtifactCommentsPageDto JSON.`,
   flags: ['artifact', 'status', 'target'] as const,
   allowPositional: true,
@@ -553,6 +1220,10 @@ Flags:
   --version        Optional artifact version this comment targets (defaults to latest).
   --attachment-id  Optional attachment id(s) to reference (repeatable).
   --target         Optional conversation address when resolving \`#artifact:<n>\`.
+
+Errors:
+  not_found          Artifact or \`--reply-to\` comment not found; verify via \`silverhand artifact comments\`.
+  slot_out_of_scope  Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
 
 stdout: ArtifactCommentDto JSON.`,
   flags: ['artifact', 'reply-to', 'version', 'attachment-id', 'target'] as const,
@@ -608,6 +1279,10 @@ Flags:
   --reopen    Reopen a resolved comment thread instead of resolving it.
   --target    Optional conversation address when resolving \`#artifact:<n>\`.
 
+Errors:
+  not_found          Artifact or comment id not found; check ids via \`silverhand artifact comments\`.
+  slot_out_of_scope  Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
+
 stdout: ArtifactCommentDto JSON.`,
   flags: ['artifact', 'comment', 'target'] as const,
   booleanFlags: ['reopen'] as const,
@@ -654,6 +1329,10 @@ Flags:
               may also be given as the positional operand.
   --target    Optional conversation address when resolving \`#artifact:<n>\`.
 
+Errors:
+  not_found          Artifact not found; run \`silverhand artifact list\` or pass \`--target\`.
+  slot_out_of_scope  Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
+
 stdout: ArtifactFollowResponse JSON.`,
   flags: ['artifact', 'target'] as const,
   allowPositional: true,
@@ -688,6 +1367,10 @@ Flags:
   --artifact  Required. Artifact reference (\`#artifact:<n>\`, number, or id);
               may also be given as the positional operand.
   --target    Optional conversation address when resolving \`#artifact:<n>\`.
+
+Errors:
+  not_found          Artifact not found; run \`silverhand artifact list\` or pass \`--target\`.
+  slot_out_of_scope  Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
 
 stdout: ArtifactFollowResponse JSON.`,
   flags: ['artifact', 'target'] as const,

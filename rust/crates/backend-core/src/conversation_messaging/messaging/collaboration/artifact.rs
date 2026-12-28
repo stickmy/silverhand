@@ -415,6 +415,9 @@ pub struct PushArtifactVersionCommand {
     pub note: String,
     pub files: Vec<ArtifactFileInput>,
     pub deleted_paths: Vec<NormalizedRelPath>,
+    /// True when the caller pushed a single file rather than a full directory manifest.
+    /// Multi-file bundles (`file_count > 1`) refuse single-file pushes to prevent accidental deletion.
+    pub single_file_mode: bool,
     pub now_ms: i64,
 }
 
@@ -731,6 +734,14 @@ pub trait ArtifactStorePort: Send + Sync {
         selector: ArtifactAgentSelector,
         version: Option<i64>,
     ) -> impl Future<Output = Result<ArtifactDetailRecord, ArtifactStoreRefusal>> + Send;
+
+    /// Read-only resolution of an agent's artifact selector to `(artifact_id, home_conversation_id)`
+    /// after verifying read access, without advancing read cursors.
+    fn resolve_agent_artifact_home(
+        &self,
+        agent_id: &AgentId,
+        selector: ArtifactAgentSelector,
+    ) -> impl Future<Output = Result<(String, ConversationId), ArtifactStoreRefusal>> + Send;
 
     fn get_file_for_human(
         &self,

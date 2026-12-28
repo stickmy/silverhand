@@ -160,6 +160,7 @@ export function ArtifactSidePanel({
 
       {viewer.commentsOpen && detail && activeVersion ? (
         <ArtifactCommentsDrawer
+          key={detail.id}
           artifactId={detail.id}
           conversationId={detail.home_conversation_id}
           activeVersion={activeVersion}

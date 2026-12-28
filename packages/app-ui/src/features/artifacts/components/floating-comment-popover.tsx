@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { apiPaths, type ArtifactAnchor, type AttachmentDto } from "@silverhand/shared";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,13 @@ import {
   SelectTextIcon,
 } from "@/icons";
 import { useCreateArtifactComment } from "@/features/artifacts/hooks/use-artifacts";
+import {
+  artifactAnchorDraftKey,
+  clearArtifactCommentDraft,
+  getArtifactCommentDraft,
+  setArtifactCommentDraft,
+  type ArtifactPendingAttachment,
+} from "@/features/artifacts/model/comment-draft-cache";
 import { apiUpload } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
@@ -21,12 +28,6 @@ export interface FloatingPopoverRect {
   top: number;
   bottom: number;
   centerX: number;
-}
-
-interface PendingAttachment {
-  id: string;
-  filename: string;
-  previewUrl: string | null;
 }
 
 function anchorPreviewText(anchor: ArtifactAnchor): string {
@@ -51,6 +52,7 @@ export function FloatingCommentPopover({
   artifactId,
   conversationId,
   activeVersion,
+  scrollContainerRef,
   onClose,
 }: {
   rect: FloatingPopoverRect;
@@ -58,20 +60,35 @@ export function FloatingCommentPopover({
   artifactId: string;
   conversationId: string;
   activeVersion: number;
+  /** Scroll container holding the anchored content; scrolling elsewhere (e.g. sibling chat) must NOT close the popover. */
+  scrollContainerRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
 }): JSX.Element {
-  const [body, setBody] = useState("");
-  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const draftKey = artifactAnchorDraftKey(artifactId, anchor);
+  const [body, setBody] = useState(() => getArtifactCommentDraft(draftKey).body);
+  const [pendingAttachments, setPendingAttachments] = useState<ArtifactPendingAttachment[]>(
+    () => getArtifactCommentDraft(draftKey).attachments,
+  );
   const [uploadingFile, setUploadingFile] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mountedDraftKeyRef = useRef(draftKey);
   const [size, setSize] = useState<{ width: number; height: number }>({
     width: 320,
     height: 148,
   });
 
   const createMutation = useCreateArtifactComment(artifactId, conversationId);
+
+  // Persist draft text + pending attachments for this mounted key only.
+  // Callers mount with `key={artifactAnchorDraftKey(...)}` so switching anchors
+  // remounts cleanly; guarding against key drift also guarantees stale state
+  // can never overwrite another draft's attachments.
+  useEffect(() => {
+    if (mountedDraftKeyRef.current !== draftKey) return;
+    setArtifactCommentDraft(draftKey, { body, attachments: pendingAttachments });
+  }, [draftKey, body, pendingAttachments]);
 
   useEffect(() => {
     const id = window.requestAnimationFrame(() => {
@@ -91,21 +108,25 @@ export function FloatingCommentPopover({
         onClose();
       }
     };
-    const onScroll = (event: Event): void => {
-      if (popoverRef.current?.contains(event.target as Node)) return;
+    const onScroll = (): void => {
       onClose();
     };
+    const scrollEl = scrollContainerRef?.current ?? null;
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("scroll", onScroll, true);
+    if (scrollEl) {
+      scrollEl.addEventListener("scroll", onScroll, { passive: true });
+    }
     window.addEventListener("resize", onClose);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("scroll", onScroll, true);
+      if (scrollEl) {
+        scrollEl.removeEventListener("scroll", onScroll);
+      }
       window.removeEventListener("resize", onClose);
     };
-  }, [onClose]);
+  }, [onClose, scrollContainerRef]);
 
   useLayoutEffect(() => {
     const node = popoverRef.current;
@@ -147,34 +168,27 @@ export function FloatingCommentPopover({
   );
 
   const removePendingAttachment = useCallback((id: string) => {
-    setPendingAttachments((prev) => {
-      const removed = prev.find((p) => p.id === id);
-      if (removed?.previewUrl?.startsWith("blob:")) {
-        URL.revokeObjectURL(removed.previewUrl);
-      }
-      return prev.filter((p) => p.id !== id);
-    });
+    setPendingAttachments((prev) => prev.filter((p) => p.id !== id));
   }, []);
 
   const submit = useCallback(
     (asDraft: boolean) => {
       const trimmed = body.trim();
       if ((!trimmed && pendingAttachments.length === 0) || createMutation.isPending) return;
+      const attIds = pendingAttachments.map((a) => a.id);
       createMutation.mutate(
         {
           body: trimmed,
           version: activeVersion,
           anchor,
-          attachmentIds: pendingAttachments.map((a) => a.id),
+          attachmentIds: attIds,
           draft: asDraft,
         },
         {
           onSuccess: () => {
-            for (const att of pendingAttachments) {
-              if (att.previewUrl?.startsWith("blob:")) {
-                URL.revokeObjectURL(att.previewUrl);
-              }
-            }
+            clearArtifactCommentDraft(draftKey, { sentAttachmentIds: attIds });
+            setBody("");
+            setPendingAttachments([]);
             onClose();
           },
           onError: (err) => {
@@ -183,7 +197,7 @@ export function FloatingCommentPopover({
         },
       );
     },
-    [activeVersion, anchor, body, createMutation, onClose, pendingAttachments],
+    [activeVersion, anchor, body, createMutation, draftKey, onClose, pendingAttachments],
   );
 
   const copySelectedQuote = useCallback(() => {

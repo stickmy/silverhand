@@ -195,3 +195,24 @@ export const ArtifactChangedEventSchema = z.object({
 export type ArtifactChangedEvent = z.infer<typeof ArtifactChangedEventSchema>;
 
 export const ARTIFACT_CHANGED_EVENT = 'artifact_changed';
+
+/**
+ * Closed vocabulary of backend artifact refusal codes adopted by the CLI as
+ * `subkind` values. Keep in lockstep with `artifact.rs`.
+ */
+export const ARTIFACT_REFUSAL_CODES = [
+  'artifact_base_required',
+  'artifact_stale',
+  'artifact_conflict',
+  'artifact_settled',
+  'artifact_too_many_files',
+  'artifact_file_too_large',
+  'artifact_too_large',
+  'artifact_blob_missing',
+] as const;
+export type ArtifactRefusalCode = (typeof ARTIFACT_REFUSAL_CODES)[number];
+
+/** Artifact upload limits matching `backend-core/.../artifact.rs`. */
+export const ARTIFACT_MAX_FILES = 200;
+export const ARTIFACT_MAX_FILE_BYTES = 25 * 1024 * 1024;
+export const ARTIFACT_MAX_TOTAL_BYTES = 100 * 1024 * 1024;

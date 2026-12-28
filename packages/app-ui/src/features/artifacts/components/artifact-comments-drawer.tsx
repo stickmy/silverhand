@@ -33,6 +33,16 @@ import {
   useSubmitArtifactReview,
   useUpdateArtifactComment,
 } from "@/features/artifacts/hooks/use-artifacts";
+import {
+  artifactDrawerComposerDraftKey,
+  artifactReplyDraftKey,
+  clearArtifactCommentDraft,
+  getArtifactActiveReplyTarget,
+  getArtifactCommentDraft,
+  setArtifactActiveReplyTarget,
+  setArtifactCommentDraft,
+  type ArtifactPendingAttachment,
+} from "@/features/artifacts/model/comment-draft-cache";
 import { Markdown } from "@/features/messages/components/markdown";
 import { absoluteTime, RelativeTime } from "@/features/messages/components/relative-time";
 import { isCurrentUserId } from "@/features/session/current-user";
@@ -48,12 +58,6 @@ import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 
 export type ArtifactCommentsTab = "open" | "resolved" | "drafts";
-
-interface PendingAttachment {
-  id: string;
-  filename: string;
-  previewUrl: string | null;
-}
 
 function formatAnchorLabel(anchor: ArtifactAnchor): string {
   if (anchor.kind === "text_quote") {
@@ -399,14 +403,62 @@ export function ArtifactCommentsDrawer({
     },
     [onTabChange],
   );
+  const composerDraftKey = artifactDrawerComposerDraftKey(artifactId);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
-  const [body, setBody] = useState("");
-  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const [body, setBody] = useState(() => getArtifactCommentDraft(composerDraftKey).body);
+  const [pendingAttachments, setPendingAttachments] = useState<ArtifactPendingAttachment[]>(
+    () => getArtifactCommentDraft(composerDraftKey).attachments,
+  );
   const [uploadingFile, setUploadingFile] = useState(false);
-  const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
-  const [replyBody, setReplyBody] = useState("");
+  const [replyTargetId, setReplyTargetIdState] = useState<string | null>(() =>
+    getArtifactActiveReplyTarget(artifactId),
+  );
+  const [replyBody, setReplyBody] = useState(() => {
+    const initialTarget = getArtifactActiveReplyTarget(artifactId);
+    return initialTarget
+      ? getArtifactCommentDraft(artifactReplyDraftKey(artifactId, initialTarget)).body
+      : "";
+  });
+  const mountedComposerKeyRef = useRef(composerDraftKey);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const setReplyTargetId = useCallback(
+    (next: string | null) => {
+      setReplyTargetIdState(next);
+      setArtifactActiveReplyTarget(artifactId, next);
+      if (next) {
+        setReplyBody(getArtifactCommentDraft(artifactReplyDraftKey(artifactId, next)).body);
+      } else {
+        setReplyBody("");
+      }
+    },
+    [artifactId],
+  );
+
+  const handleReplyBodyChange = useCallback(
+    (nextBody: string) => {
+      setReplyBody(nextBody);
+      if (replyTargetId) {
+        setArtifactCommentDraft(artifactReplyDraftKey(artifactId, replyTargetId), {
+          body: nextBody,
+          attachments: [],
+        });
+      }
+    },
+    [artifactId, replyTargetId],
+  );
+
+  // Persist drawer composer draft (body, attachments, and anchor together) for
+  // this mounted artifact key only; callers mount with `key={artifactId}`.
+  useEffect(() => {
+    if (mountedComposerKeyRef.current !== composerDraftKey) return;
+    setArtifactCommentDraft(composerDraftKey, {
+      body,
+      attachments: pendingAttachments,
+      anchor: pendingAnchor,
+    });
+  }, [composerDraftKey, body, pendingAttachments, pendingAnchor]);
 
   const directory = usePersonDirectory();
   const usersById = useUsersById();
@@ -511,13 +563,7 @@ export function ArtifactCommentsDrawer({
   );
 
   const removePendingAttachment = useCallback((id: string) => {
-    setPendingAttachments((prev) => {
-      const removed = prev.find((p) => p.id === id);
-      if (removed?.previewUrl?.startsWith("blob:")) {
-        URL.revokeObjectURL(removed.previewUrl);
-      }
-      return prev.filter((p) => p.id !== id);
-    });
+    setPendingAttachments((prev) => prev.filter((p) => p.id !== id));
   }, []);
 
   const submitMainComment = useCallback(
@@ -535,12 +581,8 @@ export function ArtifactCommentsDrawer({
         },
         {
           onSuccess: () => {
+            clearArtifactCommentDraft(composerDraftKey, { sentAttachmentIds: attIds });
             setBody("");
-            for (const att of pendingAttachments) {
-              if (att.previewUrl?.startsWith("blob:")) {
-                URL.revokeObjectURL(att.previewUrl);
-              }
-            }
             setPendingAttachments([]);
             onClearPendingAnchor();
             if (!asDraft) setTab("open");
@@ -554,6 +596,7 @@ export function ArtifactCommentsDrawer({
     [
       activeVersion,
       body,
+      composerDraftKey,
       createMutation,
       onClearPendingAnchor,
       pendingAnchor,
@@ -575,7 +618,7 @@ export function ArtifactCommentsDrawer({
         },
         {
           onSuccess: () => {
-            setReplyBody("");
+            clearArtifactCommentDraft(artifactReplyDraftKey(artifactId, rootId));
             setReplyTargetId(null);
           },
           onError: (err) => {
@@ -584,7 +627,7 @@ export function ArtifactCommentsDrawer({
         },
       );
     },
-    [activeVersion, createMutation, replyBody],
+    [activeVersion, artifactId, createMutation, replyBody, setReplyTargetId],
   );
 
   const handleEdit = useCallback(
@@ -836,11 +879,13 @@ export function ArtifactCommentsDrawer({
                         >
                           <textarea
                             value={replyBody}
-                            onChange={(e) => setReplyBody(e.target.value)}
+                            onChange={(e) => handleReplyBodyChange(e.target.value)}
                             onKeyDown={(e) => {
                               if (e.key === "Escape") {
+                                clearArtifactCommentDraft(
+                                  artifactReplyDraftKey(artifactId, root.id),
+                                );
                                 setReplyTargetId(null);
-                                setReplyBody("");
                               } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                                 e.preventDefault();
                                 submitReply(root.id);
@@ -857,8 +902,10 @@ export function ArtifactCommentsDrawer({
                               variant="cancel"
                               size="xs"
                               onClick={() => {
+                                clearArtifactCommentDraft(
+                                  artifactReplyDraftKey(artifactId, root.id),
+                                );
                                 setReplyTargetId(null);
-                                setReplyBody("");
                               }}
                             >
                               {t("common.cancel")}

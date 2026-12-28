@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import type { ArtifactTextQuoteAnchor } from "@silverhand/shared";
+import { artifactAnchorDraftKey } from "@/features/artifacts/model/comment-draft-cache";
 import { FloatingCommentPopover, type FloatingPopoverRect } from "./floating-comment-popover";
 
 const CONTEXT_CHARS = 32;
@@ -108,12 +109,14 @@ function extractContextAround(
  */
 export function MarkdownSelectionComment({
   boundaryRef,
+  scrollContainerRef,
   entryPath,
   artifactId,
   conversationId,
   activeVersion,
 }: {
   boundaryRef: RefObject<HTMLElement | null>;
+  scrollContainerRef?: RefObject<HTMLElement | null>;
   entryPath: string;
   artifactId: string;
   conversationId: string;
@@ -176,11 +179,13 @@ export function MarkdownSelectionComment({
 
   return (
     <FloatingCommentPopover
+      key={artifactAnchorDraftKey(artifactId, selection.anchor)}
       rect={selection.rect}
       anchor={selection.anchor}
       artifactId={artifactId}
       conversationId={conversationId}
       activeVersion={activeVersion}
+      scrollContainerRef={scrollContainerRef}
       onClose={hide}
     />
   );

@@ -513,7 +513,9 @@ impl ArtifactStorePort for SqliteArtifactStore {
         }
         let detail = load_detail_in_tx(&mut tx, &artifact_id, version).await?;
         let now_ms = unix_now_ms();
-        advance_read_state(
+        // `detail` / `pull` advances ONLY `last_seen_version`; comment freshness
+        // (`last_seen_comment_seq`) is only cleared by reading or writing comments.
+        advance_seen_version(
             &mut tx,
             &artifact_id,
             ArtifactActorKind::Agent,
@@ -524,6 +526,20 @@ impl ArtifactStorePort for SqliteArtifactStore {
         .await?;
         tx.commit().await.map_err(driver)?;
         Ok(detail)
+    }
+
+    async fn resolve_agent_artifact_home(
+        &self,
+        agent_id: &AgentId,
+        selector: ArtifactAgentSelector,
+    ) -> Result<(String, ConversationId), ArtifactStoreRefusal> {
+        let mut tx = self.pool.begin().await.map_err(driver)?;
+        let artifact_id = resolve_agent_selector(&mut tx, agent_id, selector).await?;
+        let home = resolve_artifact_home(&mut tx, &artifact_id).await?;
+        if !agent_can_read_conversation(&mut tx, agent_id, &home).await? {
+            return Err(ArtifactStoreRefusal::NotFound);
+        }
+        Ok((artifact_id, home))
     }
 
     async fn get_file_for_human(
@@ -834,6 +850,25 @@ impl ArtifactStorePort for SqliteArtifactStore {
             return Err(ArtifactStoreRefusal::ArtifactSettled { current_version });
         }
 
+        // Refuse pushing a single file onto a multi-file bundle so untouched
+        // bundle files are never silently dropped.
+        if cmd.single_file_mode {
+            let current_file_count: i64 = sqlx::query_scalar(
+                "SELECT file_count FROM artifact_versions WHERE artifact_id = ?1 AND version = ?2",
+            )
+            .bind(&cmd.artifact_id)
+            .bind(current_version)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(driver)?
+            .unwrap_or(0);
+            if current_file_count > 1 {
+                return Err(ArtifactStoreRefusal::InvalidInput(format!(
+                    "cannot push a single file onto a multi-file bundle ({current_file_count} files); pull the bundle directory, edit the file, and push the directory"
+                )));
+            }
+        }
+
         // Freshness Hold for agent pushes: refuse pushing a new version while there are
         // unread review comments from other participants since this agent last read/listed.
         if let ArtifactWriteActor::Agent(ref agent_id) = cmd.actor {
@@ -890,9 +925,17 @@ impl ArtifactStorePort for SqliteArtifactStore {
             }
         }
 
+        // Require base_version on updates so concurrent revisions are never silently overwritten.
         // 3-way disjoint-file auto-merge when base_version < current_version.
         let mut merged_files: Vec<String> = Vec::new();
         let final_files: Vec<ArtifactFileInput> = match cmd.base_version {
+            None => {
+                return Err(ArtifactStoreRefusal::BaseVersionConflict {
+                    expected_version: 0,
+                    current_version,
+                    conflicting_files: Vec::new(),
+                });
+            }
             Some(expected) if expected > current_version || expected < 1 => {
                 return Err(ArtifactStoreRefusal::BaseVersionConflict {
                     expected_version: expected,
@@ -2259,6 +2302,34 @@ async fn subscribed_agents(
         .into_iter()
         .filter_map(|raw| AgentId::parse(raw).ok())
         .collect())
+}
+
+async fn advance_seen_version(
+    tx: &mut Transaction<'_, Sqlite>,
+    artifact_id: &str,
+    actor_kind: ArtifactActorKind,
+    actor_id: &str,
+    version: i64,
+    now_ms: i64,
+) -> Result<(), ArtifactStoreRefusal> {
+    sqlx::query(
+        "INSERT INTO artifact_read_state \
+            (artifact_id, actor_kind, actor_id, last_seen_version, last_seen_comment_seq, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, 0, ?5) \
+         ON CONFLICT(artifact_id, actor_kind, actor_id) \
+         DO UPDATE SET \
+            last_seen_version = MAX(artifact_read_state.last_seen_version, excluded.last_seen_version), \
+            updated_at = excluded.updated_at",
+    )
+    .bind(artifact_id)
+    .bind(actor_kind.as_str())
+    .bind(actor_id)
+    .bind(version)
+    .bind(now_ms)
+    .execute(&mut **tx)
+    .await
+    .map_err(driver)?;
+    Ok(())
 }
 
 async fn advance_read_state(

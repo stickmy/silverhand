@@ -2788,11 +2788,11 @@ async fn the_composition_mounts_every_declared_route() {
     // send/tasks/stale), the #2234 CP7a self-scope profile family (`/profile` GET+POST,
     // `/avatar` POST+DELETE, `/peer-profile` GET), the #2234 CP7b profile-MCP family
     // (`/profile/mcp` GET+POST + `/profile/mcp/probe` POST), and the #2250/#2257
-    // cli-trace door, #2262's six reaction/attachment doors, and #3144's two answer-option
-    // doors. All ride the
+    // cli-trace door, #2262's six reaction/attachment doors, #3144's two answer-option
+    // doors, and #3383/#3386's ten artifact doors. All ride the
     // ONE `require_runtime_credential` layer, so anon
     // on any listed method is the same bodiless 401.
-    assert_eq!(CLI_INVOKE_PRODUCTION_PERIMETER.len(), 40);
+    assert_eq!(CLI_INVOKE_PRODUCTION_PERIMETER.len(), 50);
     for (method, path_template) in CLI_INVOKE_PRODUCTION_PERIMETER {
         let path = path_template.replace("{aid}", "agent-1");
         let method = (*method).as_str();

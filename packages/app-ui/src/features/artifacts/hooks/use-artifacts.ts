@@ -74,6 +74,11 @@ export function useArtifactDetail(artifactId: string | null | undefined, version
     },
     enabled: Boolean(artifactId),
     staleTime: 15_000,
+    // Keep the current artifact mounted while switching versions so header,
+    // version dropdown, and toolbar never flash into a full-pane skeleton.
+    // Switching to a different artifactId still resets cleanly.
+    placeholderData: (previousData) =>
+      previousData && previousData.id === artifactId ? previousData : undefined,
   });
 }
 

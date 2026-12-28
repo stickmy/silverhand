@@ -355,6 +355,11 @@ export const VIEWER_LOCAL_CHANNEL_KEY_CLASSIFICATION: Record<string, ChannelKeyC
     verdicts: ["swept"],
     reason: "['artifact-by-number', cid, artifactNumber] → position 1",
   },
+  "artifact-comments": {
+    verdicts: ["refetch-authoritative"],
+    reason:
+      "artifact review comments and drafts keyed by artifactId, rendered only inside the artifact tab; server gates every read by home_conversation_id and re-reads on open",
+  },
   "artifact-detail": {
     verdicts: ["refetch-authoritative"],
     reason:
