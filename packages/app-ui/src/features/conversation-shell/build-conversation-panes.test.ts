@@ -191,7 +191,7 @@ describe("attached panes", () => {
     expect(ctx.commands.openChannelMembers).toHaveBeenCalledExactlyOnceWith("c", true);
   });
 
-  it("previews inside Files, backs to the list, and expands into the owner's tab", () => {
+  it("previews inside Files, backs to the list, and closes the side panel on expand", () => {
     const model = expectKind(build({ kind: "files", of: "c", attachment: "a" }), "files");
     if (model.preview?.kind !== "attachment" || !model.preview.props.onExpand) {
       throw new Error("Expected expandable attachment preview");
@@ -208,9 +208,10 @@ describe("attached panes", () => {
       filename: "a.md",
       contentType: "text/markdown",
     });
-    expect(ctx.commands.backPane).toHaveBeenCalledExactlyOnceWith("files:c");
-    model.preview.props.onClose();
     expect(ctx.commands.closePane).toHaveBeenCalledExactlyOnceWith("files:c");
+    expect(ctx.commands.backPane).not.toHaveBeenCalled();
+    model.preview.props.onBack?.();
+    expect(ctx.commands.backPane).toHaveBeenCalledExactlyOnceWith("files:c");
   });
 
   it("binds a Files row to the conversation that owns the pane", () => {
@@ -223,7 +224,7 @@ describe("attached panes", () => {
     expect(ctx.commands.openArtifactPanel).toHaveBeenCalledExactlyOnceWith("art1", "c2");
   });
 
-  it("previews an artifact inside Files, backs to the list, and expands into the owner's tab", () => {
+  it("previews an artifact inside Files, backs to the list, and closes the side panel on expand", () => {
     const model = expectKind(
       build({ kind: "files", of: "c", attachment: null, artifact: "art1" }),
       "files",
@@ -237,9 +238,10 @@ describe("attached panes", () => {
       artifactId: "art1",
       title: "Spec",
     });
-    expect(ctx.commands.backPane).toHaveBeenCalledExactlyOnceWith("files:c");
-    model.preview.props.onClose();
     expect(ctx.commands.closePane).toHaveBeenCalledExactlyOnceWith("files:c");
+    expect(ctx.commands.backPane).not.toHaveBeenCalled();
+    model.preview.props.onBack?.();
+    expect(ctx.commands.backPane).toHaveBeenCalledExactlyOnceWith("files:c");
   });
 
   it("opens a thread from the list inside the same conversation's pane", () => {

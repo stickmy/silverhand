@@ -281,8 +281,8 @@ function threadDetail(
   };
 }
 
-/** Expanding hands the preview to its conversation's tab and closes it here,
- * so one attachment is never open in both places. */
+/** Expanding hands the preview to its conversation's tab and closes the side
+ * panel, so the main pane gets full width instead of stepping back to Files. */
 function attachmentPaneProps(
   attachmentId: string,
   owner: ConversationColumn,
@@ -295,7 +295,7 @@ function attachmentPaneProps(
     onExpand: expand
       ? (attachment) => {
           expand(attachment);
-          exits.onBack?.();
+          exits.onClose();
         }
       : undefined,
   };
@@ -332,7 +332,7 @@ function artifactPaneProps(
     onExpand: expand
       ? (artifact) => {
           expand(artifact);
-          exits.onBack?.();
+          exits.onClose();
         }
       : undefined,
   };
