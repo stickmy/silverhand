@@ -672,11 +672,6 @@ export function useNav() {
           : navigate({ kind: "attachments", of }),
       openArtifactPanel: (artifactId: string, of?: string) =>
         navigate({ kind: "artifact", artifactId, of }),
-      closeArtifactPanel: () =>
-        close(
-          ofKind("files", (p) => Boolean(p.artifact)),
-          true,
-        ),
       openTasksList: () => navigate({ kind: "tasks-list" }),
       closeTasksList: () => close(ofKind("tasks")),
       toggleTasksList: (of?: string) =>

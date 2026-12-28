@@ -18,6 +18,8 @@ features/agents/model/activity-presentation.ts: Bash
 features/agents/model/activity-presentation.ts: Grep
 features/agents/model/activity-presentation.ts: Glob
 features/conversation-shell/components/side-unresolved-placeholder.tsx: #conv:
+features/artifacts/components/artifact-ref.tsx: #artifact:
+features/artifacts/components/markdown-selection-comment.tsx: opacity 420ms ease
 # Language and product names.
 features/messages/components/mermaid-diagram.tsx: mermaid
 features/messages/components/mermaid-diagram.tsx: Mermaid

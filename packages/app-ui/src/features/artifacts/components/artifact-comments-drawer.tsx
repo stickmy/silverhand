@@ -52,7 +52,7 @@ import {
   type PersonDirectory,
 } from "@/features/tasks/components/person-avatar";
 import { useUsersById } from "@/features/users/hooks";
-import { apiUpload, fetchAttachmentBlob } from "@/lib/api";
+import { apiUpload, deleteAttachmentBestEffort, fetchAttachmentBlob } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
@@ -534,6 +534,14 @@ export function ArtifactCommentsDrawer({
 
   const visibleThreads = effectiveTab === "open" ? openThreads : resolvedThreads;
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const uploadFiles = useCallback(
     async (files: FileList | File[]) => {
       const fileList = Array.from(files);
@@ -547,6 +555,10 @@ export function ArtifactCommentsDrawer({
             apiPaths.channelAttachments(conversationId),
             form,
           );
+          if (!mountedRef.current) {
+            void deleteAttachmentBestEffort(uploaded.id);
+            return;
+          }
           const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
           setPendingAttachments((prev) => [
             ...prev,
@@ -554,9 +566,13 @@ export function ArtifactCommentsDrawer({
           ]);
         }
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : String(err));
+        if (mountedRef.current) {
+          toast.error(err instanceof Error ? err.message : String(err));
+        }
       } finally {
-        setUploadingFile(false);
+        if (mountedRef.current) {
+          setUploadingFile(false);
+        }
       }
     },
     [conversationId],
@@ -582,6 +598,11 @@ export function ArtifactCommentsDrawer({
         {
           onSuccess: () => {
             clearArtifactCommentDraft(composerDraftKey, { sentAttachmentIds: attIds });
+            for (const att of pendingAttachments) {
+              if (att.previewUrl?.startsWith("blob:")) {
+                URL.revokeObjectURL(att.previewUrl);
+              }
+            }
             setBody("");
             setPendingAttachments([]);
             onClearPendingAnchor();

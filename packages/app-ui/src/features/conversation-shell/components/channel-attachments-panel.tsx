@@ -252,8 +252,16 @@ export function ChannelAttachmentsContent({
   // warm for reopens).
   const [senderMenuOpened, setSenderMenuOpened] = useState(false);
 
-  const { items, sessionKey, isLoading, isError, isFetchingNextPage, hasNextPage, fetchNextPage } =
-    useChannelAttachments(channelId, filter, { nowMs });
+  const {
+    items,
+    sessionKey,
+    isLoading,
+    isError,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
+    refetch: refetchAttachments,
+  } = useChannelAttachments(channelId, filter, { nowMs });
   const artifactsQuery = useConversationArtifacts(channelId);
   const allArtifacts = artifactsQuery.data?.artifacts ?? EMPTY_ARTIFACTS;
 
@@ -404,12 +412,21 @@ export function ChannelAttachmentsContent({
         ? isLoading
         : bothLoading;
 
+  const partialAttachmentsError = category === "all" && isError && !artifactsQuery.isError;
+  const partialArtifactsError = category === "all" && artifactsQuery.isError && !isError;
+  const hasPartialError = partialAttachmentsError || partialArtifactsError;
+
   const isCurrentError =
     category === "artifacts"
       ? artifactsQuery.isError
       : category === "media"
         ? isError
-        : isError && artifactsQuery.isError;
+        : (isError && artifactsQuery.isError) || (hasPartialError && flatEntries.length === 0);
+
+  const retryCurrent = () => {
+    if (category !== "artifacts" && isError) refetchAttachments();
+    if (category !== "media" && artifactsQuery.isError) void artifactsQuery.refetch();
+  };
 
   return (
     <div className="conversation-surface flex min-h-0 w-full flex-1 flex-col">
@@ -487,18 +504,24 @@ export function ChannelAttachmentsContent({
         {isCurrentLoading ? (
           <AttachmentsSkeleton />
         ) : isCurrentError ? (
-          <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-            <p className="text-sm text-text-primary">
-              {category === "artifacts"
+          <EmptyState
+            size="compact"
+            fill
+            title={
+              category === "artifacts" || partialArtifactsError
                 ? t("conversationShell.couldntLoadArtifacts")
-                : t("conversationShell.couldntLoadAttachments")}
-            </p>
-            {category !== "artifacts" ? (
-              <p className="text-xs text-text-muted">
-                {t("conversationShell.theAttachmentsIndexIsnt")}
-              </p>
-            ) : null}
-          </div>
+                : t("conversationShell.couldntLoadAttachments")
+            }
+            description={
+              category !== "artifacts" && !partialArtifactsError
+                ? t("conversationShell.theAttachmentsIndexIsnt")
+                : undefined
+            }
+            action={{
+              label: t("common.retry"),
+              onClick: retryCurrent,
+            }}
+          />
         ) : flatEntries.length === 0 ? (
           effectiveFilterActive ? (
             <EmptyState
@@ -528,69 +551,87 @@ export function ChannelAttachmentsContent({
             />
           )
         ) : (
-          <GroupedVirtuoso
-            key={attachWindow.mountEpoch}
-            className="min-h-0 flex-1"
-            style={{ height: "100%" }}
-            firstItemIndex={attachWindow.firstItemIndex}
-            groupCounts={groupCounts}
-            context={virtuosoContext}
-            groupContent={(index) => (
-              <div className="bg-(--pane-bg)">
-                <div className="pb-1 pt-2 text-(length:--text-badge) font-medium uppercase tracking-wide text-text-muted">
-                  {groups[index]?.label ?? ""}
-                </div>
+          <>
+            {hasPartialError ? (
+              <div className="mb-1 flex shrink-0 items-center justify-between gap-2 rounded-(--control-radius) border border-border-subtle bg-bg-inset px-2.5 py-1.5 text-xs text-text-secondary">
+                <span className="truncate">
+                  {partialArtifactsError
+                    ? t("conversationShell.couldntLoadArtifacts")
+                    : t("conversationShell.couldntLoadAttachments")}
+                </span>
+                <button
+                  type="button"
+                  onClick={retryCurrent}
+                  className="shrink-0 cursor-pointer font-medium text-text-primary underline-offset-2 hover:underline focus-outline"
+                >
+                  {t("common.retry")}
+                </button>
               </div>
-            )}
-            itemContent={(index) => {
-              const entry = flatEntries[index - attachWindow.firstItemIndex];
-              if (!entry) return null;
-              if (entry.kind === "artifact") {
+            ) : null}
+            <GroupedVirtuoso
+              key={attachWindow.mountEpoch}
+              className="min-h-0 flex-1"
+              style={{ height: "100%" }}
+              firstItemIndex={attachWindow.firstItemIndex}
+              groupCounts={groupCounts}
+              context={virtuosoContext}
+              groupContent={(index) => (
+                <div className="bg-(--pane-bg)">
+                  <div className="pb-1 pt-2 text-(length:--text-badge) font-medium uppercase tracking-wide text-text-muted">
+                    {groups[index]?.label ?? ""}
+                  </div>
+                </div>
+              )}
+              itemContent={(index) => {
+                const entry = flatEntries[index - attachWindow.firstItemIndex];
+                if (!entry) return null;
+                if (entry.kind === "artifact") {
+                  return (
+                    <div className="py-0.75">
+                      <ArtifactFileRow
+                        key={entry.key}
+                        channelId={channelId}
+                        workspaceId={workspaceId}
+                        artifact={entry.artifact}
+                        agentsById={agentsById}
+                        humansById={humansById}
+                        agentAvatarUrls={agentAvatarUrls}
+                        humanAvatarUrls={humanAvatarUrls}
+                        onOpenArtifact={onOpenArtifact}
+                        onJumpToMessage={onJumpToMessage}
+                      />
+                    </div>
+                  );
+                }
+                const { item } = entry;
+                const presentation = item.source.author ? presentAuthor(item.source.author) : null;
                 return (
                   <div className="py-0.75">
-                    <ArtifactFileRow
+                    <AttachmentRow
                       key={entry.key}
-                      channelId={channelId}
-                      workspaceId={workspaceId}
-                      artifact={entry.artifact}
-                      agentsById={agentsById}
-                      humansById={humansById}
-                      agentAvatarUrls={agentAvatarUrls}
-                      humanAvatarUrls={humanAvatarUrls}
-                      onOpenArtifact={onOpenArtifact}
-                      onJumpToMessage={onJumpToMessage}
+                      item={item}
+                      presentation={presentation}
+                      authorAgentAvatarUrls={authorAgentAvatarUrls}
+                      authorHumanAvatarUrls={authorHumanAvatarUrls}
+                      onOpenAttachment={onOpenAttachment}
+                      onJump={() =>
+                        onJumpToMessage({
+                          workspaceId: workspaceId ?? undefined,
+                          channelId,
+                          threadRootId: item.source.thread_root_id,
+                          messageId: item.source.message_id,
+                        })
+                      }
                     />
                   </div>
                 );
-              }
-              const { item } = entry;
-              const presentation = item.source.author ? presentAuthor(item.source.author) : null;
-              return (
-                <div className="py-0.75">
-                  <AttachmentRow
-                    key={entry.key}
-                    item={item}
-                    presentation={presentation}
-                    authorAgentAvatarUrls={authorAgentAvatarUrls}
-                    authorHumanAvatarUrls={authorHumanAvatarUrls}
-                    onOpenAttachment={onOpenAttachment}
-                    onJump={() =>
-                      onJumpToMessage({
-                        workspaceId: workspaceId ?? undefined,
-                        channelId,
-                        threadRootId: item.source.thread_root_id,
-                        messageId: item.source.message_id,
-                      })
-                    }
-                  />
-                </div>
-              );
-            }}
-            endReached={() => {
-              if (category !== "artifacts" && hasNextPage) fetchNextPage();
-            }}
-            components={FILES_VIRTUOSO_COMPONENTS}
-          />
+              }}
+              endReached={() => {
+                if (category !== "artifacts" && hasNextPage) fetchNextPage();
+              }}
+              components={FILES_VIRTUOSO_COMPONENTS}
+            />
+          </>
         )}
       </div>
     </div>
@@ -724,7 +765,8 @@ function ArtifactFileRow({
         </button>
 
         <FileRowMoreMenu
-          busy={downloading || jumping}
+          downloadBusy={downloading}
+          jumpBusy={jumping}
           onRename={() => setRenameOpen(true)}
           onDownload={() => void handleDownload()}
           onJump={() => void handleJump()}
@@ -741,12 +783,14 @@ function ArtifactFileRow({
 }
 
 function FileRowMoreMenu({
-  busy,
+  downloadBusy = false,
+  jumpBusy = false,
   onRename,
   onDownload,
   onJump,
 }: {
-  busy: boolean;
+  downloadBusy?: boolean;
+  jumpBusy?: boolean;
   onRename?: () => void;
   onDownload: () => void;
   onJump: () => void;
@@ -758,16 +802,11 @@ function FileRowMoreMenu({
         <button
           type="button"
           data-attachment-row-action
-          disabled={busy}
-          className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline disabled:opacity-50"
+          className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
           title={t("conversationShell.moreActions")}
           aria-label={t("conversationShell.moreActions")}
         >
-          {busy ? (
-            <SpinnerIcon className="size-3.5 shrink-0 animate-spin" aria-hidden />
-          ) : (
-            <MoreVerticalIcon className="size-3.5" aria-hidden />
-          )}
+          <MoreVerticalIcon className="size-3.5" aria-hidden />
         </button>
       }
     >
@@ -780,13 +819,27 @@ function FileRowMoreMenu({
         </AppDropdownMenuItem>
       ) : null}
       <AppDropdownMenuItem
-        icon={<DownloadIcon className="size-3.5" aria-hidden />}
+        icon={
+          downloadBusy ? (
+            <SpinnerIcon className="size-3.5 animate-spin" aria-hidden />
+          ) : (
+            <DownloadIcon className="size-3.5" aria-hidden />
+          )
+        }
+        disabled={downloadBusy}
         onSelect={onDownload}
       >
         {t("conversationShell.download")}
       </AppDropdownMenuItem>
       <AppDropdownMenuItem
-        icon={<OpenExternalIcon className="size-3.5" aria-hidden />}
+        icon={
+          jumpBusy ? (
+            <SpinnerIcon className="size-3.5 animate-spin" aria-hidden />
+          ) : (
+            <OpenExternalIcon className="size-3.5" aria-hidden />
+          )
+        }
+        disabled={jumpBusy}
         onSelect={onJump}
       >
         {t("conversationShell.viewInChannel2")}
@@ -1164,7 +1217,7 @@ function AttachmentRow({
         </button>
 
         <FileRowMoreMenu
-          busy={saving}
+          downloadBusy={saving}
           onDownload={() => void saveAttachmentToDisk(attachment)}
           onJump={onJump}
         />

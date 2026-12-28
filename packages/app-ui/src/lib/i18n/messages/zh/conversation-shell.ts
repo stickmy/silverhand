@@ -152,8 +152,6 @@ export const conversationShell: Translation<typeof en> = {
   moreMembers: {
     other: "还有 {count} 位成员",
   },
-  downloadFile: "下载 {file}",
-  showInConversation: "在对话中查看 {file}",
   membersCount: "成员 {count}",
   threadReplies: {
     other: "话题，{count} 条回复",
@@ -164,7 +162,6 @@ export const conversationShell: Translation<typeof en> = {
   unfollowFailed: "无法取消关注话题，请重试。",
   leaveFailed: "无法退出频道，请重试。",
   attachmentUpdated: "附件已更新",
-  artifactFiles: "文件列表",
   artifactFilesCount: "查看文件（{count}）",
   artifactBackToPreview: "返回预览",
   artifactVersion: "版本",
@@ -197,7 +194,6 @@ export const conversationShell: Translation<typeof en> = {
   artifactDiscardDraftsDescription: {
     other: "将永久删除 {count} 条未发送的草稿评论，无法恢复。",
   },
-  artifactSendReview: "发送 {count} 条",
   artifactSendDrafts: {
     other: "发送 {count} 条草稿",
   },

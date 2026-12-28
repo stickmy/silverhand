@@ -59,7 +59,13 @@ export function invalidateArtifactsForConversation(
 export function useConversationArtifacts(conversationId: string, enabled = true) {
   return useQuery({
     queryKey: artifactListQueryKey(conversationId),
-    queryFn: () => api<ArtifactListResponse>(apiPaths.conversationArtifacts(conversationId)),
+    queryFn: async () => {
+      const res = await api<ArtifactListResponse>(apiPaths.conversationArtifacts(conversationId));
+      for (const a of res.artifacts) {
+        renameConversationArtifactTab(conversationId, a.id, a.title);
+      }
+      return res;
+    },
     enabled: enabled && conversationId.length > 0,
     staleTime: 15_000,
   });

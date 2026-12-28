@@ -52,6 +52,7 @@ import {
   patchArtifactCommentDraftAnchor,
 } from "@/features/artifacts/model/comment-draft-cache";
 import { saveArtifactToDisk } from "@/features/artifacts/model/save-artifact";
+import { renameConversationArtifactTab } from "@/features/conversations/use-conversation-tabs";
 import { Markdown } from "@/features/messages/components/markdown";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -122,12 +123,21 @@ export function useArtifactViewer(artifactId: string) {
   );
   const [pickElementMode, setPickElementMode] = useState(false);
   const [iframeComment, setIframeComment] = useState<IframeFloatingComment | null>(null);
+  const [markdownPopoverOpen, setMarkdownPopoverOpen] = useState(false);
 
   const markdownScrollRef = useRef<HTMLDivElement>(null);
   const markdownBoundaryRef = useRef<HTMLDivElement>(null);
+  const markdownHighlightOverlayRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const iframeReadyRef = useRef(false);
   const pendingHighlightRef = useRef<ArtifactAnchor | null>(null);
+  const awaitingHighlightResultRef = useRef(false);
+  const lastAnchorToastAtRef = useRef(0);
+  const lastSeenCurrentVersionRef = useRef<number | null>(null);
+  const hasActiveAnchorSessionRef = useRef(false);
+  hasActiveAnchorSessionRef.current = Boolean(
+    iframeComment || pendingAnchor || markdownPopoverOpen,
+  );
   const pickElementModeRef = useRef(pickElementMode);
   pickElementModeRef.current = pickElementMode;
   const bridgeTokenRef = useRef<string>(makeBridgeToken());
@@ -136,6 +146,7 @@ export function useArtifactViewer(artifactId: string) {
     setPendingAnchor(
       getArtifactCommentDraft(artifactDrawerComposerDraftKey(artifactId)).anchor ?? null,
     );
+    lastSeenCurrentVersionRef.current = null;
   }, [artifactId]);
 
   const setIframeElement = useCallback((node: HTMLIFrameElement | null) => {
@@ -147,6 +158,29 @@ export function useArtifactViewer(artifactId: string) {
 
   const detailQuery = useArtifactDetail(artifactId, selectedVersion);
   const detail = detailQuery.data ?? null;
+
+  // Keep open artifact tab labels in sync when another participant renames the artifact.
+  useEffect(() => {
+    if (!detail) return;
+    renameConversationArtifactTab(detail.home_conversation_id, detail.id, detail.title);
+  }, [detail]);
+
+  // Pin the current version when a newer version lands while the user is composing
+  // an anchored comment, so the viewer does not jump out from under the anchor.
+  useEffect(() => {
+    const nextVersion = detail?.current_version ?? null;
+    const prevVersion = lastSeenCurrentVersionRef.current;
+    if (
+      prevVersion !== null &&
+      nextVersion !== null &&
+      nextVersion !== prevVersion &&
+      selectedVersion === null &&
+      hasActiveAnchorSessionRef.current
+    ) {
+      setSelectedVersion(prevVersion);
+    }
+    lastSeenCurrentVersionRef.current = nextVersion;
+  }, [detail?.current_version, selectedVersion]);
   const commentsQuery = useArtifactComments(artifactId, Boolean(detail));
   const settleMutation = useSettleArtifact();
   const followMutation = useSetArtifactFollow(artifactId);
@@ -323,6 +357,7 @@ export function useArtifactViewer(artifactId: string) {
     const color = getComputedStyle(document.documentElement)
       .getPropertyValue("--search-hit-bg-active")
       .trim();
+    awaitingHighlightResultRef.current = true;
     win.postMessage(
       {
         type: "sh:artifact:highlight",
@@ -339,6 +374,7 @@ export function useArtifactViewer(artifactId: string) {
   // `ready` handshake never highlights on a different version.
   useEffect(() => {
     pendingHighlightRef.current = null;
+    awaitingHighlightResultRef.current = false;
   }, [artifactId, activeVersion]);
 
   // Reset iframe bridge readiness whenever the iframe target URL or preview mode changes.
@@ -429,6 +465,7 @@ export function useArtifactViewer(artifactId: string) {
       } else if (msgType === "sh:artifact:selection-clear") {
         setIframeComment((prev) => (prev?.anchor.kind === "text_quote" ? null : prev));
       } else if (msgType === "sh:artifact:element-picked") {
+        if (!pickElementModeRef.current) return;
         const selector = typeof data.selector === "string" ? data.selector.trim() : "";
         if (!selector) return;
         const rawPoint = data.point as { x?: number; y?: number } | undefined;
@@ -473,8 +510,14 @@ export function useArtifactViewer(artifactId: string) {
       } else if (msgType === "sh:artifact:pick-mode-ended") {
         setPickElementMode(false);
       } else if (msgType === "sh:artifact:highlight-result") {
+        if (!awaitingHighlightResultRef.current) return;
+        awaitingHighlightResultRef.current = false;
         if (data.found === false) {
-          toast(t("conversationShell.artifactAnchorNotFound"));
+          const now = Date.now();
+          if (now - lastAnchorToastAtRef.current >= 1500) {
+            lastAnchorToastAtRef.current = now;
+            toast(t("conversationShell.artifactAnchorNotFound"));
+          }
         }
       }
     };
@@ -502,7 +545,11 @@ export function useArtifactViewer(artifactId: string) {
         window.requestAnimationFrame(() => {
           const container = markdownBoundaryRef.current;
           if (!container) return;
-          const found = highlightMarkdownTextQuote(container, anchor);
+          const found = highlightMarkdownTextQuote(
+            container,
+            anchor,
+            markdownHighlightOverlayRef.current,
+          );
           if (!found) {
             toast(t("conversationShell.artifactAnchorNotFound"));
           }
@@ -570,8 +617,10 @@ export function useArtifactViewer(artifactId: string) {
     togglePickElementMode,
     iframeComment,
     setIframeComment,
+    setMarkdownPopoverOpen,
     markdownScrollRef,
     markdownBoundaryRef,
+    markdownHighlightOverlayRef,
     iframeRef,
     setIframeElement,
     selectVersion,
@@ -1041,9 +1090,11 @@ export function ArtifactViewerBody({
     inspectedFileQuery,
     markdownScrollRef,
     markdownBoundaryRef,
+    markdownHighlightOverlayRef,
     setIframeElement,
     iframeComment,
     setIframeComment,
+    setMarkdownPopoverOpen,
     pickElementMode,
     draftCount,
     commentsOpen,
@@ -1081,16 +1132,19 @@ export function ArtifactViewerBody({
           showDraftsBar && "pb-16",
         )}
       >
-        <div ref={markdownBoundaryRef} className={cn(!compact && "mx-auto max-w-3xl")}>
-          {entryTextQuery.isLoading ? (
-            <DocumentSkeleton label={t("conversationShell.artifactLoading")} />
-          ) : entryTextQuery.isError ? (
-            <div className="py-6 text-center text-xs text-text-muted">
-              {t("conversationShell.artifactDocumentError")}
-            </div>
-          ) : (
-            <Markdown content={entryTextQuery.data ?? ""} renderBudget="unbounded" />
-          )}
+        <div className={cn("relative", !compact && "mx-auto max-w-3xl")}>
+          <div ref={markdownBoundaryRef}>
+            {entryTextQuery.isLoading ? (
+              <DocumentSkeleton label={t("conversationShell.artifactLoading")} />
+            ) : entryTextQuery.isError ? (
+              <div className="py-6 text-center text-xs text-text-muted">
+                {t("conversationShell.artifactDocumentError")}
+              </div>
+            ) : (
+              <Markdown content={entryTextQuery.data ?? ""} renderBudget="unbounded" />
+            )}
+          </div>
+          <div ref={markdownHighlightOverlayRef} className="pointer-events-none absolute inset-0" />
         </div>
         <MarkdownSelectionComment
           boundaryRef={markdownBoundaryRef}
@@ -1099,6 +1153,7 @@ export function ArtifactViewerBody({
           artifactId={detail.id}
           conversationId={detail.home_conversation_id}
           activeVersion={activeVersion}
+          onOpenChange={setMarkdownPopoverOpen}
         />
       </div>
     );

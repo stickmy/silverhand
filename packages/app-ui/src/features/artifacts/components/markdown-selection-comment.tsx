@@ -114,6 +114,7 @@ export function MarkdownSelectionComment({
   artifactId,
   conversationId,
   activeVersion,
+  onOpenChange,
 }: {
   boundaryRef: RefObject<HTMLElement | null>;
   scrollContainerRef?: RefObject<HTMLElement | null>;
@@ -121,8 +122,17 @@ export function MarkdownSelectionComment({
   artifactId: string;
   conversationId: string;
   activeVersion: number;
+  onOpenChange?: (open: boolean) => void;
 }): JSX.Element | null {
   const [selection, setSelection] = useState<FloatingSelection | null>(null);
+
+  useEffect(() => {
+    onOpenChange?.(Boolean(selection));
+  }, [onOpenChange, selection]);
+
+  useEffect(() => {
+    return () => onOpenChange?.(false);
+  }, [onOpenChange]);
 
   const hide = useCallback(() => {
     setSelection(null);
@@ -192,18 +202,6 @@ export function MarkdownSelectionComment({
 }
 
 let activeHighlightCleanup: (() => void) | null = null;
-
-function unwrapMarks(marks: HTMLElement[]): void {
-  for (const mark of marks) {
-    const parent = mark.parentNode;
-    if (!parent) continue;
-    while (mark.firstChild) {
-      parent.insertBefore(mark.firstChild, mark);
-    }
-    parent.removeChild(mark);
-    parent.normalize();
-  }
-}
 
 function findBestQuoteSpan(
   fullText: string,
@@ -285,12 +283,13 @@ function findBestQuoteSpan(
 
 /**
  * Locates a `text_quote` anchor inside the rendered Markdown container, scrolls
- * it smoothly into view, and applies a temporary highlight that cleans up
- * automatically without mutating React's long-term DOM structure.
+ * it smoothly into view, and paints a temporary overlay highlight inside
+ * `overlayContainer` without mutating React-managed DOM text nodes.
  */
 export function highlightMarkdownTextQuote(
   container: HTMLElement,
   anchor: ArtifactTextQuoteAnchor,
+  overlayContainer?: HTMLElement | null,
 ): boolean {
   if (activeHighlightCleanup) {
     activeHighlightCleanup();
@@ -304,52 +303,64 @@ export function highlightMarkdownTextQuote(
   const overlapping = segments.filter((seg) => seg.end > span.start && seg.start < span.end);
   if (overlapping.length === 0) return false;
 
-  const createdMarks: HTMLElement[] = [];
-  for (let i = overlapping.length - 1; i >= 0; i--) {
-    const seg = overlapping[i]!;
-    const localStart = Math.max(0, span.start - seg.start);
-    const localEnd = Math.min(seg.node.length, span.end - seg.start);
-    if (localEnd <= localStart) continue;
+  const firstSeg = overlapping[0]!;
+  const lastSeg = overlapping[overlapping.length - 1]!;
+  const startOffset = Math.max(0, span.start - firstSeg.start);
+  const endOffset = Math.min(lastSeg.node.length, span.end - lastSeg.start);
+  if (endOffset <= 0 && firstSeg === lastSeg) return false;
 
-    let targetNode = seg.node;
-    if (localEnd < targetNode.length) {
-      targetNode.splitText(localEnd);
+  const range = document.createRange();
+  range.setStart(firstSeg.node, startOffset);
+  range.setEnd(lastSeg.node, endOffset);
+
+  firstSeg.node.parentElement?.scrollIntoView({ behavior: "smooth", block: "center" });
+
+  const host = overlayContainer ?? container;
+  const hostRect = host.getBoundingClientRect();
+  const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+  if (rects.length === 0) {
+    const fallbackRect = range.getBoundingClientRect();
+    if (fallbackRect.width > 0 && fallbackRect.height > 0) {
+      rects.push(fallbackRect);
     }
-    if (localStart > 0) {
-      targetNode = targetNode.splitText(localStart);
-    }
-    const mark = document.createElement("mark");
-    mark.setAttribute("data-artifact-highlight", "");
-    mark.style.backgroundColor = "var(--search-hit-bg-active)";
-    mark.style.boxShadow = "0 0 0 2px var(--search-hit-bg-active)";
-    mark.style.color = "var(--search-hit-text)";
-    mark.style.borderRadius = "3px";
-    mark.style.transition = "background-color 420ms ease, box-shadow 420ms ease, color 420ms ease";
-    targetNode.parentNode?.insertBefore(mark, targetNode);
-    mark.appendChild(targetNode);
-    createdMarks.push(mark);
   }
 
-  const firstMark = createdMarks[createdMarks.length - 1];
-  firstMark?.scrollIntoView({ behavior: "smooth", block: "center" });
+  const layer = document.createElement("div");
+  layer.setAttribute("data-artifact-highlight-overlay", "");
+  layer.setAttribute("aria-hidden", "true");
+  layer.style.position = "absolute";
+  layer.style.inset = "0";
+  layer.style.pointerEvents = "none";
+  layer.style.opacity = "1";
+  layer.style.transition = "opacity 420ms ease";
+
+  for (const r of rects) {
+    const box = document.createElement("div");
+    box.style.position = "absolute";
+    box.style.left = `${r.left - hostRect.left - 2}px`;
+    box.style.top = `${r.top - hostRect.top - 1}px`;
+    box.style.width = `${r.width + 4}px`;
+    box.style.height = `${r.height + 2}px`;
+    box.style.backgroundColor = "var(--search-hit-bg-active)";
+    box.style.opacity = "0.45";
+    box.style.borderRadius = "3px";
+    layer.appendChild(box);
+  }
+  host.appendChild(layer);
 
   const fadeTimer = window.setTimeout(() => {
-    for (const m of createdMarks) {
-      m.style.backgroundColor = "transparent";
-      m.style.boxShadow = "none";
-      m.style.color = "inherit";
-    }
+    layer.style.opacity = "0";
   }, 2000);
 
   const removeTimer = window.setTimeout(() => {
-    unwrapMarks(createdMarks);
+    layer.remove();
     activeHighlightCleanup = null;
   }, 2450);
 
   activeHighlightCleanup = () => {
     window.clearTimeout(fadeTimer);
     window.clearTimeout(removeTimer);
-    unwrapMarks(createdMarks);
+    layer.remove();
   };
 
   return true;

@@ -17,7 +17,7 @@ import {
   setArtifactCommentDraft,
   type ArtifactPendingAttachment,
 } from "@/features/artifacts/model/comment-draft-cache";
-import { apiUpload } from "@/lib/api";
+import { apiUpload, deleteAttachmentBestEffort } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 
@@ -139,6 +139,14 @@ export function FloatingCommentPopover({
     );
   }, [pendingAttachments.length, body]);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const uploadFiles = useCallback(
     async (files: FileList | File[]) => {
       const fileList = Array.from(files);
@@ -152,6 +160,10 @@ export function FloatingCommentPopover({
             apiPaths.channelAttachments(conversationId),
             form,
           );
+          if (!mountedRef.current) {
+            void deleteAttachmentBestEffort(uploaded.id);
+            return;
+          }
           const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
           setPendingAttachments((prev) => [
             ...prev,
@@ -159,9 +171,13 @@ export function FloatingCommentPopover({
           ]);
         }
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : String(err));
+        if (mountedRef.current) {
+          toast.error(err instanceof Error ? err.message : String(err));
+        }
       } finally {
-        setUploadingFile(false);
+        if (mountedRef.current) {
+          setUploadingFile(false);
+        }
       }
     },
     [conversationId],
@@ -187,6 +203,11 @@ export function FloatingCommentPopover({
         {
           onSuccess: () => {
             clearArtifactCommentDraft(draftKey, { sentAttachmentIds: attIds });
+            for (const att of pendingAttachments) {
+              if (att.previewUrl?.startsWith("blob:")) {
+                URL.revokeObjectURL(att.previewUrl);
+              }
+            }
             setBody("");
             setPendingAttachments([]);
             onClose();

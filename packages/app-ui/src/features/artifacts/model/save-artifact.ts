@@ -2,6 +2,7 @@ import {
   apiPaths,
   type ArtifactDetailDto,
   type ArtifactSummaryDto,
+  type ArtifactVersionDto,
   type SearchDto,
 } from "@silverhand/shared";
 import { api, fetchArtifactFileBytes } from "@/lib/api";
@@ -151,22 +152,43 @@ export async function saveArtifactToDisk(
   artifact: Pick<
     ArtifactSummaryDto,
     "id" | "title" | "current_version" | "entry_path" | "file_count"
-  >,
+  > & { versions?: ArtifactVersionDto[] },
   version?: number,
 ): Promise<void> {
   const targetVersion = version ?? artifact.current_version;
   try {
     let filename: string;
     let bytes: Uint8Array;
+    let detail: ArtifactDetailDto | null = null;
 
-    if (artifact.file_count <= 1) {
-      const fetched = await fetchArtifactFileBytes(artifact.id, targetVersion, artifact.entry_path);
-      filename = singleFileDownloadName(artifact.title, artifact.entry_path);
-      bytes = fetched.bytes;
+    const versionMeta = artifact.versions?.find((v) => v.version === targetVersion);
+    let fileCount: number;
+    let entryPath: string;
+    if (targetVersion === artifact.current_version) {
+      fileCount = artifact.file_count;
+      entryPath = artifact.entry_path;
+    } else if (versionMeta) {
+      fileCount = versionMeta.file_count;
+      entryPath = versionMeta.entry_path;
     } else {
-      const detail = await api<ArtifactDetailDto>(
+      detail = await api<ArtifactDetailDto>(
         `${apiPaths.artifact(artifact.id)}?version=${encodeURIComponent(String(targetVersion))}`,
       );
+      const fetchedMeta = detail.versions.find((v) => v.version === targetVersion);
+      fileCount = fetchedMeta?.file_count ?? detail.files.length;
+      entryPath = fetchedMeta?.entry_path ?? detail.files[0]?.rel_path ?? detail.entry_path;
+    }
+
+    if (fileCount <= 1) {
+      const fetched = await fetchArtifactFileBytes(artifact.id, targetVersion, entryPath);
+      filename = singleFileDownloadName(detail?.title ?? artifact.title, entryPath);
+      bytes = fetched.bytes;
+    } else {
+      if (!detail) {
+        detail = await api<ArtifactDetailDto>(
+          `${apiPaths.artifact(artifact.id)}?version=${encodeURIComponent(String(targetVersion))}`,
+        );
+      }
       const entries = await Promise.all(
         detail.files.map(async (f) => {
           const fetched = await fetchArtifactFileBytes(artifact.id, targetVersion, f.rel_path);

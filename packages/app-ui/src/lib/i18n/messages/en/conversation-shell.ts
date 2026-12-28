@@ -151,8 +151,6 @@ export const conversationShell = {
     one: "+{count} more member",
     other: "+{count} more members",
   },
-  downloadFile: "Download {file}",
-  showInConversation: "Show {file} in conversation",
   membersCount: "Members {count}",
   threadReplies: {
     one: "Thread {count} reply",
@@ -164,7 +162,6 @@ export const conversationShell = {
   unfollowFailed: "Couldn't unfollow the thread. Try again.",
   leaveFailed: "Couldn't leave the channel. Try again.",
   attachmentUpdated: "Attachment updated",
-  artifactFiles: "Files",
   artifactFilesCount: "Files ({count})",
   artifactBackToPreview: "Back to preview",
   artifactVersion: "Version",
@@ -198,7 +195,6 @@ export const conversationShell = {
     one: "This permanently deletes {count} unpublished draft comment.",
     other: "This permanently deletes {count} unpublished draft comments.",
   },
-  artifactSendReview: "Send {count}",
   artifactSendDrafts: {
     one: "Send {count} draft",
     other: "Send {count} drafts",
