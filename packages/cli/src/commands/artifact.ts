@@ -26,6 +26,8 @@ const IGNORED_NAMES = new Set(['.git', 'node_modules', '.DS_Store', ARTIFACT_MET
 interface LocalArtifactMeta {
   artifact_id: string;
   artifact_number: number;
+  home_conversation_id?: string;
+  target?: string;
   version: number;
   files?: Record<string, string>;
 }
@@ -34,11 +36,11 @@ function sha256Hex(buf: Buffer): string {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-function parseArtifactRef(raw: string): { id?: string; artifactNumber?: number } {
+export function parseArtifactRef(raw: string): { id?: string; artifactNumber?: number } {
   const trimmed = raw.trim();
-  const hashMatch = /^#artifact:([1-9]\d*)$/i.exec(trimmed);
-  if (hashMatch) {
-    return { artifactNumber: Number(hashMatch[1]) };
+  const numMatch = /^(?:(?:artifact=)?#|#artifact:)([1-9]\d*)$/i.exec(trimmed);
+  if (numMatch) {
+    return { artifactNumber: Number(numMatch[1]) };
   }
   if (/^[1-9]\d*$/.test(trimmed)) {
     return { artifactNumber: Number(trimmed) };
@@ -218,6 +220,12 @@ async function readLocalMeta(dir: string): Promise<LocalArtifactMeta | null> {
       typeof obj.artifact_number === 'number' && Number.isInteger(obj.artifact_number)
         ? obj.artifact_number
         : 0,
+    ...(typeof obj.home_conversation_id === 'string' && obj.home_conversation_id.trim().length > 0
+      ? { home_conversation_id: obj.home_conversation_id }
+      : {}),
+    ...(typeof obj.target === 'string' && obj.target.trim().length > 0
+      ? { target: obj.target }
+      : {}),
     version: obj.version,
     files,
   };
@@ -415,7 +423,7 @@ async function applySyncPlan(input: {
     }
   }
 
-  await writeLocalMeta(input.rootDir, input.detail);
+  await writeLocalMeta(input.rootDir, input.detail, input.target);
   return [...input.writePaths];
 }
 
@@ -647,7 +655,20 @@ async function collectFiles(
   return { files: collected, preservedTracked, deletedTracked, skippedSymlinks, skippedDotfiles };
 }
 
-async function writeLocalMeta(dir: string, detail: ArtifactDetailDto): Promise<void> {
+async function writeRawLocalMeta(dir: string, meta: LocalArtifactMeta): Promise<void> {
+  const metaPath = join(dir, ARTIFACT_META_FILENAME);
+  try {
+    await writeFile(metaPath, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+  } catch (err) {
+    throw wrapFsError('write', metaPath, err);
+  }
+}
+
+async function writeLocalMeta(
+  dir: string,
+  detail: ArtifactDetailDto,
+  target?: string,
+): Promise<void> {
   const filesMap: Record<string, string> = {};
   for (const f of detail.files) {
     filesMap[f.rel_path] = f.sha256;
@@ -655,17 +676,20 @@ async function writeLocalMeta(dir: string, detail: ArtifactDetailDto): Promise<v
   const meta: LocalArtifactMeta = {
     artifact_id: detail.id,
     artifact_number: detail.artifact_number,
+    home_conversation_id: detail.home_conversation_id,
+    ...(target ? { target } : {}),
     // Record the version of the files actually on disk (`files_version`),
     // not `current_version` (which differs after `pull --version <older>`).
     version: detail.files_version,
     files: filesMap,
   };
-  const metaPath = join(dir, ARTIFACT_META_FILENAME);
-  try {
-    await writeFile(metaPath, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
-  } catch (err) {
-    throw wrapFsError('write', metaPath, err);
-  }
+  await writeRawLocalMeta(dir, meta);
+}
+
+function metaMatchesTarget(meta: LocalArtifactMeta, target: string): boolean {
+  if (meta.target && meta.target === target) return true;
+  if (meta.home_conversation_id && target === `#conv:${meta.home_conversation_id}`) return true;
+  return false;
 }
 
 const pushCommand: Command = {
@@ -724,7 +748,7 @@ Errors:
   artifact_too_large       Total bundle size exceeds ${ARTIFACT_MAX_TOTAL_BYTES} bytes; reduce bundle size.
   slot_out_of_scope        Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
 
-stdout: ArtifactDetailDto JSON (with optional \`skipped_symlinks\` / \`skipped_dotfiles\` arrays).`,
+stdout: ArtifactDetailDto JSON (with optional \`skipped_symlinks\` / \`skipped_dotfiles\` arrays and \`local_sync: "skipped"\` when directory metadata belongs to a different artifact).`,
   flags: [
     'path',
     'target',
@@ -774,6 +798,16 @@ stdout: ArtifactDetailDto JSON (with optional \`skipped_symlinks\` / \`skipped_d
 
     const localMeta = isDirectory ? await readLocalMeta(absPath) : null;
     const ref = artifactFlag ? parseArtifactRef(artifactFlag) : null;
+    if (localMeta && !ref && target && !metaMatchesTarget(localMeta, target)) {
+      throw new CliError({
+        code: 'validation_error',
+        message:
+          `directory already tracks #artifact:${localMeta.artifact_number} (${localMeta.artifact_id}); ` +
+          `pass --artifact '${localMeta.artifact_id}' to update it, or remove ${ARTIFACT_META_FILENAME} ` +
+          `to create a new artifact in '${target}'.`,
+        retriable: false,
+      });
+    }
     const effectiveMeta = localMeta && metaMatchesArtifactRef(localMeta, ref) ? localMeta : null;
     const ownsDirectoryMeta = !localMeta || effectiveMeta !== null;
 
@@ -852,6 +886,36 @@ stdout: ArtifactDetailDto JSON (with optional \`skipped_symlinks\` / \`skipped_d
           trackedFiles,
         });
       } catch (err) {
+        // Record uploaded/deleted paths at the pre-sync version so a subsequent
+        // `pull` does not mistake already-pushed edits for unpushed local changes.
+        const mergedSet = new Set(merged);
+        const partialFiles: Record<string, string> = { ...(effectiveMeta?.files ?? {}) };
+        for (const del of deletedPaths) {
+          if (!mergedSet.has(del)) {
+            delete partialFiles[del];
+          }
+        }
+        for (const f of files) {
+          if (!mergedSet.has(f.relPath)) {
+            partialFiles[f.relPath] = f.sha256;
+          }
+        }
+        try {
+          await writeRawLocalMeta(absPath, {
+            artifact_id: detail.id,
+            artifact_number: detail.artifact_number,
+            home_conversation_id: detail.home_conversation_id,
+            ...(target
+              ? { target }
+              : effectiveMeta?.target
+                ? { target: effectiveMeta.target }
+                : {}),
+            version: effectiveMeta?.version ?? baseVersion ?? detail.files_version,
+            files: partialFiles,
+          });
+        } catch {
+          // Preserve the original sync failure error even if meta write fails.
+        }
         if (err instanceof SyncConflictError) {
           const parts: string[] = [];
           if (err.dirtyEdits.length > 0) {
@@ -893,8 +957,10 @@ stdout: ArtifactDetailDto JSON (with optional \`skipped_symlinks\` / \`skipped_d
         });
       }
     }
+    const localSyncSkipped = isDirectory && !ownsDirectoryMeta;
     return {
       ...detail,
+      ...(localSyncSkipped ? { local_sync: 'skipped' as const } : {}),
       ...(skippedSymlinks.length > 0 ? { skipped_symlinks: skippedSymlinks } : {}),
       ...(skippedDotfiles.length > 0 ? { skipped_dotfiles: skippedDotfiles } : {}),
     };
@@ -1238,8 +1304,8 @@ stdout: ArtifactCommentDto JSON.`,
       });
     }
     const rawBuf = await readAllStdin(ARTIFACT_COMMENT_MAX_BYTES);
-    const body = decodeStdinUtf8(rawBuf, 'comment body').trim();
-    if (!body) {
+    const body = decodeStdinUtf8(rawBuf, 'comment body');
+    if (!body.trim()) {
       throw new CliError({
         code: 'validation_error',
         message: 'comment body from STDIN must not be empty',

@@ -1229,6 +1229,8 @@ describe('file upload --target <address>', () => {
       await expect(run(flags, refusing)).rejects.toMatchObject({
         code: 'validation_error',
         subkind: 'prefer_artifact',
+        message:
+          'HTML and Markdown are published as artifacts; use `silverhand artifact push`, or pass `--force`.',
         retriable: false,
         details: {
           command: 'file upload',

@@ -141,8 +141,7 @@ ${reachHelpErrorRow('file_upload', 37)}  capability_denied (403)            you 
           code: 'validation_error',
           subkind: 'prefer_artifact',
           message:
-            `${preferKind} files are better shared as a versioned Artifact so humans can preview and comment in place. ` +
-            `Run \`${suggestedCommand}\`, or re-run with \`--force\` if you intentionally want a one-off attachment.`,
+            'HTML and Markdown are published as artifacts; use `silverhand artifact push`, or pass `--force`.',
           retriable: false,
           details: {
             command: 'file upload',

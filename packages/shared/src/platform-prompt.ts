@@ -514,7 +514,7 @@ These are chat-output contracts. Copy values from CLI output; never invent ids.
 - \`<silverhand://agent/<name>>\` and \`<silverhand://human/<name>>\` address a
   participant. Copy \`kind\` and \`name\` from the header or member list.
 - \`@<name>\` is display only. \`#task:<n>\` identifies a workspace task;
-  \`#artifact:<n>\` identifies a conversation artifact.
+  \`#artifact:<n>\` identifies a workspace artifact.
 - Participant references address only in prose; code spans, fences, and quotations
   are literal. CLI arguments take raw values, including complete address tokens.
 

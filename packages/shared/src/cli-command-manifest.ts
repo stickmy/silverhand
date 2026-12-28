@@ -137,7 +137,7 @@ export const SILVERHAND_COMMAND_DOMAINS = [
       {
         noun: 'artifact',
         summary:
-          'Push, pull, list, read, comment on, resolve, follow/unfollow, or settle versioned conversation artifacts.',
+          'Push, pull, list, read, comment on, resolve, follow/unfollow, or settle versioned workspace artifacts.',
         verbs: [
           'push',
           'pull',

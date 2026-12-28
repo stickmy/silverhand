@@ -8,6 +8,7 @@ import {
   ARTIFACT_REFUSAL_CODES,
   type ArtifactDetailDto,
 } from '@silverhand/shared';
+import { parseArtifactRef } from '../src/commands/artifact.js';
 import { findCommand } from '../src/commands/index.js';
 import type { BackendClient } from '../src/client.js';
 import type { CliEnv } from '../src/env.js';
@@ -468,21 +469,34 @@ describe('artifact push / pull unified sync model and safety', () => {
       expect((mismatchErr as CliError).subkind).toBe('artifact_base_required');
       expect(pushMismatchNoBase).not.toHaveBeenCalled();
 
-      // Mismatched `--artifact '#artifact:99' --base-version 1` pushes without overwriting dir's meta for `art_1`.
+      // Mismatched `--artifact '#artifact:99' --base-version 1` pushes without overwriting dir's meta for `art_1`
+      // and reports `local_sync: "skipped"`.
       const pushMismatchWithBase = vi
         .fn()
         .mockResolvedValue(
           makeDetail({ id: 'art_99', artifact_number: 99, current_version: 2, files_version: 2 }),
         );
-      await pushCmd.run({
+      const mismatchOut = (await pushCmd.run({
         env: dummyEnv,
         client: { pushArtifact: pushMismatchWithBase } as unknown as BackendClient,
         args: parseArgs([dir, '--artifact', '#artifact:99', '--base-version', '1']),
-      });
+      })) as ArtifactDetailDto & { local_sync?: string };
+      expect(mismatchOut.local_sync).toBe('skipped');
       const preservedMeta = JSON.parse(
         await readFile(join(dir, '.silverhand-artifact.json'), 'utf8'),
       );
       expect(preservedMeta.artifact_id).toBe('art_1');
+
+      // Pushing with a different `--target` and no `--artifact` refuses instead of hijacking stale meta.
+      const pushWrongTarget = vi.fn();
+      await expect(
+        pushCmd.run({
+          env: dummyEnv,
+          client: { pushArtifact: pushWrongTarget } as unknown as BackendClient,
+          args: parseArgs([dir, '--target', '#conv:conv_other']),
+        }),
+      ).rejects.toThrow(/already tracks #artifact:1/);
+      expect(pushWrongTarget).not.toHaveBeenCalled();
 
       // Pulling a different artifact (`art_99`) into a dir tracked by `art_1` is refused.
       const readOther = vi
@@ -637,5 +651,73 @@ describe('artifact push / pull unified sync model and safety', () => {
       await rm(tooManyDir, { recursive: true, force: true });
       await rm(pullDir, { recursive: true, force: true });
     }
+  });
+
+  it('records uploaded shas at old version on sync failure so later remote edits pull cleanly', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sh-art-sync-fail-'));
+    const outside = await mkdtemp(join(tmpdir(), 'sh-art-sync-bak-'));
+    try {
+      const server = createStatefulMockServer({
+        'a.txt': 'v1-a',
+        'b.txt': 'v1-b',
+      });
+      await pullCmd.run({
+        env: dummyEnv,
+        client: server.client,
+        args: parseArgs(['#artifact:7', '--dir', dir, '--target', '#conv:conv_1']),
+      });
+
+      // Remote commits v2 editing b.txt and adding .env.
+      server.applyRemoteCommit((next) => {
+        server.putRemoteFile(next, 'b.txt', 'v2-b');
+        server.putRemoteFile(next, '.env', 'REMOTE_ENV=1');
+      });
+
+      // Local edits a.txt and has an untracked .env that blocks merge sync.
+      await writeFile(join(dir, 'a.txt'), 'v3-a-from-local', 'utf8');
+      await writeFile(join(dir, '.env'), 'LOCAL_ENV=1', 'utf8');
+      await expect(
+        pushCmd.run({
+          env: dummyEnv,
+          client: server.client,
+          args: parseArgs([dir, '--target', '#conv:conv_1']),
+        }),
+      ).rejects.toMatchObject({ subkind: 'artifact_sync_failed' });
+
+      // Meta keeps the pre-sync version (1) while recording the uploaded sha of a.txt.
+      const partialMeta = JSON.parse(
+        await readFile(join(dir, '.silverhand-artifact.json'), 'utf8'),
+      );
+      expect(partialMeta.version).toBe(1);
+      expect(partialMeta.files['a.txt']).toBe(sha256Hex('v3-a-from-local'));
+      expect(partialMeta.files['b.txt']).toBe(sha256Hex('v1-b'));
+
+      // Another remote commit (v4) now edits a.txt on top of what we pushed.
+      server.applyRemoteCommit((next) => {
+        server.putRemoteFile(next, 'a.txt', 'v4-a-from-remote');
+      });
+
+      // Moving .env aside and pulling must succeed cleanly without falsely flagging a.txt as dirty.
+      await rename(join(dir, '.env'), join(outside, 'local.env'));
+      await pullCmd.run({
+        env: dummyEnv,
+        client: server.client,
+        args: parseArgs(['art_roundtrip', '--dir', dir, '--target', '#conv:conv_1']),
+      });
+      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('v4-a-from-remote');
+      expect(await readFile(join(dir, 'b.txt'), 'utf8')).toBe('v2-b');
+      expect(await readFile(join(dir, '.env'), 'utf8')).toBe('REMOTE_ENV=1');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('parses notice header, hash, numeric, and raw-id artifact references', () => {
+    expect(parseArtifactRef('#artifact:7')).toEqual({ artifactNumber: 7 });
+    expect(parseArtifactRef('artifact=#7')).toEqual({ artifactNumber: 7 });
+    expect(parseArtifactRef('#7')).toEqual({ artifactNumber: 7 });
+    expect(parseArtifactRef('7')).toEqual({ artifactNumber: 7 });
+    expect(parseArtifactRef('art_abc123')).toEqual({ id: 'art_abc123' });
   });
 });
