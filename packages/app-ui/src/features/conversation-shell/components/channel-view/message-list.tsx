@@ -265,6 +265,7 @@ export function MessageList({
     humansById,
     humansByName,
     channelsByName,
+    humanAvatarUrls,
     viewerAvatarObjectUrl,
     viewer,
     userResolver,
@@ -680,6 +681,7 @@ export function MessageList({
           authorAgentAvatarUrls={authorAgentAvatarUrls}
           authorUserAvatarUrls={authorUserAvatarUrls}
           agentAvatarUrls={agentAvatarUrls}
+          humanAvatarUrls={humanAvatarUrls}
           highlighted={highlightedMessageId != null && m.id === highlightedMessageId}
           jumpFlash={flashedMessageId != null && m.id === flashedMessageId}
           continuesPrevious={authorContinuations.has(m.id)}
@@ -711,6 +713,7 @@ export function MessageList({
       authorAgentAvatarUrls,
       authorUserAvatarUrls,
       agentAvatarUrls,
+      humanAvatarUrls,
       highlightedMessageId,
       flashedMessageId,
       authorContinuations,

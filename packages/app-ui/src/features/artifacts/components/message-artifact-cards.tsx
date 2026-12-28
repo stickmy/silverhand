@@ -1,13 +1,27 @@
 import { useMemo } from "react";
+import type { AgentDto, UserDto } from "@silverhand/shared";
 import { CheckIcon, ClockIcon, LayersIcon } from "@/icons";
+import { AVATAR_PX } from "@/components/avatar-scale";
 import { useArtifactByNumber } from "@/features/artifacts/hooks/use-artifacts";
 import { useArtifactRefContext } from "@/features/artifacts/components/artifact-ref-context";
 import { extractArtifactNumbers } from "@/features/artifacts/model/extract-artifact-refs";
+import { AuthorAvatarView } from "@/features/messages/components/author-avatar-view";
+import type { AuthorAvatar } from "@/features/messages/model/author-presentation";
 import { absoluteTime, RelativeTime } from "@/features/messages/components/relative-time";
 import { t } from "@/lib/i18n";
 
 const CARD_BASE_CLASS =
   "group flex min-w-0 max-w-[min(300px,100%)] items-center gap-2.5 rounded-(--control-radius) border-[length:var(--control-border-width)] border-border bg-bg-floating px-2.5 py-2 text-left transition-colors focus-outline";
+
+export interface MessageArtifactCardsProps {
+  content: string;
+  agentsById?: ReadonlyMap<string, AgentDto>;
+  humansById?: ReadonlyMap<string, UserDto>;
+  agentAvatarUrls?: ReadonlyMap<string, string | null>;
+  humanAvatarUrls?: ReadonlyMap<string, string | null>;
+  viewer?: UserDto;
+  viewerAvatarObjectUrl?: string | null;
+}
 
 /**
  * Renders compact clickable Artifact cards beneath a message whenever the
@@ -15,7 +29,15 @@ const CARD_BASE_CLASS =
  * same `ArtifactRefContext` and `useArtifactByNumber` cache as inline chips,
  * so there are zero extra requests and unresolved numbers render nothing.
  */
-export function MessageArtifactCards({ content }: { content: string }): JSX.Element | null {
+export function MessageArtifactCards({
+  content,
+  agentsById,
+  humansById,
+  agentAvatarUrls,
+  humanAvatarUrls,
+  viewer,
+  viewerAvatarObjectUrl,
+}: MessageArtifactCardsProps): JSX.Element | null {
   const ctx = useArtifactRefContext();
   const numbers = useMemo(() => extractArtifactNumbers(content), [content]);
 
@@ -31,6 +53,12 @@ export function MessageArtifactCards({ content }: { content: string }): JSX.Elem
           conversationId={ctx.conversationId}
           artifactNumber={num}
           onOpenArtifact={ctx.onOpenArtifact}
+          agentsById={agentsById}
+          humansById={humansById}
+          agentAvatarUrls={agentAvatarUrls}
+          humanAvatarUrls={humanAvatarUrls}
+          viewer={viewer}
+          viewerAvatarObjectUrl={viewerAvatarObjectUrl}
         />
       ))}
     </div>
@@ -41,10 +69,22 @@ function MessageArtifactCard({
   conversationId,
   artifactNumber,
   onOpenArtifact,
+  agentsById,
+  humansById,
+  agentAvatarUrls,
+  humanAvatarUrls,
+  viewer,
+  viewerAvatarObjectUrl,
 }: {
   conversationId: string;
   artifactNumber: number;
   onOpenArtifact?: (artifact: { id: string; title: string }) => void;
+  agentsById?: ReadonlyMap<string, AgentDto>;
+  humansById?: ReadonlyMap<string, UserDto>;
+  agentAvatarUrls?: ReadonlyMap<string, string | null>;
+  humanAvatarUrls?: ReadonlyMap<string, string | null>;
+  viewer?: UserDto;
+  viewerAvatarObjectUrl?: string | null;
 }): JSX.Element | null {
   const { data } = useArtifactByNumber(conversationId, artifactNumber);
   if (!data) {
@@ -53,6 +93,22 @@ function MessageArtifactCard({
 
   const hasUnread = Boolean(data.has_unread);
   const mentionCount = data.unread_mention_count ?? 0;
+  const agent = data.creator.kind === "agent" ? agentsById?.get(data.creator.id) : undefined;
+  const human = data.creator.kind === "user" ? humansById?.get(data.creator.id) : undefined;
+  const creatorName =
+    data.creator.kind === "agent"
+      ? agent?.display_name || agent?.name || data.creator.name
+      : human?.display_name || human?.name || data.creator.name;
+  const creatorAvatar: AuthorAvatar =
+    data.creator.kind === "agent"
+      ? agent
+        ? { variant: "agent", id: data.creator.id, runtime: agent.runtime }
+        : { variant: "neutral-agent" }
+      : { variant: "user", id: data.creator.id };
+  const creatorAvatarOverride =
+    data.creator.kind === "user" && viewer?.id === data.creator.id
+      ? viewerAvatarObjectUrl
+      : undefined;
 
   const body = (
     <>
@@ -96,7 +152,17 @@ function MessageArtifactCard({
           ) : null}
         </span>
         <span className="mt-0.5 flex items-center gap-2 text-(length:--text-meta) text-text-muted">
-          <span className="truncate text-text-secondary">{data.creator.name}</span>
+          <span className="flex min-w-0 items-center gap-1 text-text-secondary">
+            <AuthorAvatarView
+              avatar={creatorAvatar}
+              size={AVATAR_PX.chip}
+              label={creatorName}
+              agentAvatarUrls={agentAvatarUrls}
+              humanAvatarUrls={humanAvatarUrls}
+              objectUrlOverride={creatorAvatarOverride}
+            />
+            <span className="truncate">{creatorName}</span>
+          </span>
           <span
             className="inline-flex shrink-0 items-center gap-1"
             title={absoluteTime(data.updated_at)}

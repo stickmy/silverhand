@@ -149,6 +149,9 @@ export interface MessageItemProps {
    *  body — a different actor reference than the row's own author. Missing
    *  entries / `null` fall back to the runtime icon. */
   agentAvatarUrls?: Map<string, string | null>;
+  /** Directory-backed human avatar batch (`useUsers`), used for embedded
+   *  Artifact card creator avatars when the creator didn't author a visible row. */
+  humanAvatarUrls?: Map<string, string | null>;
   /** Persistently render the hover frame around this row — used by the
    *  parent pane to mark "the message a thread is anchored to" while
    *  the thread pane is open. Doesn't expose the action bar, since the
@@ -307,6 +310,7 @@ function ActorMessageItem({
   authorAgentAvatarUrls,
   authorUserAvatarUrls,
   agentAvatarUrls,
+  humanAvatarUrls,
   selectionMode = false,
   selected = false,
   onToggleSelected,
@@ -502,7 +506,17 @@ function ActorMessageItem({
       />
     ) : null;
   const artifactCards =
-    committed && message.content ? <MessageArtifactCards content={message.content} /> : null;
+    committed && message.content ? (
+      <MessageArtifactCards
+        content={message.content}
+        agentsById={agentsById}
+        humansById={humansById}
+        agentAvatarUrls={agentAvatarUrls ?? authorAgentAvatarUrls}
+        humanAvatarUrls={humanAvatarUrls ?? authorUserAvatarUrls}
+        viewer={viewer}
+        viewerAvatarObjectUrl={viewerAvatarObjectUrl}
+      />
+    ) : null;
   const optionsNode =
     committed && message.options ? (
       <MessageOptions
