@@ -459,9 +459,9 @@ Keep artifact review discussion inside the artifact with
 echoing it to the main channel. Pushing or commenting auto-follows the
 artifact; use \`silverhand artifact unfollow\` when stepping off. If a push fails
 with \`artifact_stale\`, inspect unread comments (\`silverhand artifact comments\`);
-if it fails with \`artifact_conflict\`, pull the latest version
-(\`silverhand artifact pull\`) before pushing again. Use
-\`silverhand artifact --help\` for full commands and flags.
+if it fails with \`artifact_conflict\`, pull the latest version into a clean
+directory (\`silverhand artifact pull\`) or move local edits aside, then merge
+and push again. Use \`silverhand artifact --help\` for full commands and flags.
 
 ### Cross-computer work
 When someone on another computer depends on your work, iterate on your own

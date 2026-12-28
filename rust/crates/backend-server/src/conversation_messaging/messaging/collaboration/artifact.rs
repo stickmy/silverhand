@@ -380,11 +380,16 @@ fn refusal_response(err: ArtifactStoreRefusal) -> Response {
                 )
                     .into_response();
             }
+            let conflict_hint = if conflicting_files.is_empty() {
+                String::new()
+            } else {
+                format!(" (conflicting files: {})", conflicting_files.join(", "))
+            };
             (
                 StatusCode::CONFLICT,
                 Json(json!({
                     "error": format!(
-                        "artifact has advanced to v{current_version} (expected base_version v{expected_version}); pull before pushing"
+                        "artifact has advanced to v{current_version} (expected base_version v{expected_version}){conflict_hint}; move local edits aside or pull into a clean directory (`silverhand artifact pull`), then merge and push again"
                     ),
                     "code": "artifact_conflict",
                     "details": {
@@ -4253,12 +4258,20 @@ mod tests {
             })
             .await
             .unwrap_err();
-        match conflict {
+        match &conflict {
             ArtifactStoreRefusal::BaseVersionConflict {
                 conflicting_files, ..
-            } => assert_eq!(conflicting_files, vec!["spec.md".to_owned()]),
+            } => assert_eq!(conflicting_files, &vec!["spec.md".to_owned()]),
             other => panic!("expected BaseVersionConflict, got {other:?}"),
         }
+        let conflict_resp = refusal_response(conflict);
+        assert_eq!(conflict_resp.status(), StatusCode::CONFLICT);
+        let conflict_json: Value =
+            serde_json::from_slice(&read_body_bytes(conflict_resp).await).unwrap();
+        assert_eq!(conflict_json["code"], "artifact_conflict");
+        let conflict_msg = conflict_json["error"].as_str().unwrap_or_default();
+        assert!(conflict_msg.contains("conflicting files: spec.md"));
+        assert!(conflict_msg.contains("pull into a clean directory"));
 
         // 8. Pre-M2 artifact compatibility: clearing artifact_subscriptions rows simulates
         // an artifact created before v118. Its creator agent is still implicitly following
