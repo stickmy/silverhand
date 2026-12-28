@@ -1297,29 +1297,33 @@ const commentCommand: Command = {
   verb: 'comment',
   summary: 'Post a comment or reply on an artifact (body read from STDIN).',
   help: `silverhand artifact comment (--artifact <ref> | <ref>)
-                            [--reply-to <comment_id>] [--version <n>]
-                            [--attachment-id <id> ...] [--target <address>]
+                            [--reply-to <comment_id>] [--resolve <comment_id> ...]
+                            [--version <n>] [--attachment-id <id> ...]
+                            [--target <address>]
 
 Reads the comment body from STDIN and posts a comment (or thread reply when
-\`--reply-to\` is given) on the artifact.
+\`--reply-to\` is given) on the artifact. Pass \`--resolve <comment_id>\` (repeatable)
+to resolve one or more comments atomically in the same request.
 
-  printf "%s" "Fixed in v2" | silverhand artifact comment #artifact:1 --reply-to cmt_123
+  printf "%s" "Fixed in v2" | silverhand artifact comment #artifact:1 --reply-to cmt_1 --resolve cmt_1
+  printf "%s" "Updated to v2" | silverhand artifact comment #artifact:1 --resolve cmt_1 --resolve cmt_2
 
 Flags:
   --artifact       Required. Artifact reference (\`#artifact:<n>\`, number, or id);
                    may also be given as the positional operand.
   --reply-to       Optional parent comment id to reply in its thread.
+  --resolve        Optional comment id(s) to mark resolved atomically (repeatable).
   --version        Optional artifact version this comment targets (defaults to latest).
   --attachment-id  Optional attachment id(s) to reference (repeatable);
                    attachments must belong to the artifact's home conversation.
   --target         Optional conversation address when resolving \`#artifact:<n>\`.
 
 Errors:
-  not_found          Artifact or \`--reply-to\` comment not found; verify via \`silverhand artifact comments\`.
+  not_found          Artifact or comment id not found; verify via \`silverhand artifact comments\`.
   slot_out_of_scope  Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
 
-stdout: ArtifactCommentDto JSON.`,
-  flags: ['artifact', 'reply-to', 'version', 'attachment-id', 'target'] as const,
+stdout: ArtifactCommentDto JSON (with optional \`resolved_comments\` when \`--resolve\` is used).`,
+  flags: ['artifact', 'reply-to', 'resolve', 'version', 'attachment-id', 'target'] as const,
   allowPositional: true,
   async run({ client, args }) {
     const rawRef = operandOrFlag(args, 'comment', 'artifact');
@@ -1340,6 +1344,7 @@ stdout: ArtifactCommentDto JSON.`,
       });
     }
     const parentCommentId = flagString(args, 'reply-to');
+    const resolveCommentIds = flagStringArray(args, 'resolve');
     const version = parsePositiveIntFlag(flagString(args, 'version'), 'version');
     const attachmentIds = flagStringArray(args, 'attachment-id');
     const target = flagString(args, 'target');
@@ -1352,31 +1357,34 @@ stdout: ArtifactCommentDto JSON.`,
       version,
       parentCommentId,
       attachmentIds,
+      resolveCommentIds,
     });
   },
 };
 
 const resolveCommand: Command = {
   verb: 'resolve',
-  summary: 'Mark an artifact comment thread as resolved or reopen it.',
+  summary: 'Mark one or more artifact comment threads as resolved or reopen them.',
   help: `silverhand artifact resolve (--artifact <ref> | <ref>)
-                            --comment <comment_id> [--reopen]
-                            [--target <address>]
+                            --comment <comment_id> [--comment <comment_id> ...]
+                            [--reopen] [--target <address>]
 
-Marks a root comment thread as \`resolved\` (or reopens it with \`--reopen\`).
+Marks one or more root comment threads as \`resolved\` (or reopens them with \`--reopen\`).
+
+  silverhand artifact resolve #artifact:1 --comment cmt_1 --comment cmt_2
 
 Flags:
   --artifact  Required. Artifact reference (\`#artifact:<n>\`, number, or id);
               may also be given as the positional operand.
-  --comment   Required. Comment id to resolve or reopen.
-  --reopen    Reopen a resolved comment thread instead of resolving it.
+  --comment   Required (repeatable). Comment id(s) to resolve or reopen.
+  --reopen    Reopen resolved comment thread(s) instead of resolving them.
   --target    Optional conversation address when resolving \`#artifact:<n>\`.
 
 Errors:
   not_found          Artifact or comment id not found; check ids via \`silverhand artifact comments\`.
   slot_out_of_scope  Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
 
-stdout: ArtifactCommentDto JSON.`,
+stdout: ArtifactCommentDto JSON (single) or \`{ comments: ArtifactCommentDto[] }\` (batch).`,
   flags: ['artifact', 'comment', 'target'] as const,
   booleanFlags: ['reopen'] as const,
   allowPositional: true,
@@ -1389,8 +1397,10 @@ stdout: ArtifactCommentDto JSON.`,
         retriable: false,
       });
     }
-    const commentId = flagString(args, 'comment');
-    if (!commentId) {
+    const commentIds = (flagStringArray(args, 'comment') ?? [])
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (commentIds.length === 0) {
       throw new CliError({
         code: 'validation_error',
         message: '--comment is required',
@@ -1404,7 +1414,7 @@ stdout: ArtifactCommentDto JSON.`,
       id: ref.id,
       artifactNumber: ref.artifactNumber,
       target,
-      commentId,
+      commentIds,
       status: reopen ? 'open' : 'resolved',
     });
   },

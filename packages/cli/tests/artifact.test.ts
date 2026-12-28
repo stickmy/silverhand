@@ -822,4 +822,50 @@ describe('artifact push / pull unified sync model and safety', () => {
       }),
     );
   });
+
+  it('passes repeatable --resolve ids on artifact comment', async () => {
+    const commentCmd = findCommand('artifact', 'comment')!;
+    const createArtifactComment = vi.fn().mockResolvedValue({ id: 'cmt_sum' });
+    const originalStdin = process.stdin;
+    Object.defineProperty(process, 'stdin', {
+      value: Readable.from([Buffer.from('Addressed all comments in v2\n', 'utf8')]),
+      configurable: true,
+    });
+    try {
+      await commentCmd.run({
+        env: dummyEnv,
+        client: { createArtifactComment } as unknown as BackendClient,
+        args: parseArgs(['#artifact:6', '--resolve', 'cmt_1', '--resolve', 'cmt_2']),
+      });
+    } finally {
+      Object.defineProperty(process, 'stdin', {
+        value: originalStdin,
+        configurable: true,
+      });
+    }
+    expect(createArtifactComment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artifactNumber: 6,
+        body: 'Addressed all comments in v2',
+        resolveCommentIds: ['cmt_1', 'cmt_2'],
+      }),
+    );
+  });
+
+  it('passes repeatable --comment ids on artifact resolve', async () => {
+    const resolveCmd = findCommand('artifact', 'resolve')!;
+    const resolveArtifactComment = vi.fn().mockResolvedValue({ comments: [] });
+    await resolveCmd.run({
+      env: dummyEnv,
+      client: { resolveArtifactComment } as unknown as BackendClient,
+      args: parseArgs(['#artifact:6', '--comment', 'cmt_1', '--comment', 'cmt_2']),
+    });
+    expect(resolveArtifactComment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artifactNumber: 6,
+        commentIds: ['cmt_1', 'cmt_2'],
+        status: 'resolved',
+      }),
+    );
+  });
 });

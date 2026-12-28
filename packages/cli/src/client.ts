@@ -769,7 +769,8 @@ export class BackendClient {
     version?: number;
     parentCommentId?: string;
     attachmentIds?: string[];
-  }): Promise<ArtifactCommentDto> {
+    resolveCommentIds?: string[];
+  }): Promise<ArtifactCommentDto & { resolved_comments?: ArtifactCommentDto[] }> {
     return this.request('POST', internalPaths.agentArtifactComment(this.env.agentId), {
       ...(input.id ? { id: input.id } : {}),
       ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
@@ -780,6 +781,9 @@ export class BackendClient {
       ...(input.attachmentIds && input.attachmentIds.length > 0
         ? { attachment_ids: input.attachmentIds }
         : {}),
+      ...(input.resolveCommentIds && input.resolveCommentIds.length > 0
+        ? { resolve_comment_ids: input.resolveCommentIds }
+        : {}),
     });
   }
 
@@ -787,14 +791,15 @@ export class BackendClient {
     id?: string;
     artifactNumber?: number;
     target?: string;
-    commentId: string;
+    commentIds: string[];
     status: ArtifactCommentStatus;
-  }): Promise<ArtifactCommentDto> {
+  }): Promise<ArtifactCommentDto | { comments: ArtifactCommentDto[] }> {
+    const isBatch = input.commentIds.length > 1;
     return this.request('POST', internalPaths.agentArtifactResolve(this.env.agentId), {
       ...(input.id ? { id: input.id } : {}),
       ...(input.artifactNumber !== undefined ? { artifact_number: input.artifactNumber } : {}),
       ...(input.target ? { target: input.target } : {}),
-      comment_id: input.commentId,
+      ...(isBatch ? { comment_ids: input.commentIds } : { comment_id: input.commentIds[0] }),
       status: input.status,
     });
   }
