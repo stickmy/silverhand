@@ -1,13 +1,13 @@
 {
   "license": "Apache-2.0",
   "name": "@silverhand-ai/daemon",
-  "version": "0.3.10",
+  "version": "0.3.11-alpha.0",
   "private": false,
   "type": "module",
   "description": "Silverhand user-managed computer daemon",
   "publishConfig": {
     "access": "public",
-    "tag": "latest"
+    "tag": "alpha"
   },
   "bin": {
     "silverhand-daemon": "dist/daemon.js"
