@@ -7,6 +7,7 @@ import type {
   ComposerPicker,
   ComposerPickerIcon,
   ComposerQuotePreview,
+  ComposerSecondaryAction,
   ComposerState,
 } from "@silverhand/client";
 import { presentAuthor } from "../model/author-presentation";
@@ -144,8 +145,18 @@ interface NativeComposerOptions {
   placeholder: string;
   enabled: boolean;
   canSend: boolean;
+  /** Accessible label for the send button (defaults to `messages.send`). */
+  sendLabel?: string;
+  /** Optional secondary circular button rendered beside Send (e.g. Save draft). */
+  secondaryAction?: ComposerSecondaryAction;
+  /** Set false to hide the `+` attachment menu when text-only (defaults to true). */
+  offersAttachments?: boolean;
   offersMentions: boolean;
   offersChannels: boolean;
+  /** Set false to suppress the conversation's running-agent activity pill above this composer. */
+  showActivity?: boolean;
+  /** Request keyboard focus automatically when this composer becomes shown. */
+  autoFocus?: boolean;
   /** The height of the page's controls floating above the composer. */
   accessoryHeight: number;
   /** The open `@` / `#` picker; null while none is open. */
@@ -158,12 +169,15 @@ interface NativeComposerOptions {
   attachments?: readonly PendingAttachment[];
   /** Active quote-reply preview rendered natively above the composer. */
   quoteReply?: QuotedMessagePreviewDto | null;
+  /** Custom quote preview (e.g. an artifact anchor) when not quoting a chat message. */
+  customQuote?: ComposerQuotePreview | null;
   /** Keeps attachment removal disabled while a send is in flight. */
   removeAttachmentsDisabled?: boolean;
   draft: string;
   caret: number;
   onChange: (text: string, caret: number, composing: boolean) => void;
   onSend: (text: string, caret: number) => void;
+  onSecondaryAction?: (id: string, text: string, caret: number) => void;
   onPick: (item: PickerItem) => void;
   onTrigger: (kind: "@" | "#") => void;
   onNativeFiles?: (files: NativeDraftFile[]) => void;
@@ -196,18 +210,39 @@ function nativeQuoteOf(quote: QuotedMessagePreviewDto): ComposerQuotePreview {
   };
 }
 
-function addMenu(offersMentions: boolean, offersChannels: boolean): ComposerMenuItem[] {
-  return [
-    { id: "camera", label: t("messages.takePhoto"), icon: iconMarkup(CameraIcon), pick: "camera" },
-    { id: "photos", label: t("messages.photos"), icon: iconMarkup(ImageIcon), pick: "photos" },
-    { id: "files", label: t("messages.files"), icon: iconMarkup(AttachFileIcon), pick: "files" },
-    ...(offersMentions
-      ? [{ id: "mention", label: t("messages.mentionAMember"), icon: iconMarkup(MentionIcon) }]
-      : []),
-    ...(offersChannels
-      ? [{ id: "channel", label: t("messages.referenceAChannel"), icon: iconMarkup(HashIcon) }]
-      : []),
-  ];
+function addMenu(
+  offersAttachments: boolean,
+  offersMentions: boolean,
+  offersChannels: boolean,
+): ComposerMenuItem[] {
+  const items: ComposerMenuItem[] = [];
+  if (offersAttachments) {
+    items.push(
+      {
+        id: "camera",
+        label: t("messages.takePhoto"),
+        icon: iconMarkup(CameraIcon),
+        pick: "camera",
+      },
+      { id: "photos", label: t("messages.photos"), icon: iconMarkup(ImageIcon), pick: "photos" },
+      { id: "files", label: t("messages.files"), icon: iconMarkup(AttachFileIcon), pick: "files" },
+    );
+  }
+  if (offersMentions) {
+    items.push({
+      id: "mention",
+      label: t("messages.mentionAMember"),
+      icon: iconMarkup(MentionIcon),
+    });
+  }
+  if (offersChannels) {
+    items.push({
+      id: "channel",
+      label: t("messages.referenceAChannel"),
+      icon: iconMarkup(HashIcon),
+    });
+  }
+  return items;
 }
 
 /** The picker's rows for native to draw, faces resolved to images or glyphs. */
@@ -285,7 +320,7 @@ export function useNativeComposer(options: NativeComposerOptions): {
   const activity = useNativeComposerActivity(
     options.conversationId,
     options.activityAgentIds,
-    native,
+    native && options.showActivity !== false,
   );
   const openAgentActivity = useOpenAgentActivity();
   const key = usePageOverlayKey(options.draftKey);
@@ -297,9 +332,14 @@ export function useNativeComposer(options: NativeComposerOptions): {
     placeholder: options.placeholder,
     enabled: options.enabled,
     canSend: options.canSend,
-    sendLabel: t("messages.send"),
+    sendLabel: options.sendLabel ?? t("messages.send"),
     addLabel: t("messages.add"),
-    add: addMenu(options.offersMentions, options.offersChannels),
+    secondaryAction: options.secondaryAction,
+    add: addMenu(
+      options.offersAttachments !== false,
+      options.offersMentions,
+      options.offersChannels,
+    ),
     accessoryHeight: options.accessoryHeight,
     picker: picker
       ? nativePickerOf(picker, options.agentAvatarUrls, options.humanAvatarUrls)
@@ -309,7 +349,8 @@ export function useNativeComposer(options: NativeComposerOptions): {
       options.attachments && options.attachments.length > 0
         ? nativeAttachmentsOf(options.attachments, Boolean(options.removeAttachmentsDisabled))
         : undefined,
-    quote: options.quoteReply ? nativeQuoteOf(options.quoteReply) : undefined,
+    quote:
+      options.customQuote ?? (options.quoteReply ? nativeQuoteOf(options.quoteReply) : undefined),
     frame: frame ?? undefined,
     maxAttachmentBytes: maxAttachmentBytes ?? undefined,
   };
@@ -340,6 +381,9 @@ export function useNativeComposer(options: NativeComposerOptions): {
       } else if (event.kind === "send") {
         shownText.current = event.text;
         latest.current.onSend(event.text, event.caret);
+      } else if (event.kind === "secondaryAction") {
+        shownText.current = event.text;
+        latest.current.onSecondaryAction?.(event.id, event.text, event.caret);
       } else if (event.kind === "pick") {
         const row = latest.current.picker?.rows.find((candidate) => candidate.key === event.id);
         if (row) {
@@ -424,13 +468,27 @@ export function useNativeComposer(options: NativeComposerOptions): {
     void capability.sync(JSON.parse(serialized) as ComposerState).catch(() => {});
   }, [capability, shown, serialized]);
 
+  const autoFocused = useRef(false);
   useEffect(() => {
-    if (!shown || !capability || draft === shownText.current) {
+    if (!shown) {
+      autoFocused.current = false;
+    }
+  }, [shown, key]);
+
+  useEffect(() => {
+    if (!shown || !capability) {
       return;
     }
+    const wantsFocus = Boolean(options.autoFocus && live && !autoFocused.current);
+    if (!wantsFocus && draft === shownText.current) {
+      return;
+    }
+    if (wantsFocus) {
+      autoFocused.current = true;
+    }
     shownText.current = draft;
-    void capability.setText({ key, text: draft, caret, focus: false }).catch(() => {});
-  }, [capability, shown, key, draft, caret]);
+    void capability.setText({ key, text: draft, caret, focus: wantsFocus }).catch(() => {});
+  }, [capability, shown, live, key, draft, caret, options.autoFocus]);
 
   return {
     focusText: (text, nextCaret) => {

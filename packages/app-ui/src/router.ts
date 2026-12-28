@@ -416,6 +416,7 @@ export type NavigationTarget =
   | { kind: "conversation-members"; conversationId: string; add?: boolean }
   | { kind: "attachments"; of?: string }
   | { kind: "attachment"; attachmentId: string; of?: string }
+  | { kind: "artifact"; artifactId: string; of?: string }
   | { kind: "threads"; of?: string }
   | { kind: "tasks-list"; of?: string }
   | { kind: "tasks-item"; taskId: string; of?: string }
@@ -482,6 +483,11 @@ export function resolveNavigationTarget(
       return open((routeId, panes) => {
         const id = of(target.of)(routeId, panes);
         return id ? { kind: "files", of: id, attachment: target.attachmentId } : null;
+      });
+    case "artifact":
+      return open((routeId, panes) => {
+        const id = of(target.of)(routeId, panes);
+        return id ? { kind: "files", of: id, attachment: null, artifact: target.artifactId } : null;
       });
     case "tasks-list":
       return open((routeId, panes) => {
@@ -664,6 +670,8 @@ export function useNav() {
         openIn("files", of)
           ? close(ofKind("files", (p) => of === undefined || p.of === of))
           : navigate({ kind: "attachments", of }),
+      openArtifactPanel: (artifactId: string, of?: string) =>
+        navigate({ kind: "artifact", artifactId, of }),
       openTasksList: () => navigate({ kind: "tasks-list" }),
       closeTasksList: () => close(ofKind("tasks")),
       toggleTasksList: (of?: string) =>

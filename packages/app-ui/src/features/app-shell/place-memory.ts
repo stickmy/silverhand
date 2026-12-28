@@ -29,6 +29,7 @@ import {
   DEFAULT_TABS,
   firstTabKey,
   isDefaultTabs,
+  isFileLikeTab,
   normalizeTabs,
   parseTabs,
   resolveActiveTabKey,
@@ -257,8 +258,7 @@ export const tabsByConversation = loadTabsMap(CONVERSATION_TABS_KEY);
 function readFunctionalTabs(): Tab[] {
   try {
     const raw = localStorage.getItem(FUNCTIONAL_TABS_KEY);
-    if (raw)
-      return normalizeTabs(parseTabs(JSON.parse(raw)).filter((tab) => tab.kind !== "attachment"));
+    if (raw) return normalizeTabs(parseTabs(JSON.parse(raw)).filter((tab) => !isFileLikeTab(tab)));
   } catch {
     // Invalid storage falls back to the default.
   }
@@ -286,7 +286,7 @@ let functionalTabs = loadFunctionalTabs();
 const activeTabByConversation = new Map<string, string>(
   Array.from(tabsByConversation).flatMap(([id, tabs]) => {
     const first = tabs[0];
-    return first?.kind === "attachment" ? [[id, tabKey(first)] as const] : [];
+    return first && isFileLikeTab(first) ? [[id, tabKey(first)] as const] : [];
   }),
 );
 const tabListeners = new Set<() => void>();
@@ -333,7 +333,7 @@ export function getConversationTabs(conversationId: string): Tab[] {
   const remaining = [...functionalTabs];
   const tabs: Tab[] = [];
   for (const tab of local) {
-    if (tab.kind === "attachment") tabs.push(tab);
+    if (isFileLikeTab(tab)) tabs.push(tab);
     else {
       const next = remaining.shift();
       if (next) tabs.push(next);
@@ -364,7 +364,7 @@ export function recordConversationActiveTab(conversationId: string, key: string)
 /** Persist shared functional order/open state and this conversation's file positions. */
 export function recordConversationTabs(conversationId: string, tabs: Tab[]): void {
   const normalized = normalizeTabs(tabs);
-  const nextFunctional = normalized.filter((tab) => tab.kind !== "attachment");
+  const nextFunctional = normalized.filter((tab) => !isFileLikeTab(tab));
   const prev = tabsByConversation.get(conversationId);
   const sharedChanged = JSON.stringify(functionalTabs) !== JSON.stringify(nextFunctional);
   const localChanged =

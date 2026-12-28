@@ -6,6 +6,7 @@ export const MENTION_PREFIX = "silverhand-mention:";
 export const CHANNEL_PREFIX = "silverhand-channel:";
 export const CONVERSATION_PREFIX = "silverhand-conversation:";
 export const TASK_PREFIX = "silverhand-task:";
+export const ARTIFACT_PREFIX = "silverhand-artifact:";
 // Bare `#<n>` task reference (no `#task:` sigil). Agents habitually write
 // `#123` for a task; we resolve it against the workspace's task numbers and
 // render a chip ONLY when a matching task exists. Unlike the explicit
@@ -47,7 +48,8 @@ export function isInternalChipScheme(href: string): boolean {
     href.startsWith(CHANNEL_PREFIX) ||
     href.startsWith(CONVERSATION_PREFIX) ||
     href.startsWith(TASK_PREFIX) ||
-    href.startsWith(BARE_TASK_PREFIX)
+    href.startsWith(BARE_TASK_PREFIX) ||
+    href.startsWith(ARTIFACT_PREFIX)
   );
 }
 
@@ -206,8 +208,9 @@ function markReferenceAutolink(node: MdastNode, source: string): void {
 const REF_RE = new RegExp(
   `(?:#conv:(${ADDRESSABLE_ID_PATTERN})(?![A-Za-z0-9_-])` +
     `|#task:([1-9]\\d*)(?!\\w)` +
+    `|#artifact:([1-9]\\d*)(?!\\w)` +
     `|@([a-zA-Z][a-zA-Z0-9_-]*)(?![A-Za-z0-9_-]|[A-Za-z0-9_.~-]*[/@])` +
-    `|#(?!conv:|task:)([a-zA-Z][a-zA-Z0-9_-]*)` +
+    `|#(?!conv:|task:|artifact:)([a-zA-Z][a-zA-Z0-9_-]*)` +
     `|#((?:1[1-9]|[2-9]\\d|[1-9]\\d{2,}))(?!\\w))`,
   "g",
 );
@@ -244,14 +247,21 @@ function pushSplit(text: string, out: MdastNode[], taskReferences: "resolve" | "
       lastRefEnd = refEnd;
       continue;
     }
-    const mentionName = m[3];
+    const artifactNumber = m[3];
+    if (artifactNumber) {
+      out.push(pluginLink(`${ARTIFACT_PREFIX}${artifactNumber}`, `#artifact:${artifactNumber}`));
+      last = refEnd;
+      lastRefEnd = refEnd;
+      continue;
+    }
+    const mentionName = m[4];
     if (mentionName) {
       out.push(pluginLink(`${MENTION_PREFIX}${mentionName}`, `@${mentionName}`));
       last = refEnd;
       lastRefEnd = refEnd;
       continue;
     }
-    const channelName = m[4];
+    const channelName = m[5];
     if (channelName) {
       out.push(pluginLink(`${CHANNEL_PREFIX}${channelName}`, `#${channelName}`));
       last = refEnd;
@@ -261,7 +271,7 @@ function pushSplit(text: string, out: MdastNode[], taskReferences: "resolve" | "
     // Bare `#<n>` task reference. The `text` child keeps the literal
     // `#<n>` so the demote-to-text fallback (unresolved / no context)
     // reproduces the original prose verbatim.
-    const bareTaskNumber = m[5]!;
+    const bareTaskNumber = m[6]!;
     out.push(
       taskReferences === "raw"
         ? { type: "text", value: m[0] }

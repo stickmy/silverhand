@@ -89,6 +89,7 @@ beforeEach(() => {
       toggleTasksList: vi.fn(),
       openTaskInList: vi.fn(),
       openAttachmentPanel: vi.fn(),
+      openArtifactPanel: vi.fn(),
       openChannelMembers: vi.fn(),
       closePane: vi.fn(),
       backPane: vi.fn(() => {
@@ -192,8 +193,15 @@ describe("attached panes", () => {
 
   it("previews inside Files, backs to the list, and expands into the owner's tab", () => {
     const model = expectKind(build({ kind: "files", of: "c", attachment: "a" }), "files");
-    if (!model.preview?.onExpand) throw new Error("Expected expandable preview");
-    model.preview.onExpand({ id: "a", filename: "a.md", size: 1, content_type: "text/markdown" });
+    if (model.preview?.kind !== "attachment" || !model.preview.props.onExpand) {
+      throw new Error("Expected expandable attachment preview");
+    }
+    model.preview.props.onExpand({
+      id: "a",
+      filename: "a.md",
+      size: 1,
+      content_type: "text/markdown",
+    });
     expect(openConversationTab).toHaveBeenCalledExactlyOnceWith("c", {
       kind: "attachment",
       attachmentId: "a",
@@ -201,7 +209,7 @@ describe("attached panes", () => {
       contentType: "text/markdown",
     });
     expect(ctx.commands.backPane).toHaveBeenCalledExactlyOnceWith("files:c");
-    model.preview.onClose();
+    model.preview.props.onClose();
     expect(ctx.commands.closePane).toHaveBeenCalledExactlyOnceWith("files:c");
   });
 
@@ -211,6 +219,27 @@ describe("attached panes", () => {
     expect(model.props).toMatchObject({ channelId: "c2", workspaceId: "w2" });
     model.props.onOpenAttachment?.({ id: "a" } as never);
     expect(ctx.commands.openAttachmentPanel).toHaveBeenCalledExactlyOnceWith("a", "c2");
+    model.props.onOpenArtifact?.({ id: "art1", title: "Spec" });
+    expect(ctx.commands.openArtifactPanel).toHaveBeenCalledExactlyOnceWith("art1", "c2");
+  });
+
+  it("previews an artifact inside Files, backs to the list, and expands into the owner's tab", () => {
+    const model = expectKind(
+      build({ kind: "files", of: "c", attachment: null, artifact: "art1" }),
+      "files",
+    );
+    if (model.preview?.kind !== "artifact" || !model.preview.props.onExpand) {
+      throw new Error("Expected expandable artifact preview");
+    }
+    model.preview.props.onExpand({ id: "art1", title: "Spec" });
+    expect(openConversationTab).toHaveBeenCalledExactlyOnceWith("c", {
+      kind: "artifact",
+      artifactId: "art1",
+      title: "Spec",
+    });
+    expect(ctx.commands.backPane).toHaveBeenCalledExactlyOnceWith("files:c");
+    model.preview.props.onClose();
+    expect(ctx.commands.closePane).toHaveBeenCalledExactlyOnceWith("files:c");
   });
 
   it("opens a thread from the list inside the same conversation's pane", () => {

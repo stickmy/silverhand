@@ -21,6 +21,7 @@ export function ConversationPanelTab({
   workspaceId,
   onJumpToMessage,
   onOpenAttachment,
+  onOpenArtifact,
   onOpenThread,
 }: {
   panel: PanelTabKind;
@@ -28,6 +29,7 @@ export function ConversationPanelTab({
   workspaceId: string | null;
   onJumpToMessage: (target: MessageJumpTarget) => void;
   onOpenAttachment?: (attachment: AttachmentDto) => void;
+  onOpenArtifact?: (artifact: { id: string; title: string }) => void;
   onOpenThread?: (rootMessageId: string) => void;
 }): JSX.Element | null {
   switch (panel) {
@@ -43,6 +45,7 @@ export function ConversationPanelTab({
             workspaceId={workspaceId}
             onJumpToMessage={onJumpToMessage}
             onOpenAttachment={onOpenAttachment}
+            onOpenArtifact={onOpenArtifact}
           />
         </div>
       );

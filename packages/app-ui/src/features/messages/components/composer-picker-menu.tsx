@@ -4,6 +4,7 @@ import { HashIcon } from "@/icons";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { UserAvatar } from "@/components/user-avatar";
 import { AVATAR_PX } from "@/components/avatar-scale";
+import { cn } from "@/lib/cn";
 import type { PickerItem } from "../model/composer-picker";
 import { avatarUrlOf, type PickerRowView, type PickerView } from "../model/composer-picker-rows";
 
@@ -16,6 +17,7 @@ export function PickerMenu({
   onHover,
   agentAvatarUrls,
   humanAvatarUrls,
+  className,
 }: {
   view: PickerView;
   active: number;
@@ -23,10 +25,14 @@ export function PickerMenu({
   onHover: (index: number) => void;
   agentAvatarUrls: Map<string, string | null>;
   humanAvatarUrls: Map<string, string | null>;
+  className?: string;
 }): JSX.Element {
   return (
     <div
-      className="absolute bottom-full left-0 z-(--z-raised) mb-1.5 w-64 overflow-hidden rounded-(--select-content-radius) bg-bg-floating shadow-popover"
+      className={cn(
+        "absolute bottom-full left-0 z-(--z-raised) mb-1.5 w-64 overflow-hidden rounded-(--select-content-radius) bg-bg-floating shadow-popover",
+        className,
+      )}
       data-composer-picker=""
       data-dropdown-frame
       onMouseDown={(e) => e.preventDefault()}

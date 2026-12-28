@@ -6,6 +6,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { describe, expect, it } from "vitest";
 import {
+  ARTIFACT_PREFIX,
   BARE_TASK_PREFIX,
   CHANNEL_PREFIX,
   CONVERSATION_PREFIX,
@@ -16,7 +17,7 @@ import {
 import { AUTHORED_HREF_PROP, isPluginLink, isReferenceScheme } from "./reference-href";
 
 interface ExpectedToken {
-  kind: "text" | "mention" | "channel" | "conv" | "task" | "bare_task";
+  kind: "text" | "mention" | "channel" | "conv" | "task" | "artifact" | "bare_task";
   value?: string;
   id?: string;
   text?: string;
@@ -80,6 +81,8 @@ function runTextCase(input: string, taskReferences: "resolve" | "raw"): Expected
         tokens.push({ kind: "conv", id: url.slice(CONVERSATION_PREFIX.length), text });
       } else if (url.startsWith(TASK_PREFIX)) {
         tokens.push({ kind: "task", id: url.slice(TASK_PREFIX.length), text });
+      } else if (url.startsWith(ARTIFACT_PREFIX)) {
+        tokens.push({ kind: "artifact", id: url.slice(ARTIFACT_PREFIX.length), text });
       } else if (url.startsWith(BARE_TASK_PREFIX)) {
         tokens.push({ kind: "bare_task", id: url.slice(BARE_TASK_PREFIX.length), text });
       }

@@ -22,6 +22,7 @@ import {
   apiPaths,
   attachmentMediaKind,
   type AgentDto,
+  type ArtifactDetailDto,
   type AttachmentSnapshot,
   type ReplyBadgeSummary,
   type StreamUnreadDto,
@@ -29,7 +30,7 @@ import {
   type ThreadReplyPreviewRow,
   type UserDto,
 } from "@silverhand/shared";
-import { fetchBackendBytes } from "@/lib/api";
+import { api, fetchBackendBytes } from "@/lib/api";
 import { t, useLocale } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { useStreamCovered } from "@/lib/stream-cover-scope";
@@ -72,6 +73,8 @@ import { useMessageLayoutMode } from "@/features/messages/hooks/use-message-layo
 import { requestMentionInComposer } from "@/features/messages/mention-to-composer";
 import type { StreamItem } from "@/features/messages/model/group-messages";
 import type { UserNameResolver } from "@/features/session/current-user";
+import { useArtifactRefContext } from "@/features/artifacts/model/artifact-ref-context";
+import { artifactByNumberQueryKey } from "@/features/artifacts/hooks/use-artifacts";
 import { useTaskRefContext } from "@/features/tasks/components/task-ref-context";
 import { useUpdateTaskStatus } from "@/features/tasks/hooks/hooks";
 import {
@@ -86,11 +89,13 @@ import {
   useWorkspaces,
 } from "@/features/workspaces/hooks";
 import {
+  collectReferencedArtifactNumbers,
   collectReferencedLocators,
   collectReferencedTaskNumbers,
   projectStreamRows,
   resolveStreamLocators,
   sampleStreamPalette,
+  type ResolvedArtifactRef,
   type ResolvedTaskRef,
 } from "../../model/native-message-stream-projector";
 import type { InitialListAnchor } from "../../model/message-list-window";
@@ -394,6 +399,49 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
     return map;
   }, [taskRefsByNumber, taskQueriesSignature]);
 
+  const artifactRefCtx = useArtifactRefContext();
+  const artifactConversationId = artifactRefCtx?.conversationId ?? channelId;
+  const artifactNumbers = useMemo(
+    () => collectReferencedArtifactNumbers(leadingMessage, items),
+    [leadingMessage, items],
+  );
+  const artifactQueries = useQueries({
+    queries: artifactNumbers.map((artifactNumber) => ({
+      queryKey: artifactByNumberQueryKey(artifactConversationId, artifactNumber),
+      queryFn: () =>
+        api<ArtifactDetailDto>(
+          `${apiPaths.artifactByNumber}?conversation_id=${encodeURIComponent(artifactConversationId)}&artifact_number=${encodeURIComponent(String(artifactNumber))}`,
+        ),
+      enabled:
+        Boolean(artifactConversationId) && Number.isInteger(artifactNumber) && artifactNumber >= 1,
+      staleTime: 30_000,
+      retry: false,
+    })),
+  });
+  const resolvedArtifactsRef = useRef(artifactQueries);
+  resolvedArtifactsRef.current = artifactQueries;
+  const artifactQueriesSignature = artifactQueries
+    .map((q) =>
+      q.data ? `${q.data.artifact_number}:${q.data.id}:${q.data.status}:${q.data.title}` : "",
+    )
+    .join("|");
+  const resolvedArtifactRefsByNumber = useMemo(() => {
+    void artifactQueriesSignature;
+    const map = new Map<number, ResolvedArtifactRef>();
+    for (const q of resolvedArtifactsRef.current) {
+      const artifact = q.data;
+      if (artifact) {
+        map.set(artifact.artifact_number, {
+          id: artifact.id,
+          artifact_number: artifact.artifact_number,
+          title: artifact.title,
+          status: artifact.status,
+        });
+      }
+    }
+    return map;
+  }, [artifactQueriesSignature]);
+
   const syncRef = useRef<ReturnType<typeof createStreamSync> | null>(null);
   const rowCache = useMemo(() => new WeakMap(), []);
   const appliedAnchorKeyRef = useRef<string | null>(null);
@@ -431,6 +479,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
         channelsByName,
         conversationRefsById,
         taskRefsByNumber: resolvedTaskRefsByNumber,
+        artifactRefsByNumber: resolvedArtifactRefsByNumber,
         locatorsByHref,
         replyCountsByRoot,
         replySummariesByRoot,
@@ -457,6 +506,7 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
     channelsByName,
     conversationRefsById,
     resolvedTaskRefsByNumber,
+    resolvedArtifactRefsByNumber,
     locatorsByHref,
     replyCountsByRoot,
     replySummariesByRoot,
@@ -788,6 +838,16 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
             case "task":
               onOpenTask?.(event.id);
               break;
+            case "artifact": {
+              const found = Array.from(resolvedArtifactRefsByNumber.values()).find(
+                (a) => a.id === event.id,
+              );
+              artifactRefCtx?.onOpenArtifact?.({
+                id: event.id,
+                title: found?.title ?? "",
+              });
+              break;
+            }
             case "locator": {
               const resolved = resolvedLocators.get(event.id);
               if (resolved) {
@@ -936,6 +996,8 @@ export function NativeMessageStream(props: NativeMessageStreamProps): JSX.Elemen
       onOpenChannelRef,
       onOpenConversationRef,
       onOpenTask,
+      artifactRefCtx,
+      resolvedArtifactRefsByNumber,
       messagesById,
       onOpenAttachment,
       canReact,

@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n";
 import {
   type ProjectStreamInput,
   buildMessageRefs,
+  collectReferencedArtifactNumbers,
   collectReferencedLocators,
   collectReferencedTaskNumbers,
   diffStreamRows,
@@ -427,5 +428,37 @@ describe("task activity clusters and event rows", () => {
     expect(row.collapsibleMarkdown?.defaultExpanded).toBeUndefined();
     expect(row.collapsibleMarkdown?.refs?.mentions?.Doge?.id).toBe("a_doge");
     expect(row.collapsibleMarkdown?.refs?.mentions?.shiki?.id).toBe("u_shiki");
+  });
+
+  it("collects and projects inline #artifact:<n> references while ignoring code spans", () => {
+    const msg = {
+      id: "m_art",
+      conversation_id: "c1",
+      thread_root_id: null,
+      from_kind: "agent",
+      from_user_id: null,
+      from_agent_id: "a1",
+      author: { kind: "agent", id: "a1", name: "Leo", display_name: "Leo", status: "active" },
+      content: "已发布《报告》#artifact:1 和 #artifact:5/#artifact:2，忽略 `#artifact:99`",
+      metadata: null,
+      created_at: 1_700_000_000_000,
+    } as unknown as MessageDto;
+
+    expect(collectReferencedArtifactNumbers(null, [{ kind: "message", message: msg }])).toEqual([
+      1, 2, 5,
+    ]);
+
+    const refs = buildMessageRefs(msg.content, {
+      agentsByName: new Map(),
+      humansByName: new Map(),
+      channelsByName: new Map([["artifact", { id: "ch_art", title: "artifact" }]]),
+      artifactRefsByNumber: new Map([
+        [1, { id: "art_1", artifact_number: 1, title: "本机内存占用报告", status: "working" }],
+      ]),
+    });
+    expect(refs.artifacts).toEqual({
+      "1": { id: "art_1", number: 1, title: "本机内存占用报告", status: "working" },
+    });
+    expect(refs.channels).toBeUndefined();
   });
 });

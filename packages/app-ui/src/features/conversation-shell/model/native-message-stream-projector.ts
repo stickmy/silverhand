@@ -69,6 +69,13 @@ dayjs.extend(relativeTime);
 
 export type ResolvedTaskRef = StaticTaskRefSummary & { id?: string };
 
+export interface ResolvedArtifactRef {
+  id: string;
+  artifact_number: number;
+  title: string;
+  status: string;
+}
+
 export interface ResolvedStreamLocator {
   readonly target: LocatorTarget;
   readonly ref: StreamLocatorRef;
@@ -80,6 +87,7 @@ const LIST_MARKER_RE = /^( {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+)/;
 // Matches `#task:N` (any positive int) or bare `#11+` (matching `remark-refs.ts`
 // and `SilverhandRefScanner.swift`), rejecting trailing word chars like `#123abc`.
 const PROSE_TASK_REF_RE = /(?:#task:([1-9]\d*)(?!\w)|#((?:1[1-9]|[2-9]\d|[1-9]\d{2,}))(?!\w))/g;
+const PROSE_ARTIFACT_REF_RE = /#artifact:([1-9]\d*)(?!\w)/g;
 
 function countLeadingSpaces(text: string): number {
   let count = 0;
@@ -242,6 +250,36 @@ function extractTaskNumbersFromProse(prose: string): number[] {
     }
     const raw = m[1] ?? m[2];
     const n = Number(raw);
+    if (Number.isInteger(n) && n > 0) {
+      out.push(n);
+    }
+    lastRefEnd = idx + m[0].length;
+  }
+  return out;
+}
+
+function extractArtifactNumbersFromProse(prose: string): number[] {
+  if (!prose.includes("#artifact:")) {
+    return [];
+  }
+
+  const out: number[] = [];
+  let lastRefEnd = -1;
+  PROSE_ARTIFACT_REF_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = PROSE_ARTIFACT_REF_RE.exec(prose)) !== null) {
+    const idx = m.index;
+    if (idx > 0) {
+      const prev = prose[idx - 1]!;
+      if (prev === "/") {
+        if (lastRefEnd !== idx - 1) {
+          continue;
+        }
+      } else if (/\w/.test(prev)) {
+        continue;
+      }
+    }
+    const n = Number(m[1]);
     if (Number.isInteger(n) && n > 0) {
       out.push(n);
     }
@@ -443,6 +481,7 @@ export function buildMessageRefs(
     channelsByName: Map<string, ChannelReference | null>;
     conversationRefsById?: Map<string, WorkspaceChannelReference>;
     taskRefsByNumber?: Map<number, ResolvedTaskRef>;
+    artifactRefsByNumber?: Map<number, ResolvedArtifactRef>;
     locatorsByHref?: ReadonlyMap<string, StreamLocatorRef>;
   },
 ): StreamMessageRefs {
@@ -457,6 +496,7 @@ export function buildMessageRefs(
   const channels: NonNullable<StreamMessageRefs["channels"]> = {};
   const conversations: NonNullable<StreamMessageRefs["conversations"]> = {};
   const tasks: NonNullable<StreamMessageRefs["tasks"]> = {};
+  const artifacts: NonNullable<StreamMessageRefs["artifacts"]> = {};
   const locators: NonNullable<StreamMessageRefs["locators"]> = {};
 
   // Scan candidate `@handle`, `#channel`, `#conv:id`, `#task:N`, `#N`, and `<silverhand://...>`
@@ -515,7 +555,7 @@ export function buildMessageRefs(
     }
   }
 
-  for (const m of prose.matchAll(/#(?!conv:|task:)([a-zA-Z][a-zA-Z0-9_-]*)/g)) {
+  for (const m of prose.matchAll(/#(?!conv:|task:|artifact:)([a-zA-Z][a-zA-Z0-9_-]*)/g)) {
     const name = m[1]!;
     const ch = deps.channelsByName.get(name);
     if (ch) {
@@ -539,10 +579,25 @@ export function buildMessageRefs(
     }
   }
 
+  if (deps.artifactRefsByNumber) {
+    for (const num of extractArtifactNumbersFromProse(prose)) {
+      const artifact = deps.artifactRefsByNumber.get(num);
+      if (artifact) {
+        artifacts[String(num)] = {
+          id: artifact.id,
+          number: artifact.artifact_number,
+          title: artifact.title,
+          status: artifact.status,
+        };
+      }
+    }
+  }
+
   if (Object.keys(mentions).length > 0) refs.mentions = mentions;
   if (Object.keys(channels).length > 0) refs.channels = channels;
   if (Object.keys(conversations).length > 0) refs.conversations = conversations;
   if (Object.keys(tasks).length > 0) refs.tasks = tasks;
+  if (Object.keys(artifacts).length > 0) refs.artifacts = artifacts;
   if (Object.keys(locators).length > 0) refs.locators = locators;
   return refs;
 }
@@ -601,6 +656,51 @@ export function collectReferencedTaskNumbers(
         }
       }
     } else {
+      scanMessage(item.message);
+    }
+  }
+
+  return Array.from(nums).sort((a, b) => a - b);
+}
+
+const artifactNumberCache = new WeakMap<CachedMessage, number[]>();
+
+function messageArtifactNumbers(msg: CachedMessage): number[] {
+  if (msg.from_kind === "system") {
+    const collapsible = collapsibleSystemMarkdown(msg);
+    if (collapsible && collapsible.includes("#artifact:")) {
+      return Array.from(extractArtifactNumbersFromProse(stripMarkdownCode(collapsible)));
+    }
+    return [];
+  }
+  if (!msg.content.includes("#artifact:")) {
+    return [];
+  }
+  return Array.from(extractArtifactNumbersFromProse(stripMarkdownCode(msg.content)));
+}
+
+export function collectReferencedArtifactNumbers(
+  leadingMessage: CachedMessage | null | undefined,
+  items: readonly StreamItem[],
+): number[] {
+  const nums = new Set<number>();
+
+  const scanMessage = (msg: CachedMessage) => {
+    let referenced = artifactNumberCache.get(msg);
+    if (!referenced) {
+      referenced = messageArtifactNumbers(msg);
+      artifactNumberCache.set(msg, referenced);
+    }
+    for (const number of referenced) {
+      nums.add(number);
+    }
+  };
+
+  if (leadingMessage) {
+    scanMessage(leadingMessage);
+  }
+  for (const item of items) {
+    if (item.kind === "message") {
       scanMessage(item.message);
     }
   }
@@ -678,6 +778,7 @@ export function projectSystemMessageRow(
     channelsByName?: Map<string, ChannelReference | null>;
     conversationRefsById?: Map<string, WorkspaceChannelReference>;
     taskRefsByNumber?: Map<number, ResolvedTaskRef>;
+    artifactRefsByNumber?: Map<number, ResolvedArtifactRef>;
     locatorsByHref?: ReadonlyMap<string, StreamLocatorRef>;
     userResolver?: UserNameResolver;
   },
@@ -927,6 +1028,7 @@ export function projectSystemMessageRow(
               channelsByName: deps.channelsByName,
               conversationRefsById: deps.conversationRefsById,
               taskRefsByNumber: deps.taskRefsByNumber,
+              artifactRefsByNumber: deps.artifactRefsByNumber,
               locatorsByHref: deps.locatorsByHref,
             })
           : undefined;
@@ -968,6 +1070,7 @@ export interface ProjectStreamInput {
   channelsByName: Map<string, ChannelReference | null>;
   conversationRefsById?: Map<string, WorkspaceChannelReference>;
   taskRefsByNumber?: Map<number, ResolvedTaskRef>;
+  artifactRefsByNumber?: Map<number, ResolvedArtifactRef>;
   locatorsByHref?: ReadonlyMap<string, StreamLocatorRef>;
   replyCountsByRoot?: Record<string, number>;
   replySummariesByRoot?: Record<string, ReplyBadgeSummary>;
@@ -1006,6 +1109,7 @@ function projectSingleMessage(
       channelsByName: input.channelsByName,
       conversationRefsById: input.conversationRefsById,
       taskRefsByNumber: input.taskRefsByNumber,
+      artifactRefsByNumber: input.artifactRefsByNumber,
       locatorsByHref: input.locatorsByHref,
       userResolver: input.userResolver,
     });
@@ -1213,6 +1317,7 @@ function projectSingleMessage(
       channelsByName: input.channelsByName,
       conversationRefsById: input.conversationRefsById,
       taskRefsByNumber: input.taskRefsByNumber,
+      artifactRefsByNumber: input.artifactRefsByNumber,
       locatorsByHref: input.locatorsByHref,
     }),
     attachments,
@@ -1282,6 +1387,9 @@ export function projectStreamRows(
         input.replyPreviewsByRoot?.[id],
         message.content.includes("#") || message.from_kind === "system"
           ? input.taskRefsByNumber
+          : undefined,
+        message.content.includes("#artifact:") || message.from_kind === "system"
+          ? input.artifactRefsByNumber
           : undefined,
         ...Array.from(messageLocators(message).keys(), (href) => {
           const ref = input.locatorsByHref?.get(href);

@@ -30,6 +30,7 @@ import { useMessageLayoutMode } from "../hooks/use-message-layout-mode";
 import { useCoarsePointer } from "@/navigation/layout";
 import { MessageTaskTag } from "./message-task-tag";
 import { AttachmentList } from "./message-attachments";
+import { MessageArtifactCards } from "@/features/artifacts/components/message-artifact-cards";
 import { MessageOptions } from "./message-options";
 import { useAnswerMessage, useWithdrawAnswer } from "../hooks/use-answer-message";
 import { useComposerTarget } from "../mention-to-composer";
@@ -500,6 +501,8 @@ function ActorMessageItem({
         onExpandAttachment={onExpandAttachment}
       />
     ) : null;
+  const artifactCards =
+    committed && message.content ? <MessageArtifactCards content={message.content} /> : null;
   const optionsNode =
     committed && message.options ? (
       <MessageOptions
@@ -529,14 +532,13 @@ function ActorMessageItem({
       />
     ) : null;
   const attachmentsNode =
-    attachmentList && optionsNode ? (
+    attachmentList || artifactCards || optionsNode ? (
       <>
         {attachmentList}
+        {artifactCards}
         {optionsNode}
       </>
-    ) : (
-      (attachmentList ?? optionsNode)
-    );
+    ) : null;
   // Null when the message has no reactions — keeps the shared bottom row
   // (task tag · replies · reactions) from rendering an empty slot.
   const reactionsNode =

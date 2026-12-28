@@ -17,6 +17,8 @@ import { focusAgentSideSection } from "@/features/agents/components/agent-view";
 import { channelInitial } from "@/features/conversations/components/channel-avatar";
 import type { ConversationPaneCapabilities } from "@/features/conversations/pane-mode";
 import {
+  isFileLikeTab,
+  isPanelTabKind,
   isRemovable,
   tabKey,
   type PanelTabKind,
@@ -231,7 +233,7 @@ export function useChannelNativeHeaders(
       onToggleFilesList && allowMemberEffects
         ? {
             id: "files",
-            label: t("conversationShell.attachments"),
+            label: t("conversationShell.files"),
             icon: iconMarkup(AttachmentIcon),
             selected: filesListActive,
           }
@@ -345,7 +347,7 @@ export function useChannelNativeHeaders(
       }
     },
     addTab: ({ id }) => {
-      if (id === "attachments" || id === "threads") {
+      if (isPanelTabKind(id)) {
         onAddPanel(id);
       }
     },
@@ -423,7 +425,7 @@ export function useChannelNativeHeaders(
     if (onToggleFilesList && allowMemberEffects) {
       list.push({
         id: "files",
-        label: t("conversationShell.attachments"),
+        label: t("conversationShell.files"),
         icon: iconMarkup(AttachmentIcon),
         selected: filesListActive,
       });
@@ -476,7 +478,7 @@ export function useChannelNativeHeaders(
         icon: iconMarkup(icon),
         selected: key === activeTabKey,
         dot: unread,
-        ...(tab.kind === "attachment"
+        ...(isFileLikeTab(tab)
           ? { inlineCloseLabel: t("conversationShell.remove") }
           : isRemovable(tab)
             ? { removeLabel: t("conversationShell.remove") }
@@ -588,7 +590,7 @@ export function useChannelNativeHeaders(
           } else if (event.kind === "closeTab") {
             closeTab(event.id);
           } else if (event.kind === "addTab") {
-            if (event.id === "attachments" || event.id === "threads") {
+            if (isPanelTabKind(event.id)) {
               onAddPanel(event.id);
             }
           }

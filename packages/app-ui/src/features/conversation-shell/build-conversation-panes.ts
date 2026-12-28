@@ -6,6 +6,7 @@ import { taskBoardContainerForPane } from "@/features/tasks/model/task-container
 import type { AttachmentSnapshot } from "@silverhand/shared";
 import { paneKey, paneOwner, type Pane } from "@/navigation/panes";
 import type {
+  ArtifactPaneProps,
   AttachedPaneModel,
   AttachmentPaneProps,
   PrimaryPaneModel,
@@ -85,6 +86,7 @@ function conversationViewProps(id: string, ctx: PaneContext) {
     onOpenSearch: commands.handleOpenSearch,
     viewTabsEnabled: true,
     onOpenAttachmentPanel: (attachmentId: string) => commands.openAttachmentPanel(attachmentId, id),
+    onOpenArtifactPanel: (artifactId: string) => commands.openArtifactPanel(artifactId, id),
   };
 }
 
@@ -169,10 +171,19 @@ export function buildAttachedPane(
         onClose: close,
         onJumpToMessage: commands.handleJumpToMessage,
         onOpenAttachment: (attachment) => commands.openAttachmentPanel(attachment.id, owner.id),
+        onOpenArtifact: (artifact) => commands.openArtifactPanel(artifact.id, owner.id),
       },
-      preview: pane.attachment
-        ? attachmentPaneProps(pane.attachment, owner, { onClose: close, onBack: back })
-        : null,
+      preview: pane.artifact
+        ? {
+            kind: "artifact",
+            props: artifactPaneProps(pane.artifact, owner, { onClose: close, onBack: back }),
+          }
+        : pane.attachment
+          ? {
+              kind: "attachment",
+              props: attachmentPaneProps(pane.attachment, owner, { onClose: close, onBack: back }),
+            }
+          : null,
     };
   }
 
@@ -239,6 +250,7 @@ function threadDetail(
       rootMessageId: threadRoot,
       onOpenAttachment: (attachment) => commands.openAttachmentPanel(attachment.id, owner.id),
       onExpandAttachment: expandIntoConversation(owner),
+      onOpenArtifact: (artifact) => commands.openArtifactPanel(artifact.id, owner.id),
       parentTitle: owner.paneTitle,
       parentCounterpart: owner.descriptor?.counterpart ?? null,
       closed: owner.descriptor?.closed_at != null,
@@ -304,5 +316,39 @@ function expandIntoConversation(
       attachmentId: attachment.id,
       filename: attachment.filename,
       contentType: attachment.content_type,
+    });
+}
+
+function artifactPaneProps(
+  artifactId: string,
+  owner: ConversationColumn,
+  exits: Pick<ArtifactPaneProps, "onClose" | "onBack">,
+): ArtifactPaneProps {
+  const expand = expandArtifactIntoConversation(owner);
+  return {
+    artifactId,
+    directory: owner.threadComposerDirectory,
+    ...exits,
+    onExpand: expand
+      ? (artifact) => {
+          expand(artifact);
+          exits.onBack?.();
+        }
+      : undefined,
+  };
+}
+
+function expandArtifactIntoConversation(
+  owner: ConversationColumn,
+): ((artifact: { id: string; title: string }) => void) | undefined {
+  if (!owner.descriptor) return undefined;
+  if (!hostsViewTabs(owner.descriptor, owner.membership.gate.allowMemberEffects)) {
+    return undefined;
+  }
+  return (artifact) =>
+    openConversationTab(owner.id, {
+      kind: "artifact",
+      artifactId: artifact.id,
+      title: artifact.title,
     });
 }

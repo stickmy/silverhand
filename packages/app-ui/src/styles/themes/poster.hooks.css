@@ -135,9 +135,32 @@
     box-shadow 120ms ease;
 }
 
-[data-theme="poster"] button[data-sticker]:hover:not(:disabled) {
+[data-theme="poster"] button[data-sticker]:not([data-sticker-flat]):hover:not(:disabled) {
   transform: translateY(-1px);
   --sticker-shadow: var(--sticker-hover-shadow);
+}
+
+[data-theme="poster"]
+  button[data-sticker][data-sticker-flat][data-sticker-tone="neutral"]:is(
+    :hover:not(:disabled),
+    [data-state="open"]
+  ) {
+  --sticker-bg: var(--bg-hover);
+}
+
+[data-theme="poster"]
+  button[data-sticker][data-sticker-flat][data-sticker-tone="neutral"][aria-pressed="true"],
+[data-theme="poster"]
+  button[data-sticker][data-sticker-flat][data-sticker-tone="neutral"][aria-pressed="true"]:hover:not(
+    :disabled
+  ) {
+  --sticker-bg: var(--chip-selected-bg);
+  --sticker-fg: var(--chip-selected-fg);
+}
+
+[data-theme="poster"]
+  button[data-sticker][data-sticker-flat][data-sticker-tone="workspace"]:hover:not(:disabled) {
+  --sticker-bg: var(--accent-hover);
 }
 
 [data-theme="poster"] button[data-sticker]:not(.focus-outline):focus-visible {
@@ -759,6 +782,11 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   --range-focus-offset: 1px;
 }
 
+[data-theme="poster"] [data-artifact-controls] button[role="combobox"] {
+  --field-shadow: none;
+  --field-shadow-focus: none;
+}
+
 /* Task references speak in the prose face; the number in the display face. */
 [data-theme="poster"] [data-task-ref] {
   font-family: var(--appearance-prose-font, var(--font-sans));
@@ -768,6 +796,15 @@ html[data-layout="regular"]:not([data-vertical-bar]):not(
   font-family: var(--font-display);
   font-weight: 700;
   letter-spacing: 0.01em;
+}
+
+/* Poster's accent is monochrome ink, so `#channel` refs carry a quiet soft wash
+   to stay visibly clickable beside black prose (matching `#conv:` and `#artifact:`). */
+[data-theme="poster"] [data-channel-ref-state] {
+  background-color: var(--accent-soft);
+}
+[data-theme="poster"] [data-channel-ref-state="resolved"]:hover {
+  background-color: color-mix(in srgb, var(--accent) calc(var(--soft-alpha) + 8%), transparent);
 }
 
 /* Touch keeps the desktop's dark wall behind the paper panes in the wide

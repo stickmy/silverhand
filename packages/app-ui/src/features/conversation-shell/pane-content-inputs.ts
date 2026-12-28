@@ -54,6 +54,7 @@ export interface PaneContentCommands {
   toggleTasksList: (of: string) => void;
   openTaskInList: (taskId: string, of: string) => void;
   openAttachmentPanel: (attachmentId: string, of: string) => void;
+  openArtifactPanel: (artifactId: string, of: string) => void;
   openChannelMembers: (of: string, add?: boolean) => void;
   /** Close the pane with `key`. */
   closePane: (key: string) => void;

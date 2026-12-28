@@ -34,6 +34,10 @@ describe("panes URL", () => {
     ]);
     expect(parse(write(panes, "utm=1"))).toEqual(panes);
     expect(write(panes, "utm=1").startsWith("utm=1&")).toBe(true);
+
+    const artPanes = parse("pane=files.a:art1");
+    expect(artPanes).toEqual([{ kind: "files", of: "c1", attachment: null, artifact: "art1" }]);
+    expect(parse(write(artPanes))).toEqual(artPanes);
   });
 
   it("drops bad entries, conversation panes, other conversations' panes and duplicate keys", () => {

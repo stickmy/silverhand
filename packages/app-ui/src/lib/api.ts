@@ -1,3 +1,4 @@
+import { apiPaths } from "@silverhand/shared";
 import { getPlatform } from "@/platform";
 import { displayableObjectUrl } from "./tiff";
 import type {
@@ -272,6 +273,18 @@ export async function fetchAttachmentBytes(attachmentId: string): Promise<{
   filename: string | null;
 }> {
   return fetchBackendBytes(`/api/attachments/${encodeURIComponent(attachmentId)}`);
+}
+
+export async function fetchArtifactFileBytes(
+  artifactId: string,
+  version: number,
+  relPath: string,
+): Promise<{
+  bytes: Uint8Array;
+  contentType: string;
+  filename: string | null;
+}> {
+  return fetchBackendBytes(apiPaths.artifactVersionFile(artifactId, version, relPath));
 }
 
 function extractDispositionFilename(value: string): string | null {

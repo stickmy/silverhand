@@ -5,20 +5,29 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { paneChrome } from "@/components/layout/pane-chrome";
 import dayjs from "dayjs";
 import { GroupedVirtuoso } from "react-virtuoso";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { toast } from "@/lib/toast";
 import * as Select from "@radix-ui/react-select";
 import {
   AttachmentIcon,
+  CheckIcon,
   ChevronDownIcon,
   ClockIcon,
   DocumentIcon,
+  DownloadIcon,
+  EditIcon,
   ImageIcon,
+  LayersIcon,
   MembersIcon,
+  MoreVerticalIcon,
   OpenExternalIcon,
   SpinnerIcon,
 } from "@/icons";
+import { AppDropdownMenu, AppDropdownMenuItem } from "@/components/menus/app-context-menu";
 import type {
   AgentDto,
+  ArtifactSummaryDto,
   AttachmentDto,
   AttachmentListItem,
   AttachmentListItemSource,
@@ -52,12 +61,16 @@ import {
   type AttachmentSenderFilter,
 } from "@/features/channels/use-channel-attachments";
 import {
-  groupAttachmentsByDay,
+  groupTimelineByDay,
   resolveSenderIdentity,
   type AttachmentSenderActor,
   type AttachmentSenderIdentity,
 } from "@/features/channels/attachments-view-model";
-import { DateFilterSelect, type DateFilterValue } from "@/components/ui/date-filter-select";
+import {
+  DateFilterSelect,
+  dateFilterSince,
+  type DateFilterValue,
+} from "@/components/ui/date-filter-select";
 import {
   FilterSelectItem,
   FILTER_SELECT_TRIGGER_CLASS,
@@ -66,10 +79,8 @@ import {
 import { cn } from "@/lib/cn";
 import { attachmentPreviewKind } from "@/features/attachments/attachment-preview";
 import { saveAttachmentToDisk } from "@/features/messages/model/save-attachment";
-import {
-  AttachmentDownloadGlyph,
-  AttachmentTaskGlyph,
-} from "@/features/messages/components/attachment-task-glyph";
+import { useAttachmentTaskRunning } from "@/features/messages/model/attachment-busy";
+import { AttachmentTaskGlyph } from "@/features/messages/components/attachment-task-glyph";
 import {
   formatOpenException,
   openAttachmentExternally,
@@ -81,7 +92,35 @@ import {
   useAttachmentImage,
 } from "@/features/attachments/use-attachment-image";
 import type { MessageJumpTarget } from "@/features/channels/use-message-jump-controller";
+import { useConversationArtifacts } from "@/features/artifacts/hooks/use-artifacts";
+import { RenameArtifactDialog } from "@/features/artifacts/components/rename-artifact-dialog";
+import { findArtifactMessage, saveArtifactToDisk } from "@/features/artifacts/model/save-artifact";
 import { t } from "@/lib/i18n";
+
+type FilesCategory = "all" | "artifacts" | "other";
+
+const EMPTY_ARTIFACTS: readonly ArtifactSummaryDto[] = [];
+
+type UnifiedFileEntry =
+  | { kind: "artifact"; key: string; timestamp: number; artifact: ArtifactSummaryDto }
+  | { kind: "attachment"; key: string; timestamp: number; item: AttachmentListItem };
+
+interface FilesVirtuosoContext {
+  showFooterSpinner: boolean;
+}
+
+function FilesVirtuosoFooter({ context }: { context?: FilesVirtuosoContext }): JSX.Element | null {
+  if (!context?.showFooterSpinner) return null;
+  return (
+    <div className="flex items-center justify-center py-3 text-text-muted">
+      <SpinnerIcon className="size-4 animate-spin" />
+    </div>
+  );
+}
+
+const FILES_VIRTUOSO_COMPONENTS = {
+  Footer: FilesVirtuosoFooter,
+};
 
 interface ChannelAttachmentsPanelProps {
   channelId: string;
@@ -100,6 +139,8 @@ interface ChannelAttachmentsPanelProps {
    *  here (the panel decides via {@link attachmentPreviewKind}); images open the
    *  local lightbox and other files still open-with-OS. */
   onOpenAttachment?: (attachment: AttachmentDto) => void;
+  /** Opens a versioned artifact in the panel or main-pane tab. */
+  onOpenArtifact?: (artifact: { id: string; title: string }) => void;
   /** Injected in tests to pin day-boundary math to a fixed clock; production
    *  defaults to `Date.now()`. */
   nowMs?: number;
@@ -118,6 +159,7 @@ export function ChannelAttachmentsPanel({
   onClose,
   onJumpToMessage,
   onOpenAttachment,
+  onOpenArtifact,
   nowMs,
 }: ChannelAttachmentsPanelProps): JSX.Element {
   return (
@@ -132,7 +174,7 @@ export function ChannelAttachmentsPanel({
         nativeIdentity={{ kind: "glyph", icon: iconMarkup(AttachmentIcon) }}
         nativeFloating={false}
         nativeBar={{
-          title: t("conversationShell.attachments"),
+          title: t("conversationShell.files"),
           subtitle: parentTitle ? `#${parentTitle}` : undefined,
           titleAction: null,
           actions: [],
@@ -142,7 +184,7 @@ export function ChannelAttachmentsPanel({
       >
         <SidePanelHeaderTitle
           icon={<AttachmentIcon className="size-3.5 shrink-0 text-text-muted" />}
-          title={t("conversationShell.attachments")}
+          title={t("conversationShell.files")}
         />
       </SidePanelHeader>
       {/* This host's inset. The pane-edge gutter belongs to the container, so
@@ -154,6 +196,7 @@ export function ChannelAttachmentsPanel({
           workspaceId={workspaceId}
           onJumpToMessage={onJumpToMessage}
           onOpenAttachment={onOpenAttachment}
+          onOpenArtifact={onOpenArtifact}
           nowMs={nowMs}
         />
       </div>
@@ -199,8 +242,10 @@ export function ChannelAttachmentsContent({
   workspaceId,
   onJumpToMessage,
   onOpenAttachment,
+  onOpenArtifact,
   nowMs,
 }: Omit<ChannelAttachmentsPanelProps, "onClose" | "parentTitle">): JSX.Element {
+  const [category, setCategory] = useState<FilesCategory>("all");
   const [filter, setFilter] = useState<AttachmentListFilter>(ALL_ATTACHMENTS_FILTER);
   // The sender facets are lazy: fetched only once the sender dropdown is
   // first opened, so a panel whose filter is never touched issues no facet
@@ -208,8 +253,38 @@ export function ChannelAttachmentsContent({
   // warm for reopens).
   const [senderMenuOpened, setSenderMenuOpened] = useState(false);
 
-  const { items, sessionKey, isLoading, isError, isFetchingNextPage, hasNextPage, fetchNextPage } =
-    useChannelAttachments(channelId, filter, { nowMs });
+  const {
+    items,
+    sessionKey,
+    isLoading,
+    isError,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
+    refetch: refetchAttachments,
+  } = useChannelAttachments(channelId, filter, { nowMs });
+  const artifactsQuery = useConversationArtifacts(channelId);
+  const allArtifacts = artifactsQuery.data?.artifacts ?? EMPTY_ARTIFACTS;
+
+  const filteredArtifacts = useMemo(() => {
+    // Sender and time filter controls are hidden under the Artifacts
+    // category, so ignore them there instead of silently narrowing results.
+    if (category === "artifacts") return allArtifacts;
+    const since = dateFilterSince(filter.time, nowMs ?? Date.now());
+    return allArtifacts.filter((artifact) => {
+      if (filter.sender) {
+        if (filter.sender.kind === "system") return false;
+        if (artifact.creator.kind !== filter.sender.kind) return false;
+        const expectedId =
+          filter.sender.kind === "user" ? filter.sender.userId : filter.sender.agentId;
+        if (artifact.creator.id !== expectedId) return false;
+      }
+      if (since !== null && artifact.updated_at < since) {
+        return false;
+      }
+      return true;
+    });
+  }, [allArtifacts, category, filter.sender, filter.time, nowMs]);
 
   // The directory maps drive only the sender-FILTER facet options (an
   // independent axis — an arbitrary distinct-senders list resolved by id, not
@@ -230,175 +305,535 @@ export function ChannelAttachmentsContent({
     enabled: senderMenuOpened,
   });
 
+  // Build one reverse-chronological timeline according to the selected category.
+  // In "all", artifacts and attachments interleave by timestamp so day groups
+  // stay strictly chronological. While attachments still have older pages on
+  // the server, hold back artifacts older than the oldest loaded attachment so
+  // loading the next page never inserts items above an older artifact at the tail.
+  const entries = useMemo<UnifiedFileEntry[]>(() => {
+    if (category === "artifacts") {
+      return [...filteredArtifacts]
+        .sort((a, b) => b.updated_at - a.updated_at || b.id.localeCompare(a.id))
+        .map((artifact) => ({
+          kind: "artifact",
+          key: `art:${artifact.id}`,
+          timestamp: artifact.updated_at,
+          artifact,
+        }));
+    }
+    if (category === "other") {
+      return items.map((item) => ({
+        kind: "attachment",
+        key: `att:${item.attachment.id}`,
+        timestamp: item.source.appeared_at,
+        item,
+      }));
+    }
+    const oldestLoadedAttachmentAt =
+      hasNextPage && items.length > 0 ? items[items.length - 1]!.source.appeared_at : null;
+    const artifactEntries: UnifiedFileEntry[] = filteredArtifacts
+      .filter(
+        (artifact) =>
+          oldestLoadedAttachmentAt === null || artifact.updated_at >= oldestLoadedAttachmentAt,
+      )
+      .map((artifact) => ({
+        kind: "artifact",
+        key: `art:${artifact.id}`,
+        timestamp: artifact.updated_at,
+        artifact,
+      }));
+    const attachmentEntries: UnifiedFileEntry[] = items.map((item) => ({
+      kind: "attachment",
+      key: `att:${item.attachment.id}`,
+      timestamp: item.source.appeared_at,
+      item,
+    }));
+    return [...artifactEntries, ...attachmentEntries].sort(
+      (a, b) => b.timestamp - a.timestamp || b.key.localeCompare(a.key),
+    );
+  }, [category, filteredArtifacts, items, hasNextPage]);
+
   // Pin day-boundary math for the whole render pass so a row assigned to
   // "Today" doesn't slip to "Yesterday" mid-scroll if the wall clock ticks
-  // past midnight. Recomputed on `items` change (a new page could add a row
-  // in a new day) but not on every unrelated re-render.
+  // past midnight.
   const groups = useMemo(
-    () => groupAttachmentsByDay(items, { now: nowMs ?? Date.now() }),
-    [items, nowMs],
+    () => groupTimelineByDay(entries, (entry) => entry.timestamp, { now: nowMs ?? Date.now() }),
+    [entries, nowMs],
   );
   const groupCounts = useMemo(() => groups.map((g) => g.items.length), [groups]);
-  const flatItems = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const flatEntries = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 
   // Each row's byline avatar bytes come STRICTLY from its own source author DTO
   // (#task:1792 B2), never a directory join — so an attachment whose author is
   // outside the loaded directory (or deleted) still renders its own avatar.
-  const sourceAuthors = useMemo(() => flatItems.map((i) => i.source.author), [flatItems]);
+  const sourceAuthors = useMemo(
+    () =>
+      flatEntries
+        .filter(
+          (e): e is Extract<UnifiedFileEntry, { kind: "attachment" }> => e.kind === "attachment",
+        )
+        .map((e) => e.item.source.author),
+    [flatEntries],
+  );
   const { agentAvatarUrls: authorAgentAvatarUrls, humanAvatarUrls: authorHumanAvatarUrls } =
     useAuthorAvatarObjectUrls(sourceAuthors);
 
   // Keep the reader's scroll stable across two DISTINCT axes without conflating
-  // them (see `reduceAttachmentsWindow`): a query-session change (different
-  // dataset — reset baseline + remount, even when a cache hit skips the empty
-  // window and the IDs overlap) vs an in-session head shift (realtime top-insert
-  // or head-trim — preserve position by moving `firstItemIndex`). The reducer is
-  // the single decision point; the effect only feeds it the observed inputs.
+  // them (see `reduceAttachmentsWindow`): a query-session change (including
+  // category switch) vs an in-session head shift (realtime top-insert).
+  const timelineSessionKey = `${category}:${sessionKey}`;
   const [attachWindow, setAttachWindow] = useState(INITIAL_ATTACHMENTS_WINDOW);
   useLayoutEffect(() => {
-    const keys = flatItems.map((i) => i.attachment.id);
-    setAttachWindow((prev) => reduceAttachmentsWindow(prev, { sessionKey, keys }));
-  }, [flatItems, sessionKey]);
+    const keys = flatEntries.map((entry) => entry.key);
+    setAttachWindow((prev) =>
+      reduceAttachmentsWindow(prev, { sessionKey: timelineSessionKey, keys }),
+    );
+  }, [flatEntries, timelineSessionKey]);
 
   const filterActive = isAttachmentFilterActive(filter);
-  // Show the filter bar whenever there's something to filter or a filter is
-  // already narrowing the view (so the user can widen it back). Hidden in the
-  // pristine "no attachments yet" / loading / error states — no point offering
-  // filters over an empty channel.
-  const showFilterBar = !isLoading && !isError && (flatItems.length > 0 || filterActive);
+  const effectiveFilterActive = category !== "artifacts" && filterActive;
+  const bothLoading = isLoading && artifactsQuery.isLoading;
+  const hasAnyContent = allArtifacts.length > 0 || items.length > 0;
+  // Show the filter bar whenever the channel has any artifact or attachment,
+  // or a category/filter is narrowing the view (so the user can widen it back).
+  const showFilterBar = !bothLoading && (hasAnyContent || filterActive || category !== "all");
+  const showMediaFilters = category !== "artifacts" && (items.length > 0 || filterActive);
+
+  const virtuosoContext = useMemo<FilesVirtuosoContext>(
+    () => ({
+      showFooterSpinner: category !== "artifacts" && (hasNextPage || isFetchingNextPage),
+    }),
+    [category, hasNextPage, isFetchingNextPage],
+  );
+
+  const isCurrentLoading =
+    category === "artifacts"
+      ? artifactsQuery.isLoading
+      : category === "other"
+        ? isLoading
+        : bothLoading;
+
+  const partialAttachmentsError = category === "all" && isError && !artifactsQuery.isError;
+  const partialArtifactsError = category === "all" && artifactsQuery.isError && !isError;
+  const hasPartialError = partialAttachmentsError || partialArtifactsError;
+
+  const isCurrentError =
+    category === "artifacts"
+      ? artifactsQuery.isError
+      : category === "other"
+        ? isError
+        : (isError && artifactsQuery.isError) || (hasPartialError && flatEntries.length === 0);
+
+  const retryCurrent = () => {
+    if (category !== "artifacts" && isError) refetchAttachments();
+    if (category !== "other" && artifactsQuery.isError) void artifactsQuery.refetch();
+  };
 
   return (
     <div className="conversation-surface flex min-h-0 w-full flex-1 flex-col">
       {showFilterBar ? (
         <div data-attachments-filter-bar className="shrink-0">
-          <div className="flex flex-wrap items-center gap-2 py-2">
-            <SenderFilterSelect
-              value={filter.sender}
-              facets={senderFacets}
-              isLoading={sendersLoading}
-              isError={sendersError}
-              agentsById={agentsById}
-              humansById={humansById}
-              agentAvatarUrls={agentAvatarUrls}
-              humanAvatarUrls={humanAvatarUrls}
-              onOpenChange={(open) => {
-                if (open) {
-                  setSenderMenuOpened(true);
-                  // A prior failure leaves a false-empty dropdown; reopening
-                  // retries rather than staying stuck on "no senders".
-                  if (sendersError) refetchSenders();
-                }
-              }}
-              onChange={(sender) => setFilter((f) => ({ ...f, sender }))}
+          <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <SegmentedTabs
+              ariaLabel={t("conversationShell.files")}
+              value={category}
+              onValueChange={setCategory}
+              items={[
+                { value: "all", label: t("conversationShell.filesFilterAll") },
+                { value: "artifacts", label: t("conversationShell.filesFilterArtifacts") },
+                { value: "other", label: t("conversationShell.filesFilterOther") },
+              ]}
             />
-            <DateFilterSelect
-              value={filter.time}
-              ariaLabel={t("conversationShell.filterAttachmentsByTime")}
-              triggerClassName="w-auto"
-              onChange={(time: DateFilterValue) => setFilter((f) => ({ ...f, time }))}
-            />
+
+            {showMediaFilters ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <SenderFilterSelect
+                  value={filter.sender}
+                  facets={senderFacets}
+                  isLoading={sendersLoading}
+                  isError={sendersError}
+                  agentsById={agentsById}
+                  humansById={humansById}
+                  agentAvatarUrls={agentAvatarUrls}
+                  humanAvatarUrls={humanAvatarUrls}
+                  onOpenChange={(open) => {
+                    if (open) {
+                      setSenderMenuOpened(true);
+                      // A prior failure leaves a false-empty dropdown; reopening
+                      // retries rather than staying stuck on "no senders".
+                      if (sendersError) refetchSenders();
+                    }
+                  }}
+                  onChange={(sender) => setFilter((f) => ({ ...f, sender }))}
+                />
+                <DateFilterSelect
+                  value={filter.time}
+                  ariaLabel={t("conversationShell.filterAttachmentsByTime")}
+                  triggerClassName="w-auto"
+                  onChange={(time: DateFilterValue) => setFilter((f) => ({ ...f, time }))}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1">
-        {isLoading ? (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {isCurrentLoading ? (
           <AttachmentsSkeleton />
-        ) : isError ? (
-          <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-            <p className="text-sm text-text-primary">
-              {t("conversationShell.couldntLoadAttachments")}
-            </p>
-            <p className="text-xs text-text-muted">
-              {t("conversationShell.theAttachmentsIndexIsnt")}
-            </p>
-          </div>
-        ) : flatItems.length === 0 ? (
-          filterActive ? (
-            <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-              <AttachmentIcon className="size-6 text-text-muted/50" />
-              <p className="text-sm text-text-primary">
-                {t("conversationShell.noMatchingAttachments")}
-              </p>
-              <button
-                type="button"
-                onClick={() => setFilter(ALL_ATTACHMENTS_FILTER)}
-                className="mt-1 rounded-(--control-radius) px-2 py-1 text-xs text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-              >
-                {t("conversationShell.clearFilters")}
-              </button>
-            </div>
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-              <AttachmentIcon className="size-6 text-text-muted/50" />
-              <p className="text-sm text-text-primary">{t("conversationShell.noAttachmentsYet")}</p>
-            </div>
-          )
-        ) : (
-          <GroupedVirtuoso
-            key={attachWindow.mountEpoch}
-            style={{ height: "100%" }}
-            firstItemIndex={attachWindow.firstItemIndex}
-            groupCounts={groupCounts}
-            groupContent={(index) => (
-              <div className="bg-(--pane-bg)">
-                <div className="pb-1 pt-2 text-(length:--text-badge) font-medium uppercase tracking-wide text-text-muted">
-                  {groups[index]?.label ?? ""}
-                </div>
-              </div>
-            )}
-            itemContent={(index) => {
-              // `firstItemIndex` shifts the ITEM index Virtuoso passes here into
-              // absolute space (it starts at FIRST_ITEM_INDEX_START and moves as
-              // rows prepend/head-trim), so map back to the local `flatItems`
-              // index. Group indexes are NOT shifted, so `groupContent` above
-              // still reads `groups[index]` directly. Missing the offset made
-              // every row resolve to `undefined` → blank list.
-              const item = flatItems[index - attachWindow.firstItemIndex];
-              if (!item) return null;
-              // Author identity via the ONE shared seam (#task:1792): the
-              // source's server-authoritative `MessageAuthorDto` → `presentAuthor`,
-              // never a live `from_*_id` directory re-join. Deleted → snapshot
-              // name + neutral avatar; unresolved → "Unknown …"; a system-authored
-              // attachment source (`author === null`) reads "System". (The sender
-              // FILTER facet below is a separate axis — a distinct-senders list
-              // with no per-row author — so it keeps its own resolver.)
-              const presentation = item.source.author ? presentAuthor(item.source.author) : null;
-              return (
-                <div className="py-0.75">
-                  <AttachmentRow
-                    key={item.attachment.id}
-                    item={item}
-                    presentation={presentation}
-                    authorAgentAvatarUrls={authorAgentAvatarUrls}
-                    authorHumanAvatarUrls={authorHumanAvatarUrls}
-                    onOpenAttachment={onOpenAttachment}
-                    onJump={() =>
-                      onJumpToMessage({
-                        workspaceId: workspaceId ?? undefined,
-                        channelId,
-                        threadRootId: item.source.thread_root_id,
-                        messageId: item.source.message_id,
-                      })
-                    }
-                  />
-                </div>
-              );
-            }}
-            endReached={() => {
-              if (hasNextPage) fetchNextPage();
-            }}
-            components={{
-              Footer: () =>
-                hasNextPage || isFetchingNextPage ? (
-                  <div className="flex items-center justify-center py-3 text-text-muted">
-                    <SpinnerIcon className="size-4 animate-spin" />
-                  </div>
-                ) : null,
+        ) : isCurrentError ? (
+          <EmptyState
+            size="compact"
+            fill
+            title={
+              category === "artifacts" || partialArtifactsError
+                ? t("conversationShell.couldntLoadArtifacts")
+                : t("conversationShell.couldntLoadAttachments")
+            }
+            description={
+              category !== "artifacts" && !partialArtifactsError
+                ? t("conversationShell.theAttachmentsIndexIsnt")
+                : undefined
+            }
+            action={{
+              label: t("common.retry"),
+              onClick: retryCurrent,
             }}
           />
+        ) : flatEntries.length === 0 ? (
+          effectiveFilterActive ? (
+            <EmptyState
+              size="compact"
+              fill
+              title={
+                category === "other"
+                  ? t("conversationShell.noMatchingAttachments")
+                  : t("conversationShell.noMatchingFiles")
+              }
+              action={{
+                label: t("conversationShell.clearFilters"),
+                onClick: () => setFilter(ALL_ATTACHMENTS_FILTER),
+              }}
+            />
+          ) : (
+            <EmptyState
+              size="compact"
+              fill
+              title={
+                category === "artifacts"
+                  ? t("conversationShell.noArtifactsYet")
+                  : category === "other"
+                    ? t("conversationShell.noAttachmentsYet")
+                    : t("conversationShell.noFilesYet")
+              }
+            />
+          )
+        ) : (
+          <>
+            {hasPartialError ? (
+              <div className="mb-1 flex shrink-0 items-center justify-between gap-2 rounded-(--control-radius) border border-border-subtle bg-bg-inset px-2.5 py-1.5 text-xs text-text-secondary">
+                <span className="truncate">
+                  {partialArtifactsError
+                    ? t("conversationShell.couldntLoadArtifacts")
+                    : t("conversationShell.couldntLoadAttachments")}
+                </span>
+                <button
+                  type="button"
+                  onClick={retryCurrent}
+                  className="shrink-0 cursor-pointer font-medium text-text-primary underline-offset-2 hover:underline focus-outline"
+                >
+                  {t("common.retry")}
+                </button>
+              </div>
+            ) : null}
+            <GroupedVirtuoso
+              key={attachWindow.mountEpoch}
+              className="min-h-0 flex-1"
+              style={{ height: "100%" }}
+              firstItemIndex={attachWindow.firstItemIndex}
+              groupCounts={groupCounts}
+              context={virtuosoContext}
+              groupContent={(index) => (
+                <div className="bg-(--pane-bg)">
+                  <div className="pb-1 pt-2 text-(length:--text-badge) font-medium uppercase tracking-wide text-text-muted">
+                    {groups[index]?.label ?? ""}
+                  </div>
+                </div>
+              )}
+              itemContent={(index) => {
+                const entry = flatEntries[index - attachWindow.firstItemIndex];
+                if (!entry) return null;
+                if (entry.kind === "artifact") {
+                  return (
+                    <div className="py-0.75">
+                      <ArtifactFileRow
+                        key={entry.key}
+                        channelId={channelId}
+                        workspaceId={workspaceId}
+                        artifact={entry.artifact}
+                        agentsById={agentsById}
+                        humansById={humansById}
+                        agentAvatarUrls={agentAvatarUrls}
+                        humanAvatarUrls={humanAvatarUrls}
+                        onOpenArtifact={onOpenArtifact}
+                        onJumpToMessage={onJumpToMessage}
+                      />
+                    </div>
+                  );
+                }
+                const { item } = entry;
+                const presentation = item.source.author ? presentAuthor(item.source.author) : null;
+                return (
+                  <div className="py-0.75">
+                    <AttachmentRow
+                      key={entry.key}
+                      item={item}
+                      presentation={presentation}
+                      authorAgentAvatarUrls={authorAgentAvatarUrls}
+                      authorHumanAvatarUrls={authorHumanAvatarUrls}
+                      onOpenAttachment={onOpenAttachment}
+                      onJump={() =>
+                        onJumpToMessage({
+                          workspaceId: workspaceId ?? undefined,
+                          channelId,
+                          threadRootId: item.source.thread_root_id,
+                          messageId: item.source.message_id,
+                        })
+                      }
+                    />
+                  </div>
+                );
+              }}
+              endReached={() => {
+                if (category !== "artifacts" && hasNextPage) fetchNextPage();
+              }}
+              components={FILES_VIRTUOSO_COMPONENTS}
+            />
+          </>
         )}
       </div>
+    </div>
+  );
+}
+
+function ArtifactFileRow({
+  channelId,
+  workspaceId,
+  artifact,
+  agentsById,
+  humansById,
+  agentAvatarUrls,
+  humanAvatarUrls,
+  onOpenArtifact,
+  onJumpToMessage,
+}: {
+  channelId: string;
+  workspaceId: string | null;
+  artifact: ArtifactSummaryDto;
+  agentsById: Map<string, AgentDto>;
+  humansById: Map<string, UserDto>;
+  agentAvatarUrls: Map<string, string | null>;
+  humanAvatarUrls: Map<string, string | null>;
+  onOpenArtifact?: (artifact: { id: string; title: string }) => void;
+  onJumpToMessage: (target: MessageJumpTarget) => void;
+}): JSX.Element {
+  const [downloading, setDownloading] = useState(false);
+  const [jumping, setJumping] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const updated = dayjs(artifact.updated_at);
+  const actor: AttachmentSenderActor =
+    artifact.creator.kind === "agent"
+      ? { from_kind: "agent", from_agent_id: artifact.creator.id, from_user_id: null }
+      : { from_kind: "user", from_user_id: artifact.creator.id, from_agent_id: null };
+  const resolved = resolveSenderIdentity(actor, { agentsById, humansById });
+  const label =
+    resolved.label && resolved.label !== artifact.creator.id
+      ? resolved.label
+      : artifact.creator.name;
+  const avatar = pickAvatarProps(
+    { ...resolved, label },
+    agentsById,
+    agentAvatarUrls,
+    humanAvatarUrls,
+  );
+
+  async function handleDownload(): Promise<void> {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      await saveArtifactToDisk(artifact);
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  async function handleJump(): Promise<void> {
+    if (jumping) return;
+    setJumping(true);
+    try {
+      const hit = await findArtifactMessage(channelId, artifact.artifact_number);
+      if (!hit) {
+        toast(t("conversationShell.artifactNoMessageRef"));
+        return;
+      }
+      onJumpToMessage({
+        workspaceId: workspaceId ?? undefined,
+        channelId,
+        threadRootId: hit.threadRootId,
+        messageId: hit.messageId,
+      });
+    } catch {
+      toast(t("conversationShell.artifactNoMessageRef"));
+    } finally {
+      setJumping(false);
+    }
+  }
+
+  return (
+    <div>
+      <CollectionItemCard className="flex w-full items-center gap-1.5 overflow-hidden px-4 py-3">
+        <button
+          type="button"
+          onClick={() => onOpenArtifact?.({ id: artifact.id, title: artifact.title })}
+          title={artifact.title}
+          className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left focus-outline"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-(--chip-radius) bg-bg-inset text-text-secondary">
+            <LayersIcon className="size-4" aria-hidden />
+          </span>
+          <span
+            data-attachment-row-body
+            className="flex min-w-0 flex-1 flex-col gap-1 leading-tight"
+          >
+            <span data-attachment-row-name className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 truncate text-sm text-text-primary">{artifact.title}</span>
+              {artifact.status === "settled" ? (
+                <span
+                  className="inline-flex shrink-0 items-center text-success"
+                  title={t("conversationShell.artifactSettled")}
+                >
+                  <CheckIcon className="size-3" aria-hidden />
+                </span>
+              ) : null}
+            </span>
+            <span
+              data-attachment-row-meta
+              className="flex min-w-0 items-center gap-2 overflow-hidden text-xs text-text-muted"
+            >
+              <span data-attachment-row-author className="flex min-w-4 items-center gap-1.5">
+                <span className="flex shrink-0">
+                  <SenderAvatar avatar={avatar} size={16} />
+                </span>
+                <span className="truncate">{label}</span>
+              </span>
+              <time
+                data-attachment-row-time
+                dateTime={new Date(artifact.updated_at).toISOString()}
+                title={updated.format("YYYY-MM-DD HH:mm:ss")}
+                className="flex shrink-0 items-center gap-1"
+              >
+                <ClockIcon className="size-3" aria-hidden />
+                <span>
+                  <span data-attachment-row-year>{updated.format("YYYY-")}</span>
+                  {updated.format("MM-DD HH:mm")}
+                </span>
+              </time>
+            </span>
+          </span>
+        </button>
+
+        <FileRowMoreMenu
+          downloadBusy={downloading}
+          jumpBusy={jumping}
+          onRename={() => setRenameOpen(true)}
+          onDownload={() => void handleDownload()}
+          onJump={() => void handleJump()}
+        />
+      </CollectionItemCard>
+      <RenameArtifactDialog
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
+        artifactId={artifact.id}
+        currentTitle={artifact.title}
+      />
+    </div>
+  );
+}
+
+function FileRowMoreMenu({
+  downloadBusy = false,
+  jumpBusy = false,
+  onRename,
+  onDownload,
+  onJump,
+}: {
+  downloadBusy?: boolean;
+  jumpBusy?: boolean;
+  onRename?: () => void;
+  onDownload: () => void;
+  onJump: () => void;
+}): JSX.Element {
+  const rowBusy = downloadBusy || jumpBusy;
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      {rowBusy ? (
+        <span
+          role="status"
+          aria-label={t("common.loading")}
+          className="flex size-5 items-center justify-center text-text-muted"
+        >
+          <SpinnerIcon className="size-3.5 motion-safe:animate-spin" aria-hidden />
+        </span>
+      ) : null}
+      <AppDropdownMenu
+        align="end"
+        trigger={
+          <button
+            type="button"
+            data-attachment-row-action
+            className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+            title={t("conversationShell.moreActions")}
+            aria-label={t("conversationShell.moreActions")}
+          >
+            <MoreVerticalIcon className="size-3.5" aria-hidden />
+          </button>
+        }
+      >
+        {onRename ? (
+          <AppDropdownMenuItem
+            icon={<EditIcon className="size-3.5" aria-hidden />}
+            onSelect={onRename}
+          >
+            {t("conversationShell.artifactRename")}
+          </AppDropdownMenuItem>
+        ) : null}
+        <AppDropdownMenuItem
+          icon={
+            downloadBusy ? (
+              <SpinnerIcon className="size-3.5 animate-spin" aria-hidden />
+            ) : (
+              <DownloadIcon className="size-3.5" aria-hidden />
+            )
+          }
+          disabled={downloadBusy}
+          onSelect={onDownload}
+        >
+          {t("conversationShell.download")}
+        </AppDropdownMenuItem>
+        <AppDropdownMenuItem
+          icon={
+            jumpBusy ? (
+              <SpinnerIcon className="size-3.5 animate-spin" aria-hidden />
+            ) : (
+              <OpenExternalIcon className="size-3.5" aria-hidden />
+            )
+          }
+          disabled={jumpBusy}
+          onSelect={onJump}
+        >
+          {t("conversationShell.viewInChannel2")}
+        </AppDropdownMenuItem>
+      </AppDropdownMenu>
     </div>
   );
 }
@@ -661,6 +1096,7 @@ function AttachmentRow({
   const isImage = attachment.content_type.startsWith("image/");
   const appeared = dayjs(source.appeared_at);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const saving = useAttachmentTaskRunning("save", attachment.id);
   const senderLabel = presentation?.label ?? t("conversationShell.system");
 
   // Image click flow — prefetch the blob URL BEFORE opening Lightbox so a
@@ -718,7 +1154,10 @@ function AttachmentRow({
               block with the elastic gap after it (rule in `chrome.css`, keyed on
               the surface's own container width — never on which host mounted
               it). */}
-          <span data-attachment-row-body className="flex min-w-0 flex-1 flex-col leading-tight">
+          <span
+            data-attachment-row-body
+            className="flex min-w-0 flex-1 flex-col gap-1 leading-tight"
+          >
             <span
               data-attachment-row-name
               className="truncate text-sm text-text-primary group-hover:text-text-primary"
@@ -767,33 +1206,11 @@ function AttachmentRow({
           </span>
         </button>
 
-        <button
-          type="button"
-          data-attachment-row-action
-          data-sticker
-          data-sticker-size="md"
-          data-sticker-tone="neutral"
-          onClick={() => void saveAttachmentToDisk(attachment)}
-          className="flex size-7 shrink-0 items-center justify-center text-text-muted hover:text-text-primary focus-outline"
-          title={t("conversationShell.downloadFile", { file: attachment.filename })}
-          aria-label={t("conversationShell.downloadFile", { file: attachment.filename })}
-        >
-          <AttachmentDownloadGlyph attachmentId={attachment.id} />
-        </button>
-
-        <button
-          type="button"
-          data-attachment-row-action
-          data-sticker
-          data-sticker-size="md"
-          data-sticker-tone="neutral"
-          onClick={onJump}
-          className="flex size-7 shrink-0 items-center justify-center text-text-muted hover:text-text-primary focus-outline"
-          title={t("conversationShell.showInConversation", { file: attachment.filename })}
-          aria-label={t("conversationShell.showInConversation", { file: attachment.filename })}
-        >
-          <OpenExternalIcon className="size-3.5" />
-        </button>
+        <FileRowMoreMenu
+          downloadBusy={saving}
+          onDownload={() => void saveAttachmentToDisk(attachment)}
+          onJump={onJump}
+        />
       </CollectionItemCard>
 
       {isImage && lightboxOpen ? (

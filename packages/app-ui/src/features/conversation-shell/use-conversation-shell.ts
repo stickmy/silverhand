@@ -282,6 +282,7 @@ export function useConversationShell({
         toggleTasksList: nav.toggleTasksList,
         openTaskInList: nav.openTaskInList,
         openAttachmentPanel: nav.openAttachmentPanel,
+        openArtifactPanel: nav.openArtifactPanel,
         openChannelMembers: nav.openChannelMembers,
         closePane: panes.requestClosePane,
         backPane: panes.requestBackPane,
