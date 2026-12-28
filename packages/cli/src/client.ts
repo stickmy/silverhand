@@ -748,12 +748,16 @@ export class BackendClient {
     artifactNumber?: number;
     target?: string;
     status?: ArtifactCommentStatus | 'all';
+    afterSeq?: number;
+    limit?: number;
   }): Promise<ArtifactCommentsPageDto> {
     return this.request('GET', internalPaths.agentArtifactComments(this.env.agentId), undefined, {
       id: input.id,
       artifact_number: input.artifactNumber,
       target: input.target,
       status: input.status,
+      after_seq: input.afterSeq,
+      limit: input.limit,
     });
   }
 

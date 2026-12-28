@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ARTIFACT_MAX_FILES,
   ARTIFACT_REFUSAL_CODES,
+  type ArtifactCommentsPageDto,
   type ArtifactDetailDto,
 } from '@silverhand/shared';
 import { parseArtifactRef } from '../src/commands/artifact.js';
@@ -719,5 +721,105 @@ describe('artifact push / pull unified sync model and safety', () => {
     expect(parseArtifactRef('#7')).toEqual({ artifactNumber: 7 });
     expect(parseArtifactRef('7')).toEqual({ artifactNumber: 7 });
     expect(parseArtifactRef('art_abc123')).toEqual({ id: 'art_abc123' });
+  });
+
+  it('paginates artifact comments until has_more is false', async () => {
+    const commentsCmd = findCommand('artifact', 'comments')!;
+    const makeComment = (seq: number) => ({
+      id: `cmt_${seq}`,
+      artifact_id: 'art_1',
+      comment_seq: seq,
+      version: 1,
+      parent_comment_id: null,
+      review_id: null,
+      anchor: null,
+      body: `comment ${seq}`,
+      attachment_ids: [],
+      state: 'published' as const,
+      status: 'open' as const,
+      author: { kind: 'user' as const, id: 'u1', name: 'shiki' },
+      resolved_by: null,
+      resolved_at: null,
+      resolved_version: null,
+      created_at: 1000 + seq,
+      updated_at: 1000 + seq,
+    });
+    const listArtifactComments = vi
+      .fn()
+      .mockResolvedValueOnce({
+        artifact_id: 'art_1',
+        artifact_number: 1,
+        current_version: 2,
+        comments: [makeComment(1), makeComment(2)],
+        drafts: [],
+        open_comment_count: 3,
+        following: true,
+        has_more: true,
+        next_after_seq: 2,
+      } satisfies ArtifactCommentsPageDto)
+      .mockResolvedValueOnce({
+        artifact_id: 'art_1',
+        artifact_number: 1,
+        current_version: 2,
+        comments: [makeComment(3)],
+        drafts: [],
+        open_comment_count: 3,
+        following: true,
+        has_more: false,
+        next_after_seq: null,
+      } satisfies ArtifactCommentsPageDto);
+
+    const result = (await commentsCmd.run({
+      env: dummyEnv,
+      client: { listArtifactComments } as unknown as BackendClient,
+      args: parseArgs(['#artifact:1', '--target', '#conv:conv_1']),
+    })) as ArtifactCommentsPageDto;
+
+    expect(listArtifactComments).toHaveBeenCalledTimes(2);
+    expect(listArtifactComments).toHaveBeenNthCalledWith(1, {
+      id: undefined,
+      artifactNumber: 1,
+      target: '#conv:conv_1',
+      status: undefined,
+      afterSeq: undefined,
+    });
+    expect(listArtifactComments).toHaveBeenNthCalledWith(2, {
+      id: undefined,
+      artifactNumber: 1,
+      target: '#conv:conv_1',
+      status: undefined,
+      afterSeq: 2,
+    });
+    expect(result.comments.map((c) => c.comment_seq)).toEqual([1, 2, 3]);
+    expect(result.has_more).toBe(false);
+    expect(result.next_after_seq).toBeNull();
+  });
+
+  it('trims trailing heredoc newlines while preserving leading indentation in artifact comment', async () => {
+    const commentCmd = findCommand('artifact', 'comment')!;
+    const createArtifactComment = vi.fn().mockResolvedValue({ id: 'cmt_1' });
+    const originalStdin = process.stdin;
+    Object.defineProperty(process, 'stdin', {
+      value: Readable.from([Buffer.from('    const x = 1;\n    return x;\n\n', 'utf8')]),
+      configurable: true,
+    });
+    try {
+      await commentCmd.run({
+        env: dummyEnv,
+        client: { createArtifactComment } as unknown as BackendClient,
+        args: parseArgs(['#artifact:1']),
+      });
+    } finally {
+      Object.defineProperty(process, 'stdin', {
+        value: originalStdin,
+        configurable: true,
+      });
+    }
+    expect(createArtifactComment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artifactNumber: 1,
+        body: '    const x = 1;\n    return x;',
+      }),
+    );
   });
 });

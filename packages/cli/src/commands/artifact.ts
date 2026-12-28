@@ -8,6 +8,7 @@ import {
   ARTIFACT_MAX_FILE_BYTES,
   ARTIFACT_MAX_FILES,
   ARTIFACT_MAX_TOTAL_BYTES,
+  type ArtifactCommentsPageDto,
   type ArtifactCommentStatus,
   type ArtifactDetailDto,
   type ArtifactStatus,
@@ -718,7 +719,7 @@ Flags:
   --target        Conversation address when creating a new artifact or resolving
                   #artifact:<n>, e.g. \`#conv:<conversation_id>\`,
                   \`dm:@<handle>\`, or \`#<workspace>/<title>\`.
-  --artifact      Existing artifact to update (\`#artifact:<n>\`, number, or id).
+  --artifact      Existing artifact to update (\`#artifact:<n>\`, \`#<n>\`, number, or id).
   --title         Optional display title (defaults to entry filename on create).
   --entry         Optional relative entry file path (defaults to index.html or sole file).
   --note          Optional version note describing what changed.
@@ -747,6 +748,9 @@ Errors:
   artifact_file_too_large  Single file exceeds ${ARTIFACT_MAX_FILE_BYTES} bytes; reduce file size.
   artifact_too_large       Total bundle size exceeds ${ARTIFACT_MAX_TOTAL_BYTES} bytes; reduce bundle size.
   slot_out_of_scope        Pass \`--target <home>\` for cross-conversation access or run from the home conversation.
+  validation_error         Directory .silverhand-artifact.json tracks an artifact in a different
+                           conversation than \`--target\`; pass \`--artifact <id>\` to update it or
+                           remove .silverhand-artifact.json to create a new artifact in \`--target\`.
 
 stdout: ArtifactDetailDto JSON (with optional \`skipped_symlinks\` / \`skipped_dotfiles\` arrays and \`local_sync: "skipped"\` when directory metadata belongs to a different artifact).`,
   flags: [
@@ -979,7 +983,7 @@ Downloads all files of an artifact version into --dir and writes
 updates the same artifact incrementally.
 
 Flags:
-  --artifact   Required. Artifact reference (\`#artifact:<n>\`, number, or id);
+  --artifact   Required. Artifact reference (\`#artifact:<n>\`, \`#<n>\`, number, or id);
                may also be given as the positional operand.
   --dir        Required. Destination local directory.
   --version    Optional version number (defaults to current_version).
@@ -1258,12 +1262,34 @@ stdout: ArtifactCommentsPageDto JSON.`,
     const status = parseCommentStatusFilter(flagString(args, 'status'));
     const target = flagString(args, 'target');
     const ref = parseArtifactRef(rawRef);
-    return client.listArtifactComments({
-      id: ref.id,
-      artifactNumber: ref.artifactNumber,
-      target,
-      status,
-    });
+    const allComments: ArtifactCommentsPageDto['comments'] = [];
+    let afterSeq: number | undefined;
+    let lastPage: ArtifactCommentsPageDto;
+    while (true) {
+      const page = await client.listArtifactComments({
+        id: ref.id,
+        artifactNumber: ref.artifactNumber,
+        target,
+        status,
+        afterSeq,
+      });
+      allComments.push(...page.comments);
+      lastPage = page;
+      if (
+        !page.has_more ||
+        page.next_after_seq == null ||
+        (afterSeq !== undefined && page.next_after_seq <= afterSeq)
+      ) {
+        break;
+      }
+      afterSeq = page.next_after_seq;
+    }
+    return {
+      ...lastPage,
+      comments: allComments,
+      has_more: false,
+      next_after_seq: null,
+    };
   },
 };
 
@@ -1284,7 +1310,8 @@ Flags:
                    may also be given as the positional operand.
   --reply-to       Optional parent comment id to reply in its thread.
   --version        Optional artifact version this comment targets (defaults to latest).
-  --attachment-id  Optional attachment id(s) to reference (repeatable).
+  --attachment-id  Optional attachment id(s) to reference (repeatable);
+                   attachments must belong to the artifact's home conversation.
   --target         Optional conversation address when resolving \`#artifact:<n>\`.
 
 Errors:
@@ -1304,7 +1331,7 @@ stdout: ArtifactCommentDto JSON.`,
       });
     }
     const rawBuf = await readAllStdin(ARTIFACT_COMMENT_MAX_BYTES);
-    const body = decodeStdinUtf8(rawBuf, 'comment body');
+    const body = decodeStdinUtf8(rawBuf, 'comment body').trimEnd();
     if (!body.trim()) {
       throw new CliError({
         code: 'validation_error',
