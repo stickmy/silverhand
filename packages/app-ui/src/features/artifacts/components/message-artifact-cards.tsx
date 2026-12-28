@@ -51,16 +51,35 @@ function MessageArtifactCard({
     return null;
   }
 
+  const hasUnread = Boolean(data.has_unread);
+  const mentionCount = data.unread_mention_count ?? 0;
+
   const body = (
     <>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-(--chip-radius) bg-bg-elevated text-text-primary">
+      <span className="relative flex size-8 shrink-0 items-center justify-center rounded-(--chip-radius) bg-bg-elevated text-text-primary">
         <LayersIcon className="size-4" aria-hidden />
+        {hasUnread ? (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -top-0.5 -right-0.5 size-2 rounded-full bg-(--unread) ring-2 ring-bg-floating"
+          />
+        ) : null}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           <span className="min-w-0 truncate text-xs font-medium text-text-primary">
             {data.title}
           </span>
+          {hasUnread && mentionCount > 0 ? (
+            <span className="shrink-0 rounded-(--control-radius) bg-accent-soft px-1 py-px text-(length:--text-badge) font-medium leading-tight tabular-nums text-accent">
+              @{mentionCount > 99 ? "99+" : mentionCount}
+            </span>
+          ) : null}
+          {hasUnread && data.has_new_version ? (
+            <span className="shrink-0 rounded-(--control-radius) bg-bg-inset px-1 py-px font-mono text-(length:--text-badge) font-medium leading-tight tabular-nums text-text-secondary">
+              v{data.current_version}
+            </span>
+          ) : null}
           {data.status === "settled" ? (
             <span
               className="inline-flex shrink-0 items-center text-success"

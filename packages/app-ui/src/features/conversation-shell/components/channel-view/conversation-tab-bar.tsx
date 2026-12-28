@@ -84,6 +84,8 @@ export interface ConversationTabBarProps {
    *  wears the same dot as the header entry — never re-queried here, never
    *  derived from the Threads list, and never a count. */
   threadsUnread?: boolean;
+  filesUnread?: boolean;
+  unreadArtifactIds?: ReadonlySet<string>;
 }
 
 export interface TabPresentation {
@@ -129,6 +131,8 @@ export function ConversationTabBar({
   addablePanels,
   onAddPanel,
   threadsUnread,
+  filesUnread,
+  unreadArtifactIds,
 }: ConversationTabBarProps): JSX.Element {
   const ids = tabs.map(tabKey);
   const sensors = useSensors(
@@ -153,7 +157,11 @@ export function ConversationTabBar({
         // right-click menu mounts for them.
         onClose={isRemovable(tab) ? () => onClose(key) : undefined}
         closable={isFileLikeTab(tab)}
-        unread={tab.kind === "panel" && tab.panel === "threads" && !!threadsUnread}
+        unread={
+          (tab.kind === "panel" && tab.panel === "threads" && !!threadsUnread) ||
+          (tab.kind === "panel" && tab.panel === "attachments" && !!filesUnread) ||
+          (tab.kind === "artifact" && !!unreadArtifactIds?.has(tab.artifactId))
+        }
       />
     );
   };

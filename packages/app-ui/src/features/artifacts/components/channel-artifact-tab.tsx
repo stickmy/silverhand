@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Select from "@radix-ui/react-select";
 import type { ArtifactAnchor, ArtifactDetailDto } from "@silverhand/shared";
+import { attentionBadgesKey } from "@/features/attention/hooks";
+import { artifactSource, postObserve } from "@/features/attention/observe";
 import { DocumentSkeleton } from "@/components/layout/document-skeleton";
 import { useResizableWidth } from "@/hooks/use-resizable-width";
 import { useCompactLayout } from "@/navigation/layout";
@@ -222,6 +225,45 @@ export function useArtifactViewer(artifactId: string) {
 
   const detailQuery = useArtifactDetail(artifactId, selectedVersion);
   const detail = detailQuery.data ?? null;
+  const queryClient = useQueryClient();
+  const observedStampRef = useRef<string | null>(null);
+
+  // Mark this artifact observed whenever it is open with unread activity and the
+  // window is visible/focused. Re-checks on focus so updates arriving while
+  // unfocused clear as soon as the viewer returns.
+  useEffect(() => {
+    if (!detail?.has_unread) return;
+    const stamp = `${artifactId}:${detail.updated_at}:${detail.current_version}:${detail.open_comment_count}:${detail.unread_mention_count ?? 0}`;
+    const triggerObserve = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (observedStampRef.current === stamp) return;
+      observedStampRef.current = stamp;
+      void postObserve([artifactSource(artifactId)])
+        .then(() => {
+          void queryClient.invalidateQueries({ queryKey: ["activity"] });
+          void queryClient.invalidateQueries({ queryKey: ["artifacts"] });
+          void queryClient.invalidateQueries({ queryKey: attentionBadgesKey() });
+        })
+        .catch(() => {
+          observedStampRef.current = null;
+        });
+    };
+    triggerObserve();
+    window.addEventListener("focus", triggerObserve);
+    document.addEventListener("visibilitychange", triggerObserve);
+    return () => {
+      window.removeEventListener("focus", triggerObserve);
+      document.removeEventListener("visibilitychange", triggerObserve);
+    };
+  }, [
+    artifactId,
+    detail?.has_unread,
+    detail?.updated_at,
+    detail?.current_version,
+    detail?.open_comment_count,
+    detail?.unread_mention_count,
+    queryClient,
+  ]);
 
   // Derive anchor version pinning synchronously during render so a remote push
   // never renders a frame of the newer version while an anchor popover or pending

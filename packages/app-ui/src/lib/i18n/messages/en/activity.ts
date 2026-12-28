@@ -3,6 +3,7 @@ export const activity = {
   all: "All",
   mentions: "Mentions",
   threads: "Threads",
+  artifacts: "Artifacts",
   activity: "Activity",
   couldntLoadActivity: "Couldn't load Activity",
   checkYourConnectionAnd: "Check your connection and retry",
@@ -13,9 +14,14 @@ export const activity = {
   markAllRead: "Mark all as read",
   markAllReadFailed: "Couldn't mark all as read. Try again.",
   newCount: "{n} new",
+  artifactPublishedVersion: "Published v{version}",
+  artifactPublishedVersionWithNote: "Published v{version} · {note}",
+  artifactResolvedOneComment: "Resolved a comment",
+  artifactResolvedComments: "Resolved {count} comments",
   emptyFilter: {
     all: "Nothing here",
     mention: "No mentions",
     thread: "No threads",
+    artifact: "No artifact updates",
   },
 } as const;

@@ -74,6 +74,11 @@ export function notificationSource(notificationId: string): ObserveSource {
   return { kind: "notification", notification_id: notificationId };
 }
 
+/** An artifact read-state clear keyed by explicit `artifact_id`. */
+export function artifactSource(artifactId: string): ObserveSource {
+  return { kind: "artifact", artifact_id: artifactId };
+}
+
 /** EXPLICIT-path stream clear to the stream's current head — the phase-B
  *  counterpart to the AUTO builders above. The user is clearing a source WITHOUT
  *  opening it (Activity hover-✓ / Mark all read), so there is no seen-seq to pin:
@@ -135,6 +140,8 @@ export function activityItemSource(item: ActivityItemDto): ObserveSource | null 
       // Stream-backed (mainline / thread / DM positional — keyed on kind, not
       // salience: a DM unread is salience:'directed' but still clears here).
       return explicitStreamClearHead(item.conversation_id, item.thread_root_id);
+    case "artifact":
+      return item.artifact_id ? artifactSource(item.artifact_id) : null;
   }
   const _exhaustive: never = item.kind;
   return _exhaustive;

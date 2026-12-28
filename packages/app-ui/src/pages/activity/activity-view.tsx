@@ -1,7 +1,14 @@
 import { useListReadingPosition } from "@/navigation/view-memory";
 import { plainTextFromMarkdown } from "@/lib/plain-text-from-markdown";
 import { useMemo, useState } from "react";
-import { ActivityIcon, CheckAllIcon, CheckIcon, ThreadIcon, WarningIcon } from "@/icons";
+import {
+  ActivityIcon,
+  CheckAllIcon,
+  CheckIcon,
+  LayersIcon,
+  ThreadIcon,
+  WarningIcon,
+} from "@/icons";
 import type { ActivityItemDto, MessageAuthorDto, AgentDto } from "@silverhand/shared";
 import { WorkspaceIcon } from "@/components/workspace-icon";
 import { CollectionItemCard } from "@/components/layout/collection-item-card";
@@ -88,12 +95,13 @@ import { t } from "@/lib/i18n";
  * read-cleared), never a status mirror. See `docs/activity-lifecycle-v1.md`.
  */
 
-type FilterKey = "all" | "mention" | "thread";
+type FilterKey = "all" | "mention" | "thread" | "artifact";
 
 const filterTabs = (): { key: FilterKey; label: string }[] => [
   { key: "all", label: t("activity.all") },
   { key: "mention", label: t("activity.mentions") },
   { key: "thread", label: t("activity.threads") },
+  { key: "artifact", label: t("activity.artifacts") },
 ];
 
 /** Namespaced key into Activity's ONE avatar object-url batch. A face's identity
@@ -129,6 +137,8 @@ function matchesFilter(item: ActivityItemDto, key: FilterKey): boolean {
       // kind — overlapping facet, not a partition (a thread @me matches both
       // Mentions and Threads). Single-select, so the user views one lens.
       return item.thread_root_id != null;
+    case "artifact":
+      return item.kind === "artifact";
   }
 }
 
@@ -424,11 +434,12 @@ export function ActivityView({
   // Per-chip counts off the full (unfiltered) list, so each chip answers "how
   // many of this kind wait on me".
   const counts = useMemo(() => {
-    const c: Record<FilterKey, number> = { all: 0, mention: 0, thread: 0 };
+    const c: Record<FilterKey, number> = { all: 0, mention: 0, thread: 0, artifact: 0 };
     for (const it of items) {
       c.all += 1;
       if ((it.mention_count ?? 0) > 0) c.mention += 1;
       if (it.thread_root_id != null) c.thread += 1;
+      if (it.kind === "artifact") c.artifact += 1;
     }
     return c;
   }, [items]);
@@ -633,9 +644,21 @@ function ActivityRow({
   const counterpartKey = location.counterpart ? avatarBatchKey(location.counterpart.avatar) : null;
   const counterpartObjectUrl = counterpartKey ? (avatarUrls.get(counterpartKey) ?? null) : null;
 
-  // Navigation needs a message anchor; agent_failed has none (pure read_at).
-  const canJump = item.message_id != null;
+  const isArtifact = item.kind === "artifact" && Boolean(item.artifact_id);
+  // Navigation needs a message anchor or an artifact id; agent_failed has neither.
+  const canJump = item.message_id != null || isArtifact;
   const jump = () => {
+    if (isArtifact && item.artifact_id) {
+      onJump({
+        workspaceId: location.workspaceId,
+        channelId: item.conversation_id,
+        threadRootId: null,
+        messageId: "",
+        artifactId: item.artifact_id,
+        openArtifactComments: item.artifact_activity_kind !== "version_pushed",
+      });
+      return;
+    }
     if (item.message_id == null) return;
     onJump({
       // Undefined on the DM arm (see `RowLocation`): a workspace-less target is
@@ -685,8 +708,24 @@ function ActivityRow({
   // item 2). Mentions get their own `@N`; "N new" shows only the rest's existence.
   const pill =
     "shrink-0 rounded-(--control-radius) bg-accent-soft px-1.5 py-px text-xs font-medium leading-tight tabular-nums text-accent";
+  const versionPill =
+    "shrink-0 rounded-(--control-radius) bg-bg-inset px-1.5 py-px font-mono text-xs font-medium leading-tight tabular-nums text-text-secondary";
   const mentions = item.mention_count ?? 0;
-  const countEl = (
+  const countEl = isArtifact ? (
+    <>
+      {mentions > 0 ? <span className={pill}>@{mentions > 99 ? "99+" : mentions}</span> : null}
+      {item.artifact_has_new_version && item.artifact_version ? (
+        <span className={versionPill}>v{item.artifact_version}</span>
+      ) : null}
+      {!item.artifact_has_new_version &&
+      item.unread_count != null &&
+      item.unread_count > Math.max(mentions, 1) ? (
+        <span className={pill}>
+          {t("activity.newCount", { n: item.unread_count > 99 ? "99+" : item.unread_count })}
+        </span>
+      ) : null}
+    </>
+  ) : (
     <>
       {mentions > 0 ? <span className={pill}>@{mentions > 99 ? "99+" : mentions}</span> : null}
       {item.unread_count != null && item.unread_count > mentions ? (
@@ -697,15 +736,28 @@ function ActivityRow({
     </>
   );
 
+  const artifactPreviewText = isArtifact
+    ? item.artifact_activity_kind === "version_pushed"
+      ? item.preview
+        ? t("activity.artifactPublishedVersionWithNote", {
+            version: item.artifact_version ?? 1,
+            note: plainTextFromMarkdown(item.preview),
+          })
+        : t("activity.artifactPublishedVersion", { version: item.artifact_version ?? 1 })
+      : item.artifact_activity_kind === "comment_resolved"
+        ? (item.artifact_resolved_count ?? 0) > 1
+          ? t("activity.artifactResolvedComments", { count: item.artifact_resolved_count ?? 0 })
+          : t("activity.artifactResolvedOneComment")
+        : item.preview
+          ? plainTextFromMarkdown(item.preview)
+          : (item.artifact_title ?? location.label)
+    : null;
+
   const handleRowClick = () => {
     if (!canJump) return;
-    // Only a notification-backed item is cleared on open: opening the source
-    // doesn't auto-read its notification, so clear it explicitly. A stream-backed
-    // item (any `unread`, INCLUDING DM positional) is cleared by navigation's
-    // open-time mark-read, so clearing again here would be a redundant second
-    // path. Deriving this from `clearSource.kind` (not the item's kind/salience)
-    // keeps the decision in lockstep with the routing chokepoint.
-    if (clearSource?.kind === "notification") {
+    // Clear notification-backed and artifact-backed items immediately on open so
+    // the Activity queue and badges drop without waiting for panel mount.
+    if (clearSource?.kind === "notification" || clearSource?.kind === "artifact") {
       clearItem.mutate(clearSource);
     }
     jump();
@@ -767,12 +819,17 @@ function ActivityRow({
             {countEl}
           </div>
 
-          {/* row 2 — thread root summary (thread glyph marks it as the root
-              message), OR the triggering message line with its sender when
-              there is no separate root. The root is CONTEXT, so it's recessed
-              to muted ink (cohesive with its muted glyph) — the reply below is
-              the focus and keeps primary ink (#task:1269 item 3). */}
-          {hasRootLine ? (
+          {/* row 2 — artifact title (layers glyph) OR thread root summary (thread
+              glyph), OR the triggering message line with its sender when there is no
+              separate subject row. */}
+          {isArtifact ? (
+            <div className="mt-1 flex items-center gap-2">
+              <LayersIcon aria-hidden className="size-3.5 shrink-0 text-text-muted" />
+              <span className="min-w-0 flex-1 truncate text-sm text-text-muted">
+                {item.artifact_title ?? location.label}
+              </span>
+            </div>
+          ) : hasRootLine ? (
             <div className="mt-1 flex items-center gap-2">
               <ThreadIcon aria-hidden className="size-3.5 shrink-0 text-text-muted" />
               <span className="min-w-0 flex-1 truncate text-sm text-text-muted">
@@ -787,9 +844,15 @@ function ActivityRow({
             />
           )}
 
-          {/* row 3 — the thread reply (`preview`) with its sender, shown only
-              when row 2 already carries the thread root summary. */}
-          {hasRootLine ? (
+          {/* row 3 — the latest artifact activity or thread reply with its sender. */}
+          {isArtifact ? (
+            <SenderMessageLine
+              sender={sender}
+              objectUrl={senderObjectUrl}
+              content={artifactPreviewText}
+              className="mt-0.5"
+            />
+          ) : hasRootLine ? (
             <SenderMessageLine
               sender={sender}
               objectUrl={senderObjectUrl}

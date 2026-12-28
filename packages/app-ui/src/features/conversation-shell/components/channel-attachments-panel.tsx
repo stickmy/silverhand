@@ -698,8 +698,14 @@ function ArtifactFileRow({
           title={artifact.title}
           className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left focus-outline"
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-(--chip-radius) bg-bg-inset text-text-secondary">
+          <span className="relative flex size-8 shrink-0 items-center justify-center rounded-(--chip-radius) bg-bg-inset text-text-secondary">
             <LayersIcon className="size-4" aria-hidden />
+            {artifact.has_unread ? (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute -top-0.5 -right-0.5 size-2 rounded-full bg-(--unread) ring-2 ring-bg-floating"
+              />
+            ) : null}
           </span>
           <span
             data-attachment-row-body
@@ -707,6 +713,19 @@ function ArtifactFileRow({
           >
             <span data-attachment-row-name className="flex min-w-0 items-center gap-1.5">
               <span className="min-w-0 truncate text-sm text-text-primary">{artifact.title}</span>
+              {artifact.has_unread && (artifact.unread_mention_count ?? 0) > 0 ? (
+                <span className="shrink-0 rounded-(--control-radius) bg-accent-soft px-1.5 py-px text-(length:--text-badge) font-medium leading-tight tabular-nums text-accent">
+                  @
+                  {(artifact.unread_mention_count ?? 0) > 99
+                    ? "99+"
+                    : artifact.unread_mention_count}
+                </span>
+              ) : null}
+              {artifact.has_unread && artifact.has_new_version ? (
+                <span className="shrink-0 rounded-(--control-radius) bg-bg-inset px-1.5 py-px font-mono text-(length:--text-badge) font-medium leading-tight tabular-nums text-text-secondary">
+                  v{artifact.current_version}
+                </span>
+              ) : null}
               {artifact.status === "settled" ? (
                 <span
                   className="inline-flex shrink-0 items-center text-success"

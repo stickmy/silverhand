@@ -58,6 +58,8 @@ export interface UseChannelNativeHeadersInput {
   findAvailable: boolean;
   allowMemberEffects: boolean;
   hasFollowedThreadUnread: boolean;
+  hasArtifactUnread: boolean;
+  unreadArtifactIds: ReadonlySet<string>;
   threadsListActive: boolean;
   filesListActive: boolean;
   tasksListActive: boolean;
@@ -126,6 +128,8 @@ export function useChannelNativeHeaders(
     findAvailable,
     allowMemberEffects,
     hasFollowedThreadUnread,
+    hasArtifactUnread,
+    unreadArtifactIds,
     threadsListActive,
     filesListActive,
     tasksListActive,
@@ -236,6 +240,7 @@ export function useChannelNativeHeaders(
             label: t("conversationShell.files"),
             icon: iconMarkup(AttachmentIcon),
             selected: filesListActive,
+            dot: hasArtifactUnread,
           }
         : null,
       onCloseChild ? { id: "close", label: closeLabel, icon: iconMarkup(CloseIcon) } : null,
@@ -262,7 +267,9 @@ export function useChannelNativeHeaders(
             const key = tabKey(tab);
             const { icon, label } = tabPresentation(tab);
             const unread =
-              tab.kind === "panel" && tab.panel === "threads" && hasFollowedThreadUnread;
+              (tab.kind === "panel" && tab.panel === "threads" && hasFollowedThreadUnread) ||
+              (tab.kind === "panel" && tab.panel === "attachments" && hasArtifactUnread) ||
+              (tab.kind === "artifact" && unreadArtifactIds.has(tab.artifactId));
             return {
               id: key,
               label,
@@ -298,6 +305,8 @@ export function useChannelNativeHeaders(
     onCloseChild,
     allowMemberEffects,
     hasFollowedThreadUnread,
+    hasArtifactUnread,
+    unreadArtifactIds,
     threadsListActive,
     filesListActive,
     tasksListActive,
@@ -428,6 +437,7 @@ export function useChannelNativeHeaders(
         label: t("conversationShell.files"),
         icon: iconMarkup(AttachmentIcon),
         selected: filesListActive,
+        dot: hasArtifactUnread,
       });
     }
     if (canOpenSettings) {
@@ -452,6 +462,7 @@ export function useChannelNativeHeaders(
     onToggleThreadsList,
     allowMemberEffects,
     hasFollowedThreadUnread,
+    hasArtifactUnread,
     threadsListActive,
     onToggleTasksList,
     tasksListActive,
@@ -471,7 +482,10 @@ export function useChannelNativeHeaders(
     return tabs.map((tab) => {
       const key = tabKey(tab);
       const { icon, label } = tabPresentation(tab);
-      const unread = tab.kind === "panel" && tab.panel === "threads" && hasFollowedThreadUnread;
+      const unread =
+        (tab.kind === "panel" && tab.panel === "threads" && hasFollowedThreadUnread) ||
+        (tab.kind === "panel" && tab.panel === "attachments" && hasArtifactUnread) ||
+        (tab.kind === "artifact" && unreadArtifactIds.has(tab.artifactId));
       return {
         id: key,
         label,
@@ -485,7 +499,15 @@ export function useChannelNativeHeaders(
             : {}),
       };
     });
-  }, [locale, viewTabsShown, tabs, activeTabKey, hasFollowedThreadUnread]);
+  }, [
+    locale,
+    viewTabsShown,
+    tabs,
+    activeTabKey,
+    hasFollowedThreadUnread,
+    hasArtifactUnread,
+    unreadArtifactIds,
+  ]);
 
   const wideHeaderAddTabs = useMemo(() => {
     void locale;

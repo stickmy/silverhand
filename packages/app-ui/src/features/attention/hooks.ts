@@ -494,6 +494,7 @@ export function applyAttentionFrame(
         "string";
     if (!isEnrichedMessageVariant) {
       invalidateAttentionQueries(qc, attentionBadgesKey());
+      invalidateAttentionQueries(qc, ["artifacts"]);
     }
   }
 }
@@ -563,9 +564,13 @@ export function useAttentionRealtime(): void {
   }, [qc]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/** The server's `total`: direct pairs plus every workspace. */
-function rollupTotal(directPairs: number | undefined, byWorkspace: Record<string, number>): number {
-  return Object.values(byWorkspace).reduce((a, b) => a + b, directPairs ?? 0);
+/** The server's `total`: direct pairs plus artifacts plus every workspace. */
+function rollupTotal(
+  directPairs: number | undefined,
+  artifacts: number | undefined,
+  byWorkspace: Record<string, number>,
+): number {
+  return Object.values(byWorkspace).reduce((a, b) => a + b, (directPairs ?? 0) + (artifacts ?? 0));
 }
 
 /**
@@ -588,7 +593,7 @@ export function applyBadgeUpdate(qc: QueryClient, payload: AttentionBadgeUpdated
   const by_workspace = { ...prev.by_workspace };
   if (payload.badge_count > 0) by_workspace[payload.workspace_id] = payload.badge_count;
   else delete by_workspace[payload.workspace_id];
-  const total = rollupTotal(prev.direct_pairs, by_workspace);
+  const total = rollupTotal(prev.direct_pairs, prev.artifacts, by_workspace);
   if (
     total === prev.total &&
     by_workspace[payload.workspace_id] === prev.by_workspace[payload.workspace_id]
@@ -598,6 +603,7 @@ export function applyBadgeUpdate(qc: QueryClient, payload: AttentionBadgeUpdated
   qc.setQueryData<AttentionBadgeRollupDto>(attentionBadgesKey(), {
     by_workspace,
     direct_pairs: prev.direct_pairs,
+    artifacts: prev.artifacts,
     total,
     // The frame carries the NUMBER only; mute is a different fact with its own
     // event (#task:1877), so carry the held value through untouched rather than
@@ -633,7 +639,8 @@ export function removeWorkspaceFromAttentionBadges(qc: QueryClient, workspaceId:
     qc.setQueryData<AttentionBadgeRollupDto>(attentionBadgesKey(), {
       by_workspace,
       direct_pairs: prev.direct_pairs,
-      total: rollupTotal(prev.direct_pairs, by_workspace),
+      artifacts: prev.artifacts,
+      total: rollupTotal(prev.direct_pairs, prev.artifacts, by_workspace),
       // A lost workspace's mute marker goes with its count, for the same reason
       // (#task:1877): nothing refetches this entry, so a leftover id would keep
       // marking a workspace the viewer can no longer open.
@@ -864,6 +871,10 @@ export function useClearActivityItem() {
       settleStreamUnreadAfterObserve(qc, [source], result);
       void qc.invalidateQueries({ queryKey: ["activity"] });
       void qc.invalidateQueries({ queryKey: ["notifications"] });
+      if (source.kind === "artifact") {
+        void qc.invalidateQueries({ queryKey: ["artifacts"] });
+        void qc.invalidateQueries({ queryKey: attentionBadgesKey() });
+      }
     },
     onError: () => {
       toast.error(t("attention.markReadFailed"));
@@ -901,6 +912,10 @@ export function useMarkActivityAllRead() {
       settleStreamUnreadAfterObserve(qc, sources, result);
       void qc.invalidateQueries({ queryKey: ["activity"] });
       void qc.invalidateQueries({ queryKey: ["notifications"] });
+      if (sources.some((s) => s.kind === "artifact")) {
+        void qc.invalidateQueries({ queryKey: ["artifacts"] });
+        void qc.invalidateQueries({ queryKey: attentionBadgesKey() });
+      }
     },
     onError: () => {
       toast.error(t("activity.markAllReadFailed"));

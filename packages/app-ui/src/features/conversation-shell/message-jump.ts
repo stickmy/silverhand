@@ -7,6 +7,10 @@ import {
   jumpBasePath,
 } from "@/features/conversation-shell/model/message-jump-nav";
 import { paneUrl } from "@/router";
+import {
+  getArtifactViewerUiState,
+  setArtifactViewerUiState,
+} from "@/features/artifacts/model/comment-draft-cache";
 
 export interface MessageJumpEnvironment {
   section: AppSection;
@@ -42,6 +46,26 @@ export function executeMessageJump(
   });
   if (!route) {
     return false;
+  }
+
+  if (target.artifactId) {
+    if (target.openArtifactComments) {
+      const cur = getArtifactViewerUiState(target.artifactId);
+      setArtifactViewerUiState(target.artifactId, {
+        ...cur,
+        commentsOpen: true,
+        commentsTab: "open",
+      });
+    }
+    const url = paneUrl(jumpBasePath(env.section, route), [
+      { kind: "files", of: target.channelId, attachment: null, artifact: target.artifactId },
+    ]);
+    if (target.replace) {
+      env.navigate(url, { replace: true });
+    } else {
+      env.navigate(url);
+    }
+    return true;
   }
 
   env.prime(target);

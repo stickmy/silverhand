@@ -389,7 +389,18 @@ function ActiveChannelView({
     () => viewTabsShown && tabController.tabs.some((tab) => tab.kind === "artifact"),
     [viewTabsShown, tabController.tabs],
   );
-  const conversationArtifactsQuery = useConversationArtifacts(conversation.id, hasArtifactTabs);
+  const conversationArtifactsQuery = useConversationArtifacts(
+    conversation.id,
+    gate.allowMemberEffects,
+  );
+  const unreadArtifactIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const a of conversationArtifactsQuery.data?.artifacts ?? []) {
+      if (a.has_unread) ids.add(a.id);
+    }
+    return ids;
+  }, [conversationArtifactsQuery.data]);
+  const hasArtifactUnread = unreadArtifactIds.size > 0;
   const queryClient = useQueryClient();
   const resolvedTabs = useMemo(() => {
     if (!hasArtifactTabs) return tabController.tabs;
@@ -740,6 +751,8 @@ function ActiveChannelView({
     findAvailable,
     allowMemberEffects: gate.allowMemberEffects,
     hasFollowedThreadUnread,
+    hasArtifactUnread,
+    unreadArtifactIds,
     threadsListActive,
     filesListActive,
     tasksListActive,
@@ -940,13 +953,19 @@ function ActiveChannelView({
                         aria-pressed={filesListActive}
                         title={t("conversationShell.files")}
                         className={
-                          "flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) " +
+                          "relative flex size-7 shrink-0 items-center justify-center rounded-(--control-radius) " +
                           (filesListActive
                             ? "bg-bg-hover text-text-primary"
                             : "text-text-secondary hover:bg-bg-hover hover:text-text-primary")
                         }
                       >
                         <AttachmentIcon className="size-3.5" />
+                        {hasArtifactUnread ? (
+                          <span
+                            aria-hidden
+                            className="pointer-events-none absolute right-1 top-1 size-1.5 rounded-full bg-(--unread)"
+                          />
+                        ) : null}
                       </button>
                     ) : null}
                     {secondaryActions.length > 0 ? (
@@ -1022,6 +1041,8 @@ function ActiveChannelView({
                   addablePanels={addablePanels}
                   onAddPanel={handleAddPanel}
                   threadsUnread={hasFollowedThreadUnread}
+                  filesUnread={hasArtifactUnread}
+                  unreadArtifactIds={unreadArtifactIds}
                 />
               ) : null}
             </FloatingPaneChrome>

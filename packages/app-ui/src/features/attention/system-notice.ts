@@ -15,13 +15,18 @@ export interface SystemNotice {
 
 /** A message alert: who, where (channels only), what they said. */
 export function alertNotice(alert: MessageAlert): SystemNotice {
+  const subtitle = alert.artifact_title
+    ? alert.conversation_title
+      ? `#${alert.conversation_title} · ${alert.artifact_title}`
+      : alert.artifact_title
+    : alert.conversation_title
+      ? t("attention.inChannel", { channel: alert.conversation_title })
+      : undefined;
   return {
     title: senderLabel(alert.sender) ?? t("attention.someone"),
-    subtitle: alert.conversation_title
-      ? t("attention.inChannel", { channel: alert.conversation_title })
-      : undefined,
+    subtitle,
     body: alert.excerpt ? readableExcerpt(alert.excerpt) : undefined,
-    groupId: alert.conversation_id,
+    groupId: alert.artifact_id ? `artifact:${alert.artifact_id}` : alert.conversation_id,
   };
 }
 

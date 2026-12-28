@@ -907,7 +907,8 @@ export function ArtifactCommentsDrawer({
 
   const activeReplyRoot = useMemo(() => {
     if (!replyTargetId) return null;
-    return visibleThreads.find((thread) => thread.root.id === replyTargetId)?.root ?? null;
+    const found = visibleThreads.find((thread) => thread.root.id === replyTargetId)?.root ?? null;
+    return found && found.status !== "resolved" ? found : null;
   }, [replyTargetId, visibleThreads]);
 
   const nativeMode: "edit" | "reply" | "compose" | "none" = !nativeComposer
@@ -1269,126 +1270,131 @@ export function ArtifactCommentsDrawer({
                       </div>
                     ) : null}
 
-                    {isReplying && !nativeComposer ? (
-                      <div
-                        ref={replyContainerRef}
-                        className={cn("mt-3 flex items-start gap-2 scroll-mb-4", !viewer && "pl-7")}
-                      >
-                        {viewer ? (
-                          <PersonAvatar
-                            person={{ type: "user", id: viewer.id }}
-                            name={viewer.display_name || viewer.name}
-                            size={20}
-                            {...directory}
-                          />
-                        ) : null}
-                        <div ref={replyFrameRef} className="min-w-0 flex-1">
-                          <ArtifactComposerShell>
-                            <div data-composer-editor>
-                              <textarea
-                                ref={replyTextareaRef}
-                                value={replyBody}
-                                {...replyWebMention.textareaHandlers}
-                                onKeyDown={(e) => {
-                                  if (replyWebMention.picker.handleKeyDown(e)) return;
-                                  if (e.key === "Escape") {
-                                    clearArtifactCommentDraft(
-                                      artifactReplyDraftKey(artifactId, root.id),
-                                    );
-                                    setReplyTargetId(null);
-                                  } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                                    e.preventDefault();
-                                    submitReply(root.id);
-                                  }
-                                }}
-                                rows={2}
-                                placeholder={t("conversationShell.artifactReplyPlaceholder")}
-                                className="block w-full resize-none bg-transparent px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
-                                autoFocus
-                              />
-                            </div>
-                            <div
-                              data-composer-toolbar
-                              className="flex items-center justify-between gap-2 px-2 py-1.5"
-                            >
-                              <div className="flex items-center gap-0.5">
-                                {mention.offersMentions ? (
-                                  <ArtifactMentionButton
-                                    onClick={replyWebMention.triggerMention}
-                                    disabled={createMutation.isPending}
-                                  />
-                                ) : null}
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <Button
-                                  type="button"
-                                  variant="cancel"
-                                  size="sm"
-                                  className="h-7"
-                                  onClick={() => {
-                                    clearArtifactCommentDraft(
-                                      artifactReplyDraftKey(artifactId, root.id),
-                                    );
-                                    setReplyTargetId(null);
-                                  }}
-                                >
-                                  {t("common.cancel")}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="default"
-                                  size="sm"
-                                  data-composer-action="send"
-                                  data-sticker
-                                  data-sticker-size="md"
-                                  className="h-7"
-                                  disabled={createMutation.isPending || !replyBody.trim()}
-                                  onClick={() => submitReply(root.id)}
-                                >
-                                  {t("conversationShell.artifactReply")}
-                                </Button>
-                              </div>
-                            </div>
-                          </ArtifactComposerShell>
-                          <ArtifactMentionPickerPortal
-                            open={replyWebMention.picker.pickerShown}
-                            anchorRef={replyFrameRef}
-                            view={replyWebMention.picker.pickerView}
-                            active={replyWebMention.picker.active}
-                            onPick={replyWebMention.picker.insertPick}
-                            onHover={replyWebMention.picker.setActive}
-                            agentAvatarUrls={mention.agentAvatarUrls}
-                            humanAvatarUrls={mention.humanAvatarUrls}
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      <div className={cn("mt-3 flex items-center gap-2", !viewer && "pl-7")}>
-                        {viewer ? (
-                          <PersonAvatar
-                            person={{ type: "user", id: viewer.id }}
-                            name={viewer.display_name || viewer.name}
-                            size={20}
-                            {...directory}
-                          />
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            cancelNativeEdit();
-                            setReplyTargetId(root.id);
-                          }}
+                    {!isResolved ? (
+                      isReplying && !nativeComposer ? (
+                        <div
+                          ref={replyContainerRef}
                           className={cn(
-                            "flex h-8 flex-1 cursor-text items-center rounded-(--control-radius) border-(length:--control-border-width) px-3 text-left text-xs transition-colors focus-outline",
-                            isReplying
-                              ? "border-border-focus bg-bg-selected/50 font-medium text-text-primary"
-                              : "border-(--border-control) bg-bg-floating text-text-muted hover:border-border-focus hover:text-text-secondary",
+                            "mt-3 flex items-start gap-2 scroll-mb-4",
+                            !viewer && "pl-7",
                           )}
                         >
-                          {t("conversationShell.artifactReplyPlaceholder")}
-                        </button>
-                      </div>
-                    )}
+                          {viewer ? (
+                            <PersonAvatar
+                              person={{ type: "user", id: viewer.id }}
+                              name={viewer.display_name || viewer.name}
+                              size={20}
+                              {...directory}
+                            />
+                          ) : null}
+                          <div ref={replyFrameRef} className="min-w-0 flex-1">
+                            <ArtifactComposerShell>
+                              <div data-composer-editor>
+                                <textarea
+                                  ref={replyTextareaRef}
+                                  value={replyBody}
+                                  {...replyWebMention.textareaHandlers}
+                                  onKeyDown={(e) => {
+                                    if (replyWebMention.picker.handleKeyDown(e)) return;
+                                    if (e.key === "Escape") {
+                                      clearArtifactCommentDraft(
+                                        artifactReplyDraftKey(artifactId, root.id),
+                                      );
+                                      setReplyTargetId(null);
+                                    } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                                      e.preventDefault();
+                                      submitReply(root.id);
+                                    }
+                                  }}
+                                  rows={2}
+                                  placeholder={t("conversationShell.artifactReplyPlaceholder")}
+                                  className="block w-full resize-none bg-transparent px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
+                                  autoFocus
+                                />
+                              </div>
+                              <div
+                                data-composer-toolbar
+                                className="flex items-center justify-between gap-2 px-2 py-1.5"
+                              >
+                                <div className="flex items-center gap-0.5">
+                                  {mention.offersMentions ? (
+                                    <ArtifactMentionButton
+                                      onClick={replyWebMention.triggerMention}
+                                      disabled={createMutation.isPending}
+                                    />
+                                  ) : null}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <Button
+                                    type="button"
+                                    variant="cancel"
+                                    size="sm"
+                                    className="h-7"
+                                    onClick={() => {
+                                      clearArtifactCommentDraft(
+                                        artifactReplyDraftKey(artifactId, root.id),
+                                      );
+                                      setReplyTargetId(null);
+                                    }}
+                                  >
+                                    {t("common.cancel")}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="default"
+                                    size="sm"
+                                    data-composer-action="send"
+                                    data-sticker
+                                    data-sticker-size="md"
+                                    className="h-7"
+                                    disabled={createMutation.isPending || !replyBody.trim()}
+                                    onClick={() => submitReply(root.id)}
+                                  >
+                                    {t("conversationShell.artifactReply")}
+                                  </Button>
+                                </div>
+                              </div>
+                            </ArtifactComposerShell>
+                            <ArtifactMentionPickerPortal
+                              open={replyWebMention.picker.pickerShown}
+                              anchorRef={replyFrameRef}
+                              view={replyWebMention.picker.pickerView}
+                              active={replyWebMention.picker.active}
+                              onPick={replyWebMention.picker.insertPick}
+                              onHover={replyWebMention.picker.setActive}
+                              agentAvatarUrls={mention.agentAvatarUrls}
+                              humanAvatarUrls={mention.humanAvatarUrls}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={cn("mt-3 flex items-center gap-2", !viewer && "pl-7")}>
+                          {viewer ? (
+                            <PersonAvatar
+                              person={{ type: "user", id: viewer.id }}
+                              name={viewer.display_name || viewer.name}
+                              size={20}
+                              {...directory}
+                            />
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              cancelNativeEdit();
+                              setReplyTargetId(root.id);
+                            }}
+                            className={cn(
+                              "flex h-8 flex-1 cursor-text items-center rounded-(--control-radius) border-(length:--control-border-width) px-3 text-left text-xs transition-colors focus-outline",
+                              isReplying
+                                ? "border-border-focus bg-bg-selected/50 font-medium text-text-primary"
+                                : "border-(--border-control) bg-bg-floating text-text-muted hover:border-border-focus hover:text-text-secondary",
+                            )}
+                          >
+                            {t("conversationShell.artifactReplyPlaceholder")}
+                          </button>
+                        </div>
+                      )
+                    ) : null}
                   </div>
                 );
               })}

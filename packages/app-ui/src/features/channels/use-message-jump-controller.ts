@@ -12,6 +12,10 @@ export interface MessageJumpTarget {
    *  conversation: a cluster message is a channel message. */
   threadRootId?: string | null;
   messageId: string;
+  /** Optional artifact destination (used by Artifact Activity items & alerts). */
+  artifactId?: string | null;
+  /** When jumping to an artifact from a comment/mention, open its comments drawer. */
+  openArtifactComments?: boolean;
   /** In-pane "ensure this message is visible" jump (channel inline find,
    *  #task:1335): the channel is ALREADY the open one, so the caller wants only
    *  the main-stream prime + scroll-locate — NOT the route navigation that

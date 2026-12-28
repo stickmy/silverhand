@@ -394,6 +394,7 @@ export type NotificationViewing = OnScreen;
 /** Whether the alert's message is on screen: a main-stream message of a shown
  *  conversation, or a reply in an open thread. */
 function isOnScreen(alert: MessageAlert, viewing: NotificationViewing): boolean {
+  if (alert.artifact_id) return false;
   if (!alert.thread_root_id) return viewing.conversations.includes(alert.conversation_id);
   return viewing.threads.some(
     (thread) =>
@@ -401,9 +402,23 @@ function isOnScreen(alert: MessageAlert, viewing: NotificationViewing): boolean 
   );
 }
 
-/** Where an alert's click lands: the message itself, inside its thread for a reply. */
+/** Where an alert's click lands: the message itself, inside its thread for a reply,
+ *  or straight into the target Artifact when `artifact_id` is present. */
 function alertJumpTarget(alert: MessageAlert): MessageJumpTarget {
   if (alert.workspace_id) recordChannelWorkspace(alert.conversation_id, alert.workspace_id);
+  if (alert.artifact_id) {
+    return {
+      workspaceId: alert.workspace_id ?? undefined,
+      channelId: alert.conversation_id,
+      threadRootId: null,
+      messageId: "",
+      artifactId: alert.artifact_id,
+      openArtifactComments:
+        alert.reason === "mention" ||
+        alert.message_id.startsWith("artcmt:") ||
+        alert.message_id.startsWith("artrev:"),
+    };
+  }
   return {
     workspaceId: alert.workspace_id ?? undefined,
     channelId: alert.conversation_id,
