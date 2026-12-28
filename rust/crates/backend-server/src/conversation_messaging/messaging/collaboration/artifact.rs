@@ -212,6 +212,9 @@ fn summary_json(s: &ArtifactSummaryRecord) -> Value {
         "settled_at": s.settled_at,
         "settled_version": s.settled_version,
         "open_comment_count": s.open_comment_count,
+        "has_unread": s.has_unread,
+        "unread_mention_count": s.unread_mention_count,
+        "has_new_version": s.has_new_version,
         "created_at": s.created_at,
         "updated_at": s.updated_at,
     })
@@ -1352,6 +1355,7 @@ where
                 &outcome.detail,
                 ArtifactChangedReason::VersionPushed,
             );
+            state.0.publisher.publish_human_notices(&outcome.human_notices);
             state.0.waker.wake_agents(outcome.wakes);
             let mut body = detail_json(&outcome.detail);
             if let Some(map) = body.as_object_mut() {
@@ -1670,6 +1674,7 @@ where
             body: payload.body,
             attachment_ids: payload.attachment_ids,
             draft: is_draft,
+            resolve_comment_ids: Vec::new(),
             now_ms: now_ms(),
         })
         .await
@@ -1687,6 +1692,7 @@ where
                         status: outcome.artifact_status,
                         reason: ArtifactChangedReason::CommentAdded,
                     });
+                state.0.publisher.publish_human_notices(&outcome.human_notices);
                 state.0.waker.wake_agents(outcome.wakes);
             }
             (StatusCode::CREATED, Json(comment_json(&outcome.comment))).into_response()
@@ -1813,8 +1819,8 @@ where
         .0
         .store
         .resolve_comment(ResolveArtifactCommentCommand {
-            artifact_id: params.id,
-            comment_id: params.comment_id,
+            artifact_id: params.id.clone(),
+            comment_ids: vec![params.comment_id],
             actor: ArtifactWriteActor::Human(viewer),
             status,
             now_ms: now_ms(),
@@ -1822,18 +1828,22 @@ where
         .await
     {
         Ok(outcome) => {
+            let Some(comment) = outcome.comments.first() else {
+                return plain_500();
+            };
             state
                 .0
                 .publisher
                 .publish_artifact_changed(&ArtifactChangedFact {
-                    artifact_id: outcome.comment.artifact_id.clone(),
+                    artifact_id: comment.artifact_id.clone(),
                     artifact_number: outcome.artifact_number,
                     home_conversation_id: outcome.home_conversation_id,
                     current_version: outcome.current_version,
                     status: outcome.artifact_status,
                     reason: ArtifactChangedReason::CommentResolved,
                 });
-            (StatusCode::OK, Json(comment_json(&outcome.comment))).into_response()
+            state.0.publisher.publish_human_notices(&outcome.human_notices);
+            (StatusCode::OK, Json(comment_json(comment))).into_response()
         }
         Err(err) => refusal_response(err),
     }
@@ -1876,6 +1886,7 @@ where
                     status: outcome.artifact_status,
                     reason: ArtifactChangedReason::ReviewSubmitted,
                 });
+            state.0.publisher.publish_human_notices(&outcome.human_notices);
             state.0.waker.wake_agents(outcome.wakes);
             (
                 StatusCode::CREATED,
@@ -2225,6 +2236,7 @@ where
                     &outcome.detail,
                     ArtifactChangedReason::VersionPushed,
                 );
+                state.0.publisher.publish_human_notices(&outcome.human_notices);
                 state.0.waker.wake_agents(outcome.wakes);
                 let mut body = detail_json(&outcome.detail);
                 if let Some(map) = body.as_object_mut() {
@@ -2713,6 +2725,9 @@ struct AgentCreateCommentBody {
     #[serde(default)]
     #[garde(skip)]
     attachment_ids: Vec<String>,
+    #[serde(default)]
+    #[garde(skip)]
+    resolve_comment_ids: Vec<String>,
 }
 
 async fn agent_create_comment<T, S, B, P>(
@@ -2763,6 +2778,7 @@ where
             body: payload.body,
             attachment_ids: payload.attachment_ids,
             draft: false,
+            resolve_comment_ids: payload.resolve_comment_ids,
             now_ms: now_ms(),
         })
         .await
@@ -2779,8 +2795,24 @@ where
                     status: outcome.artifact_status,
                     reason: ArtifactChangedReason::CommentAdded,
                 });
+            state.0.publisher.publish_human_notices(&outcome.human_notices);
             state.0.waker.wake_agents(outcome.wakes);
-            (StatusCode::CREATED, Json(comment_json(&outcome.comment))).into_response()
+            let mut body = comment_json(&outcome.comment);
+            if !outcome.resolved_comments.is_empty()
+                && let Some(map) = body.as_object_mut()
+            {
+                map.insert(
+                    "resolved_comments".to_owned(),
+                    json!(
+                        outcome
+                            .resolved_comments
+                            .iter()
+                            .map(comment_json)
+                            .collect::<Vec<_>>()
+                    ),
+                );
+            }
+            (StatusCode::CREATED, Json(body)).into_response()
         }
         Err(err) => refusal_response(err),
     }
@@ -2795,7 +2827,10 @@ struct AgentResolveCommentBody {
     #[garde(skip)]
     target: Option<String>,
     #[garde(skip)]
-    comment_id: String,
+    comment_id: Option<String>,
+    #[serde(default)]
+    #[garde(skip)]
+    comment_ids: Vec<String>,
     #[serde(default = "default_resolved_status")]
     #[garde(skip)]
     status: String,
@@ -2824,6 +2859,27 @@ where
             "validation_error",
         );
     };
+    let is_batch_request = !payload.comment_ids.is_empty();
+    let mut comment_ids = Vec::new();
+    if let Some(cid) = payload.comment_id {
+        let trimmed = cid.trim();
+        if !trimmed.is_empty() {
+            comment_ids.push(trimmed.to_owned());
+        }
+    }
+    for cid in payload.comment_ids {
+        let trimmed = cid.trim();
+        if !trimmed.is_empty() {
+            comment_ids.push(trimmed.to_owned());
+        }
+    }
+    if comment_ids.is_empty() {
+        return coded_error(
+            StatusCode::BAD_REQUEST,
+            "comment_id or comment_ids is required",
+            "validation_error",
+        );
+    }
     let artifact_id = match resolve_agent_artifact_id(
         &state,
         &agent_id,
@@ -2843,7 +2899,7 @@ where
         .store
         .resolve_comment(ResolveArtifactCommentCommand {
             artifact_id,
-            comment_id: payload.comment_id,
+            comment_ids,
             actor: ArtifactWriteActor::Agent(agent_id),
             status,
             now_ms: now_ms(),
@@ -2851,18 +2907,32 @@ where
         .await
     {
         Ok(outcome) => {
+            let Some(first) = outcome.comments.first() else {
+                return plain_500();
+            };
             state
                 .0
                 .publisher
                 .publish_artifact_changed(&ArtifactChangedFact {
-                    artifact_id: outcome.comment.artifact_id.clone(),
+                    artifact_id: first.artifact_id.clone(),
                     artifact_number: outcome.artifact_number,
                     home_conversation_id: outcome.home_conversation_id,
                     current_version: outcome.current_version,
                     status: outcome.artifact_status,
                     reason: ArtifactChangedReason::CommentResolved,
                 });
-            (StatusCode::OK, Json(comment_json(&outcome.comment))).into_response()
+            state.0.publisher.publish_human_notices(&outcome.human_notices);
+            if is_batch_request {
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "comments": outcome.comments.iter().map(comment_json).collect::<Vec<_>>(),
+                    })),
+                )
+                    .into_response()
+            } else {
+                (StatusCode::OK, Json(comment_json(first))).into_response()
+            }
         }
         Err(err) => refusal_response(err),
     }
@@ -3806,6 +3876,7 @@ mod tests {
                     body: body.to_owned(),
                     attachment_ids: Vec::new(),
                     draft: true,
+                    resolve_comment_ids: Vec::new(),
                     now_ms: 2100,
                 })
                 .await
@@ -4302,6 +4373,7 @@ mod tests {
                 body: "Can you see this on a pre-M2 artifact?".to_owned(),
                 attachment_ids: Vec::new(),
                 draft: false,
+                resolve_comment_ids: Vec::new(),
                 now_ms: 2700,
             })
             .await
@@ -4374,6 +4446,7 @@ mod tests {
                 body: "Quiet comment without mention".to_owned(),
                 attachment_ids: Vec::new(),
                 draft: false,
+                resolve_comment_ids: Vec::new(),
                 now_ms: 2800,
             })
             .await
@@ -4598,6 +4671,7 @@ mod tests {
                     body: "bad attachment".to_owned(),
                     attachment_ids: vec!["att_other".to_owned()],
                     draft: false,
+                    resolve_comment_ids: Vec::new(),
                     now_ms: 1100,
                 })
                 .await,
@@ -4616,6 +4690,7 @@ mod tests {
                 body: indented.to_owned(),
                 attachment_ids: vec!["att_home".to_owned()],
                 draft: false,
+                resolve_comment_ids: Vec::new(),
                 now_ms: 1100,
             })
             .await
@@ -4671,6 +4746,7 @@ mod tests {
                 body: "second comment".to_owned(),
                 attachment_ids: Vec::new(),
                 draft: false,
+                resolve_comment_ids: Vec::new(),
                 now_ms: 1200,
             })
             .await
@@ -4686,6 +4762,7 @@ mod tests {
                 body: "third comment".to_owned(),
                 attachment_ids: Vec::new(),
                 draft: false,
+                resolve_comment_ids: Vec::new(),
                 now_ms: 1300,
             })
             .await
@@ -4991,6 +5068,7 @@ mod tests {
                 body: "typo comment".to_owned(),
                 attachment_ids: Vec::new(),
                 draft: false,
+                resolve_comment_ids: Vec::new(),
                 now_ms: 1100,
             })
             .await
@@ -5024,6 +5102,7 @@ mod tests {
                 body: "already claimed".to_owned(),
                 attachment_ids: Vec::new(),
                 draft: false,
+                resolve_comment_ids: Vec::new(),
                 now_ms: 1200,
             })
             .await
@@ -5086,6 +5165,7 @@ mod tests {
                     body: format!("draft {cid}"),
                     attachment_ids: Vec::new(),
                     draft: true,
+                    resolve_comment_ids: Vec::new(),
                     now_ms: 1400,
                 })
                 .await
@@ -5145,5 +5225,315 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(review_count_after_second, 0);
+    }
+
+    #[tokio::test]
+    async fn batch_comment_resolve_and_human_artifact_activity_loop() {
+        use silverhand_backend_core::conversation_messaging::messaging::alert::AlertReason;
+        use silverhand_backend_core::conversation_messaging::messaging::collaboration::{
+            activity::{
+                ActivityReadModel, ActivitySalience, ActivitySource,
+                observe::{ObservationChanges, ObservationPort, ObserveBatch, ObserveSource},
+            },
+            artifact::ArtifactActivityKind,
+            attention_projection::AttentionProjectionPort,
+        };
+        use silverhand_backend_sqlite::conversation_messaging::messaging::MessagingStore;
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("test.db");
+        prepare_database(&db_path, false).await.unwrap();
+        let pool = open_shared(&db_path).await.unwrap();
+        let blob_store = LocalBlobStore::open(&dir.path().join("blobs"))
+            .await
+            .unwrap();
+
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, name, display_name, created_at, updated_at) \
+             VALUES ('u1', 'shiki', 'Shiki', 1000, 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO hosts (id, name, kind, created_at) \
+             VALUES ('h1', 'mac', 'local', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO agents (id, host_id, name, display_name, runtime, created_by_user_id, created_at, updated_at) \
+             VALUES ('a1', 'h1', 'Shannon', 'Shannon', 'codex', 'u1', 1000, 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO workspaces (id, name, name_key, created_at, updated_at, owner_user_id) \
+             VALUES ('ws1', 'silverhand', 'silverhand', 1000, 1000, 'u1')",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO workspace_users (workspace_id, user_id, role, joined_at) \
+             VALUES ('ws1', 'u1', 'owner', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversations (id, workspace_id, placement_kind, title, title_key, visibility, roster_policy, created_at, updated_at) \
+             VALUES ('c1', 'ws1', 'workspace', 'version release', 'version release', 'public', 'open', 1000, 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_users (conversation_id, user_id, joined_at) \
+             VALUES ('c1', 'u1', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_agents (conversation_id, agent_id, joined_at) \
+             VALUES ('c1', 'a1', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let store = SqliteArtifactStore::from_pool(pool.clone());
+        let messaging = MessagingStore::from_pool(pool.clone());
+        let activity = messaging.activity_read_model();
+        let badges = messaging.attention_projection();
+        let observer = messaging.observation();
+
+        let u1 = UserId::parse("u1").unwrap();
+        let a1 = AgentId::parse("a1").unwrap();
+        let conv = ConversationId::parse("c1").unwrap();
+
+        let ns = BlobNamespace::from_segments(["artifacts", "art_act"]).unwrap();
+        let md = b"# Release notes v1".to_vec();
+        let blob = blob_store
+            .put(&ns, "text/markdown", md.clone())
+            .await
+            .unwrap();
+        store
+            .create_artifact(CreateArtifactCommand {
+                id: "art_act".to_owned(),
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                home_conversation_id: conv.clone(),
+                thread_root_id: None,
+                title: "Release Notes".to_owned(),
+                entry_path: NormalizedRelPath::parse("notes.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: "v1".to_owned(),
+                source_message_id: None,
+                files: vec![ArtifactFileInput {
+                    rel_path: NormalizedRelPath::parse("notes.md").unwrap(),
+                    content_type: "text/markdown; charset=utf-8".to_owned(),
+                    size: md.len() as i64,
+                    sha256: sha256_hex(&md),
+                    storage: StorageKind::Local,
+                    storage_key: blob.key().clone(),
+                }],
+                now_ms: 1000,
+            })
+            .await
+            .unwrap();
+
+        // Human creates two comments (auto-follows artifact).
+        for (cid, text, ts) in [("c_1", "Fix wording 1", 1100), ("c_2", "Fix wording 2", 1110)] {
+            store
+                .create_comment(CreateArtifactCommentCommand {
+                    id: cid.to_owned(),
+                    artifact_id: "art_act".to_owned(),
+                    actor: ArtifactWriteActor::Human(u1.clone()),
+                    version: Some(1),
+                    parent_comment_id: None,
+                    anchor_json: None,
+                    body: text.to_owned(),
+                    attachment_ids: Vec::new(),
+                    draft: false,
+                    resolve_comment_ids: Vec::new(),
+                    now_ms: ts,
+                })
+                .await
+                .unwrap();
+        }
+
+        // Agent pushes v2, then posts one summary comment mentioning @shiki and resolving both comments atomically.
+        let md_v2 = b"# Release notes v2".to_vec();
+        let blob_v2 = blob_store
+            .put(&ns, "text/markdown", md_v2.clone())
+            .await
+            .unwrap();
+        // Agent reads comments first to satisfy freshness gate.
+        store
+            .list_comments_for_agent(
+                &a1,
+                ArtifactAgentSelector::ById("art_act".to_owned()),
+                ArtifactCommentsQuery::default(),
+                1150,
+            )
+            .await
+            .unwrap();
+        let push_out = store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_act".to_owned(),
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                base_version: Some(1),
+                title: None,
+                entry_path: NormalizedRelPath::parse("notes.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: "Apply feedback".to_owned(),
+                files: vec![ArtifactFileInput {
+                    rel_path: NormalizedRelPath::parse("notes.md").unwrap(),
+                    content_type: "text/markdown; charset=utf-8".to_owned(),
+                    size: md_v2.len() as i64,
+                    sha256: sha256_hex(&md_v2),
+                    storage: StorageKind::Local,
+                    storage_key: blob_v2.key().clone(),
+                }],
+                deleted_paths: Vec::new(),
+                single_file_mode: true,
+                now_ms: 1200,
+            })
+            .await
+            .unwrap();
+        assert_eq!(push_out.human_notices.len(), 1);
+
+        let reply_out = store
+            .create_comment(CreateArtifactCommentCommand {
+                id: "c_agent_summary".to_owned(),
+                artifact_id: "art_act".to_owned(),
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                version: Some(2),
+                parent_comment_id: None,
+                anchor_json: None,
+                body: "<silverhand://human/shiki> Updated to v2 and resolved both.".to_owned(),
+                attachment_ids: Vec::new(),
+                draft: false,
+                resolve_comment_ids: vec!["c_1".to_owned(), "c_2".to_owned()],
+                now_ms: 1250,
+            })
+            .await
+            .unwrap();
+        assert_eq!(reply_out.resolved_comments.len(), 2);
+        assert!(
+            reply_out
+                .resolved_comments
+                .iter()
+                .all(|c| c.status == ArtifactCommentStatus::Resolved)
+        );
+        assert_eq!(reply_out.human_notices.len(), 1);
+        assert_eq!(
+            reply_out.human_notices[0].alert.as_ref().map(|a| a.reason),
+            Some(AlertReason::Mention)
+        );
+
+        // Human summary, Activity (single aggregated directed item), and badges reflect unread artifact without phantom channel badge.
+        let list_human = store.list_for_human(&u1, &conv, None).await.unwrap();
+        assert_eq!(list_human.len(), 1);
+        assert!(list_human[0].has_unread);
+        assert_eq!(list_human[0].unread_mention_count, 1);
+        assert!(list_human[0].has_new_version);
+
+        let act = activity.list_activity(&u1, None).await.unwrap();
+        assert_eq!(act.items().len(), 1);
+        assert_eq!(act.items()[0].salience(), ActivitySalience::Directed);
+        match act.items()[0].source() {
+            ActivitySource::Artifact {
+                artifact_id,
+                version,
+                has_new_version,
+                activity_kind,
+                mentions,
+                ..
+            } => {
+                assert_eq!(artifact_id, "art_act");
+                assert_eq!(*version, 2);
+                assert!(*has_new_version);
+                assert_eq!(*activity_kind, ArtifactActivityKind::CommentAdded);
+                assert_eq!(mentions.get(), 1);
+            }
+            other => panic!("expected ActivitySource::Artifact, got {other:?}"),
+        }
+
+        let badge_rollup = badges.badges(&u1).await.unwrap();
+        assert_eq!(badge_rollup.artifacts().get(), 1);
+        assert_eq!(badge_rollup.total().get(), 1);
+        assert!(badge_rollup.by_workspace().is_empty());
+
+        // Observing the artifact clears unread, Activity, and badge count.
+        let obs = observer
+            .observe(
+                u1.clone(),
+                ObserveBatch::new(vec![ObserveSource::Artifact("art_act".to_owned())]).unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(obs, ObservationChanges::unchanged());
+        assert!(activity.list_activity(&u1, None).await.unwrap().items().is_empty());
+        assert_eq!(badges.badges(&u1).await.unwrap().artifacts().get(), 0);
+        let list_after = store.list_for_human(&u1, &conv, None).await.unwrap();
+        assert!(!list_after[0].has_unread);
+
+        // Silent batch resolve: enters Activity as Ambient with CommentResolved, but emits NO alert popup (`alert == None`).
+        store
+            .create_comment(CreateArtifactCommentCommand {
+                id: "c_3".to_owned(),
+                artifact_id: "art_act".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                version: Some(2),
+                parent_comment_id: None,
+                anchor_json: None,
+                body: "One more nit".to_owned(),
+                attachment_ids: Vec::new(),
+                draft: false,
+                resolve_comment_ids: Vec::new(),
+                now_ms: 1300,
+            })
+            .await
+            .unwrap();
+        let res_out = store
+            .resolve_comment(ResolveArtifactCommentCommand {
+                artifact_id: "art_act".to_owned(),
+                comment_ids: vec!["c_3".to_owned()],
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                status: ArtifactCommentStatus::Resolved,
+                now_ms: 1350,
+            })
+            .await
+            .unwrap();
+        assert_eq!(res_out.comments.len(), 1);
+        assert_eq!(res_out.human_notices.len(), 1);
+        assert!(
+            res_out.human_notices[0].alert.is_none(),
+            "silent resolve must not emit an interruptive message_alert"
+        );
+
+        let act_silent = activity.list_activity(&u1, None).await.unwrap();
+        assert_eq!(act_silent.items().len(), 1);
+        assert_eq!(act_silent.items()[0].salience(), ActivitySalience::Ambient);
+        match act_silent.items()[0].source() {
+            ActivitySource::Artifact {
+                activity_kind,
+                resolved_count,
+                has_new_version,
+                ..
+            } => {
+                assert_eq!(*activity_kind, ArtifactActivityKind::CommentResolved);
+                assert_eq!(*resolved_count, 1);
+                assert!(!*has_new_version);
+            }
+            other => panic!("expected ActivitySource::Artifact, got {other:?}"),
+        }
     }
 }

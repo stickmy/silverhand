@@ -54,6 +54,10 @@ export const ArtifactSummaryDtoSchema = z.object({
   settled_at: z.number().nullable(),
   settled_version: z.number().int().positive().nullable(),
   open_comment_count: z.number().int().nonnegative().default(0),
+  /** Per-viewer unread state (present on human artifact reads; omitted on agent reads). */
+  has_unread: z.boolean().optional(),
+  unread_mention_count: z.number().int().nonnegative().optional(),
+  has_new_version: z.boolean().optional(),
   created_at: z.number(),
   updated_at: z.number(),
 });
@@ -162,6 +166,11 @@ export const ArtifactCommentDtoSchema = z.object({
   updated_at: z.number(),
 });
 export type ArtifactCommentDto = z.infer<typeof ArtifactCommentDtoSchema>;
+
+export const ArtifactResolveBatchResponseSchema = z.object({
+  comments: z.array(ArtifactCommentDtoSchema),
+});
+export type ArtifactResolveBatchResponse = z.infer<typeof ArtifactResolveBatchResponseSchema>;
 
 export const ArtifactCommentsPageDtoSchema = z.object({
   artifact_id: z.string(),

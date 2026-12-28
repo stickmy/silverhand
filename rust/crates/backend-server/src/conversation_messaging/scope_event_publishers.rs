@@ -420,7 +420,7 @@ impl ScopeEventHub {
         )
     }
 
-    pub(crate) fn publish_notification_unread_cleared_to_viewer(
+    pub fn publish_notification_unread_cleared_to_viewer(
         &self,
         viewer: &UserId,
         marked: u64,
@@ -591,6 +591,48 @@ impl ArtifactChangedPublisher for HubArtifactPublisher {
                 artifact_id = fact.artifact_id.as_str(),
                 "failed to publish artifact_changed event"
             );
+        }
+    }
+
+    fn publish_human_notices(
+        &self,
+        notices: &[silverhand_backend_core::conversation_messaging::messaging::collaboration::artifact::ArtifactHumanNotice],
+    ) {
+        for notice in notices {
+            if let Err(err) = self.0.publish(
+                EventScope::Viewer(notice.user_id.clone()),
+                ProductEvent::NotificationUnreadCleared { marked: 0 },
+            ) {
+                tracing::warn!(
+                    error = ?err,
+                    artifact_id = notice.artifact_id.as_str(),
+                    "failed to publish artifact activity refresh to viewer"
+                );
+            }
+            if let Some(ref alert) = notice.alert {
+                let payload = json!({
+                    "conversation_id": notice.conversation_id.as_str(),
+                    "workspace_id": notice.workspace_id.as_ref().map(|id| id.as_str()),
+                    "conversation_title": notice.conversation_title,
+                    "message_id": alert.alert_id,
+                    "thread_root_id": serde_json::Value::Null,
+                    "reason": alert.reason.as_str(),
+                    "sender": alert.sender.as_ref().map(author_dto),
+                    "excerpt": mention_excerpt(&alert.excerpt),
+                    "artifact_id": notice.artifact_id,
+                    "artifact_title": notice.artifact_title,
+                });
+                if let Err(err) = self.0.publish(
+                    EventScope::Viewer(notice.user_id.clone()),
+                    ProductEvent::MessageAlert(payload),
+                ) {
+                    tracing::warn!(
+                        error = ?err,
+                        artifact_id = notice.artifact_id.as_str(),
+                        "failed to publish artifact message_alert to viewer"
+                    );
+                }
+            }
         }
     }
 }

@@ -13,6 +13,7 @@ use hmac::{KeyInit, Mac};
 use sha2::Sha256;
 
 use crate::{
+    conversation_messaging::messaging::{MessageAuthor, alert::AlertReason},
     foundation::{
         blob_store::{BlobStorageKey, StorageKind},
         identity::{AgentId, ConversationId, UserId, WorkspaceId},
@@ -254,8 +255,58 @@ pub struct ArtifactSummaryRecord {
     pub settled_at: Option<i64>,
     pub settled_version: Option<i64>,
     pub open_comment_count: i64,
+    pub has_unread: bool,
+    pub unread_mention_count: i64,
+    pub has_new_version: bool,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArtifactActivityKind {
+    VersionPushed,
+    CommentAdded,
+    CommentResolved,
+}
+
+impl ArtifactActivityKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::VersionPushed => "version_pushed",
+            Self::CommentAdded => "comment_added",
+            Self::CommentResolved => "comment_resolved",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "version_pushed" => Some(Self::VersionPushed),
+            "comment_added" => Some(Self::CommentAdded),
+            "comment_resolved" => Some(Self::CommentResolved),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactAlertDispatch {
+    pub alert_id: String,
+    pub reason: AlertReason,
+    pub sender: Option<MessageAuthor>,
+    pub excerpt: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactHumanNotice {
+    pub user_id: UserId,
+    pub conversation_id: ConversationId,
+    pub workspace_id: Option<WorkspaceId>,
+    pub conversation_title: Option<String>,
+    pub artifact_id: String,
+    pub artifact_title: String,
+    /// `Some` when the human should also receive an interrupt alert (`message_alert`);
+    /// `None` for silent resolves (which still enter Activity & dots without OS popup).
+    pub alert: Option<ArtifactAlertDispatch>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -378,16 +429,30 @@ pub struct ArtifactPushOutcome {
     pub detail: ArtifactDetailRecord,
     pub merged_files: Vec<String>,
     pub wakes: Vec<ArtifactNoticeTarget>,
+    pub human_notices: Vec<ArtifactHumanNotice>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ArtifactCommentMutationOutcome {
     pub comment: ArtifactCommentRecord,
+    pub resolved_comments: Vec<ArtifactCommentRecord>,
     pub home_conversation_id: ConversationId,
     pub artifact_number: i64,
     pub current_version: i64,
     pub artifact_status: ArtifactStatus,
     pub wakes: Vec<ArtifactNoticeTarget>,
+    pub human_notices: Vec<ArtifactHumanNotice>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactResolveCommentsOutcome {
+    pub comments: Vec<ArtifactCommentRecord>,
+    pub home_conversation_id: ConversationId,
+    pub artifact_number: i64,
+    pub current_version: i64,
+    pub artifact_status: ArtifactStatus,
+    pub wakes: Vec<ArtifactNoticeTarget>,
+    pub human_notices: Vec<ArtifactHumanNotice>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -399,6 +464,7 @@ pub struct ArtifactReviewOutcome {
     pub current_version: i64,
     pub artifact_status: ArtifactStatus,
     pub wakes: Vec<ArtifactNoticeTarget>,
+    pub human_notices: Vec<ArtifactHumanNotice>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -485,6 +551,7 @@ pub struct CreateArtifactCommentCommand {
     pub body: String,
     pub attachment_ids: Vec<String>,
     pub draft: bool,
+    pub resolve_comment_ids: Vec<String>,
     pub now_ms: i64,
 }
 
@@ -515,7 +582,7 @@ pub struct SubmitArtifactReviewCommand {
 #[derive(Clone, Debug)]
 pub struct ResolveArtifactCommentCommand {
     pub artifact_id: String,
-    pub comment_id: String,
+    pub comment_ids: Vec<String>,
     pub actor: ArtifactWriteActor,
     pub status: ArtifactCommentStatus,
     pub now_ms: i64,
@@ -587,6 +654,8 @@ pub struct ArtifactChangedFact {
 
 pub trait ArtifactChangedPublisher: Send + Sync {
     fn publish_artifact_changed(&self, fact: &ArtifactChangedFact);
+
+    fn publish_human_notices(&self, _notices: &[ArtifactHumanNotice]) {}
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -894,7 +963,7 @@ pub trait ArtifactStorePort: Send + Sync {
     fn resolve_comment(
         &self,
         cmd: ResolveArtifactCommentCommand,
-    ) -> impl Future<Output = Result<ArtifactCommentMutationOutcome, ArtifactStoreRefusal>> + Send;
+    ) -> impl Future<Output = Result<ArtifactResolveCommentsOutcome, ArtifactStoreRefusal>> + Send;
 
     fn set_follow(
         &self,

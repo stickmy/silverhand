@@ -455,8 +455,8 @@ revised (Markdown, HTML, or multi-file bundles), and reference them in chat as
 \`#artifact:<n>\`. Reserve ${uploadFile} for one-off files and images.
 
 Keep artifact review discussion inside the artifact with
-\`silverhand artifact comment\` (\`--reply-to\` for thread replies) instead of
-echoing it to the main channel. Pushing or commenting auto-follows the
+\`silverhand artifact comment\` (\`--reply-to\` for thread replies; \`--resolve <comment_id>\` repeatable to resolve one or more comments atomically with your reply/summary) instead of
+echoing it to the main channel. Use \`silverhand artifact resolve --comment <id>\` (repeatable) to resolve without commenting. Pushing or commenting auto-follows the
 artifact; use \`silverhand artifact unfollow\` when stepping off. If a push fails
 with \`artifact_stale\`, inspect unread comments (\`silverhand artifact comments\`);
 if it fails with \`artifact_conflict\`, pull the latest version into a clean

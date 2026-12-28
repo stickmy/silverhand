@@ -790,6 +790,15 @@ where
             )
             .map_err(ObservationEffectFailure::from_source)
     }
+
+    async fn artifacts_observed(
+        &self,
+        fact: &CommittedObservation,
+    ) -> Result<(), ObservationEffectFailure> {
+        self.hub
+            .publish_notification_unread_cleared_to_viewer(fact.viewer(), 0)
+            .map_err(ObservationEffectFailure::from_source)
+    }
 }
 
 impl<U, A, G, D, S> AttentionPreferenceAftermath for LaneEffects<U, A, G, D, S>

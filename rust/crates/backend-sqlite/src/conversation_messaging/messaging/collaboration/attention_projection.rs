@@ -54,6 +54,44 @@ SELECT p.workspace_id
  ORDER BY p.workspace_id
 "#;
 
+const UNREAD_ARTIFACTS_COUNT: &str = concat!(
+    "WITH p(viewer) AS (SELECT ?), viewer_conversation AS (\
+       SELECT cu.conversation_id FROM conversation_users cu JOIN conversations c_seat ON \
+       c_seat.id=cu.conversation_id WHERE cu.user_id=(SELECT viewer FROM p) AND \
+       c_seat.placement_kind='workspace' UNION ALL SELECT c.id FROM conversations c WHERE \
+       c.placement_kind='direct_pair' AND ((c.endpoint_a_kind='human' AND \
+       c.endpoint_a_id=(SELECT viewer FROM p)) OR (c.endpoint_b_kind='human' AND \
+       c.endpoint_b_id=(SELECT viewer FROM p)))\
+     ) SELECT COUNT(*) FROM artifacts a \
+       JOIN viewer_conversation vc ON vc.conversation_id=a.home_conversation_id \
+       JOIN conversations c ON c.id=a.home_conversation_id \
+       LEFT JOIN artifact_read_state ars \
+         ON ars.artifact_id=a.id AND ars.actor_kind='user' \
+        AND ars.actor_id=(SELECT viewer FROM p) \
+      WHERE ",
+    conversation_open!("c."),
+    " AND (\
+        EXISTS (SELECT 1 FROM artifact_mentions am \
+                 WHERE am.artifact_id=a.id AND am.user_id=(SELECT viewer FROM p) \
+                   AND am.read_at IS NULL) \
+        OR (\
+          a.activity_seq > COALESCE(ars.last_seen_activity_seq, 0) \
+          AND (\
+            EXISTS (SELECT 1 FROM artifact_subscriptions s \
+                     WHERE s.artifact_id=a.id AND s.actor_kind='user' \
+                       AND s.actor_id=(SELECT viewer FROM p) AND s.subscribed=1) \
+            OR (a.creator_kind='user' AND a.creator_id=(SELECT viewer FROM p)) \
+            OR EXISTS (SELECT 1 FROM artifact_versions av \
+                        WHERE av.artifact_id=a.id AND av.created_by_kind='user' \
+                          AND av.created_by_id=(SELECT viewer FROM p))\
+          ) \
+          AND NOT EXISTS (SELECT 1 FROM artifact_subscriptions s \
+                           WHERE s.artifact_id=a.id AND s.actor_kind='user' \
+                             AND s.actor_id=(SELECT viewer FROM p) AND s.subscribed=0)\
+        )\
+      )"
+);
+
 #[derive(Clone)]
 pub struct SqliteAttentionProjection {
     pool: crate::foundation::database::SqliteDatabase,
@@ -119,6 +157,14 @@ impl AttentionProjectionPort for SqliteAttentionProjection {
             let direct_pairs = direct_pair_badge_count(&mut tx, viewer)
                 .await
                 .map_err(AttentionProjectionStoreError::from)?;
+            let artifacts_raw: i64 = sqlx::query_scalar(UNREAD_ARTIFACTS_COUNT)
+                .bind(viewer.as_str())
+                .fetch_one(&mut *tx)
+                .observe(silverhand_backend_observability::operation_span!(
+                    "db.attention.unread_artifacts"
+                ))
+                .await
+                .map_err(AttentionProjectionStoreError::from)?;
             let muted_rows = sqlx::query(MUTED_VISIBLE_WORKSPACES)
                 .bind(viewer.as_str())
                 .bind(viewer.as_str())
@@ -151,9 +197,15 @@ impl AttentionProjectionPort for SqliteAttentionProjection {
             }
             let direct_pairs = AttentionCount::new(direct_pairs)
                 .map_err(|_| AttentionProjectionStoreError::MalformedCount)?;
-            let projected =
-                AttentionBadgeRollup::projected(by_workspace, direct_pairs, muted_workspaces)
-                    .map_err(|error| match error {
+            let artifacts = AttentionCount::new(artifacts_raw)
+                .map_err(|_| AttentionProjectionStoreError::MalformedCount)?;
+            let projected = AttentionBadgeRollup::projected_with_artifacts(
+                by_workspace,
+                direct_pairs,
+                artifacts,
+                muted_workspaces,
+            )
+            .map_err(|error| match error {
                         AttentionBadgeProjectionError::DuplicateWorkspace => {
                             AttentionProjectionStoreError::DuplicateWorkspace
                         }

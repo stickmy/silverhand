@@ -20,9 +20,12 @@ use crate::{
 use silverhand_backend_core::{
     conversation_messaging::messaging::{
         FromKind, MessageId, NotificationId, ThreadRootId,
-        collaboration::activity::{
-            ActivityItem, ActivityList, ActivityLocation, ActivityPreview, ActivityReadModel,
-            ActivitySalience, ActivityUnreadCount,
+        collaboration::{
+            activity::{
+                ActivityItem, ActivityList, ActivityLocation, ActivityPreview, ActivityReadModel,
+                ActivitySalience, ActivityUnreadCount,
+            },
+            artifact::ArtifactActivityKind,
         },
     },
     foundation::identity::{ConversationId, UserId, WorkspaceId},
@@ -140,6 +143,114 @@ const STREAMS: &str = concat!(
        ORDER BY s.conversation_id ASC, s.root IS NOT NULL ASC, s.root ASC"
 );
 
+/// One aggregated row per Artifact waiting on the viewer (mentioned or followed with
+/// unread activity: new comments, new version, or silent resolve).
+const ARTIFACTS_ACTIVITY: &str = concat!(
+    "WITH p(viewer, ws) AS (SELECT ?, ?), viewer_conversation AS (\
+       SELECT cu.conversation_id FROM conversation_users cu JOIN conversations c_seat ON \
+       c_seat.id=cu.conversation_id WHERE cu.user_id=(SELECT viewer FROM p) AND \
+       c_seat.placement_kind='workspace' UNION ALL SELECT c.id FROM conversations c WHERE \
+       c.placement_kind='direct_pair' AND ((c.endpoint_a_kind='human' AND \
+       c.endpoint_a_id=(SELECT viewer FROM p)) OR (c.endpoint_b_kind='human' AND \
+       c.endpoint_b_id=(SELECT viewer FROM p)))\
+     ), candidate AS (\
+       SELECT a.id AS artifact_id, a.artifact_number, a.title AS artifact_title, \
+              a.home_conversation_id AS conversation_id, a.current_version, \
+              a.activity_seq, a.last_activity_at, a.last_activity_kind, \
+              a.last_activity_actor_kind, a.last_activity_actor_id, \
+              a.last_activity_preview, a.last_activity_count, a.updated_at, \
+              COALESCE(ars.last_seen_version, 0) AS seen_version, \
+              COALESCE(ars.last_seen_comment_seq, 0) AS seen_comment_seq, \
+              COALESCE(ars.last_seen_activity_seq, 0) AS seen_activity_seq, \
+              (SELECT COUNT(*) FROM artifact_mentions am \
+                WHERE am.artifact_id=a.id AND am.user_id=(SELECT viewer FROM p) \
+                  AND am.read_at IS NULL) AS mention_count, \
+              (SELECT COUNT(*) FROM artifact_comments ac \
+                WHERE ac.artifact_id=a.id AND ac.state='published' \
+                  AND ac.comment_seq > COALESCE(ars.last_seen_comment_seq, 0) \
+                  AND NOT (ac.author_kind='user' AND ac.author_id=(SELECT viewer FROM p))) AS unread_comment_count, \
+              (SELECT ac.id FROM artifact_comments ac \
+                WHERE ac.artifact_id=a.id AND ac.state='published' \
+                  AND ac.comment_seq > COALESCE(ars.last_seen_comment_seq, 0) \
+                  AND NOT (ac.author_kind='user' AND ac.author_id=(SELECT viewer FROM p)) \
+                ORDER BY ac.comment_seq DESC LIMIT 1) AS latest_comment_id \
+         FROM artifacts a \
+         JOIN viewer_conversation vc ON vc.conversation_id=a.home_conversation_id \
+         JOIN conversations c ON c.id=a.home_conversation_id \
+         LEFT JOIN artifact_read_state ars \
+           ON ars.artifact_id=a.id AND ars.actor_kind='user' \
+          AND ars.actor_id=(SELECT viewer FROM p) \
+        WHERE ",
+    conversation_open!("c."),
+    " AND ((SELECT ws FROM p) IS NULL OR c.workspace_id=(SELECT ws FROM p)) \
+          AND (\
+            EXISTS (SELECT 1 FROM artifact_mentions am \
+                     WHERE am.artifact_id=a.id AND am.user_id=(SELECT viewer FROM p) \
+                       AND am.read_at IS NULL) \
+            OR (\
+              a.activity_seq > COALESCE(ars.last_seen_activity_seq, 0) \
+              AND (\
+                EXISTS (SELECT 1 FROM artifact_subscriptions s \
+                         WHERE s.artifact_id=a.id AND s.actor_kind='user' \
+                           AND s.actor_id=(SELECT viewer FROM p) AND s.subscribed=1) \
+                OR (a.creator_kind='user' AND a.creator_id=(SELECT viewer FROM p)) \
+                OR EXISTS (SELECT 1 FROM artifact_versions av \
+                            WHERE av.artifact_id=a.id AND av.created_by_kind='user' \
+                              AND av.created_by_id=(SELECT viewer FROM p))\
+              ) \
+              AND NOT EXISTS (SELECT 1 FROM artifact_subscriptions s \
+                               WHERE s.artifact_id=a.id AND s.actor_kind='user' \
+                                 AND s.actor_id=(SELECT viewer FROM p) AND s.subscribed=0)\
+            )\
+          )\
+     ) SELECT ca.artifact_id, ca.artifact_number, ca.artifact_title, ca.conversation_id, \
+              NULL AS thread_root_id, NULL AS root_content, \
+              ca.current_version, \
+              (ca.current_version > ca.seen_version) AS has_new_version, \
+              ca.mention_count, \
+              MAX(ca.unread_comment_count, ca.mention_count, 1) AS unread_count, \
+              ca.last_activity_count AS resolved_count, \
+              CASE \
+                WHEN lc.id IS NOT NULL THEN 'comment_added' \
+                WHEN ca.current_version > ca.seen_version THEN 'version_pushed' \
+                ELSE COALESCE(ca.last_activity_kind, 'comment_resolved') \
+              END AS effective_kind, \
+              CASE \
+                WHEN lc.id IS NOT NULL THEN lc.body \
+                WHEN ca.current_version > ca.seen_version THEN NULLIF(av.note, '') \
+                ELSE ca.last_activity_preview \
+              END AS effective_preview, \
+              CASE \
+                WHEN lc.id IS NOT NULL THEN lc.created_at \
+                WHEN ca.current_version > ca.seen_version THEN av.created_at \
+                ELSE COALESCE(ca.last_activity_at, ca.updated_at) \
+              END AS item_created_at, \
+              CASE \
+                WHEN lc.id IS NOT NULL THEN lc.author_kind \
+                WHEN ca.current_version > ca.seen_version THEN av.created_by_kind \
+                ELSE ca.last_activity_actor_kind \
+              END AS from_kind, \
+              CASE \
+                WHEN lc.id IS NOT NULL AND lc.author_kind='user' THEN lc.author_id \
+                WHEN lc.id IS NULL AND ca.current_version > ca.seen_version AND av.created_by_kind='user' THEN av.created_by_id \
+                WHEN lc.id IS NULL AND NOT (ca.current_version > ca.seen_version) AND ca.last_activity_actor_kind='user' THEN ca.last_activity_actor_id \
+                ELSE NULL \
+              END AS from_user_id, \
+              CASE \
+                WHEN lc.id IS NOT NULL AND lc.author_kind='agent' THEN lc.author_id \
+                WHEN lc.id IS NULL AND ca.current_version > ca.seen_version AND av.created_by_kind='agent' THEN av.created_by_id \
+                WHEN lc.id IS NULL AND NOT (ca.current_version > ca.seen_version) AND ca.last_activity_actor_kind='agent' THEN ca.last_activity_actor_id \
+                ELSE NULL \
+              END AS from_agent_id, \
+              NULL AS author_id, NULL AS author_name, NULL AS author_display_name, ",
+    conversation_columns!(),
+    "1 AS _tail FROM candidate ca \
+       JOIN conversations c ON c.id=ca.conversation_id \
+       LEFT JOIN artifact_comments lc ON lc.id=ca.latest_comment_id \
+       LEFT JOIN artifact_versions av ON av.artifact_id=ca.artifact_id AND av.version=ca.current_version \
+       ORDER BY ca.artifact_id ASC"
+);
+
 #[derive(Clone)]
 pub struct SqliteActivityReadModel {
     pool: crate::foundation::database::SqliteDatabase,
@@ -233,6 +344,17 @@ impl SqliteActivityReadModel {
             for row in stream_rows {
                 projected.push(RawItem::stream(&row)?);
             }
+            let artifact_rows = sqlx::query(ARTIFACTS_ACTIVITY)
+                .bind(viewer.as_str())
+                .bind(ws)
+                .fetch_all(&mut *tx)
+                .observe(silverhand_backend_observability::operation_span!(
+                    "db.activity.artifacts"
+                ))
+                .await?;
+            for row in artifact_rows {
+                projected.push(RawItem::artifact(&row)?);
+            }
 
             let evidence = projected
                 .iter()
@@ -273,6 +395,18 @@ enum RawSource {
     },
     Stream {
         message: MessageId,
+        unread: ActivityUnreadCount,
+        mentions: ActivityUnreadCount,
+        salience: ActivitySalience,
+    },
+    Artifact {
+        artifact_id: String,
+        artifact_number: i64,
+        title: String,
+        version: i64,
+        has_new_version: bool,
+        activity_kind: ArtifactActivityKind,
+        resolved_count: i64,
         unread: ActivityUnreadCount,
         mentions: ActivityUnreadCount,
         salience: ActivitySalience,
@@ -351,6 +485,44 @@ impl RawItem {
             },
             preview: ActivityPreview::from_source(
                 row.try_get::<Option<String>, _>("message_content")?
+                    .as_deref(),
+            ),
+            ..Self::common(row)?
+        })
+    }
+
+    fn artifact(row: &SqliteRow) -> Result<Self, ActivityStoreError> {
+        let count = |column| {
+            ActivityUnreadCount::new(row.try_get::<i64, _>(column)?)
+                .map_err(|_| ActivityStoreError::NegativeUnreadCount)
+        };
+        let unread = count("unread_count")?;
+        let mentions = count("mention_count")?;
+        let salience = if mentions.get() > 0 {
+            ActivitySalience::Directed
+        } else {
+            ActivitySalience::Ambient
+        };
+        let kind_raw: String = row.try_get("effective_kind")?;
+        let activity_kind =
+            ArtifactActivityKind::parse(&kind_raw).unwrap_or(ArtifactActivityKind::CommentAdded);
+        let has_new_version: i64 = row.try_get("has_new_version")?;
+        let resolved_count: i64 = row.try_get("resolved_count")?;
+        Ok(Self {
+            source: RawSource::Artifact {
+                artifact_id: row.try_get("artifact_id")?,
+                artifact_number: row.try_get("artifact_number")?,
+                title: row.try_get("artifact_title")?,
+                version: row.try_get("current_version")?,
+                has_new_version: has_new_version != 0,
+                activity_kind,
+                resolved_count: resolved_count.max(0),
+                unread,
+                mentions,
+                salience,
+            },
+            preview: ActivityPreview::from_source(
+                row.try_get::<Option<String>, _>("effective_preview")?
                     .as_deref(),
             ),
             ..Self::common(row)?
@@ -476,6 +648,34 @@ impl RawItem {
                 self.thread_root,
                 location,
                 self.root_preview,
+                self.preview,
+                author,
+                self.timestamp_ms,
+            ),
+            RawSource::Artifact {
+                artifact_id,
+                artifact_number,
+                title,
+                version,
+                has_new_version,
+                activity_kind,
+                resolved_count,
+                unread,
+                mentions,
+                salience,
+            } => ActivityItem::artifact(
+                artifact_id,
+                artifact_number,
+                title,
+                version,
+                has_new_version,
+                activity_kind,
+                resolved_count,
+                unread,
+                mentions,
+                salience,
+                self.conversation,
+                location,
                 self.preview,
                 author,
                 self.timestamp_ms,

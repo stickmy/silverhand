@@ -4842,6 +4842,63 @@ export const migrations: Migration[] = [
         ON artifact_subscriptions(artifact_id, subscribed);
     `,
   },
+  {
+    version: 119,
+    name: 'artifact_human_attention',
+    // #task:3412 — human-side Artifact Activity projection, per-artifact unread
+    // watermark, and human `@mention` tracking. Existing artifacts default to
+    // `activity_seq = 0` and existing `artifact_read_state` rows default to
+    // `last_seen_activity_seq = 0`, so upgrading never floods Activity with
+    // historical artifacts.
+    up: `
+      ALTER TABLE artifacts
+        ADD COLUMN activity_seq INTEGER NOT NULL DEFAULT 0 CHECK (activity_seq >= 0);
+      ALTER TABLE artifacts
+        ADD COLUMN last_activity_at INTEGER;
+      ALTER TABLE artifacts
+        ADD COLUMN last_activity_kind TEXT
+          CHECK (
+            last_activity_kind IS NULL
+            OR last_activity_kind IN ('version_pushed', 'comment_added', 'comment_resolved')
+          );
+      ALTER TABLE artifacts
+        ADD COLUMN last_activity_actor_kind TEXT
+          CHECK (
+            last_activity_actor_kind IS NULL
+            OR last_activity_actor_kind IN ('user', 'agent')
+          );
+      ALTER TABLE artifacts
+        ADD COLUMN last_activity_actor_id TEXT;
+      ALTER TABLE artifacts
+        ADD COLUMN last_activity_preview TEXT;
+      ALTER TABLE artifacts
+        ADD COLUMN last_activity_version INTEGER;
+      ALTER TABLE artifacts
+        ADD COLUMN last_activity_count INTEGER NOT NULL DEFAULT 0 CHECK (last_activity_count >= 0);
+
+      ALTER TABLE artifact_read_state
+        ADD COLUMN last_seen_activity_seq INTEGER NOT NULL DEFAULT 0
+          CHECK (last_seen_activity_seq >= 0);
+
+      CREATE TABLE artifact_mentions (
+        id           TEXT PRIMARY KEY,
+        artifact_id  TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        comment_id   TEXT NOT NULL REFERENCES artifact_comments(id) ON DELETE CASCADE,
+        user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        activity_seq INTEGER NOT NULL CHECK (activity_seq >= 0),
+        read_at      INTEGER,
+        created_at   INTEGER NOT NULL,
+        UNIQUE (comment_id, user_id)
+      );
+
+      CREATE INDEX idx_artifact_mentions_user_unread
+        ON artifact_mentions(user_id, artifact_id)
+        WHERE read_at IS NULL;
+
+      CREATE INDEX idx_artifact_subscriptions_actor
+        ON artifact_subscriptions(actor_kind, actor_id, subscribed);
+    `,
+  },
 ];
 
 /**

@@ -58,6 +58,10 @@ enum ObserveSourceRaw {
         #[garde(length(min = 1))]
         notification_id: String,
     },
+    Artifact {
+        #[garde(length(min = 1))]
+        artifact_id: String,
+    },
 }
 
 #[derive(Debug, Deserialize, Validate)]
@@ -119,6 +123,7 @@ impl TryFrom<ObserveSourceRaw> for ObserveSource {
             ObserveSourceRaw::Notification { notification_id } => {
                 ObserveSource::Notification(NotificationId::parse(notification_id).map_err(|_| ())?)
             }
+            ObserveSourceRaw::Artifact { artifact_id } => ObserveSource::Artifact(artifact_id),
             ObserveSourceRaw::Stream {
                 conversation_id,
                 thread_root_id,
@@ -231,6 +236,11 @@ fn refusal_response(refusal: ObserveRefusal) -> Response {
             StatusCode::NOT_FOUND,
             "conversation_not_found",
             "conversation not found",
+        ),
+        ObserveRefusal::ArtifactNotFound => (
+            StatusCode::NOT_FOUND,
+            "artifact_not_found",
+            "artifact not found",
         ),
         ObserveRefusal::Forbidden => (
             StatusCode::FORBIDDEN,

@@ -125,6 +125,9 @@ export const AttentionBadgeRollupDtoSchema = z.object({
    *  is `direct_pairs_changed`, a refetch signal for this roll-up. Absent ≡ 0
    *  (an older server, whose `total` then excludes DMs). */
   direct_pairs: z.number().int().nonnegative().optional(),
+  /** Unread followed/mentioned Artifacts total (kept out of per-channel chat
+   *  unread counts so channels never show phantom chat badges). Absent ≡ 0. */
+  artifacts: z.number().int().nonnegative().optional(),
   total: z.number(),
   /** The workspaces the viewer has MUTED (#task:1877), so the rail can mark a
    *  muted row without a second request. Absent ≡ not muted, exactly like
@@ -248,8 +251,15 @@ export type ActivitySalience = (typeof ACTIVITY_SALIENCES)[number];
  * source re-enters Activity only when it is event-shaped & notification-backed
  * (`task_needs_review`) — see docs/activity-lifecycle-v1.md §5.1 (v2).
  */
-export const ACTIVITY_ITEM_KINDS = ['agent_failed', 'unread'] as const;
+export const ACTIVITY_ITEM_KINDS = ['agent_failed', 'unread', 'artifact'] as const;
 export type ActivityItemKind = (typeof ACTIVITY_ITEM_KINDS)[number];
+
+export const ARTIFACT_ACTIVITY_KINDS = [
+  'comment_added',
+  'version_pushed',
+  'comment_resolved',
+] as const;
+export type ArtifactActivityKind = (typeof ARTIFACT_ACTIVITY_KINDS)[number];
 
 /**
  * Author of an item's `preview` message — the SAME server-authoritative
@@ -384,6 +394,14 @@ export const ActivityItemDtoSchema = z.object({
   /** `unread` items: how many of them mention the viewer; a row with any is
    *  `directed`. NULL for `agent_failed`. */
   mention_count: z.number().int().nonnegative().nullable(),
+  /** `artifact` items: target artifact identity and aggregated change metadata. */
+  artifact_id: z.string().nullable().optional(),
+  artifact_number: z.number().int().positive().nullable().optional(),
+  artifact_title: z.string().nullable().optional(),
+  artifact_version: z.number().int().positive().nullable().optional(),
+  artifact_has_new_version: z.boolean().optional(),
+  artifact_activity_kind: z.enum(ARTIFACT_ACTIVITY_KINDS).nullable().optional(),
+  artifact_resolved_count: z.number().int().nonnegative().nullable().optional(),
 });
 export type ActivityItemDto = z.infer<typeof ActivityItemDtoSchema>;
 
@@ -448,6 +466,10 @@ export const ObserveSourceSchema = z.discriminatedUnion('kind', [
     kind: z.literal('notification'),
     notification_id: z.string().min(1),
   }),
+  z.object({
+    kind: z.literal('artifact'),
+    artifact_id: z.string().min(1),
+  }),
 ]);
 export type ObserveSource = z.infer<typeof ObserveSourceSchema>;
 
@@ -486,6 +508,9 @@ export const MessageAlertSchema = z.object({
   sender: MessageAuthorDtoSchema.nullable(),
   /** Whitespace-collapsed body, at most 160 characters. */
   excerpt: z.string(),
+  /** Present when this alert originated from an Artifact update or comment mention. */
+  artifact_id: z.string().nullable().optional(),
+  artifact_title: z.string().nullable().optional(),
 });
 export type MessageAlert = z.infer<typeof MessageAlertSchema>;
 

@@ -106,13 +106,18 @@ fn badge_wire(value: &AttentionBadgeRollup) -> Response {
             )
         })
         .collect::<Map<String, Value>>();
-    Json(json!({
+    let mut body = json!({
         "by_workspace": by_workspace,
         "direct_pairs": value.direct_pairs().get(),
         "total": value.total().get(),
         "muted_workspace_ids": value.muted_workspaces().iter().map(WorkspaceId::as_str).collect::<Vec<_>>()
-    }))
-    .into_response()
+    });
+    if value.artifacts().get() > 0
+        && let Some(map) = body.as_object_mut()
+    {
+        map.insert("artifacts".to_owned(), Value::from(value.artifacts().get()));
+    }
+    Json(body).into_response()
 }
 
 fn modes_wire(workspace: &WorkspaceId, value: &WorkspaceAttentionModes) -> Response {

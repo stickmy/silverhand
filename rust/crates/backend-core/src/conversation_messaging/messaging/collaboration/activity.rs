@@ -10,7 +10,10 @@ use std::{cmp::Ordering, error::Error, future::Future};
 
 use crate::{
     conversation_messaging::direct_pair_read::DirectPairCounterpart,
-    conversation_messaging::messaging::{MessageAuthor, MessageId, NotificationId, ThreadRootId},
+    conversation_messaging::messaging::{
+        MessageAuthor, MessageId, NotificationId, ThreadRootId,
+        collaboration::artifact::ArtifactActivityKind,
+    },
     foundation::identity::{ConversationId, UserId, WorkspaceId},
 };
 
@@ -158,6 +161,19 @@ pub enum ActivitySource {
         unread: ActivityUnreadCount,
         mentions: ActivityUnreadCount,
     },
+    /// One aggregated row per Artifact waiting on the viewer (new version, new
+    /// comments/replies, `@mention`, or silent resolve).
+    Artifact {
+        artifact_id: String,
+        artifact_number: i64,
+        title: String,
+        version: i64,
+        has_new_version: bool,
+        activity_kind: ArtifactActivityKind,
+        resolved_count: i64,
+        unread: ActivityUnreadCount,
+        mentions: ActivityUnreadCount,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -219,6 +235,47 @@ impl ActivityItem {
             thread_root,
             location,
             thread_root_preview,
+            preview,
+            preview_sender,
+            timestamp_ms,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn artifact(
+        artifact_id: String,
+        artifact_number: i64,
+        title: String,
+        version: i64,
+        has_new_version: bool,
+        activity_kind: ArtifactActivityKind,
+        resolved_count: i64,
+        unread: ActivityUnreadCount,
+        mentions: ActivityUnreadCount,
+        salience: ActivitySalience,
+        conversation: ConversationId,
+        location: ActivityLocation,
+        preview: Option<ActivityPreview>,
+        preview_sender: Option<MessageAuthor>,
+        timestamp_ms: i64,
+    ) -> Self {
+        Self {
+            source: ActivitySource::Artifact {
+                artifact_id,
+                artifact_number,
+                title,
+                version,
+                has_new_version,
+                activity_kind,
+                resolved_count,
+                unread,
+                mentions,
+            },
+            salience,
+            conversation,
+            thread_root: None,
+            location,
+            thread_root_preview: None,
             preview,
             preview_sender,
             timestamp_ms,
@@ -294,8 +351,18 @@ fn source_coordinate(left: &ActivityItem, right: &ActivityItem) -> Ordering {
                     .map(ThreadRootId::as_str)
                     .cmp(&right.thread_root().map(ThreadRootId::as_str))
             }),
-        (ActivitySource::AgentFailed { .. }, ActivitySource::Stream { .. }) => Ordering::Less,
-        (ActivitySource::Stream { .. }, ActivitySource::AgentFailed { .. }) => Ordering::Greater,
+        (
+            ActivitySource::Artifact {
+                artifact_id: left, ..
+            },
+            ActivitySource::Artifact {
+                artifact_id: right, ..
+            },
+        ) => left.cmp(right),
+        (ActivitySource::AgentFailed { .. }, _) => Ordering::Less,
+        (_, ActivitySource::AgentFailed { .. }) => Ordering::Greater,
+        (ActivitySource::Stream { .. }, ActivitySource::Artifact { .. }) => Ordering::Less,
+        (ActivitySource::Artifact { .. }, ActivitySource::Stream { .. }) => Ordering::Greater,
     }
 }
 

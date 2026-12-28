@@ -70,9 +70,16 @@ struct ResolvedStream {
     placement: Placement,
 }
 
+struct ResolvedArtifact {
+    artifact_id: String,
+    current_version: i64,
+    activity_seq: i64,
+}
+
 enum ResolvedSource {
     Stream(ResolvedStream),
     Notification(NotificationId),
+    Artifact(ResolvedArtifact),
 }
 
 impl<E> ObservationPort for SqliteObservationStore<E>
@@ -112,6 +119,7 @@ where
         let mut conversations = HashMap::<String, ObservedConversation>::new();
         let mut directed_badges = HashSet::<String>::new();
         let mut dismissed = HashMap::<String, NotificationId>::new();
+        let mut observed_artifacts = HashSet::<String>::new();
 
         for source in resolved {
             match source {
@@ -151,14 +159,19 @@ where
                         }
                     }
                 }
+                ResolvedSource::Artifact(artifact) => {
+                    if observe_artifact(&mut tx, &viewer, &artifact, now).await? {
+                        observed_artifacts.insert(artifact.artifact_id);
+                    }
+                }
             }
         }
         tx.commit().await?;
 
-        if conversations.is_empty() && dismissed.is_empty() {
+        if conversations.is_empty() && dismissed.is_empty() && observed_artifacts.is_empty() {
             return Ok(Ok(ObservationChanges::unchanged()));
         }
-        Ok(Ok(ObservationChanges::changed(
+        Ok(Ok(ObservationChanges::changed_with_artifacts(
             conversations.into_values().collect(),
             directed_badges
                 .into_iter()
@@ -166,6 +179,7 @@ where
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|_| ObservationStoreError::MalformedIdentity("workspace_id"))?,
             dismissed.into_values().collect(),
+            observed_artifacts.into_iter().collect(),
         )))
     }
 }
@@ -181,10 +195,15 @@ async fn resolve_source(
         position,
     } = source
     else {
-        let ObserveSource::Notification(notification) = source else {
-            unreachable!()
+        return match source {
+            ObserveSource::Notification(notification) => {
+                Ok(Ok(ResolvedSource::Notification(notification.clone())))
+            }
+            ObserveSource::Artifact(artifact_id) => {
+                resolve_artifact_source(tx, viewer, artifact_id).await
+            }
+            ObserveSource::Stream { .. } => unreachable!(),
         };
-        return Ok(Ok(ResolvedSource::Notification(notification.clone())));
     };
 
     let row = sqlx::query(
@@ -451,4 +470,116 @@ async fn clear_notification(
     .rows_affected()
         == 1;
     Ok(changed.then_some(ClearedNotification { kind, workspace }))
+}
+
+async fn resolve_artifact_source(
+    tx: &mut Transaction<'_, Sqlite>,
+    viewer: &UserId,
+    artifact_id: &str,
+) -> Result<Result<ResolvedSource, ObserveRefusal>, ObservationStoreError> {
+    let row = sqlx::query(
+        "SELECT a.current_version, a.activity_seq, \
+                c.placement_kind, c.workspace_id, c.roster_policy, c.title_key, \
+                c.endpoint_a_kind, c.endpoint_a_id, c.endpoint_a_deleted_at, \
+                c.endpoint_b_kind, c.endpoint_b_id, c.endpoint_b_deleted_at, \
+                EXISTS(SELECT 1 FROM workspace_users wu WHERE wu.workspace_id=c.workspace_id AND wu.user_id=?) AS in_workspace, \
+                EXISTS(SELECT 1 FROM conversation_users cu WHERE cu.conversation_id=c.id AND cu.user_id=?) AS in_conversation \
+           FROM artifacts a \
+           JOIN conversations c ON c.id = a.home_conversation_id \
+          WHERE a.id = ?",
+    )
+    .bind(viewer.as_str())
+    .bind(viewer.as_str())
+    .bind(artifact_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(row) = row else {
+        return Ok(Err(ObserveRefusal::ArtifactNotFound));
+    };
+    let placement = decode_placement(&row, viewer)?;
+    let allowed = match &placement {
+        Placement::Workspace(_) => {
+            row.try_get::<i64, _>("in_workspace")? == 1
+                && row.try_get::<i64, _>("in_conversation")? == 1
+        }
+        Placement::DirectPair { viewer_is_endpoint } => *viewer_is_endpoint,
+    };
+    if !allowed {
+        return Ok(Err(ObserveRefusal::Forbidden));
+    }
+    Ok(Ok(ResolvedSource::Artifact(ResolvedArtifact {
+        artifact_id: artifact_id.to_owned(),
+        current_version: row.try_get("current_version")?,
+        activity_seq: row.try_get("activity_seq")?,
+    })))
+}
+
+async fn observe_artifact(
+    tx: &mut Transaction<'_, Sqlite>,
+    viewer: &UserId,
+    artifact: &ResolvedArtifact,
+    now: i64,
+) -> Result<bool, ObservationStoreError> {
+    let max_comment_seq: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(comment_seq), 0) FROM artifact_comments \
+          WHERE artifact_id = ?1 AND state = 'published'",
+    )
+    .bind(&artifact.artifact_id)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    let prev: Option<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT last_seen_version, last_seen_comment_seq, last_seen_activity_seq \
+           FROM artifact_read_state \
+          WHERE artifact_id = ?1 AND actor_kind = 'user' AND actor_id = ?2",
+    )
+    .bind(&artifact.artifact_id)
+    .bind(viewer.as_str())
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    let read_state_changed = match prev {
+        Some((v, c, a)) => {
+            v < artifact.current_version || c < max_comment_seq || a < artifact.activity_seq
+        }
+        None => {
+            artifact.current_version > 0 || max_comment_seq > 0 || artifact.activity_seq > 0
+        }
+    };
+
+    if read_state_changed {
+        sqlx::query(
+            "INSERT INTO artifact_read_state \
+                (artifact_id, actor_kind, actor_id, last_seen_version, last_seen_comment_seq, last_seen_activity_seq, updated_at) \
+             VALUES (?1, 'user', ?2, ?3, ?4, ?5, ?6) \
+             ON CONFLICT(artifact_id, actor_kind, actor_id) \
+             DO UPDATE SET \
+                last_seen_version = MAX(artifact_read_state.last_seen_version, excluded.last_seen_version), \
+                last_seen_comment_seq = MAX(artifact_read_state.last_seen_comment_seq, excluded.last_seen_comment_seq), \
+                last_seen_activity_seq = MAX(artifact_read_state.last_seen_activity_seq, excluded.last_seen_activity_seq), \
+                updated_at = excluded.updated_at",
+        )
+        .bind(&artifact.artifact_id)
+        .bind(viewer.as_str())
+        .bind(artifact.current_version)
+        .bind(max_comment_seq)
+        .bind(artifact.activity_seq)
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    let mentions_cleared = sqlx::query(
+        "UPDATE artifact_mentions SET read_at = ?1 \
+          WHERE artifact_id = ?2 AND user_id = ?3 AND read_at IS NULL",
+    )
+    .bind(now)
+    .bind(&artifact.artifact_id)
+    .bind(viewer.as_str())
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        > 0;
+
+    Ok(read_state_changed || mentions_cleared)
 }

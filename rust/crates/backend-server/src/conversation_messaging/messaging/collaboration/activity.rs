@@ -83,7 +83,15 @@ fn activity_wire(value: &ActivityList) -> Response {
 fn item_wire(item: &ActivityItem) -> Value {
     // A stream row keeps the wire kind `unread` from before mentions merged into
     // streams: renaming it would break every client parsing the closed kind enum.
-    let (id, kind, message_id, notification_id, unread_count, mention_count) = match item.source() {
+    let (
+        id,
+        kind,
+        message_id,
+        notification_id,
+        unread_count,
+        mention_count,
+        artifact_fields,
+    ) = match item.source() {
         ActivitySource::AgentFailed { notification } => (
             format!("agent_failed:{}", notification.as_str()),
             "agent_failed",
@@ -91,6 +99,7 @@ fn item_wire(item: &ActivityItem) -> Value {
             Value::from(notification.as_str()),
             Value::Null,
             Value::Null,
+            None,
         ),
         ActivitySource::Stream {
             message,
@@ -107,6 +116,34 @@ fn item_wire(item: &ActivityItem) -> Value {
             Value::Null,
             Value::from(unread.get()),
             Value::from(mentions.get()),
+            None,
+        ),
+        ActivitySource::Artifact {
+            artifact_id,
+            artifact_number,
+            title,
+            version,
+            has_new_version,
+            activity_kind,
+            resolved_count,
+            unread,
+            mentions,
+        } => (
+            format!("artifact:{artifact_id}"),
+            "artifact",
+            Value::Null,
+            Value::Null,
+            Value::from(unread.get()),
+            Value::from(mentions.get()),
+            Some((
+                artifact_id.as_str(),
+                *artifact_number,
+                title.as_str(),
+                *version,
+                *has_new_version,
+                activity_kind.as_str(),
+                *resolved_count,
+            )),
         ),
     };
     let salience = match item.salience() {
@@ -124,7 +161,7 @@ fn item_wire(item: &ActivityItem) -> Value {
             "counterpart": counterpart_dto_value(counterpart),
         }),
     };
-    json!({
+    let mut obj = json!({
         "id": id,
         "kind": kind,
         "salience": salience,
@@ -139,7 +176,36 @@ fn item_wire(item: &ActivityItem) -> Value {
         "timestamp": item.timestamp_ms(),
         "unread_count": unread_count,
         "mention_count": mention_count,
-    })
+    });
+    if let Some((
+        artifact_id,
+        artifact_number,
+        artifact_title,
+        artifact_version,
+        artifact_has_new_version,
+        artifact_activity_kind,
+        artifact_resolved_count,
+    )) = artifact_fields
+        && let Some(map) = obj.as_object_mut()
+    {
+        map.insert("artifact_id".to_owned(), Value::from(artifact_id));
+        map.insert("artifact_number".to_owned(), Value::from(artifact_number));
+        map.insert("artifact_title".to_owned(), Value::from(artifact_title));
+        map.insert("artifact_version".to_owned(), Value::from(artifact_version));
+        map.insert(
+            "artifact_has_new_version".to_owned(),
+            Value::from(artifact_has_new_version),
+        );
+        map.insert(
+            "artifact_activity_kind".to_owned(),
+            Value::from(artifact_activity_kind),
+        );
+        map.insert(
+            "artifact_resolved_count".to_owned(),
+            Value::from(artifact_resolved_count),
+        );
+    }
+    obj
 }
 
 fn internal() -> Response {

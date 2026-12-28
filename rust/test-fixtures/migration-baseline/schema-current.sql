@@ -1571,7 +1571,23 @@ CREATE TABLE artifacts (
           CHECK (settled_by_kind IS NULL OR settled_by_kind IN ('user', 'agent')),
         settled_by_id        TEXT,
         created_at           INTEGER NOT NULL,
-        updated_at           INTEGER NOT NULL
+        updated_at           INTEGER NOT NULL,
+        activity_seq         INTEGER NOT NULL DEFAULT 0 CHECK (activity_seq >= 0),
+        last_activity_at     INTEGER,
+        last_activity_kind   TEXT
+          CHECK (
+            last_activity_kind IS NULL
+            OR last_activity_kind IN ('version_pushed', 'comment_added', 'comment_resolved')
+          ),
+        last_activity_actor_kind TEXT
+          CHECK (
+            last_activity_actor_kind IS NULL
+            OR last_activity_actor_kind IN ('user', 'agent')
+          ),
+        last_activity_actor_id TEXT,
+        last_activity_preview TEXT,
+        last_activity_version INTEGER,
+        last_activity_count  INTEGER NOT NULL DEFAULT 0 CHECK (last_activity_count >= 0)
       );
 CREATE UNIQUE INDEX uniq_artifacts_workspace_number
         ON artifacts(workspace_id, artifact_number)
@@ -1647,12 +1663,13 @@ CREATE INDEX idx_artifact_comments_drafts
         WHERE state = 'draft';
 
 CREATE TABLE artifact_read_state (
-        artifact_id           TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
-        actor_kind            TEXT NOT NULL CHECK (actor_kind IN ('user', 'agent')),
-        actor_id              TEXT NOT NULL,
-        last_seen_version     INTEGER NOT NULL DEFAULT 0 CHECK (last_seen_version >= 0),
-        last_seen_comment_seq INTEGER NOT NULL DEFAULT 0 CHECK (last_seen_comment_seq >= 0),
-        updated_at            INTEGER NOT NULL,
+        artifact_id            TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        actor_kind             TEXT NOT NULL CHECK (actor_kind IN ('user', 'agent')),
+        actor_id               TEXT NOT NULL,
+        last_seen_version      INTEGER NOT NULL DEFAULT 0 CHECK (last_seen_version >= 0),
+        last_seen_comment_seq  INTEGER NOT NULL DEFAULT 0 CHECK (last_seen_comment_seq >= 0),
+        updated_at             INTEGER NOT NULL,
+        last_seen_activity_seq INTEGER NOT NULL DEFAULT 0 CHECK (last_seen_activity_seq >= 0),
         PRIMARY KEY (artifact_id, actor_kind, actor_id)
       );
 
@@ -1667,3 +1684,19 @@ CREATE TABLE artifact_subscriptions (
 
 CREATE INDEX idx_artifact_subscriptions_active
         ON artifact_subscriptions(artifact_id, subscribed);
+CREATE INDEX idx_artifact_subscriptions_actor
+        ON artifact_subscriptions(actor_kind, actor_id, subscribed);
+
+CREATE TABLE artifact_mentions (
+        id           TEXT PRIMARY KEY,
+        artifact_id  TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        comment_id   TEXT NOT NULL REFERENCES artifact_comments(id) ON DELETE CASCADE,
+        user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        activity_seq INTEGER NOT NULL CHECK (activity_seq >= 0),
+        read_at      INTEGER,
+        created_at   INTEGER NOT NULL,
+        UNIQUE (comment_id, user_id)
+      );
+CREATE INDEX idx_artifact_mentions_user_unread
+        ON artifact_mentions(user_id, artifact_id)
+        WHERE read_at IS NULL;

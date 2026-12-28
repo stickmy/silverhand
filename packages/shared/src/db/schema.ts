@@ -927,8 +927,26 @@ export interface ArtifactRow {
   settled_version: number | null;
   settled_by_kind: 'user' | 'agent' | null;
   settled_by_id: string | null;
+  activity_seq: number;
+  last_activity_at: number | null;
+  last_activity_kind: 'version_pushed' | 'comment_added' | 'comment_resolved' | null;
+  last_activity_actor_kind: 'user' | 'agent' | null;
+  last_activity_actor_id: string | null;
+  last_activity_preview: string | null;
+  last_activity_version: number | null;
+  last_activity_count: number;
   created_at: number;
   updated_at: number;
+}
+
+export interface ArtifactMentionRow {
+  id: string;
+  artifact_id: string;
+  comment_id: string;
+  user_id: string;
+  activity_seq: number;
+  read_at: number | null;
+  created_at: number;
 }
 
 export interface ArtifactVersionRow {

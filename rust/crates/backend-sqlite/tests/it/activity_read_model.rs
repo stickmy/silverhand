@@ -407,7 +407,7 @@ async fn a_mention_alone_brings_its_stream_in() {
                 mentions.get(),
                 item.salience(),
             )),
-            ActivitySource::AgentFailed { .. } => None,
+            ActivitySource::AgentFailed { .. } | ActivitySource::Artifact { .. } => None,
         })
         .collect::<Vec<_>>();
     // A quiet channel's main line and an unfollowed thread enter only through their

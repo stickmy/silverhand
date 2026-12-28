@@ -33,6 +33,7 @@ impl AttentionCount {
 pub struct AttentionBadgeRollup {
     by_workspace: Vec<WorkspaceAttentionCount>,
     direct_pairs: AttentionCount,
+    artifacts: AttentionCount,
     total: AttentionCount,
     muted_workspaces: Vec<WorkspaceId>,
 }
@@ -67,8 +68,22 @@ pub enum AttentionBadgeProjectionError {
 
 impl AttentionBadgeRollup {
     pub fn projected(
+        by_workspace: Vec<WorkspaceAttentionCount>,
+        direct_pairs: AttentionCount,
+        muted_workspaces: Vec<WorkspaceId>,
+    ) -> Result<Self, AttentionBadgeProjectionError> {
+        Self::projected_with_artifacts(
+            by_workspace,
+            direct_pairs,
+            AttentionCount::new(0).expect("zero attention count"),
+            muted_workspaces,
+        )
+    }
+
+    pub fn projected_with_artifacts(
         mut by_workspace: Vec<WorkspaceAttentionCount>,
         direct_pairs: AttentionCount,
+        artifacts: AttentionCount,
         mut muted_workspaces: Vec<WorkspaceId>,
     ) -> Result<Self, AttentionBadgeProjectionError> {
         by_workspace
@@ -81,18 +96,21 @@ impl AttentionBadgeRollup {
         }
         muted_workspaces.sort_by(|left, right| left.as_str().cmp(right.as_str()));
         muted_workspaces.dedup();
-        let total = by_workspace
-            .iter()
-            .try_fold(direct_pairs.get(), |total, value| {
-                total
-                    .checked_add(value.count().get())
-                    .ok_or(AttentionBadgeProjectionError::TotalOverflow)
-            })?;
+        let base = direct_pairs
+            .get()
+            .checked_add(artifacts.get())
+            .ok_or(AttentionBadgeProjectionError::TotalOverflow)?;
+        let total = by_workspace.iter().try_fold(base, |total, value| {
+            total
+                .checked_add(value.count().get())
+                .ok_or(AttentionBadgeProjectionError::TotalOverflow)
+        })?;
         // Safe: every summand is non-negative, and the checked sum succeeded.
         let total = AttentionCount::new(total).expect("non-negative checked sum");
         Ok(Self {
             by_workspace,
             direct_pairs,
+            artifacts,
             total,
             muted_workspaces,
         })
@@ -105,6 +123,11 @@ impl AttentionBadgeRollup {
     /// Direct pairs have no workspace, so they are summed beside `by_workspace`.
     pub fn direct_pairs(&self) -> AttentionCount {
         self.direct_pairs
+    }
+
+    /// Unread followed/mentioned Artifacts across visible conversations.
+    pub fn artifacts(&self) -> AttentionCount {
+        self.artifacts
     }
 
     pub fn total(&self) -> AttentionCount {

@@ -37,6 +37,7 @@ pub enum ObserveSource {
         position: StreamPosition,
     },
     Notification(NotificationId),
+    Artifact(String),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -73,6 +74,7 @@ pub enum ObserveRefusal {
     ThreadRootNotFound,
     ThreadRootIsReply,
     PositionFuture,
+    ArtifactNotFound,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -121,6 +123,7 @@ enum ObservationChange {
         conversations: Vec<ObservedConversation>,
         directed_badge_workspaces: Vec<WorkspaceId>,
         dismissed_notifications: Vec<NotificationId>,
+        observed_artifacts: Vec<String>,
     },
 }
 
@@ -137,6 +140,7 @@ pub struct ObservationChanges {
     conversations: Vec<ObservedConversation>,
     directed_badge_workspaces: Vec<WorkspaceId>,
     dismissed_notifications: Vec<NotificationId>,
+    observed_artifacts: Vec<String>,
 }
 
 impl ObservationChanges {
@@ -149,10 +153,25 @@ impl ObservationChanges {
         directed_badge_workspaces: Vec<WorkspaceId>,
         dismissed_notifications: Vec<NotificationId>,
     ) -> Self {
+        Self::changed_with_artifacts(
+            conversations,
+            directed_badge_workspaces,
+            dismissed_notifications,
+            Vec::new(),
+        )
+    }
+
+    pub fn changed_with_artifacts(
+        conversations: Vec<ObservedConversation>,
+        directed_badge_workspaces: Vec<WorkspaceId>,
+        dismissed_notifications: Vec<NotificationId>,
+        observed_artifacts: Vec<String>,
+    ) -> Self {
         Self {
             conversations,
             directed_badge_workspaces,
             dismissed_notifications,
+            observed_artifacts,
         }
     }
 
@@ -181,6 +200,7 @@ impl ObservationChanges {
             sealed,
             self.directed_badge_workspaces,
             self.dismissed_notifications,
+            self.observed_artifacts,
         ))
     }
 }
@@ -204,6 +224,7 @@ impl CommittedObservation {
         conversations: Vec<ObservedConversation>,
         mut directed_badge_workspaces: Vec<WorkspaceId>,
         mut dismissed_notifications: Vec<NotificationId>,
+        mut observed_artifacts: Vec<String>,
     ) -> Self {
         directed_badge_workspaces.sort_unstable_by(|left, right| left.as_str().cmp(right.as_str()));
         directed_badge_workspaces.dedup_by(|left, right| left == right);
@@ -216,9 +237,13 @@ impl CommittedObservation {
         dismissed_notifications.sort_unstable_by(|left, right| left.as_str().cmp(right.as_str()));
         dismissed_notifications.dedup_by(|left, right| left == right);
 
+        observed_artifacts.sort_unstable();
+        observed_artifacts.dedup();
+
         if conversations.is_empty()
             && directed_badge_workspaces.is_empty()
             && dismissed_notifications.is_empty()
+            && observed_artifacts.is_empty()
         {
             return Self::unchanged(viewer);
         }
@@ -228,6 +253,7 @@ impl CommittedObservation {
                 conversations,
                 directed_badge_workspaces,
                 dismissed_notifications,
+                observed_artifacts,
             },
         }
     }
@@ -270,6 +296,15 @@ impl CommittedObservation {
             } => dismissed_notifications,
         }
     }
+
+    pub fn observed_artifacts(&self) -> &[String] {
+        match &self.change {
+            ObservationChange::Unchanged => &[],
+            ObservationChange::Changed {
+                observed_artifacts, ..
+            } => observed_artifacts,
+        }
+    }
 }
 
 pub trait ObservationPort {
@@ -299,6 +334,13 @@ pub trait ObservationAftermath {
         &self,
         fact: &CommittedObservation,
     ) -> impl Future<Output = Result<(), ObservationEffectFailure>> + Send;
+
+    fn artifacts_observed(
+        &self,
+        _fact: &CommittedObservation,
+    ) -> impl Future<Output = Result<(), ObservationEffectFailure>> + Send {
+        async { Ok(()) }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -377,6 +419,12 @@ pub async fn observe<P: ObservationPort>(
     }
     if !committed.dismissed_notifications().is_empty()
         && let Err(error) = aftermath.notifications_dismissed(&committed).await
+        && first_failure.is_none()
+    {
+        first_failure = Some(error);
+    }
+    if !committed.observed_artifacts().is_empty()
+        && let Err(error) = aftermath.artifacts_observed(&committed).await
         && first_failure.is_none()
     {
         first_failure = Some(error);
