@@ -17,9 +17,11 @@ export const proseFontPresets = (): ReadonlyArray<FontPreset> => [
     label: t("settings.appearance.fontSystem"),
     value: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   },
-  { label: "Georgia", value: "Georgia, serif" },
-  { label: "LXGW WenKai", value: '"LXGW WenKai", "LXGW WenKai Screen", serif' },
-  { label: "Songti SC", value: '"Songti SC", SimSun, serif' },
+  { label: "Inter", value: 'Inter, -apple-system, "PingFang SC", sans-serif' },
+  {
+    label: "SF Rounded",
+    value: 'ui-rounded, "SF Pro Rounded", -apple-system, "PingFang SC", sans-serif',
+  },
 ];
 
 export const codeFontPresets = (): ReadonlyArray<FontPreset> => [

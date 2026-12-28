@@ -42,12 +42,10 @@ lib/api.ts: Network Error
 features/session/hooks.ts: Network Error
 features/avatar-maker/model/avatar-config.ts: `<rect width="…" height="…" fill="…"/>`
 # Font family names and CSS stacks.
-features/appearance/font-presets.ts: Georgia
-features/appearance/font-presets.ts: Georgia, serif
-features/appearance/font-presets.ts: LXGW WenKai
-features/appearance/font-presets.ts: "LXGW WenKai", "LXGW WenKai Screen", serif
-features/appearance/font-presets.ts: Songti SC
-features/appearance/font-presets.ts: "Songti SC", SimSun, serif
+features/appearance/font-presets.ts: Inter
+features/appearance/font-presets.ts: Inter, -apple-system, "PingFang SC", sans-serif
+features/appearance/font-presets.ts: SF Rounded
+features/appearance/font-presets.ts: ui-rounded, "SF Pro Rounded", -apple-system, "PingFang SC", sans-serif
 features/appearance/font-presets.ts: Menlo
 features/appearance/font-presets.ts: Menlo, Consolas, monospace
 features/appearance/font-presets.ts: SF Mono
