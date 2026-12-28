@@ -16,6 +16,11 @@ struct ComposerJoinState: Equatable {
   let busy: Bool
 }
 
+struct ComposerSecondaryAction: Equatable {
+  let id, label, icon: String
+  let enabled: Bool
+}
+
 struct ComposerQuotePreview: Equatable {
   let messageId: String
   let authorName: String
@@ -29,6 +34,7 @@ struct ComposerState: Equatable {
   let key, placeholder: String
   let enabled, canSend: Bool
   let sendLabel, addLabel: String
+  let secondaryAction: ComposerSecondaryAction?
   /// The page's controls floating above the composer.
   let accessoryHeight: CGFloat
   let add: [ComposerMenuItem]
@@ -50,6 +56,7 @@ struct ComposerState: Equatable {
     canSend: Bool,
     sendLabel: String,
     addLabel: String,
+    secondaryAction: ComposerSecondaryAction? = nil,
     accessoryHeight: CGFloat,
     add: [ComposerMenuItem],
     picker: ComposerPicker?,
@@ -66,6 +73,7 @@ struct ComposerState: Equatable {
     self.canSend = canSend
     self.sendLabel = sendLabel
     self.addLabel = addLabel
+    self.secondaryAction = secondaryAction
     self.accessoryHeight = accessoryHeight
     self.add = add
     self.picker = picker
@@ -144,6 +152,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   private let placeholder = UILabel()
   private let grabber = UIView()
   private let addButton = UIButton(configuration: .plain())
+  private let secondaryButton = UIButton(configuration: .filled())
   private let sendButton = UIButton(configuration: .filled())
   private(set) var joinButton = UIButton(configuration: .plain())
   private var heightConstraint: NSLayoutConstraint?
@@ -210,6 +219,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     addButton.configuration = add
     addButton.showsMenuAsPrimaryAction = true
     backdrop.contentView.addSubview(addButton)
+
+    secondaryButton.isHidden = true
+    secondaryButton.addAction(
+      UIAction { [weak self] _ in self?.triggerSecondaryAction() }, for: .primaryActionTriggered)
+    backdrop.contentView.addSubview(secondaryButton)
 
     sendButton.addAction(
       UIAction { [weak self] _ in self?.send() }, for: .primaryActionTriggered)
@@ -670,7 +684,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
   }
 
   private var composeControls: [UIView] {
-    [textView, placeholder, addButton, sendButton]
+    [textView, placeholder, addButton, secondaryButton, sendButton]
   }
 
   private func setComposeControls(alpha: CGFloat) {
@@ -696,9 +710,11 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       }
     textView.isEditable = next.enabled
     placeholder.text = next.placeholder
-    addButton.isEnabled = next.enabled
+    addButton.isHidden = next.add.isEmpty
+    addButton.isEnabled = next.enabled && !next.add.isEmpty
     addButton.accessibilityLabel = next.addLabel
     addButton.menu = UIMenu(children: menuChildren)
+    styleSecondary(next.secondaryAction, composerEnabled: next.enabled)
     sendButton.accessibilityLabel = next.sendLabel
     styleSend(enabled: next.enabled && next.canSend)
   }
@@ -775,7 +791,8 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
           self.setComposeControls(alpha: 0)
           self.textView.isHidden = false
           self.placeholder.isHidden = !self.textView.text.isEmpty
-          self.addButton.isHidden = false
+          self.addButton.isHidden = next.add.isEmpty
+          self.secondaryButton.isHidden = next.secondaryAction == nil
           self.sendButton.isHidden = false
           self.joinButton.isHidden = false
         },
@@ -799,7 +816,8 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       joinButton.isHidden = true
       setComposeControls(alpha: 1)
       textView.isHidden = false
-      addButton.isHidden = false
+      addButton.isHidden = next.add.isEmpty
+      secondaryButton.isHidden = next.secondaryAction == nil
       sendButton.isHidden = false
     }
     if switchedMode || previousFrame != next.frame {
@@ -1038,6 +1056,8 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     placeholder.alpha = 1
     addButton.alpha = 1
     addButton.isHidden = false
+    secondaryButton.alpha = 1
+    secondaryButton.isHidden = true
     sendButton.alpha = 1
     sendButton.isHidden = false
     textView.text = ""
@@ -1168,8 +1188,21 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     } else {
       buttonsY = (bounds.height - side) / 2
     }
+    let hasAdd = !inJoinMode && !(state?.add.isEmpty ?? true)
+    let hasSecondary = !inJoinMode && state?.secondaryAction != nil
+    let secondaryGap: CGFloat = 6
+    addButton.isHidden = !hasAdd
+    secondaryButton.isHidden = !hasSecondary
     addButton.frame = CGRect(x: pad, y: buttonsY, width: side, height: side)
     sendButton.frame = CGRect(x: bounds.width - pad - side, y: buttonsY, width: side, height: side)
+    if hasSecondary {
+      secondaryButton.frame = CGRect(
+        x: sendButton.frame.minX - secondaryGap - side,
+        y: buttonsY,
+        width: side,
+        height: side
+      )
+    }
     if expandedCard {
       if hasInsetQuote {
         quoteBar.frame = CGRect(
@@ -1199,12 +1232,13 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       } else {
         rowTop = 0
       }
-      let x = pad + side + pad
+      let x = hasAdd ? (pad + side + pad) : 16
+      let trailing = hasSecondary ? (pad + side + secondaryGap + side + pad) : (pad + side + pad)
       let rowHeight = hasInsetQuote ? collapsedBaseHeight : bounds.height
       textView.frame = CGRect(
         x: x,
         y: rowTop + (rowHeight - lineBox) / 2,
-        width: max(0, bounds.width - x * 2),
+        width: max(0, bounds.width - x - trailing),
         height: lineBox
       )
     }
@@ -1275,7 +1309,8 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     guard state?.enabled == true, !textView.isFirstResponder else {
       return
     }
-    for button in [addButton, sendButton] where button.frame.contains(tap.location(in: self)) {
+    for button in [addButton, secondaryButton, sendButton]
+    where !button.isHidden && button.frame.contains(tap.location(in: self)) {
       return
     }
     if hasInsetQuote, quoteBar.frame.contains(tap.location(in: self)) {
@@ -1339,6 +1374,39 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     ])
   }
 
+  private func triggerSecondaryAction() {
+    guard let state, state.enabled, let action = state.secondaryAction, action.enabled else { return }
+    textView.unmarkText()
+    onEvent?([
+      "kind": "secondaryAction",
+      "key": state.key,
+      "id": action.id,
+      "text": textView.text ?? "",
+      "caret": textView.selectedRange.location + textView.selectedRange.length,
+    ])
+  }
+
+  private func styleSecondary(_ action: ComposerSecondaryAction?, composerEnabled: Bool) {
+    guard let action else {
+      secondaryButton.isHidden = true
+      secondaryButton.isEnabled = false
+      return
+    }
+    let enabled = composerEnabled && action.enabled
+    var configuration = UIButton.Configuration.filled()
+    configuration.cornerStyle = .capsule
+    let background = UIColor.tertiarySystemFill.resolvedColor(with: traitCollection)
+    let foreground = (enabled ? UIColor.label : .tertiaryLabel).resolvedColor(with: traitCollection)
+    if let glyph = BarGlyphs.image(action.icon, size: 16) {
+      configuration.image = glyph.withTintColor(foreground, renderingMode: .alwaysOriginal)
+    }
+    configuration.baseBackgroundColor = background
+    secondaryButton.configuration = configuration
+    secondaryButton.accessibilityLabel = action.label
+    secondaryButton.isEnabled = enabled
+    secondaryButton.isHidden = state?.join != nil
+  }
+
   private func styleSend(enabled: Bool) {
     var configuration = UIButton.Configuration.filled()
     configuration.cornerStyle = .capsule
@@ -1349,7 +1417,8 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     let foreground = (enabled ? UIColor.systemBackground : .tertiaryLabel).resolvedColor(
       with: traitCollection)
     configuration.image = UIImage(
-      systemName: "arrow.up", withConfiguration: UIImage.SymbolConfiguration(weight: .semibold)
+      systemName: "arrow.up",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
     )?.withTintColor(foreground, renderingMode: .alwaysOriginal)
     configuration.baseBackgroundColor = background
     sendButton.configuration = configuration
@@ -1470,6 +1539,9 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
       previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
     if appearanceChanged || sizeCategoryChanged {
       styleSend(enabled: sendEnabled)
+      if let state {
+        styleSecondary(state.secondaryAction, composerEnabled: state.enabled)
+      }
       if let state, let join = state.join {
         if sizeCategoryChanged {
           idleJoinWidth = nil

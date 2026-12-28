@@ -6,6 +6,7 @@ public enum RefTokenKind: String, Equatable, Sendable {
   case channel
   case conv
   case task
+  case artifact
   case bareTask = "bare_task"
 }
 
@@ -31,18 +32,20 @@ public enum SilverhandRefScanner {
   public static let referencePrefix = "silverhand://"
   public static let entityNameMaxLength = 64
 
-  // Exact same 5-branch grammar as `REF_RE` in `remark-refs.ts`:
+  // Exact same 6-branch grammar as `REF_RE` in `remark-refs.ts`:
   // 1: #conv:<16-char addressable id>
   // 2: #task:<positive int>
-  // 3: @<handle>
-  // 4: #<channel> (excluding #conv: and #task:)
-  // 5: #<11+> bare task number
+  // 3: #artifact:<positive int>
+  // 4: @<handle>
+  // 5: #<channel> (excluding #conv:, #task:, and #artifact:)
+  // 6: #<11+> bare task number
   private static let refRegex: NSRegularExpression = {
     let pattern =
       #"(?:#conv:([A-Za-z0-9_-]{16})(?![A-Za-z0-9_-])"# +
       #"|#task:([1-9]\d*)(?!\w)"# +
+      #"|#artifact:([1-9]\d*)(?!\w)"# +
       #"|@([a-zA-Z][a-zA-Z0-9_-]*)(?![A-Za-z0-9_-]|[A-Za-z0-9_.~-]*[/@])"# +
-      #"|#(?!conv:|task:)([a-zA-Z][a-zA-Z0-9_-]*)"# +
+      #"|#(?!conv:|task:|artifact:)([a-zA-Z][a-zA-Z0-9_-]*)"# +
       #"|#((?:1[1-9]|[2-9]\d|[1-9]\d{2,}))(?!\w))"#
     return try! NSRegularExpression(pattern: pattern, options: [])
   }()
@@ -130,13 +133,16 @@ public enum SilverhandRefScanner {
           appendText(ns.substring(with: fullRange))
         }
       } else if match.range(at: 3).location != NSNotFound {
-        let handle = ns.substring(with: match.range(at: 3))
-        out.append(.ref(.mention, id: handle, text: "@\(handle)"))
+        let artifactNum = ns.substring(with: match.range(at: 3))
+        out.append(.ref(.artifact, id: artifactNum, text: "#artifact:\(artifactNum)"))
       } else if match.range(at: 4).location != NSNotFound {
-        let channel = ns.substring(with: match.range(at: 4))
-        out.append(.ref(.channel, id: channel, text: "#\(channel)"))
+        let handle = ns.substring(with: match.range(at: 4))
+        out.append(.ref(.mention, id: handle, text: "@\(handle)"))
       } else if match.range(at: 5).location != NSNotFound {
-        let bareNum = ns.substring(with: match.range(at: 5))
+        let channel = ns.substring(with: match.range(at: 5))
+        out.append(.ref(.channel, id: channel, text: "#\(channel)"))
+      } else if match.range(at: 6).location != NSNotFound {
+        let bareNum = ns.substring(with: match.range(at: 6))
         if resolveTasks {
           out.append(.ref(.bareTask, id: bareNum, text: "#\(bareNum)"))
         } else {

@@ -93,6 +93,29 @@ final class MessageLayoutTests: XCTestCase {
     XCTAssertNil(layout.refTarget(at: CGPoint(x: 1, y: pill.midY), slop: 0))
   }
 
+  func testArtifactChipRunsProduceLayersPillAndHitTarget() {
+    let refs = StreamMessageRefs(
+      artifacts: [
+        "1": StreamArtifactRef(
+          id: "art_1", number: 1, title: "Memory Report", status: "working")
+      ]
+    )
+    let blocks = MessageMarkdownEngine.parse(
+      content: "Published #artifact:1 and unknown #artifact:99", refs: refs)
+    guard case .paragraph(let runs) = blocks.first else { return XCTFail("expected paragraph") }
+    XCTAssertTrue(runs.contains(.text("#artifact:99", [])))
+    let attr = InlineTextBuilder.message(runs: runs, env: env, isOwnBubble: false)
+    let layout = TextLayout(attr, width: 400, lineSpacing: 4)
+    XCTAssertEqual(layout.backgrounds.count, 1, "resolved artifact chip draws one pill")
+    XCTAssertEqual(layout.boxes.count, 1, "resolved artifact chip draws layers icon")
+    XCTAssertEqual(layout.boxes[0].box.shape, .layers)
+
+    let pill = layout.backgrounds[0].rect
+    let hit = layout.refTarget(at: CGPoint(x: pill.midX, y: pill.midY))
+    XCTAssertEqual(hit?.refKind, "artifact")
+    XCTAssertEqual(hit?.id, "art_1")
+  }
+
   // MARK: Rows
 
   func testOwnBubbleShrinkWrapsShortText() {

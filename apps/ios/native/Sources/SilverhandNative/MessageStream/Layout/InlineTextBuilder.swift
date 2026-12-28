@@ -173,6 +173,27 @@ public enum InlineTextBuilder {
             result.append(plain(label, font: fonts.font(baseSize, baseWeight), color: mutedColor))
           }
 
+        case .artifact:
+          let chipSize = max(13, baseSize - 1.5)
+          let chipFont = fonts.font(chipSize, .medium)
+          let pill = StreamPill(
+            fill: refChipBg, cornerRadius: 6, horizontalExpand: 1.5, verticalPad: 2)
+          var baseAttrs: [NSAttributedString.Key: Any] = [
+            StreamTextKey.font: chipFont,
+            StreamTextKey.color: textColor.cgColor,
+            StreamTextKey.pill: pill,
+          ]
+          if clickable {
+            baseAttrs[StreamTextKey.ref] = StreamRefTarget(refKind: kind.rawValue, id: id)
+          }
+          result.append(NSAttributedString(string: "\u{2006}\u{2060}", attributes: baseAttrs))
+          let icon = StreamInlineBox(
+            side: 11, capHeight: CTFontGetCapHeight(chipFont), color: refChipColor, hollow: false,
+            shape: .layers)
+          result.append(icon.attributed(extra: baseAttrs))
+          result.append(
+            NSAttributedString(string: "\u{00A0}\(label)\u{2060}\u{2006}", attributes: baseAttrs))
+
         case .channel, .conv, .locator:
           let chipFont = fonts.font(max(13.5, baseSize - 0.5), .medium)
           let pillFill = dimmed ? refChipBg.scaledAlpha(0.6) : refChipBg

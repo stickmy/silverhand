@@ -58,13 +58,21 @@ public final class StreamDecoration: NSObject, @unchecked Sendable {
 }
 
 public final class StreamInlineBox: NSObject, @unchecked Sendable {
+  public enum Shape: Sendable {
+    case cube
+    case layers
+  }
+
   public let side: CGFloat
   public let ascent: CGFloat
   public let descent: CGFloat
   public let color: StreamColor
   public let hollow: Bool
+  public let shape: Shape
 
-  public init(side: CGFloat, capHeight: CGFloat, color: StreamColor, hollow: Bool) {
+  public init(
+    side: CGFloat, capHeight: CGFloat, color: StreamColor, hollow: Bool, shape: Shape = .cube
+  ) {
     self.side = side
     // Vertically centered on the cap height, matching an NSTextAttachment
     // whose bounds.y = (capHeight - side) / 2.
@@ -72,6 +80,7 @@ public final class StreamInlineBox: NSObject, @unchecked Sendable {
     self.descent = max(0, (side - capHeight) / 2)
     self.color = color
     self.hollow = hollow
+    self.shape = shape
   }
 
   /// Attributed placeholder (U+FFFC) whose run delegate reserves the box's width.
@@ -276,16 +285,43 @@ public final class TextLayout: @unchecked Sendable {
         continue
       }
       let rect = item.rect.offsetBy(dx: origin.x, dy: origin.y)
-      if item.box.hollow {
-        let inset = rect.insetBy(dx: 0.75, dy: 0.75)
-        ctx.addPath(CGPath(roundedRect: inset, cornerWidth: 2, cornerHeight: 2, transform: nil))
+      switch item.box.shape {
+      case .cube:
+        if item.box.hollow {
+          let inset = rect.insetBy(dx: 0.75, dy: 0.75)
+          ctx.addPath(CGPath(roundedRect: inset, cornerWidth: 2, cornerHeight: 2, transform: nil))
+          ctx.setStrokeColor(item.box.color.cgColor)
+          ctx.setLineWidth(1.5)
+          ctx.strokePath()
+        } else {
+          ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 2, cornerHeight: 2, transform: nil))
+          ctx.setFillColor(item.box.color.cgColor)
+          ctx.fillPath()
+        }
+      case .layers:
+        let x0 = rect.minX + 0.5
+        let x1 = rect.maxX - 0.5
+        let xm = rect.midX
+        let y0 = rect.minY + 0.5
+        let h = rect.height - 1.0
+        ctx.saveGState()
         ctx.setStrokeColor(item.box.color.cgColor)
-        ctx.setLineWidth(1.5)
+        ctx.setLineWidth(1.2)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        ctx.move(to: CGPoint(x: xm, y: y0))
+        ctx.addLine(to: CGPoint(x: x1, y: y0 + h * 0.28))
+        ctx.addLine(to: CGPoint(x: xm, y: y0 + h * 0.56))
+        ctx.addLine(to: CGPoint(x: x0, y: y0 + h * 0.28))
+        ctx.closePath()
+        ctx.move(to: CGPoint(x: x0, y: y0 + h * 0.54))
+        ctx.addLine(to: CGPoint(x: xm, y: y0 + h * 0.80))
+        ctx.addLine(to: CGPoint(x: x1, y: y0 + h * 0.54))
+        ctx.move(to: CGPoint(x: x0, y: y0 + h * 0.76))
+        ctx.addLine(to: CGPoint(x: xm, y: y0 + h * 1.00))
+        ctx.addLine(to: CGPoint(x: x1, y: y0 + h * 0.76))
         ctx.strokePath()
-      } else {
-        ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 2, cornerHeight: 2, transform: nil))
-        ctx.setFillColor(item.box.color.cgColor)
-        ctx.fillPath()
+        ctx.restoreGState()
       }
     }
   }

@@ -16,6 +16,7 @@ public enum ParsedInlineChipKind: String, Equatable, Sendable {
   case channel
   case conv
   case task
+  case artifact
   case locator
 }
 
@@ -236,6 +237,14 @@ public enum MessageMarkdownEngine {
             out.append(.chip(kind: .task, id: resolved.id, label: label, statusColor: resolved.statusColor, clickable: true))
           } else {
             out.append(.chip(kind: .task, id: num, label: tok.text ?? "#task:\(num)", statusColor: nil, clickable: false))
+          }
+        case .artifact:
+          let num = tok.id ?? ""
+          if let resolved = refs.artifacts?[num] {
+            let label = resolved.title.isEmpty ? "#artifact:\(resolved.number)" : resolved.title
+            out.append(.chip(kind: .artifact, id: resolved.id, label: label, statusColor: nil, clickable: true))
+          } else {
+            out.append(.text(tok.text ?? "#artifact:\(num)", style))
           }
         case .bareTask:
           let num = tok.id ?? ""

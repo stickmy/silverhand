@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 import XCTest
 @testable import App
 @testable import SilverhandNative

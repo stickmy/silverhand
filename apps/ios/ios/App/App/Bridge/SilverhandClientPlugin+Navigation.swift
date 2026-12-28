@@ -391,6 +391,15 @@ extension SilverhandClientPlugin {
       canSend: state["canSend"] as? Bool ?? false,
       sendLabel: state["sendLabel"] as? String ?? "",
       addLabel: state["addLabel"] as? String ?? "",
+      secondaryAction: (state["secondaryAction"] as? JSObject).flatMap { action in
+        guard let id = action["id"] as? String else { return nil }
+        return ComposerSecondaryAction(
+          id: id,
+          label: action["label"] as? String ?? "",
+          icon: action["icon"] as? String ?? "",
+          enabled: action["enabled"] as? Bool ?? false
+        )
+      },
       accessoryHeight: CGFloat(state["accessoryHeight"] as? Double ?? 0),
       add: (state["add"] as? JSArray ?? []).compactMap { value in
         guard let item = value as? JSObject, let id = item["id"] as? String else { return nil }

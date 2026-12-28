@@ -223,7 +223,7 @@ private struct CreateSheetView: View {
         return
       }
       didInitialFocus = true
-      if model.localName.isEmpty {
+      if model.localName.isEmpty || state.kind == "rename-artifact" {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
           nameFocused = true
         }
@@ -241,8 +241,10 @@ private struct CreateSheetView: View {
       HStack(spacing: 8) {
         TextField(state.nameField.placeholder, text: $model.localName)
           .focused($nameFocused)
-          .textInputAutocapitalization(state.kind == "new-task" ? .sentences : .never)
-          .autocorrectionDisabled(state.kind != "new-task")
+          .textInputAutocapitalization(
+            state.kind == "new-task" || state.kind == "rename-artifact" ? .sentences : .never
+          )
+          .autocorrectionDisabled(state.kind != "new-task" && state.kind != "rename-artifact")
           .submitLabel(.done)
           .disabled(state.submitting)
           .onChange(of: model.localName) { value in
@@ -264,7 +266,9 @@ private struct CreateSheetView: View {
         }
       }
     } header: {
-      Text(state.nameField.label)
+      if !state.nameField.label.isEmpty {
+        Text(state.nameField.label)
+      }
     } footer: {
       if let hint = state.nameField.hint {
         Text(hint.text)

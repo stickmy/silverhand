@@ -146,6 +146,20 @@ public struct StreamTaskRef: Codable, Hashable, Sendable {
   public let statusColor: String
 }
 
+public struct StreamArtifactRef: Codable, Hashable, Sendable {
+  public let id: String
+  public let number: Int
+  public let title: String
+  public let status: String
+
+  public init(id: String, number: Int, title: String, status: String) {
+    self.id = id
+    self.number = number
+    self.title = title
+    self.status = status
+  }
+}
+
 public struct StreamLocatorRef: Codable, Hashable, Sendable {
   public let kind: String  // "workspace" | "channel" | "direct_pair"
   public let label: String
@@ -170,6 +184,7 @@ public struct StreamMessageRefs: Codable, Hashable, Sendable {
   public let channels: [String: StreamChannelRef]?
   public let conversations: [String: StreamChannelRef]?
   public let tasks: [String: StreamTaskRef]?
+  public let artifacts: [String: StreamArtifactRef]?
   public let locators: [String: StreamLocatorRef]?
 
   public init(
@@ -177,12 +192,14 @@ public struct StreamMessageRefs: Codable, Hashable, Sendable {
     channels: [String: StreamChannelRef]? = nil,
     conversations: [String: StreamChannelRef]? = nil,
     tasks: [String: StreamTaskRef]? = nil,
+    artifacts: [String: StreamArtifactRef]? = nil,
     locators: [String: StreamLocatorRef]? = nil
   ) {
     self.mentions = mentions
     self.channels = channels
     self.conversations = conversations
     self.tasks = tasks
+    self.artifacts = artifacts
     self.locators = locators
   }
 }

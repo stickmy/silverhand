@@ -11,6 +11,15 @@ export interface ComposerMenuItem {
   /** `camera` is left out where the device has none. */
   pick?: "photos" | "camera" | "files";
 }
+/** Secondary action rendered beside the native send button (e.g. "Save draft"). */
+export interface ComposerSecondaryAction {
+  id: string;
+  label: string;
+  /** Compiled glyph identifier in `Assets.xcassets/Glyphs`. */
+  icon: string;
+  enabled: boolean;
+}
+
 /** The composer, drawn natively over the page. The shared
  * UI keeps the draft, the send and every string; native edits the text and
  * reports it. `key` names the draft: native starts a new one empty until
@@ -22,6 +31,8 @@ export interface ComposerState {
   canSend: boolean;
   sendLabel: string;
   addLabel: string;
+  /** Optional secondary circular action button rendered to the left of Send. */
+  secondaryAction?: ComposerSecondaryAction;
   add: ComposerMenuItem[];
   /** The height of the controls the shared UI floats above the composer and
    * its picker (the activity line, the attachments); a tap on them keeps the
@@ -127,6 +138,8 @@ export type ComposerEvent =
   | { kind: "change"; key: string; text: string; caret: number; composing: boolean }
   /** Carries the text sent, which a `change` may not have delivered yet. */
   | { kind: "send"; key: string; text: string; caret: number }
+  /** Carries the text when the optional secondary action button is tapped. */
+  | { kind: "secondaryAction"; key: string; id: string; text: string; caret: number }
   | { kind: "add"; key: string; id: string }
   | { kind: "pick"; key: string; id: string }
   | { kind: "activity"; key: string; id: string }

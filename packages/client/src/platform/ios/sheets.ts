@@ -139,7 +139,7 @@ export interface CreateSheetDescriptionField {
  *  page owns validation, candidate pools, API calls and copy; native keeps
  *  local text editing responsive and reports changes / submit / dismiss back. */
 export interface CreateSheetState {
-  kind: "new-project" | "new-channel" | "new-task";
+  kind: "new-project" | "new-channel" | "new-task" | "rename-artifact";
   title: string;
   subtitle?: string;
   cancelLabel: string;

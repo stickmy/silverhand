@@ -201,6 +201,13 @@ export interface StreamTaskRef {
   statusColor: string;
 }
 
+export interface StreamArtifactRef {
+  id: string;
+  number: number;
+  title: string;
+  status: string;
+}
+
 export interface StreamLocatorRef {
   kind: "workspace" | "channel" | "direct_pair";
   label: string;
@@ -213,6 +220,7 @@ export interface StreamMessageRefs {
   channels?: Record<string, StreamChannelRef>;
   conversations?: Record<string, StreamChannelRef>;
   tasks?: Record<string, StreamTaskRef>;
+  artifacts?: Record<string, StreamArtifactRef>;
   locators?: Record<string, StreamLocatorRef>;
 }
 
@@ -420,7 +428,7 @@ export type MessageStreamEvent =
   | {
       kind: "tapRef";
       key: string;
-      refKind: "mention" | "channel" | "conv" | "task" | "locator" | "url";
+      refKind: "mention" | "channel" | "conv" | "task" | "artifact" | "locator" | "url";
       id: string;
     }
   | { kind: "tapAttachment"; key: string; messageId: string; attachmentId: string }
