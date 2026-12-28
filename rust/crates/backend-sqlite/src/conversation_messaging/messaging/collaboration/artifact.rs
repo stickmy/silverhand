@@ -8,18 +8,20 @@ use std::collections::{HashMap, HashSet};
 use silverhand_backend_core::{
     conversation_messaging::messaging::collaboration::artifact::{
         ARTIFACT_ANCHOR_MAX_BYTES, ARTIFACT_COMMENT_MAX_ATTACHMENTS, ARTIFACT_COMMENT_MAX_CHARS,
-        ARTIFACT_MAX_DRAFTS_PER_ACTOR, ARTIFACT_TITLE_MAX_CHARS, ArtifactActor, ArtifactActorKind,
-        ArtifactAgentSelector, ArtifactChangedFact, ArtifactChangedReason,
-        ArtifactCommentMutationOutcome, ArtifactCommentRecord, ArtifactCommentState,
-        ArtifactCommentStatus, ArtifactCommentsPageRecord, ArtifactDetailRecord, ArtifactFileInput,
-        ArtifactFileRecord, ArtifactFollowOutcome, ArtifactKind, ArtifactNoticeTarget,
-        ArtifactPushOutcome, ArtifactReviewOutcome, ArtifactStatus, ArtifactStorePort,
-        ArtifactStoreRefusal, ArtifactSummaryRecord, ArtifactVersionRecord, ArtifactWriteActor,
-        CreateArtifactCommand, CreateArtifactCommentCommand, DeleteArtifactCommentCommand,
-        NormalizedRelPath, PushArtifactVersionCommand, RenameArtifactCommand,
-        ResolveArtifactCommentCommand, ReusableBlobMap, SetArtifactFollowCommand,
-        SettleArtifactCommand, SubmitArtifactReviewCommand, UnreadArtifactCommentExcerpt,
-        UpdateArtifactCommentCommand,
+        ARTIFACT_COMMENTS_DEFAULT_LIMIT, ARTIFACT_COMMENTS_MAX_LIMIT,
+        ARTIFACT_MAX_DRAFTS_PER_ACTOR, ARTIFACT_MAX_FILES, ARTIFACT_MAX_TOTAL_BYTES,
+        ArtifactActor, ArtifactActorKind, ArtifactAgentSelector, ArtifactChangedFact,
+        ArtifactChangedReason, ArtifactCommentMutationOutcome, ArtifactCommentRecord,
+        ArtifactCommentState, ArtifactCommentStatus, ArtifactCommentsPageRecord,
+        ArtifactCommentsQuery, ArtifactDetailRecord, ArtifactFileInput, ArtifactFileRecord,
+        ArtifactFollowOutcome, ArtifactKind, ArtifactNoticeTarget, ArtifactPushOutcome,
+        ArtifactReviewOutcome, ArtifactStatus, ArtifactStorePort, ArtifactStoreRefusal,
+        ArtifactSummaryRecord, ArtifactVersionRecord, ArtifactWriteActor, CreateArtifactCommand,
+        CreateArtifactCommentCommand, DeleteArtifactCommentCommand, NormalizedRelPath,
+        PushArtifactVersionCommand, RenameArtifactCommand, ResolveArtifactCommentCommand,
+        ReusableBlobMap, SetArtifactFollowCommand, SettleArtifactCommand,
+        SubmitArtifactReviewCommand, UnreadArtifactCommentExcerpt, UpdateArtifactCommentCommand,
+        sanitize_notice_inline, validate_artifact_title,
     },
     foundation::{
         blob_store::{BlobStorageKey, StorageKind},
@@ -83,7 +85,64 @@ async fn resolve_actor_name(
     Ok(name.unwrap_or_else(|| id.to_owned()))
 }
 
-async fn human_can_read_conversation(
+async fn batch_resolve_actor_names(
+    tx: &mut Transaction<'_, Sqlite>,
+    actors: &[(ArtifactActorKind, String)],
+) -> Result<HashMap<(ArtifactActorKind, String), String>, ArtifactStoreRefusal> {
+    let mut user_ids: Vec<&str> = Vec::new();
+    let mut agent_ids: Vec<&str> = Vec::new();
+    let mut seen_users: HashSet<&str> = HashSet::new();
+    let mut seen_agents: HashSet<&str> = HashSet::new();
+    for (kind, id) in actors {
+        match kind {
+            ArtifactActorKind::User => {
+                if seen_users.insert(id.as_str()) {
+                    user_ids.push(id.as_str());
+                }
+            }
+            ArtifactActorKind::Agent => {
+                if seen_agents.insert(id.as_str()) {
+                    agent_ids.push(id.as_str());
+                }
+            }
+        }
+    }
+
+    let mut map = HashMap::with_capacity(user_ids.len() + agent_ids.len());
+    if !user_ids.is_empty() {
+        let json = serde_json::to_string(&user_ids).unwrap_or_else(|_| "[]".to_owned());
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.name) \
+               FROM json_each(?1) requested \
+               JOIN users u ON u.id = requested.value",
+        )
+        .bind(&json)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(driver)?;
+        for (id, name) in rows {
+            map.insert((ArtifactActorKind::User, id), name);
+        }
+    }
+    if !agent_ids.is_empty() {
+        let json = serde_json::to_string(&agent_ids).unwrap_or_else(|_| "[]".to_owned());
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT a.id, COALESCE(NULLIF(a.display_name, ''), a.name) \
+               FROM json_each(?1) requested \
+               JOIN agents a ON a.id = requested.value",
+        )
+        .bind(&json)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(driver)?;
+        for (id, name) in rows {
+            map.insert((ArtifactActorKind::Agent, id), name);
+        }
+    }
+    Ok(map)
+}
+
+async fn human_participates_in_conversation(
     tx: &mut Transaction<'_, Sqlite>,
     viewer: &UserId,
     conversation_id: &ConversationId,
@@ -97,7 +156,15 @@ async fn human_can_read_conversation(
         .fetch_optional(&mut **tx)
         .await
         .map_err(driver)?;
-    if participates.is_some() {
+    Ok(participates.is_some())
+}
+
+async fn human_can_read_conversation(
+    tx: &mut Transaction<'_, Sqlite>,
+    viewer: &UserId,
+    conversation_id: &ConversationId,
+) -> Result<bool, ArtifactStoreRefusal> {
+    if human_participates_in_conversation(tx, viewer, conversation_id).await? {
         return Ok(true);
     }
 
@@ -298,8 +365,18 @@ async fn load_detail_in_tx(
     .await
     .map_err(driver)?;
 
-    let mut versions = Vec::with_capacity(version_rows.len());
+    let mut version_actors = Vec::with_capacity(version_rows.len());
     for vrow in &version_rows {
+        let by_kind_raw: String = vrow.try_get("created_by_kind").map_err(driver)?;
+        let by_kind = ArtifactActorKind::parse(&by_kind_raw)
+            .ok_or(corrupt("artifact_versions.created_by_kind"))?;
+        let by_id: String = vrow.try_get("created_by_id").map_err(driver)?;
+        version_actors.push((by_kind, by_id));
+    }
+    let version_names = batch_resolve_actor_names(tx, &version_actors).await?;
+
+    let mut versions = Vec::with_capacity(version_rows.len());
+    for (vrow, (by_kind, by_id)) in version_rows.iter().zip(version_actors) {
         let ver: i64 = vrow.try_get("version").map_err(driver)?;
         let entry_path: String = vrow.try_get("entry_path").map_err(driver)?;
         let kind_raw: String = vrow.try_get("kind").map_err(driver)?;
@@ -307,11 +384,10 @@ async fn load_detail_in_tx(
         let note: String = vrow.try_get("note").map_err(driver)?;
         let file_count: i64 = vrow.try_get("file_count").map_err(driver)?;
         let total_bytes: i64 = vrow.try_get("total_bytes").map_err(driver)?;
-        let by_kind_raw: String = vrow.try_get("created_by_kind").map_err(driver)?;
-        let by_kind = ArtifactActorKind::parse(&by_kind_raw)
-            .ok_or(corrupt("artifact_versions.created_by_kind"))?;
-        let by_id: String = vrow.try_get("created_by_id").map_err(driver)?;
-        let by_name = resolve_actor_name(tx, by_kind, &by_id).await?;
+        let by_name = version_names
+            .get(&(by_kind, by_id.clone()))
+            .cloned()
+            .unwrap_or_else(|| by_id.clone());
         let created_at: i64 = vrow.try_get("created_at").map_err(driver)?;
         versions.push(ArtifactVersionRecord {
             version: ver,
@@ -351,7 +427,7 @@ async fn load_detail_in_tx(
         files.push(decode_file_row(frow)?);
     }
 
-    let followers = load_followers(tx, artifact_id).await?;
+    let followers = load_followers(tx, artifact_id, &summary.home_conversation_id).await?;
 
     Ok(ArtifactDetailRecord {
         summary,
@@ -501,30 +577,46 @@ impl ArtifactStorePort for SqliteArtifactStore {
         selector: ArtifactAgentSelector,
         version: Option<i64>,
     ) -> Result<ArtifactDetailRecord, ArtifactStoreRefusal> {
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(driver)?;
+        let mut tx = self.pool.begin().await.map_err(driver)?;
         let artifact_id = resolve_agent_selector(&mut tx, agent_id, selector).await?;
         let home = resolve_artifact_home(&mut tx, &artifact_id).await?;
         if !agent_can_read_conversation(&mut tx, agent_id, &home).await? {
             return Err(ArtifactStoreRefusal::NotFound);
         }
         let detail = load_detail_in_tx(&mut tx, &artifact_id, version).await?;
-        let now_ms = unix_now_ms();
+        let seen_version: Option<i64> = sqlx::query_scalar(
+            "SELECT last_seen_version FROM artifact_read_state \
+              WHERE artifact_id = ?1 AND actor_kind = 'agent' AND actor_id = ?2",
+        )
+        .bind(&artifact_id)
+        .bind(agent_id.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(driver)?;
+        drop(tx);
+
         // `detail` / `pull` advances ONLY `last_seen_version`; comment freshness
         // (`last_seen_comment_seq`) is only cleared by reading or writing comments.
-        advance_seen_version(
-            &mut tx,
-            &artifact_id,
-            ArtifactActorKind::Agent,
-            agent_id.as_str(),
-            detail.summary.current_version,
-            now_ms,
-        )
-        .await?;
-        tx.commit().await.map_err(driver)?;
+        if seen_version.is_none_or(|seen| seen < detail.summary.current_version) {
+            let now_ms = unix_now_ms();
+            sqlx::query(
+                "INSERT INTO artifact_read_state \
+                    (artifact_id, actor_kind, actor_id, last_seen_version, last_seen_comment_seq, updated_at) \
+                 VALUES (?1, 'agent', ?2, ?3, 0, ?4) \
+                 ON CONFLICT(artifact_id, actor_kind, actor_id) \
+                 DO UPDATE SET \
+                    last_seen_version = MAX(artifact_read_state.last_seen_version, excluded.last_seen_version), \
+                    updated_at = excluded.updated_at \
+                 WHERE artifact_read_state.last_seen_version < excluded.last_seen_version",
+            )
+            .bind(&artifact_id)
+            .bind(agent_id.as_str())
+            .bind(detail.summary.current_version)
+            .bind(now_ms)
+            .execute(&self.pool)
+            .await
+            .map_err(driver)?;
+        }
         Ok(detail)
     }
 
@@ -691,10 +783,23 @@ impl ArtifactStorePort for SqliteArtifactStore {
         &self,
         cmd: CreateArtifactCommand,
     ) -> Result<ArtifactDetailRecord, ArtifactStoreRefusal> {
+        let title =
+            validate_artifact_title(&cmd.title).map_err(ArtifactStoreRefusal::InvalidInput)?;
         if cmd.files.is_empty() {
             return Err(ArtifactStoreRefusal::InvalidInput(
                 "artifact must contain at least one file".to_owned(),
             ));
+        }
+        if cmd.files.len() > ARTIFACT_MAX_FILES {
+            return Err(ArtifactStoreRefusal::TooManyFiles {
+                max: ARTIFACT_MAX_FILES,
+            });
+        }
+        let total_bytes: i64 = cmd.files.iter().map(|f| f.size).sum();
+        if total_bytes as usize > ARTIFACT_MAX_TOTAL_BYTES {
+            return Err(ArtifactStoreRefusal::TotalBytesTooLarge {
+                max: ARTIFACT_MAX_TOTAL_BYTES,
+            });
         }
         let mut tx = self
             .pool
@@ -702,6 +807,45 @@ impl ArtifactStorePort for SqliteArtifactStore {
             .await
             .map_err(driver)?;
         check_write_gate(&mut tx, &cmd.actor, &cmd.home_conversation_id).await?;
+
+        if let Some(ref tid) = cmd.thread_root_id {
+            let row: Option<(Option<String>,)> = sqlx::query_as(
+                "SELECT thread_root_id FROM messages WHERE id = ?1 AND conversation_id = ?2",
+            )
+            .bind(tid)
+            .bind(cmd.home_conversation_id.as_str())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(driver)?;
+            match row {
+                None => {
+                    return Err(ArtifactStoreRefusal::InvalidInput(
+                        "thread_root_id not found in target conversation".to_owned(),
+                    ));
+                }
+                Some((Some(_),)) => {
+                    return Err(ArtifactStoreRefusal::InvalidInput(
+                        "thread_root_id must reference a root message".to_owned(),
+                    ));
+                }
+                Some((None,)) => {}
+            }
+        }
+        if let Some(ref mid) = cmd.source_message_id {
+            let exists: Option<i64> = sqlx::query_scalar(
+                "SELECT 1 FROM messages WHERE id = ?1 AND conversation_id = ?2",
+            )
+            .bind(mid)
+            .bind(cmd.home_conversation_id.as_str())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(driver)?;
+            if exists.is_none() {
+                return Err(ArtifactStoreRefusal::InvalidInput(
+                    "source_message_id not found in target conversation".to_owned(),
+                ));
+            }
+        }
 
         let placement: Option<(String, Option<String>)> =
             sqlx::query_as("SELECT placement_kind, workspace_id FROM conversations WHERE id = ?")
@@ -738,7 +882,6 @@ impl ArtifactStorePort for SqliteArtifactStore {
         };
 
         let file_count = cmd.files.len() as i64;
-        let total_bytes: i64 = cmd.files.iter().map(|f| f.size).sum();
 
         sqlx::query(
             "INSERT INTO artifacts (\
@@ -752,7 +895,7 @@ impl ArtifactStorePort for SqliteArtifactStore {
         .bind(next_number)
         .bind(cmd.home_conversation_id.as_str())
         .bind(&cmd.thread_root_id)
-        .bind(&cmd.title)
+        .bind(&title)
         .bind(&cmd.source_message_id)
         .bind(cmd.actor.kind().as_str())
         .bind(cmd.actor.id_str())
@@ -1024,6 +1167,23 @@ impl ArtifactStorePort for SqliteArtifactStore {
                 "artifact version must contain at least one file".to_owned(),
             ));
         }
+        if final_files.len() > ARTIFACT_MAX_FILES {
+            return Err(ArtifactStoreRefusal::TooManyFiles {
+                max: ARTIFACT_MAX_FILES,
+            });
+        }
+        let total_bytes: i64 = final_files.iter().map(|f| f.size).sum();
+        if total_bytes as usize > ARTIFACT_MAX_TOTAL_BYTES {
+            return Err(ArtifactStoreRefusal::TotalBytesTooLarge {
+                max: ARTIFACT_MAX_TOTAL_BYTES,
+            });
+        }
+        let validated_title = match cmd.title.as_deref() {
+            Some(raw) => {
+                Some(validate_artifact_title(raw).map_err(ArtifactStoreRefusal::InvalidInput)?)
+            }
+            None => None,
+        };
 
         // Capture previous version author so we can notify them if another actor overwrote their files.
         let prev_author: Option<(String, String)> = sqlx::query_as(
@@ -1038,7 +1198,7 @@ impl ArtifactStorePort for SqliteArtifactStore {
 
         let next_version = current_version + 1;
         let file_count = final_files.len() as i64;
-        let total_bytes: i64 = final_files.iter().map(|f| f.size).sum();
+        let effective_kind = ArtifactKind::infer(cmd.entry_path.as_str(), final_files.len());
 
         sqlx::query(
             "INSERT INTO artifact_versions (\
@@ -1049,7 +1209,7 @@ impl ArtifactStorePort for SqliteArtifactStore {
         .bind(&cmd.artifact_id)
         .bind(next_version)
         .bind(cmd.entry_path.as_str())
-        .bind(cmd.kind.as_str())
+        .bind(effective_kind.as_str())
         .bind(&cmd.note)
         .bind(file_count)
         .bind(total_bytes)
@@ -1079,8 +1239,8 @@ impl ArtifactStorePort for SqliteArtifactStore {
             .map_err(driver)?;
         }
 
-        let effective_title = cmd.title.as_deref().unwrap_or(&current_title);
-        if let Some(ref title) = cmd.title {
+        let effective_title = validated_title.as_deref().unwrap_or(&current_title);
+        if let Some(ref title) = validated_title {
             sqlx::query(
                 "UPDATE artifacts SET current_version = ?1, title = ?2, updated_at = ?3 WHERE id = ?4",
             )
@@ -1128,8 +1288,9 @@ impl ArtifactStorePort for SqliteArtifactStore {
         {
             let actor_name =
                 resolve_actor_name(&mut tx, cmd.actor.kind(), cmd.actor.id_str()).await?;
+            let safe_title = sanitize_notice_inline(effective_title);
             let summary = format!(
-                "@{actor_name} pushed v{next_version} of #artifact:{artifact_number} \"{effective_title}\" — run `silverhand artifact read '#artifact:{artifact_number}'` or `pull` before pushing."
+                "@{actor_name} pushed v{next_version} of #artifact:{artifact_number} \"{safe_title}\" — run `silverhand artifact read '#artifact:{artifact_number}'` or `pull` before pushing."
             );
             wakes = enqueue_agent_notices(
                 &mut tx,
@@ -1220,8 +1381,9 @@ impl ArtifactStorePort for SqliteArtifactStore {
             } else {
                 "reopened"
             };
+            let safe_title = sanitize_notice_inline(&title);
             let summary = format!(
-                "@{actor_name} {action} #artifact:{artifact_number} \"{title}\" (v{current_version}). No reply is needed."
+                "@{actor_name} {action} #artifact:{artifact_number} \"{safe_title}\" (v{current_version}). No reply is needed."
             );
             let _ = enqueue_agent_notices(
                 &mut tx,
@@ -1247,17 +1409,8 @@ impl ArtifactStorePort for SqliteArtifactStore {
         &self,
         cmd: RenameArtifactCommand,
     ) -> Result<ArtifactDetailRecord, ArtifactStoreRefusal> {
-        let title = cmd.title.trim();
-        if title.is_empty() {
-            return Err(ArtifactStoreRefusal::InvalidInput(
-                "title must not be empty".to_owned(),
-            ));
-        }
-        if title.chars().count() > ARTIFACT_TITLE_MAX_CHARS {
-            return Err(ArtifactStoreRefusal::InvalidInput(format!(
-                "title exceeds {ARTIFACT_TITLE_MAX_CHARS} characters"
-            )));
-        }
+        let title =
+            validate_artifact_title(&cmd.title).map_err(ArtifactStoreRefusal::InvalidInput)?;
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
@@ -1267,7 +1420,7 @@ impl ArtifactStorePort for SqliteArtifactStore {
         check_write_gate(&mut tx, &cmd.actor, &home).await?;
 
         sqlx::query("UPDATE artifacts SET title = ?1, updated_at = ?2 WHERE id = ?3")
-            .bind(title)
+            .bind(&title)
             .bind(cmd.now_ms)
             .bind(&cmd.artifact_id)
             .execute(&mut *tx)
@@ -1283,7 +1436,7 @@ impl ArtifactStorePort for SqliteArtifactStore {
         &self,
         viewer: &UserId,
         artifact_id: &str,
-        status: Option<ArtifactCommentStatus>,
+        query: ArtifactCommentsQuery,
     ) -> Result<ArtifactCommentsPageRecord, ArtifactStoreRefusal> {
         let mut tx = self.pool.begin().await.map_err(driver)?;
         let home = resolve_artifact_home(&mut tx, artifact_id).await?;
@@ -1295,7 +1448,7 @@ impl ArtifactStorePort for SqliteArtifactStore {
             artifact_id,
             ArtifactActorKind::User,
             viewer.as_str(),
-            status,
+            query,
         )
         .await
     }
@@ -1304,14 +1457,10 @@ impl ArtifactStorePort for SqliteArtifactStore {
         &self,
         agent_id: &AgentId,
         selector: ArtifactAgentSelector,
-        status: Option<ArtifactCommentStatus>,
+        query: ArtifactCommentsQuery,
         now_ms: i64,
     ) -> Result<ArtifactCommentsPageRecord, ArtifactStoreRefusal> {
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(driver)?;
+        let mut tx = self.pool.begin().await.map_err(driver)?;
         let artifact_id = resolve_agent_selector(&mut tx, agent_id, selector).await?;
         let home = resolve_artifact_home(&mut tx, &artifact_id).await?;
         if !agent_can_read_conversation(&mut tx, agent_id, &home).await? {
@@ -1322,19 +1471,64 @@ impl ArtifactStorePort for SqliteArtifactStore {
             &artifact_id,
             ArtifactActorKind::Agent,
             agent_id.as_str(),
-            status,
+            query,
         )
         .await?;
-        advance_read_state(
-            &mut tx,
-            &artifact_id,
-            ArtifactActorKind::Agent,
-            agent_id.as_str(),
-            page.current_version,
-            now_ms,
+        let seen_row: Option<(i64, i64)> = sqlx::query_as(
+            "SELECT last_seen_version, last_seen_comment_seq FROM artifact_read_state \
+              WHERE artifact_id = ?1 AND actor_kind = 'agent' AND actor_id = ?2",
         )
-        .await?;
-        tx.commit().await.map_err(driver)?;
+        .bind(&artifact_id)
+        .bind(agent_id.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(driver)?;
+        let returned_max_seq = page
+            .comments
+            .iter()
+            .map(|c| c.comment_seq)
+            .max()
+            .unwrap_or(0);
+        let target_seq = if !page.has_more && query.status.is_none() {
+            let all_max_seq: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(MAX(comment_seq), 0) FROM artifact_comments \
+                  WHERE artifact_id = ?1 AND state = 'published'",
+            )
+            .bind(&artifact_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(driver)?;
+            returned_max_seq.max(all_max_seq)
+        } else {
+            returned_max_seq
+        };
+        drop(tx);
+
+        let needs_update = seen_row.is_none_or(|(seen_ver, seen_seq)| {
+            seen_ver < page.current_version || seen_seq < target_seq
+        });
+        if needs_update {
+            sqlx::query(
+                "INSERT INTO artifact_read_state \
+                    (artifact_id, actor_kind, actor_id, last_seen_version, last_seen_comment_seq, updated_at) \
+                 VALUES (?1, 'agent', ?2, ?3, ?4, ?5) \
+                 ON CONFLICT(artifact_id, actor_kind, actor_id) \
+                 DO UPDATE SET \
+                    last_seen_version = MAX(artifact_read_state.last_seen_version, excluded.last_seen_version), \
+                    last_seen_comment_seq = MAX(artifact_read_state.last_seen_comment_seq, excluded.last_seen_comment_seq), \
+                    updated_at = excluded.updated_at \
+                 WHERE artifact_read_state.last_seen_version < excluded.last_seen_version \
+                    OR artifact_read_state.last_seen_comment_seq < excluded.last_seen_comment_seq",
+            )
+            .bind(&artifact_id)
+            .bind(agent_id.as_str())
+            .bind(page.current_version)
+            .bind(target_seq)
+            .bind(now_ms)
+            .execute(&self.pool)
+            .await
+            .map_err(driver)?;
+        }
         Ok(page)
     }
 
@@ -1405,6 +1599,22 @@ impl ArtifactStorePort for SqliteArtifactStore {
             None
         };
 
+        for att_id in &cmd.attachment_ids {
+            let exists: Option<i64> = sqlx::query_scalar(
+                "SELECT 1 FROM attachments WHERE id = ?1 AND channel_id = ?2",
+            )
+            .bind(att_id)
+            .bind(home.as_str())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(driver)?;
+            if exists.is_none() {
+                return Err(ArtifactStoreRefusal::InvalidInput(format!(
+                    "attachment '{att_id}' not found in artifact conversation"
+                )));
+            }
+        }
+
         let attachment_ids_json =
             serde_json::to_string(&cmd.attachment_ids).unwrap_or_else(|_| "[]".to_owned());
 
@@ -1450,7 +1660,7 @@ impl ArtifactStorePort for SqliteArtifactStore {
         .bind(target_version)
         .bind(&parent_comment_id)
         .bind(&cmd.anchor_json)
-        .bind(cmd.body.trim())
+        .bind(&cmd.body)
         .bind(&attachment_ids_json)
         .bind(state_str)
         .bind(cmd.actor.kind().as_str())
@@ -1521,8 +1731,9 @@ impl ArtifactStorePort for SqliteArtifactStore {
                     format!(": \"{excerpt}\"{att_suffix}")
                 };
                 let reply_root = cmd.parent_comment_id.as_deref().unwrap_or(&cmd.id);
+                let safe_title = sanitize_notice_inline(&title);
                 let summary = format!(
-                    "@{actor_name} commented on #artifact:{artifact_number} \"{title}\" (v{target_version}){where_part} (comment_id={}){body_part} — inspect with `silverhand artifact comments '#artifact:{artifact_number}'` and reply in the artifact with `silverhand artifact comment '#artifact:{artifact_number}' --reply-to {reply_root}`.",
+                    "@{actor_name} commented on #artifact:{artifact_number} \"{safe_title}\" (v{target_version}){where_part} (comment_id={}){body_part} — inspect with `silverhand artifact comments '#artifact:{artifact_number}'` and reply in the artifact with `silverhand artifact comment '#artifact:{artifact_number}' --reply-to {reply_root}`.",
                     cmd.id,
                 );
                 wakes = enqueue_agent_notices(
@@ -1557,8 +1768,7 @@ impl ArtifactStorePort for SqliteArtifactStore {
         &self,
         cmd: UpdateArtifactCommentCommand,
     ) -> Result<ArtifactCommentMutationOutcome, ArtifactStoreRefusal> {
-        let trimmed = cmd.body.trim();
-        if trimmed.is_empty() || trimmed.chars().count() > ARTIFACT_COMMENT_MAX_CHARS {
+        if cmd.body.trim().is_empty() || cmd.body.chars().count() > ARTIFACT_COMMENT_MAX_CHARS {
             return Err(ArtifactStoreRefusal::InvalidInput(
                 "comment body must be between 1 and 10000 characters".to_owned(),
             ));
@@ -1601,7 +1811,7 @@ impl ArtifactStorePort for SqliteArtifactStore {
         }
 
         sqlx::query("UPDATE artifact_comments SET body = ?1, updated_at = ?2 WHERE id = ?3")
-            .bind(trimmed)
+            .bind(&cmd.body)
             .bind(cmd.now_ms)
             .bind(&cmd.comment_id)
             .execute(&mut *tx)
@@ -1691,7 +1901,7 @@ impl ArtifactStorePort for SqliteArtifactStore {
                 home_conversation_id: home,
                 current_version,
                 status: artifact_status,
-                reason: ArtifactChangedReason::CommentResolved,
+                reason: ArtifactChangedReason::CommentDeleted,
             })
         } else {
             None
@@ -1821,8 +2031,9 @@ impl ArtifactStorePort for SqliteArtifactStore {
                 .first()
                 .map(|(_, b, _)| truncate_excerpt(b.trim(), 140))
                 .unwrap_or_default();
+            let safe_title = sanitize_notice_inline(&title);
             let summary = format!(
-                "@{actor_name} submitted a review ({count} {noun}) on #artifact:{artifact_number} \"{title}\" (v{current_version}), starting with: \"{first_excerpt}\" — inspect all with `silverhand artifact comments '#artifact:{artifact_number}'`."
+                "@{actor_name} submitted a review ({count} {noun}) on #artifact:{artifact_number} \"{safe_title}\" (v{current_version}), starting with: \"{first_excerpt}\" — inspect all with `silverhand artifact comments '#artifact:{artifact_number}'`."
             );
             enqueue_agent_notices(
                 &mut tx,
@@ -1925,8 +2136,9 @@ impl ArtifactStorePort for SqliteArtifactStore {
                 {
                     let actor_name =
                         resolve_actor_name(&mut tx, cmd.actor.kind(), cmd.actor.id_str()).await?;
+                    let safe_title = sanitize_notice_inline(&title);
                     let summary = format!(
-                        "@{actor_name} resolved your comment on #artifact:{artifact_number} \"{title}\". No reply is needed."
+                        "@{actor_name} resolved your comment on #artifact:{artifact_number} \"{safe_title}\". No reply is needed."
                     );
                     let _ = enqueue_agent_notices(
                         &mut tx,
@@ -2226,6 +2438,7 @@ async fn is_subscribed(
 async fn load_followers(
     tx: &mut Transaction<'_, Sqlite>,
     artifact_id: &str,
+    home: &ConversationId,
 ) -> Result<Vec<ArtifactActor>, ArtifactStoreRefusal> {
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT actor_kind, actor_id FROM (\
@@ -2251,14 +2464,37 @@ async fn load_followers(
     .await
     .map_err(driver)?;
 
-    let mut followers = Vec::with_capacity(rows.len());
+    let mut active: Vec<(ArtifactActorKind, String)> = Vec::with_capacity(rows.len());
     for (kind_raw, id) in rows {
         let Some(kind) = ArtifactActorKind::parse(&kind_raw) else {
             continue;
         };
-        let name = resolve_actor_name(tx, kind, &id).await?;
-        followers.push(ArtifactActor { kind, id, name });
+        let is_member = match kind {
+            ArtifactActorKind::User => match UserId::parse(id.clone()) {
+                Ok(uid) => human_participates_in_conversation(tx, &uid, home).await?,
+                Err(_) => false,
+            },
+            ArtifactActorKind::Agent => match AgentId::parse(id.clone()) {
+                Ok(aid) => agent_can_read_conversation(tx, &aid, home).await?,
+                Err(_) => false,
+            },
+        };
+        if is_member {
+            active.push((kind, id));
+        }
     }
+
+    let names = batch_resolve_actor_names(tx, &active).await?;
+    let mut followers: Vec<ArtifactActor> = active
+        .into_iter()
+        .map(|(kind, id)| {
+            let name = names
+                .get(&(kind, id.clone()))
+                .cloned()
+                .unwrap_or_else(|| id.clone());
+            ArtifactActor { kind, id, name }
+        })
+        .collect();
     followers.sort_by(|a, b| {
         a.name
             .to_lowercase()
@@ -2302,34 +2538,6 @@ async fn subscribed_agents(
         .into_iter()
         .filter_map(|raw| AgentId::parse(raw).ok())
         .collect())
-}
-
-async fn advance_seen_version(
-    tx: &mut Transaction<'_, Sqlite>,
-    artifact_id: &str,
-    actor_kind: ArtifactActorKind,
-    actor_id: &str,
-    version: i64,
-    now_ms: i64,
-) -> Result<(), ArtifactStoreRefusal> {
-    sqlx::query(
-        "INSERT INTO artifact_read_state \
-            (artifact_id, actor_kind, actor_id, last_seen_version, last_seen_comment_seq, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, 0, ?5) \
-         ON CONFLICT(artifact_id, actor_kind, actor_id) \
-         DO UPDATE SET \
-            last_seen_version = MAX(artifact_read_state.last_seen_version, excluded.last_seen_version), \
-            updated_at = excluded.updated_at",
-    )
-    .bind(artifact_id)
-    .bind(actor_kind.as_str())
-    .bind(actor_id)
-    .bind(version)
-    .bind(now_ms)
-    .execute(&mut **tx)
-    .await
-    .map_err(driver)?;
-    Ok(())
 }
 
 async fn advance_read_state(
@@ -2493,13 +2701,12 @@ fn validate_comment_input(
     anchor_json: Option<&str>,
     attachment_ids: &[String],
 ) -> Result<(), ArtifactStoreRefusal> {
-    let trimmed = body.trim();
-    if trimmed.is_empty() && attachment_ids.is_empty() {
+    if body.trim().is_empty() && attachment_ids.is_empty() {
         return Err(ArtifactStoreRefusal::InvalidInput(
             "comment must include text or at least one image".to_owned(),
         ));
     }
-    if trimmed.chars().count() > ARTIFACT_COMMENT_MAX_CHARS {
+    if body.chars().count() > ARTIFACT_COMMENT_MAX_CHARS {
         return Err(ArtifactStoreRefusal::InvalidInput(format!(
             "comment exceeds {ARTIFACT_COMMENT_MAX_CHARS} characters"
         )));
@@ -2569,15 +2776,38 @@ fn summarize_anchor(anchor_json: Option<&str>) -> Option<String> {
     }
 }
 
-async fn decode_comment_row(
-    tx: &mut Transaction<'_, Sqlite>,
+fn collect_comment_row_actors(
     row: &SqliteRow,
+    out: &mut Vec<(ArtifactActorKind, String)>,
+) -> Result<(), ArtifactStoreRefusal> {
+    let author_kind_raw: String = row.try_get("author_kind").map_err(driver)?;
+    let author_kind = ArtifactActorKind::parse(&author_kind_raw)
+        .ok_or(corrupt("artifact_comments.author_kind"))?;
+    let author_id: String = row.try_get("author_id").map_err(driver)?;
+    out.push((author_kind, author_id));
+
+    let resolved_by_kind_raw: Option<String> = row.try_get("resolved_by_kind").map_err(driver)?;
+    let resolved_by_id: Option<String> = row.try_get("resolved_by_id").map_err(driver)?;
+    if let (Some(k_raw), Some(rid)) = (resolved_by_kind_raw, resolved_by_id) {
+        let rk = ArtifactActorKind::parse(&k_raw)
+            .ok_or(corrupt("artifact_comments.resolved_by_kind"))?;
+        out.push((rk, rid));
+    }
+    Ok(())
+}
+
+fn decode_comment_row_with_names(
+    row: &SqliteRow,
+    names: &HashMap<(ArtifactActorKind, String), String>,
 ) -> Result<ArtifactCommentRecord, ArtifactStoreRefusal> {
     let author_kind_raw: String = row.try_get("author_kind").map_err(driver)?;
     let author_kind = ArtifactActorKind::parse(&author_kind_raw)
         .ok_or(corrupt("artifact_comments.author_kind"))?;
     let author_id: String = row.try_get("author_id").map_err(driver)?;
-    let author_name = resolve_actor_name(tx, author_kind, &author_id).await?;
+    let author_name = names
+        .get(&(author_kind, author_id.clone()))
+        .cloned()
+        .unwrap_or_else(|| author_id.clone());
 
     let resolved_by_kind_raw: Option<String> = row.try_get("resolved_by_kind").map_err(driver)?;
     let resolved_by_id: Option<String> = row.try_get("resolved_by_id").map_err(driver)?;
@@ -2585,7 +2815,10 @@ async fn decode_comment_row(
         (Some(k_raw), Some(rid)) => {
             let rk = ArtifactActorKind::parse(&k_raw)
                 .ok_or(corrupt("artifact_comments.resolved_by_kind"))?;
-            let rname = resolve_actor_name(tx, rk, &rid).await?;
+            let rname = names
+                .get(&(rk, rid.clone()))
+                .cloned()
+                .unwrap_or_else(|| rid.clone());
             Some(ArtifactActor {
                 kind: rk,
                 id: rid,
@@ -2645,7 +2878,10 @@ async fn load_comment_by_id(
     .await
     .map_err(driver)?
     .ok_or(ArtifactStoreRefusal::CommentNotFound)?;
-    decode_comment_row(tx, &row).await
+    let mut actors = Vec::with_capacity(2);
+    collect_comment_row_actors(&row, &mut actors)?;
+    let names = batch_resolve_actor_names(tx, &actors).await?;
+    decode_comment_row_with_names(&row, &names)
 }
 
 async fn load_comments_page(
@@ -2653,7 +2889,7 @@ async fn load_comments_page(
     artifact_id: &str,
     viewer_kind: ArtifactActorKind,
     viewer_id: &str,
-    status_filter: Option<ArtifactCommentStatus>,
+    query: ArtifactCommentsQuery,
 ) -> Result<ArtifactCommentsPageRecord, ArtifactStoreRefusal> {
     let meta: Option<(i64, i64)> =
         sqlx::query_as("SELECT artifact_number, current_version FROM artifacts WHERE id = ?1")
@@ -2665,47 +2901,68 @@ async fn load_comments_page(
         return Err(ArtifactStoreRefusal::NotFound);
     };
 
-    let pub_rows = sqlx::query(
-        "SELECT id, artifact_id, comment_seq, version, parent_comment_id, review_id, \
-                anchor_json, body, attachment_ids, state, status, author_kind, author_id, \
-                resolved_at, resolved_version, resolved_by_kind, resolved_by_id, \
-                created_at, updated_at \
-           FROM artifact_comments \
+    let open_comment_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM artifact_comments \
           WHERE artifact_id = ?1 AND state = 'published' \
-          ORDER BY comment_seq ASC",
+            AND parent_comment_id IS NULL AND status = 'open'",
     )
     .bind(artifact_id)
-    .fetch_all(&mut **tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(driver)?;
 
-    let mut all_published = Vec::with_capacity(pub_rows.len());
-    for row in &pub_rows {
-        all_published.push(decode_comment_row(tx, row).await?);
-    }
+    let after_seq = query.after_seq.unwrap_or(0).max(0);
+    let limit = query
+        .limit
+        .unwrap_or(ARTIFACT_COMMENTS_DEFAULT_LIMIT)
+        .clamp(1, ARTIFACT_COMMENTS_MAX_LIMIT);
+    let fetch_limit = (limit + 1) as i64;
 
-    let open_comment_count = all_published
-        .iter()
-        .filter(|c| c.parent_comment_id.is_none() && c.status == ArtifactCommentStatus::Open)
-        .count() as i64;
-
-    let comments = if let Some(filter) = status_filter {
-        let matching_roots: HashSet<&str> = all_published
-            .iter()
-            .filter(|c| c.parent_comment_id.is_none() && c.status == filter)
-            .map(|c| c.id.as_str())
-            .collect();
-        all_published
-            .iter()
-            .filter(|c| {
-                let root = c.parent_comment_id.as_deref().unwrap_or(c.id.as_str());
-                matching_roots.contains(root)
-            })
-            .cloned()
-            .collect()
+    let mut pub_rows = if let Some(filter) = query.status {
+        sqlx::query(
+            "SELECT c.id, c.artifact_id, c.comment_seq, c.version, c.parent_comment_id, c.review_id, \
+                    c.anchor_json, c.body, c.attachment_ids, c.state, c.status, c.author_kind, c.author_id, \
+                    c.resolved_at, c.resolved_version, c.resolved_by_kind, c.resolved_by_id, \
+                    c.created_at, c.updated_at \
+               FROM artifact_comments c \
+               LEFT JOIN artifact_comments root ON root.id = c.parent_comment_id \
+              WHERE c.artifact_id = ?1 AND c.state = 'published' \
+                AND c.comment_seq > ?2 \
+                AND ((c.parent_comment_id IS NULL AND c.status = ?3) \
+                  OR (c.parent_comment_id IS NOT NULL AND root.status = ?3)) \
+              ORDER BY c.comment_seq ASC \
+              LIMIT ?4",
+        )
+        .bind(artifact_id)
+        .bind(after_seq)
+        .bind(filter.as_str())
+        .bind(fetch_limit)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(driver)?
     } else {
-        all_published
+        sqlx::query(
+            "SELECT id, artifact_id, comment_seq, version, parent_comment_id, review_id, \
+                    anchor_json, body, attachment_ids, state, status, author_kind, author_id, \
+                    resolved_at, resolved_version, resolved_by_kind, resolved_by_id, \
+                    created_at, updated_at \
+               FROM artifact_comments \
+              WHERE artifact_id = ?1 AND state = 'published' AND comment_seq > ?2 \
+              ORDER BY comment_seq ASC \
+              LIMIT ?3",
+        )
+        .bind(artifact_id)
+        .bind(after_seq)
+        .bind(fetch_limit)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(driver)?
     };
+
+    let has_more = pub_rows.len() > limit;
+    if has_more {
+        pub_rows.truncate(limit);
+    }
 
     let draft_rows = sqlx::query(
         "SELECT id, artifact_id, comment_seq, version, parent_comment_id, review_id, \
@@ -2723,9 +2980,25 @@ async fn load_comments_page(
     .await
     .map_err(driver)?;
 
+    let mut all_actors = Vec::with_capacity((pub_rows.len() + draft_rows.len()) * 2);
+    for row in pub_rows.iter().chain(draft_rows.iter()) {
+        collect_comment_row_actors(row, &mut all_actors)?;
+    }
+    let actor_names = batch_resolve_actor_names(tx, &all_actors).await?;
+
+    let mut comments = Vec::with_capacity(pub_rows.len());
+    for row in &pub_rows {
+        comments.push(decode_comment_row_with_names(row, &actor_names)?);
+    }
+    let next_after_seq = if has_more {
+        comments.last().map(|c| c.comment_seq)
+    } else {
+        None
+    };
+
     let mut drafts = Vec::with_capacity(draft_rows.len());
     for row in &draft_rows {
-        drafts.push(decode_comment_row(tx, row).await?);
+        drafts.push(decode_comment_row_with_names(row, &actor_names)?);
     }
 
     let following = is_subscribed(tx, artifact_id, viewer_kind, viewer_id).await?;
@@ -2738,6 +3011,8 @@ async fn load_comments_page(
         drafts,
         open_comment_count,
         following,
+        has_more,
+        next_after_seq,
     })
 }
 

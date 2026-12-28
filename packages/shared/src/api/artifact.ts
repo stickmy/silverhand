@@ -97,6 +97,8 @@ export const ArtifactChangedReasonSchema = z.enum([
   'settled',
   'reopened',
   'comment_added',
+  'comment_updated',
+  'comment_deleted',
   'comment_resolved',
   'review_submitted',
   'followers_changed',
@@ -169,6 +171,8 @@ export const ArtifactCommentsPageDtoSchema = z.object({
   drafts: z.array(ArtifactCommentDtoSchema),
   open_comment_count: z.number().int().nonnegative(),
   following: z.boolean(),
+  has_more: z.boolean().optional(),
+  next_after_seq: z.number().int().positive().nullable().optional(),
 });
 export type ArtifactCommentsPageDto = z.infer<typeof ArtifactCommentsPageDtoSchema>;
 

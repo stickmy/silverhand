@@ -27,10 +27,11 @@ use silverhand_backend_core::{
     conversation_messaging::messaging::{
         AddressRefusal, DeliveryIntent, DirectPairAllocation, TargetAddress,
         collaboration::artifact::{
-            ARTIFACT_MAX_FILE_BYTES, ARTIFACT_MAX_FILES, ARTIFACT_MAX_TOTAL_BYTES,
-            ARTIFACT_NOTE_MAX_CHARS, ARTIFACT_TITLE_MAX_CHARS, ArtifactAgentSelector,
-            ArtifactChangedFact, ArtifactChangedPublisher, ArtifactChangedReason,
-            ArtifactCommentRecord, ArtifactCommentStatus, ArtifactCommentsPageRecord,
+            ARTIFACT_COMMENTS_MAX_LIMIT, ARTIFACT_MAX_FILE_BYTES, ARTIFACT_MAX_FILES,
+            ARTIFACT_MAX_TOTAL_BYTES, ARTIFACT_NOTE_MAX_CHARS, ARTIFACT_TITLE_MAX_CHARS,
+            ArtifactAgentSelector, ArtifactChangedFact, ArtifactChangedPublisher,
+            ArtifactChangedReason, ArtifactCommentRecord, ArtifactCommentState,
+            ArtifactCommentStatus, ArtifactCommentsPageRecord, ArtifactCommentsQuery,
             ArtifactDetailRecord, ArtifactFileInput, ArtifactFileRecord, ArtifactKind,
             ArtifactNoticeWaker, ArtifactStatus, ArtifactStorePort, ArtifactStoreRefusal,
             ArtifactSummaryRecord, ArtifactVersionRecord, ArtifactWriteActor,
@@ -38,6 +39,7 @@ use silverhand_backend_core::{
             NormalizedRelPath, PreviewTicketKey, PushArtifactVersionCommand, RenameArtifactCommand,
             ResolveArtifactCommentCommand, SetArtifactFollowCommand, SettleArtifactCommand,
             SubmitArtifactReviewCommand, UpdateArtifactCommentCommand, build_preview_csp,
+            validate_artifact_title,
         },
     },
     foundation::{
@@ -46,6 +48,7 @@ use silverhand_backend_core::{
     },
     host_runtime::runtime_credential::RuntimePrincipal,
 };
+use tokio::io::AsyncWriteExt as _;
 
 use crate::foundation::http_error::{coded_error, json_error, plain_500};
 use crate::foundation::wire_admission::ValidatedJson;
@@ -83,6 +86,7 @@ pub const INTERNAL_AGENT_ARTIFACTS_UNFOLLOW_PATH: &str =
 pub const PUBLIC_ARTIFACT_PREVIEW_PATH: &str = "/artifacts/t/{ticket}/{*rel_path}";
 
 const MULTIPART_ENVELOPE_MAX_BYTES: usize = ARTIFACT_MAX_TOTAL_BYTES + 2 * 1024 * 1024;
+const MULTIPART_TEXT_FIELD_MAX_BYTES: usize = 1024 * 1024;
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -98,6 +102,7 @@ fn mint_artifact_id() -> Result<String, Response> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
+#[cfg(test)]
 fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|b| format!("{b:02x}")).collect()
@@ -255,6 +260,8 @@ fn comments_page_json(p: &ArtifactCommentsPageRecord) -> Value {
         "drafts": p.drafts.iter().map(comment_json).collect::<Vec<_>>(),
         "open_comment_count": p.open_comment_count,
         "following": p.following,
+        "has_more": p.has_more,
+        "next_after_seq": p.next_after_seq,
     })
 }
 
@@ -334,6 +341,16 @@ fn refusal_response(err: ArtifactStoreRefusal) -> Response {
         ArtifactStoreRefusal::InvalidInput(msg) => {
             coded_error(StatusCode::BAD_REQUEST, msg, "validation_error")
         }
+        ArtifactStoreRefusal::TooManyFiles { max } => coded_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("artifact exceeds maximum of {max} files"),
+            "artifact_too_many_files",
+        ),
+        ArtifactStoreRefusal::TotalBytesTooLarge { max } => coded_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("artifact exceeds maximum total size of {max} bytes"),
+            "artifact_too_large",
+        ),
         ArtifactStoreRefusal::ArtifactSettled { current_version } => (
             StatusCode::CONFLICT,
             Json(json!({
@@ -457,6 +474,14 @@ struct ManifestReuseEntry {
     content_type: Option<String>,
 }
 
+struct SpooledUploadFile {
+    rel_path: NormalizedRelPath,
+    content_type: String,
+    size: usize,
+    sha256: String,
+    temp_file: tempfile::NamedTempFile,
+}
+
 struct ParsedPushMultipart {
     target: Option<String>,
     artifact_id: Option<String>,
@@ -470,7 +495,47 @@ struct ParsedPushMultipart {
     single_file_mode: bool,
     reused_manifest: Vec<ManifestReuseEntry>,
     deleted_paths: Vec<NormalizedRelPath>,
-    uploaded_files: Vec<(NormalizedRelPath, String, Vec<u8>)>,
+    uploaded_files: Vec<SpooledUploadFile>,
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+#[allow(clippy::result_large_err)]
+async fn read_capped_text_field(
+    mut field: axum::extract::multipart::Field<'_>,
+    name: &str,
+) -> Result<String, Response> {
+    let mut buf = Vec::new();
+    while let Some(chunk) = field.chunk().await.map_err(|e| {
+        coded_error(
+            StatusCode::BAD_REQUEST,
+            format!("invalid text field '{name}': {e}"),
+            "validation_error",
+        )
+    })? {
+        if buf.len().saturating_add(chunk.len()) > MULTIPART_TEXT_FIELD_MAX_BYTES {
+            return Err(coded_error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!("text field '{name}' exceeds maximum size"),
+                "validation_error",
+            ));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    String::from_utf8(buf).map_err(|_| {
+        coded_error(
+            StatusCode::BAD_REQUEST,
+            format!("text field '{name}' must be valid UTF-8"),
+            "validation_error",
+        )
+    })
 }
 
 #[allow(clippy::result_large_err)]
@@ -487,11 +552,11 @@ async fn parse_push_multipart(mut multipart: Multipart) -> Result<ParsedPushMult
     let mut single_file_mode = false;
     let mut reused_manifest = Vec::new();
     let mut deleted_paths: Vec<NormalizedRelPath> = Vec::new();
-    let mut uploaded_files: Vec<(NormalizedRelPath, String, Vec<u8>)> = Vec::new();
+    let mut uploaded_files: Vec<SpooledUploadFile> = Vec::new();
     let mut seen_paths: HashSet<String> = HashSet::new();
     let mut total_bytes: usize = 0;
 
-    while let Some(field) = multipart.next_field().await.map_err(|e| {
+    while let Some(mut field) = multipart.next_field().await.map_err(|e| {
         coded_error(
             StatusCode::BAD_REQUEST,
             format!("invalid multipart: {e}"),
@@ -524,46 +589,59 @@ async fn parse_push_multipart(mut multipart: Multipart) -> Result<ParsedPushMult
                 ));
             }
             let declared_ct = field.content_type().map(str::to_owned);
-            let bytes = field.bytes().await.map_err(|e| {
+            let temp_file = tempfile::NamedTempFile::new().map_err(|_| plain_500())?;
+            let mut async_file = tokio::fs::File::from_std(
+                temp_file.reopen().map_err(|_| plain_500())?,
+            );
+            let mut hasher = Sha256::new();
+            let mut part_bytes: usize = 0;
+            while let Some(chunk) = field.chunk().await.map_err(|e| {
                 coded_error(
                     StatusCode::BAD_REQUEST,
                     format!("failed reading file part: {e}"),
                     "validation_error",
                 )
-            })?;
-            if bytes.len() > ARTIFACT_MAX_FILE_BYTES {
-                return Err(coded_error(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    format!(
-                        "file '{}' exceeds maximum size of {} bytes",
-                        rel_path.as_str(),
-                        ARTIFACT_MAX_FILE_BYTES
-                    ),
-                    "artifact_file_too_large",
-                ));
+            })? {
+                part_bytes = part_bytes.saturating_add(chunk.len());
+                if part_bytes > ARTIFACT_MAX_FILE_BYTES {
+                    return Err(coded_error(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        format!(
+                            "file '{}' exceeds maximum size of {} bytes",
+                            rel_path.as_str(),
+                            ARTIFACT_MAX_FILE_BYTES
+                        ),
+                        "artifact_file_too_large",
+                    ));
+                }
+                total_bytes = total_bytes.saturating_add(chunk.len());
+                if total_bytes > ARTIFACT_MAX_TOTAL_BYTES {
+                    return Err(coded_error(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        format!(
+                            "artifact exceeds maximum total size of {ARTIFACT_MAX_TOTAL_BYTES} bytes"
+                        ),
+                        "artifact_too_large",
+                    ));
+                }
+                hasher.update(&chunk);
+                async_file.write_all(&chunk).await.map_err(|_| plain_500())?;
             }
-            total_bytes = total_bytes.saturating_add(bytes.len());
-            if total_bytes > ARTIFACT_MAX_TOTAL_BYTES {
-                return Err(coded_error(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    format!(
-                        "artifact exceeds maximum total size of {ARTIFACT_MAX_TOTAL_BYTES} bytes"
-                    ),
-                    "artifact_too_large",
-                ));
-            }
+            async_file.flush().await.map_err(|_| plain_500())?;
+            drop(async_file);
+
             let ct = infer_content_type(rel_path.as_str(), declared_ct.as_deref());
-            uploaded_files.push((rel_path, ct, bytes.to_vec()));
+            uploaded_files.push(SpooledUploadFile {
+                rel_path,
+                content_type: ct,
+                size: part_bytes,
+                sha256: hex_lower(&hasher.finalize()),
+                temp_file,
+            });
             continue;
         }
 
-        let text = field.text().await.map_err(|e| {
-            coded_error(
-                StatusCode::BAD_REQUEST,
-                format!("invalid text field '{name}': {e}"),
-                "validation_error",
-            )
-        })?;
+        let text = read_capped_text_field(field, &name).await?;
         let trimmed = text.trim().to_owned();
         match name.as_str() {
             "target" if !trimmed.is_empty() => target = Some(trimmed),
@@ -602,15 +680,10 @@ async fn parse_push_multipart(mut multipart: Multipart) -> Result<ParsedPushMult
                 }
                 base_version = Some(n);
             }
-            "title" if !trimmed.is_empty() => {
-                if trimmed.chars().count() > ARTIFACT_TITLE_MAX_CHARS {
-                    return Err(coded_error(
-                        StatusCode::BAD_REQUEST,
-                        format!("title exceeds {ARTIFACT_TITLE_MAX_CHARS} characters"),
-                        "validation_error",
-                    ));
-                }
-                title = Some(trimmed);
+            "title" if !text.is_empty() => {
+                let validated = validate_artifact_title(&text)
+                    .map_err(|msg| coded_error(StatusCode::BAD_REQUEST, msg, "validation_error"))?;
+                title = Some(validated);
             }
             "entry_path" if !trimmed.is_empty() => entry_path = Some(trimmed),
             "note" => {
@@ -720,7 +793,7 @@ async fn store_and_assemble_files<S, B>(
     blobs: &B,
     artifact_id: &str,
     reused_manifest: &[ManifestReuseEntry],
-    uploaded_files: Vec<(NormalizedRelPath, String, Vec<u8>)>,
+    uploaded_files: Vec<SpooledUploadFile>,
     allow_reuse: bool,
 ) -> Result<(Vec<ArtifactFileInput>, Vec<StoredBlob>), Response>
 where
@@ -800,10 +873,7 @@ where
     // Check if any newly uploaded file matches an existing sha256 on update so we reuse storage automatically!
     let mut auto_reuse = HashMap::new();
     if allow_reuse && !uploaded_files.is_empty() {
-        let upload_shas: Vec<String> = uploaded_files
-            .iter()
-            .map(|(_, _, b)| sha256_hex(b))
-            .collect();
+        let upload_shas: Vec<String> = uploaded_files.iter().map(|f| f.sha256.clone()).collect();
         if let Ok(found) = store.lookup_existing_blobs(artifact_id, &upload_shas).await {
             auto_reuse = found;
         }
@@ -812,7 +882,14 @@ where
     let namespace =
         BlobNamespace::from_segments(["artifacts", artifact_id]).map_err(|_| plain_500())?;
 
-    for (rel_path, ct, bytes) in uploaded_files {
+    for spooled in uploaded_files {
+        let SpooledUploadFile {
+            rel_path,
+            content_type: ct,
+            size: size_usize,
+            sha256: sha,
+            temp_file,
+        } = spooled;
         if !seen.insert(rel_path.as_str().to_owned()) {
             cleanup_blobs(blobs, &newly_written_blobs).await;
             return Err(coded_error(
@@ -821,7 +898,6 @@ where
                 "validation_error",
             ));
         }
-        let sha = sha256_hex(&bytes);
         if let Some((storage, storage_key, size, _)) = auto_reuse.get(&sha) {
             assembled.push(ArtifactFileInput {
                 rel_path,
@@ -833,7 +909,15 @@ where
             });
             continue;
         }
-        let size = bytes.len() as i64;
+        let bytes = match tokio::fs::read(temp_file.path()).await {
+            Ok(b) => b,
+            Err(_) => {
+                cleanup_blobs(blobs, &newly_written_blobs).await;
+                return Err(plain_500());
+            }
+        };
+        drop(temp_file);
+        let size = size_usize as i64;
         let put_res = blobs.put(&namespace, blob_put_mime(&ct), bytes).await;
         let stored = match put_res {
             Ok(blob) => blob,
@@ -1080,9 +1164,13 @@ where
             return resp;
         }
     };
-    let title = parsed
-        .title
-        .unwrap_or_else(|| entry_path.as_str().to_owned());
+    let title = parsed.title.unwrap_or_else(|| {
+        entry_path
+            .as_str()
+            .chars()
+            .take(ARTIFACT_TITLE_MAX_CHARS)
+            .collect()
+    });
     let kind = ArtifactKind::infer(entry_path.as_str(), files.len());
 
     match state
@@ -1445,6 +1533,34 @@ where
 #[derive(Deserialize)]
 struct CommentsQuery {
     status: Option<String>,
+    after_seq: Option<i64>,
+    limit: Option<usize>,
+}
+
+#[allow(clippy::result_large_err)]
+fn parse_comments_pagination(
+    after_seq: Option<i64>,
+    limit: Option<usize>,
+) -> Result<(Option<i64>, Option<usize>), Response> {
+    if let Some(seq) = after_seq
+        && seq < 0
+    {
+        return Err(coded_error(
+            StatusCode::BAD_REQUEST,
+            "after_seq must be non-negative",
+            "validation_error",
+        ));
+    }
+    if let Some(l) = limit
+        && (l == 0 || l > ARTIFACT_COMMENTS_MAX_LIMIT)
+    {
+        return Err(coded_error(
+            StatusCode::BAD_REQUEST,
+            format!("limit must be between 1 and {ARTIFACT_COMMENTS_MAX_LIMIT}"),
+            "validation_error",
+        ));
+    }
+    Ok((after_seq, limit))
 }
 
 #[allow(clippy::result_large_err)]
@@ -1478,10 +1594,22 @@ where
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    let (after_seq, limit) = match parse_comments_pagination(query.after_seq, query.limit) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
     match state
         .0
         .store
-        .list_comments_for_human(&viewer, &artifact_id, status)
+        .list_comments_for_human(
+            &viewer,
+            &artifact_id,
+            ArtifactCommentsQuery {
+                status,
+                after_seq,
+                limit,
+            },
+        )
         .await
     {
         Ok(page) => (StatusCode::OK, Json(comments_page_json(&page))).into_response(),
@@ -1597,7 +1725,22 @@ where
         })
         .await
     {
-        Ok(outcome) => (StatusCode::OK, Json(comment_json(&outcome.comment))).into_response(),
+        Ok(outcome) => {
+            if outcome.comment.state == ArtifactCommentState::Published {
+                state
+                    .0
+                    .publisher
+                    .publish_artifact_changed(&ArtifactChangedFact {
+                        artifact_id: outcome.comment.artifact_id.clone(),
+                        artifact_number: outcome.artifact_number,
+                        home_conversation_id: outcome.home_conversation_id,
+                        current_version: outcome.current_version,
+                        status: outcome.artifact_status,
+                        reason: ArtifactChangedReason::CommentUpdated,
+                    });
+            }
+            (StatusCode::OK, Json(comment_json(&outcome.comment))).into_response()
+        }
         Err(err) => refusal_response(err),
     }
 }
@@ -2157,9 +2300,13 @@ where
             return resp;
         }
     };
-    let title = parsed
-        .title
-        .unwrap_or_else(|| entry_path.as_str().to_owned());
+    let title = parsed.title.unwrap_or_else(|| {
+        entry_path
+            .as_str()
+            .chars()
+            .take(ARTIFACT_TITLE_MAX_CHARS)
+            .collect()
+    });
     let kind = ArtifactKind::infer(entry_path.as_str(), files.len());
 
     match state
@@ -2478,6 +2625,8 @@ struct AgentCommentsQuery {
     artifact_number: Option<i64>,
     target: Option<String>,
     status: Option<String>,
+    after_seq: Option<i64>,
+    limit: Option<usize>,
 }
 
 async fn agent_list_comments<T, S, B, P>(
@@ -2500,6 +2649,10 @@ where
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    let (after_seq, limit) = match parse_comments_pagination(query.after_seq, query.limit) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
     let artifact_id = match resolve_agent_artifact_id(
         &state,
         &agent_id,
@@ -2519,7 +2672,16 @@ where
     match state
         .0
         .store
-        .list_comments_for_agent(&agent_id, selector, status, now_ms())
+        .list_comments_for_agent(
+            &agent_id,
+            selector,
+            ArtifactCommentsQuery {
+                status,
+                after_seq,
+                limit,
+            },
+            now_ms(),
+        )
         .await
     {
         Ok(page) => (StatusCode::OK, Json(comments_page_json(&page))).into_response(),
@@ -3967,7 +4129,7 @@ mod tests {
             .list_comments_for_agent(
                 &a1,
                 ArtifactAgentSelector::ById("art_m2".to_owned()),
-                None,
+                ArtifactCommentsQuery::default(),
                 2350,
             )
             .await
@@ -4109,7 +4271,7 @@ mod tests {
             .list_comments_for_agent(
                 &a1,
                 ArtifactAgentSelector::ById("art_m2".to_owned()),
-                None,
+                ArtifactCommentsQuery::default(),
                 2650,
             )
             .await
@@ -4221,5 +4383,448 @@ mod tests {
         // Non-UTF-8 bytes pass through untouched.
         let invalid = vec![0xff, 0xfe, 0x00];
         assert_eq!(inject_preview_host_bridge(invalid.clone()), invalid);
+    }
+
+    #[tokio::test]
+    async fn artifact_validation_pagination_events_followers_and_blob_reclaim() {
+        use silverhand_backend_core::identity_access::workspace_deletion::{
+            WorkspaceDeletionOutcome, WorkspaceDeletionWrite,
+        };
+        use silverhand_backend_sqlite::identity_access::workspace_deletion::SqliteWorkspaceDeletion;
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("cleanup.db");
+        prepare_database(&db_path, false).await.unwrap();
+        let pool = open_shared(&db_path).await.unwrap();
+        let blobs = LocalBlobStore::open(&dir.path().join("blobs"))
+            .await
+            .unwrap();
+
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, name, display_name, created_at, updated_at) \
+             VALUES ('u1', 'shiki', 'Shiki', 1000, 1000), ('u2', 'guest', 'Guest', 1000, 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO hosts (id, name, kind, created_at) \
+             VALUES ('h1', 'mac', 'local', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO agents (id, host_id, name, display_name, runtime, created_by_user_id, created_at, updated_at) \
+             VALUES ('a1', 'h1', 'Shannon', 'Shannon', 'claude', 'u1', 1000, 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO workspaces (id, name, name_key, created_at, updated_at, owner_user_id) \
+             VALUES ('ws1', 'silverhand', 'silverhand', 1000, 1000, 'u1')",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO workspace_users (workspace_id, user_id, role, joined_at) \
+             VALUES ('ws1', 'u1', 'owner', 1000), ('ws1', 'u2', 'member', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversations (id, workspace_id, placement_kind, title, title_key, visibility, roster_policy, created_at, updated_at) \
+             VALUES ('c1', 'ws1', 'workspace', 'general', 'general', 'public', 'open', 1000, 1000), \
+                    ('c2', 'ws1', 'workspace', 'other', 'other', 'public', 'open', 1000, 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_users (conversation_id, user_id, joined_at) \
+             VALUES ('c1', 'u1', 1000), ('c1', 'u2', 1000), ('c2', 'u1', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_agents (conversation_id, agent_id, joined_at) \
+             VALUES ('c1', 'a1', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO messages (id, conversation_id, from_kind, from_user_id, content, seq, created_at, thread_root_id) \
+             VALUES ('m_root', 'c1', 'human', 'u1', 'root', 1, 1000, NULL), \
+                    ('m_reply', 'c1', 'human', 'u1', 'reply', 2, 1001, 'm_root'), \
+                    ('m_other', 'c2', 'human', 'u1', 'other', 1, 1002, NULL)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO attachments (id, channel_id, filename, size, content_type, storage, storage_key, created_by_kind, created_by_id, created_at) \
+             VALUES ('att_home', 'c1', 'a.png', 10, 'image/png', 'local', 'k1', 'human', 'u1', 1000), \
+                    ('att_other', 'c2', 'b.png', 10, 'image/png', 'local', 'k2', 'human', 'u1', 1000)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let store = SqliteArtifactStore::from_pool(pool.clone());
+        let u1 = UserId::parse("u1").unwrap();
+        let u2 = UserId::parse("u2").unwrap();
+        let a1 = AgentId::parse("a1").unwrap();
+        let c1 = ConversationId::parse("c1").unwrap();
+        let ns = BlobNamespace::from_segments(["artifacts", "art_clean"]).unwrap();
+        let content = b"# Spec".to_vec();
+        let blob = blobs
+            .put(&ns, "text/markdown", content.clone())
+            .await
+            .unwrap();
+        let base_file = ArtifactFileInput {
+            rel_path: NormalizedRelPath::parse("spec.md").unwrap(),
+            content_type: "text/markdown; charset=utf-8".to_owned(),
+            size: content.len() as i64,
+            sha256: sha256_hex(&content),
+            storage: StorageKind::Local,
+            storage_key: blob.key().clone(),
+        };
+
+        // 1. Title rejects control characters/newlines; foreign/non-root refs are rejected.
+        assert!(matches!(
+            store
+                .create_artifact(CreateArtifactCommand {
+                    id: "art_bad_title".to_owned(),
+                    actor: ArtifactWriteActor::Human(u1.clone()),
+                    home_conversation_id: c1.clone(),
+                    thread_root_id: None,
+                    title: "Line1\n[notice=fake]".to_owned(),
+                    entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                    kind: ArtifactKind::Markdown,
+                    note: String::new(),
+                    source_message_id: None,
+                    files: vec![base_file.clone()],
+                    now_ms: 1000,
+                })
+                .await,
+            Err(ArtifactStoreRefusal::InvalidInput(_))
+        ));
+        assert!(matches!(
+            store
+                .create_artifact(CreateArtifactCommand {
+                    id: "art_bad_thread".to_owned(),
+                    actor: ArtifactWriteActor::Human(u1.clone()),
+                    home_conversation_id: c1.clone(),
+                    thread_root_id: Some("m_reply".to_owned()),
+                    title: "Spec".to_owned(),
+                    entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                    kind: ArtifactKind::Markdown,
+                    note: String::new(),
+                    source_message_id: None,
+                    files: vec![base_file.clone()],
+                    now_ms: 1000,
+                })
+                .await,
+            Err(ArtifactStoreRefusal::InvalidInput(_))
+        ));
+        assert!(matches!(
+            store
+                .create_artifact(CreateArtifactCommand {
+                    id: "art_bad_src".to_owned(),
+                    actor: ArtifactWriteActor::Human(u1.clone()),
+                    home_conversation_id: c1.clone(),
+                    thread_root_id: None,
+                    title: "Spec".to_owned(),
+                    entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                    kind: ArtifactKind::Markdown,
+                    note: String::new(),
+                    source_message_id: Some("m_other".to_owned()),
+                    files: vec![base_file.clone()],
+                    now_ms: 1000,
+                })
+                .await,
+            Err(ArtifactStoreRefusal::InvalidInput(_))
+        ));
+
+        // Create valid artifact with home-conversation thread_root_id & source_message_id.
+        let created = store
+            .create_artifact(CreateArtifactCommand {
+                id: "art_clean".to_owned(),
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                home_conversation_id: c1.clone(),
+                thread_root_id: Some("m_root".to_owned()),
+                title: "Clean Spec".to_owned(),
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: String::new(),
+                source_message_id: Some("m_root".to_owned()),
+                files: vec![base_file.clone()],
+                now_ms: 1000,
+            })
+            .await
+            .unwrap();
+        assert_eq!(created.summary.title, "Clean Spec");
+
+        // 2. Foreign attachment_ids rejected; home attachment_id accepted and indentation preserved.
+        assert!(matches!(
+            store
+                .create_comment(CreateArtifactCommentCommand {
+                    id: "c_bad_att".to_owned(),
+                    artifact_id: "art_clean".to_owned(),
+                    actor: ArtifactWriteActor::Human(u1.clone()),
+                    version: Some(1),
+                    parent_comment_id: None,
+                    anchor_json: None,
+                    body: "bad attachment".to_owned(),
+                    attachment_ids: vec!["att_other".to_owned()],
+                    draft: false,
+                    now_ms: 1100,
+                })
+                .await,
+            Err(ArtifactStoreRefusal::InvalidInput(_))
+        ));
+
+        let indented = "    const x = 1;\n    return x;\n";
+        let cmt1 = store
+            .create_comment(CreateArtifactCommentCommand {
+                id: "c1_indented".to_owned(),
+                artifact_id: "art_clean".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                version: Some(1),
+                parent_comment_id: None,
+                anchor_json: None,
+                body: indented.to_owned(),
+                attachment_ids: vec!["att_home".to_owned()],
+                draft: false,
+                now_ms: 1100,
+            })
+            .await
+            .unwrap();
+        assert_eq!(cmt1.comment.body, indented);
+
+        let updated_body = "  let y = 2;";
+        let publisher = RecordingPublisher::default();
+        let key = PreviewTicketKey::generate(
+            &silverhand_backend_core::host_runtime::environment::OsEntropy,
+        )
+        .unwrap();
+        let human_router = human_artifacts_router(
+            store.clone(),
+            blobs.clone(),
+            publisher.clone(),
+            Arc::new(silverhand_backend_core::conversation_messaging::messaging::collaboration::artifact::NoopArtifactNoticeWaker),
+            key,
+            None,
+        );
+        let mut update_req = Request::builder()
+            .method("PATCH")
+            .uri("/api/artifacts/art_clean/comments/c1_indented")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::json!({ "body": updated_body }).to_string(),
+            ))
+            .unwrap();
+        update_req.extensions_mut().insert(u1.clone());
+        let update_resp = human_router.oneshot(update_req).await.unwrap();
+        assert_eq!(update_resp.status(), StatusCode::OK);
+        let updated_json: Value = serde_json::from_slice(&read_body_bytes(update_resp).await).unwrap();
+        assert_eq!(updated_json["body"], updated_body);
+        assert!(
+            publisher
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|f| f.reason == ArtifactChangedReason::CommentUpdated),
+            "PATCH published comment must publish CommentUpdated event"
+        );
+
+        // Add two more comments (one by u2) for pagination, follower filtering, and delete reason.
+        store
+            .create_comment(CreateArtifactCommentCommand {
+                id: "c2_u2".to_owned(),
+                artifact_id: "art_clean".to_owned(),
+                actor: ArtifactWriteActor::Human(u2.clone()),
+                version: Some(1),
+                parent_comment_id: None,
+                anchor_json: None,
+                body: "second comment".to_owned(),
+                attachment_ids: Vec::new(),
+                draft: false,
+                now_ms: 1200,
+            })
+            .await
+            .unwrap();
+        store
+            .create_comment(CreateArtifactCommentCommand {
+                id: "c3_u1".to_owned(),
+                artifact_id: "art_clean".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                version: Some(1),
+                parent_comment_id: None,
+                anchor_json: None,
+                body: "third comment".to_owned(),
+                attachment_ids: Vec::new(),
+                draft: false,
+                now_ms: 1300,
+            })
+            .await
+            .unwrap();
+
+        // 3. Pagination: reading only the first page (limit=1) keeps freshness hold active for comments 2 & 3.
+        let p1 = store
+            .list_comments_for_agent(
+                &a1,
+                ArtifactAgentSelector::ById("art_clean".to_owned()),
+                ArtifactCommentsQuery {
+                    status: None,
+                    after_seq: None,
+                    limit: Some(1),
+                },
+                1350,
+            )
+            .await
+            .unwrap();
+        assert_eq!(p1.comments.len(), 1);
+        assert!(p1.has_more);
+        assert_eq!(p1.next_after_seq, Some(1));
+        assert_eq!(p1.open_comment_count, 3);
+
+        // Agent push is still held because comments 2 & 3 are unread.
+        let held = store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_clean".to_owned(),
+                actor: ArtifactWriteActor::Agent(a1.clone()),
+                base_version: Some(1),
+                title: None,
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Markdown,
+                note: String::new(),
+                files: vec![base_file.clone()],
+                deleted_paths: Vec::new(),
+                single_file_mode: false,
+                now_ms: 1360,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(held, ArtifactStoreRefusal::FreshnessHold { unread_count: 2, .. }));
+
+        // Reading the remaining page advances watermark to seq 3.
+        let p2 = store
+            .list_comments_for_agent(
+                &a1,
+                ArtifactAgentSelector::ById("art_clean".to_owned()),
+                ArtifactCommentsQuery {
+                    status: None,
+                    after_seq: p1.next_after_seq,
+                    limit: Some(5),
+                },
+                1370,
+            )
+            .await
+            .unwrap();
+        assert_eq!(p2.comments.len(), 2);
+        assert!(!p2.has_more);
+        assert_eq!(p2.next_after_seq, None);
+
+        // 4. Delete comment emits CommentDeleted (not CommentResolved).
+        let del_fact = store
+            .delete_comment(DeleteArtifactCommentCommand {
+                artifact_id: "art_clean".to_owned(),
+                comment_id: "c3_u1".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+            })
+            .await
+            .unwrap()
+            .expect("published delete emits change fact");
+        assert_eq!(del_fact.reason, ArtifactChangedReason::CommentDeleted);
+
+        // 5. Removing u2 from conversation removes u2 from detail.followers.
+        let before_leave = store.detail_for_human(&u1, "art_clean", None).await.unwrap();
+        assert!(before_leave.followers.iter().any(|f| f.id == "u2"));
+        sqlx::query("DELETE FROM conversation_users WHERE conversation_id = 'c1' AND user_id = 'u2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let after_leave = store.detail_for_human(&u1, "art_clean", None).await.unwrap();
+        assert!(!after_leave.followers.iter().any(|f| f.id == "u2"));
+
+        // 6. Post-merge ARTIFACT_MAX_FILES check rejects merged set exceeding 200 files.
+        let mut many_remote = vec![base_file.clone()];
+        for i in 0..150 {
+            many_remote.push(ArtifactFileInput {
+                rel_path: NormalizedRelPath::parse(&format!("r/f{i}.txt")).unwrap(),
+                content_type: "text/plain".to_owned(),
+                size: 1,
+                sha256: base_file.sha256.clone(),
+                storage: StorageKind::Local,
+                storage_key: base_file.storage_key.clone(),
+            });
+        }
+        store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_clean".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                base_version: Some(1),
+                title: None,
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Bundle,
+                note: "add 150".to_owned(),
+                files: many_remote,
+                deleted_paths: Vec::new(),
+                single_file_mode: false,
+                now_ms: 1400,
+            })
+            .await
+            .unwrap();
+        let mut many_local = vec![base_file.clone()];
+        for i in 0..60 {
+            many_local.push(ArtifactFileInput {
+                rel_path: NormalizedRelPath::parse(&format!("l/f{i}.txt")).unwrap(),
+                content_type: "text/plain".to_owned(),
+                size: 1,
+                sha256: base_file.sha256.clone(),
+                storage: StorageKind::Local,
+                storage_key: base_file.storage_key.clone(),
+            });
+        }
+        let merge_overflow = store
+            .push_version(PushArtifactVersionCommand {
+                artifact_id: "art_clean".to_owned(),
+                actor: ArtifactWriteActor::Human(u1.clone()),
+                base_version: Some(1),
+                title: None,
+                entry_path: NormalizedRelPath::parse("spec.md").unwrap(),
+                kind: ArtifactKind::Bundle,
+                note: "add 60 from v1".to_owned(),
+                files: many_local,
+                deleted_paths: Vec::new(),
+                single_file_mode: false,
+                now_ms: 1500,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(merge_overflow, ArtifactStoreRefusal::TooManyFiles { .. }));
+
+        // 7. Workspace deletion captures artifact blobs in its teardown plan.
+        let ws_deleter = SqliteWorkspaceDeletion::from_pool(pool.clone());
+        let ws_id = silverhand_backend_core::foundation::identity::WorkspaceId::parse("ws1").unwrap();
+        let outcome = ws_deleter.delete_workspace(&u1, &ws_id).await.unwrap();
+        match outcome {
+            WorkspaceDeletionOutcome::Committed(plan) => {
+                assert!(
+                    plan.blobs.iter().any(|b| b.key() == blob.key()),
+                    "workspace teardown plan must include artifact blob keys for post-commit sweep"
+                );
+            }
+            other => panic!("expected Committed workspace deletion, got {other:?}"),
+        }
     }
 }

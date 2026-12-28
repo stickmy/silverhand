@@ -30,7 +30,35 @@ pub const ARTIFACT_COMMENT_MAX_CHARS: usize = 10_000;
 pub const ARTIFACT_ANCHOR_MAX_BYTES: usize = 8 * 1024;
 pub const ARTIFACT_COMMENT_MAX_ATTACHMENTS: usize = 4;
 pub const ARTIFACT_MAX_DRAFTS_PER_ACTOR: i64 = 50;
+pub const ARTIFACT_COMMENTS_DEFAULT_LIMIT: usize = 200;
+pub const ARTIFACT_COMMENTS_MAX_LIMIT: usize = 500;
 pub const PREVIEW_TICKET_TTL_MS: i64 = 15 * 60 * 1000;
+
+/// Validates an artifact title, rejecting empty strings, control characters
+/// (including newlines that could forge system notice lines), and overlong values.
+pub fn validate_artifact_title(raw: &str) -> Result<String, String> {
+    if raw.chars().any(char::is_control) {
+        return Err("title must not contain control characters or newlines".to_owned());
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("title must not be empty".to_owned());
+    }
+    if trimmed.chars().count() > ARTIFACT_TITLE_MAX_CHARS {
+        return Err(format!("title exceeds {ARTIFACT_TITLE_MAX_CHARS} characters"));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Collapses control characters and whitespace into single spaces so values
+/// interpolated into single-line system notices cannot forge framing lines.
+pub fn sanitize_notice_inline(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
 const PREVIEW_TICKET_PURPOSE: &[u8] = b"silverhand.artifact-preview-ticket.v1";
 
@@ -102,7 +130,7 @@ impl ArtifactKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ArtifactActorKind {
     User,
     Agent,
@@ -297,6 +325,13 @@ pub struct ArtifactCommentRecord {
     pub updated_at: i64,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ArtifactCommentsQuery {
+    pub status: Option<ArtifactCommentStatus>,
+    pub after_seq: Option<i64>,
+    pub limit: Option<usize>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ArtifactCommentsPageRecord {
     pub artifact_id: String,
@@ -306,6 +341,8 @@ pub struct ArtifactCommentsPageRecord {
     pub drafts: Vec<ArtifactCommentRecord>,
     pub open_comment_count: i64,
     pub following: bool,
+    pub has_more: bool,
+    pub next_after_seq: Option<i64>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -513,6 +550,8 @@ pub enum ArtifactChangedReason {
     Settled,
     Reopened,
     CommentAdded,
+    CommentUpdated,
+    CommentDeleted,
     CommentResolved,
     ReviewSubmitted,
     FollowersChanged,
@@ -527,6 +566,8 @@ impl ArtifactChangedReason {
             Self::Settled => "settled",
             Self::Reopened => "reopened",
             Self::CommentAdded => "comment_added",
+            Self::CommentUpdated => "comment_updated",
+            Self::CommentDeleted => "comment_deleted",
             Self::CommentResolved => "comment_resolved",
             Self::ReviewSubmitted => "review_submitted",
             Self::FollowersChanged => "followers_changed",
@@ -560,6 +601,10 @@ pub enum ArtifactStoreRefusal {
     ReadOnly,
     #[error("{0}")]
     InvalidInput(String),
+    #[error("artifact exceeds maximum of {max} files")]
+    TooManyFiles { max: usize },
+    #[error("artifact exceeds maximum total size of {max} bytes")]
+    TotalBytesTooLarge { max: usize },
     #[error("artifact is settled at version {current_version}; reopen before pushing")]
     ArtifactSettled { current_version: i64 },
     #[error(
@@ -815,14 +860,14 @@ pub trait ArtifactStorePort: Send + Sync {
         &self,
         viewer: &UserId,
         artifact_id: &str,
-        status: Option<ArtifactCommentStatus>,
+        query: ArtifactCommentsQuery,
     ) -> impl Future<Output = Result<ArtifactCommentsPageRecord, ArtifactStoreRefusal>> + Send;
 
     fn list_comments_for_agent(
         &self,
         agent_id: &AgentId,
         selector: ArtifactAgentSelector,
-        status: Option<ArtifactCommentStatus>,
+        query: ArtifactCommentsQuery,
         now_ms: i64,
     ) -> impl Future<Output = Result<ArtifactCommentsPageRecord, ArtifactStoreRefusal>> + Send;
 
