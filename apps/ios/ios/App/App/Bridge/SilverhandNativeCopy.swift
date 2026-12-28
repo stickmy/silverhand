@@ -44,6 +44,10 @@ enum NativeCopy {
   static var members: String { pick("Members", "成员") }
   static var computers: String { pick("Computers", "计算机") }
   static var settings: String { pick("Settings", "设置") }
+  static var retry: String { pick("Retry", "重试") }
+  static var previewLoadFailed: String {
+    pick("Couldn't load preview. The link may have expired.", "无法加载预览，链接可能已过期。")
+  }
 
   static func settingsSection(_ section: String) -> String? {
     switch section {

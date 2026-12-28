@@ -130,12 +130,20 @@ final class HtmlAttachmentPreviewController: UIViewController, WKNavigationDeleg
 /// same-ticket prefix navigation locking alongside the server's `CSP: sandbox` response header.
 @MainActor
 final class ArtifactUrlPreviewController: UIViewController, WKNavigationDelegate {
+  enum NavigationDecision: Equatable {
+    case allow
+    case openExternally
+    case cancel
+  }
+
   private let entryURL: URL
   private let allowedOrigin: String
   private let allowedPathPrefix: String
   private let closeLabel: String
   private let onDismiss: () -> Void
   private var webView: WKWebView!
+  private var errorOverlay: UIView!
+  private var errorLabel: UILabel!
 
   init(
     url: URL,
@@ -170,11 +178,49 @@ final class ArtifactUrlPreviewController: UIViewController, WKNavigationDelegate
     webView.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(webView)
 
+    let overlay = UIView()
+    overlay.backgroundColor = .systemBackground
+    overlay.isHidden = true
+    overlay.translatesAutoresizingMaskIntoConstraints = false
+
+    let label = UILabel()
+    label.text = NativeCopy.previewLoadFailed
+    label.textColor = .secondaryLabel
+    label.font = UIFont.preferredFont(forTextStyle: .subheadline)
+    label.adjustsFontForContentSizeCategory = true
+    label.textAlignment = .center
+    label.numberOfLines = 0
+
+    let retryButton = UIButton(type: .system)
+    retryButton.setTitle(NativeCopy.retry, for: .normal)
+    retryButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .headline)
+    retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
+
+    let stack = UIStackView(arrangedSubviews: [label, retryButton])
+    stack.axis = .vertical
+    stack.alignment = .center
+    stack.spacing = 12
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    overlay.addSubview(stack)
+    view.addSubview(overlay)
+
+    self.errorOverlay = overlay
+    self.errorLabel = label
+
     NSLayoutConstraint.activate([
       webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
       webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+      overlay.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+      overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+      stack.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+      stack.leadingAnchor.constraint(equalTo: overlay.leadingAnchor, constant: 24),
+      stack.trailingAnchor.constraint(equalTo: overlay.trailingAnchor, constant: -24),
     ])
 
     navigationItem.leftBarButtonItem = UIBarButtonItem(
@@ -198,6 +244,16 @@ final class ArtifactUrlPreviewController: UIViewController, WKNavigationDelegate
     dismiss(animated: true)
   }
 
+  @objc private func retryTapped() {
+    errorOverlay.isHidden = true
+    webView.load(URLRequest(url: entryURL))
+  }
+
+  private func showLoadError(_ message: String? = nil) {
+    errorLabel.text = message ?? NativeCopy.previewLoadFailed
+    errorOverlay.isHidden = false
+  }
+
   func webView(
     _ webView: WKWebView,
     decidePolicyFor navigationAction: WKNavigationAction,
@@ -207,26 +263,115 @@ final class ArtifactUrlPreviewController: UIViewController, WKNavigationDelegate
       decisionHandler(.cancel)
       return
     }
-    if Self.originKey(for: target) == allowedOrigin && target.path.hasPrefix(allowedPathPrefix) {
+    let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+    switch Self.navigationDecision(
+      target: target,
+      isMainFrame: isMainFrame,
+      navigationType: navigationAction.navigationType,
+      allowedOrigin: allowedOrigin,
+      allowedPathPrefix: allowedPathPrefix
+    ) {
+    case .allow:
       decisionHandler(.allow)
-    } else {
+    case .openExternally:
+      decisionHandler(.cancel)
+      UIApplication.shared.open(target, options: [:], completionHandler: nil)
+    case .cancel:
       decisionHandler(.cancel)
     }
   }
 
-  private static func originKey(for url: URL) -> String {
+  func webView(
+    _ webView: WKWebView,
+    decidePolicyFor navigationResponse: WKNavigationResponse,
+    decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+  ) {
+    if navigationResponse.isForMainFrame,
+      let http = navigationResponse.response as? HTTPURLResponse,
+      http.statusCode >= 400
+    {
+      showLoadError()
+      decisionHandler(.cancel)
+      return
+    }
+    decisionHandler(.allow)
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    errorOverlay.isHidden = true
+  }
+
+  func webView(
+    _ webView: WKWebView,
+    didFailProvisionalNavigation navigation: WKNavigation!,
+    withError error: Error
+  ) {
+    let nsError = error as NSError
+    if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+      return
+    }
+    // WebKit reports frame load interrupted when our navigationResponse policy cancels an HTTP error.
+    if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 {
+      return
+    }
+    showLoadError()
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    let nsError = error as NSError
+    if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+      return
+    }
+    showLoadError()
+  }
+
+  static func navigationDecision(
+    target: URL,
+    isMainFrame: Bool,
+    navigationType: WKNavigationType,
+    allowedOrigin: String,
+    allowedPathPrefix: String
+  ) -> NavigationDecision {
+    let scheme = (target.scheme ?? "").lowercased()
+    if !isMainFrame {
+      let lower = target.absoluteString.lowercased()
+      if lower == "about:blank" || lower == "about:srcdoc" || scheme == "blob" {
+        return .allow
+      }
+    }
+    if originKey(for: target) == allowedOrigin
+      && pathMatchesPrefix(target.standardized.path, prefix: allowedPathPrefix)
+    {
+      return .allow
+    }
+    if navigationType == .linkActivated && ["http", "https", "mailto"].contains(scheme) {
+      return .openExternally
+    }
+    return .cancel
+  }
+
+  static func pathMatchesPrefix(_ path: String, prefix: String) -> Bool {
+    if path.hasPrefix(prefix) { return true }
+    if prefix.count > 1 && prefix.hasSuffix("/") {
+      return path == String(prefix.dropLast())
+    }
+    return false
+  }
+
+  static func originKey(for url: URL) -> String {
     let scheme = (url.scheme ?? "").lowercased()
     let host = (url.host ?? "").lowercased()
     let port = url.port.map { ":\($0)" } ?? ""
     return "\(scheme)://\(host)\(port)"
   }
 
-  private static func ticketPrefix(for url: URL) -> String {
+  static func ticketPrefix(for url: URL) -> String {
     let parts = url.path.split(separator: "/", omittingEmptySubsequences: true)
     if parts.count >= 3 && parts[0] == "artifacts" && parts[1] == "t" {
       return "/artifacts/t/\(parts[2])/"
     }
-    return url.deletingLastPathComponent().path
+    let dir = url.deletingLastPathComponent().path
+    return dir.hasSuffix("/") ? dir : "\(dir)/"
   }
 
   static func present(

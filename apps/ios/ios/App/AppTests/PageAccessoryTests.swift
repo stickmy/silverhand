@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 import XCTest
 @testable import App
 @testable import SilverhandNative
@@ -2088,5 +2089,88 @@ final class PageAccessoryTests: XCTestCase {
     XCTAssertTrue(completed)
     XCTAssertEqual(events.last?["kind"] as? String, "star")
     XCTAssertEqual(events.last?["id"] as? String, "ch-1")
+  }
+
+  func testArtifactUrlPreviewNavigationPolicy() {
+    let ticketEntry = URL(string: "https://preview.example.com/artifacts/t/tok123/index.html")!
+    let ticketPrefix = ArtifactUrlPreviewController.ticketPrefix(for: ticketEntry)
+    XCTAssertEqual(ticketPrefix, "/artifacts/t/tok123/")
+
+    // Fallback prefix includes trailing slash so /foo does not match /foobar.
+    let fallbackEntry = URL(string: "https://preview.example.com/foo/index.html")!
+    let fallbackPrefix = ArtifactUrlPreviewController.ticketPrefix(for: fallbackEntry)
+    XCTAssertEqual(fallbackPrefix, "/foo/")
+    let origin = ArtifactUrlPreviewController.originKey(for: fallbackEntry)
+
+    XCTAssertEqual(
+      ArtifactUrlPreviewController.navigationDecision(
+        target: URL(string: "https://preview.example.com/foo/sub.html")!,
+        isMainFrame: true,
+        navigationType: .other,
+        allowedOrigin: origin,
+        allowedPathPrefix: fallbackPrefix
+      ),
+      .allow
+    )
+    XCTAssertEqual(
+      ArtifactUrlPreviewController.navigationDecision(
+        target: URL(string: "https://preview.example.com/foobar/secret.html")!,
+        isMainFrame: true,
+        navigationType: .other,
+        allowedOrigin: origin,
+        allowedPathPrefix: fallbackPrefix
+      ),
+      .cancel
+    )
+
+    // External link clicks open in Safari; script-driven external navigations are cancelled.
+    XCTAssertEqual(
+      ArtifactUrlPreviewController.navigationDecision(
+        target: URL(string: "https://external.example.org/docs")!,
+        isMainFrame: true,
+        navigationType: .linkActivated,
+        allowedOrigin: origin,
+        allowedPathPrefix: fallbackPrefix
+      ),
+      .openExternally
+    )
+    XCTAssertEqual(
+      ArtifactUrlPreviewController.navigationDecision(
+        target: URL(string: "https://external.example.org/docs")!,
+        isMainFrame: true,
+        navigationType: .other,
+        allowedOrigin: origin,
+        allowedPathPrefix: fallbackPrefix
+      ),
+      .cancel
+    )
+
+    // Subframes allow about:blank, about:srcdoc, and blob: URLs, while main frame cancels them.
+    for subframeURL in [
+      URL(string: "about:blank")!,
+      URL(string: "about:srcdoc")!,
+      URL(string: "blob:https://preview.example.com/abc")!,
+    ] {
+      XCTAssertEqual(
+        ArtifactUrlPreviewController.navigationDecision(
+          target: subframeURL,
+          isMainFrame: false,
+          navigationType: .other,
+          allowedOrigin: origin,
+          allowedPathPrefix: fallbackPrefix
+        ),
+        .allow
+      )
+      XCTAssertEqual(
+        ArtifactUrlPreviewController.navigationDecision(
+          target: subframeURL,
+          isMainFrame: true,
+          navigationType: .other,
+          allowedOrigin: origin,
+          allowedPathPrefix: fallbackPrefix
+        ),
+        .cancel
+      )
+    }
   }
 }
