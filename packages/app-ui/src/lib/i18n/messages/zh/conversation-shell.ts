@@ -95,6 +95,7 @@ export const conversationShell: Translation<typeof en> = {
   movePaneLeft: "向左移动",
   movePaneRight: "向右移动",
   noMessagesYet: "暂无消息",
+  loadEarlierMessages: "加载更早的消息",
   loadingEarlierMessages: "正在加载更早的消息",
   jumpToLatest: "跳到最新",
   scrollToBottom: "滚动到底部",

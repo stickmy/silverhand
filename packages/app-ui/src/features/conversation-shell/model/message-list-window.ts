@@ -122,6 +122,71 @@ export function shouldFollowBottom(args: { hasJumpTarget: boolean; isAtTail: boo
   return !args.hasJumpTarget && args.isAtTail;
 }
 
+export interface EdgeReachInput {
+  /** Why geometry is being evaluated:
+   *  - `"scroll"`: the reader actively scrolled (`scrollTop` moved).
+   *  - `"settle"`: layout/mount/resize/page-arrival settled without user scroll. */
+  reason: "scroll" | "settle";
+  scrollTop: number;
+  previousScrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  reachEdgeDistance: number;
+  /** Whether a passive settle may prefetch earlier history at the top without
+   *  evicting the reader's opposite tail page (e.g., `pages < maxPages` at tail). */
+  allowSettlePrefetchTop: boolean;
+}
+
+export interface EdgeReachDecision {
+  reachTop: boolean;
+  reachBottom: boolean;
+  /** True when the rendered window fits inside the viewport (`maxScrollTop <= 1`),
+   *  so the reader cannot scroll up to trigger `onReachTop` on their own. */
+  cannotScroll: boolean;
+}
+
+/** Decide whether the scroller's top or bottom pagination edge should fire.
+ *
+ *  A bounded sliding window (`maxPages`) evicts the opposite end on every load
+ *  past capacity. Firing both edges from passive layout settles — or allowing
+ *  overlapping top/bottom trigger zones on a short window — creates an infinite
+ *  bidirectional eviction loop (e.g., folded task-activity channels shorter
+ *  than the viewport).
+ *
+ *  - Passive `"settle"` only prefetches the top while `allowSettlePrefetchTop`
+ *    is true (never evicts the tail, and never bounces back to the bottom after
+ *    an upward load settles near the lower edge).
+ *  - Active `"scroll"` only fires the edge the reader is moving toward, and
+ *    clamps the trigger zone to at most one third of the scrollable track so
+ *    top and bottom zones stay strictly disjoint on short scrollable windows. */
+export function evaluateEdgeReach(input: EdgeReachInput): EdgeReachDecision {
+  const maxScrollTop = Math.max(0, input.scrollHeight - input.clientHeight);
+  const cannotScroll = maxScrollTop <= 1;
+  const distanceFromBottom = Math.max(0, maxScrollTop - input.scrollTop);
+
+  if (input.reason === "settle") {
+    return {
+      reachTop: input.allowSettlePrefetchTop && input.scrollTop <= input.reachEdgeDistance,
+      reachBottom: false,
+      cannotScroll,
+    };
+  }
+
+  if (cannotScroll) {
+    return { reachTop: false, reachBottom: false, cannotScroll };
+  }
+
+  const effectiveReach = Math.min(input.reachEdgeDistance, maxScrollTop / 3);
+  const scrolledUp = input.scrollTop < input.previousScrollTop;
+  const scrolledDown = input.scrollTop > input.previousScrollTop;
+
+  return {
+    reachTop: scrolledUp && input.scrollTop <= effectiveReach,
+    reachBottom: scrolledDown && distanceFromBottom <= effectiveReach,
+    cannotScroll,
+  };
+}
+
 // ── Back-to-bottom reset lifecycle ───────────────────────────────────────
 //
 // When the loaded window is behind the tail, back-to-bottom resets the query

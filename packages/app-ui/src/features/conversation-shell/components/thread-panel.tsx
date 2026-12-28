@@ -190,7 +190,8 @@ export function ThreadPanel({
   const messages = cluster.data;
   // A cluster can be mid-history after an around-reply jump, so the list's
   // back-to-bottom resets to the true tail rather than the window's end.
-  const { isAtTail, hasNewerLiveGap, resetToLatest, windowRows, trimWindow } = cluster;
+  const { isAtTail, hasNewerLiveGap, resetToLatest, windowRows, windowAtPageLimit, trimWindow } =
+    cluster;
 
   // Human follower state for this cluster (item 4 + 5). `viewer_following`
   // drives the header toggle / context-menu unfollow; `follower_agent_ids`
@@ -624,6 +625,7 @@ export function ThreadPanel({
                   isFetchingLater={isFetchingNextPage}
                   onLoadLater={loadLater}
                   windowRows={windowRows}
+                  windowAtPageLimit={windowAtPageLimit}
                   onTrimWindow={trimWindow}
                   agentAvatarUrls={agentAvatarUrls}
                   exportHeader={exportHeader}

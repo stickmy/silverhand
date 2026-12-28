@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyTopShift,
+  evaluateEdgeReach,
   getInitialListAnchor,
   getMessageListPreloadDistance,
   INITIAL_BOTTOM_ANCHOR_STATE,
@@ -260,6 +261,178 @@ describe("message list virtualization helpers", () => {
       // First data arrival / post-channel-switch: nothing to reconcile, and a
       // spurious replace here would remount on every channel's first load.
       expect(classifyTopShift([], range(1, 100))).toEqual({ kind: "none" });
+    });
+  });
+
+  describe("evaluateEdgeReach — bounded window stability and bidirectional scroll", () => {
+    it("stops passive auto-prefetch once the 2-page window is full on a folded short channel (GitHub #3)", () => {
+      // Simulate opening a 300-message channel with 101–299 folded task runs in an 800px viewport:
+      // Page 1 (201..300) folds to 250px (< 800px); maxPages=2 so allowSettlePrefetchTop is true.
+      const page1Settle = evaluateEdgeReach({
+        reason: "settle",
+        scrollTop: 0,
+        previousScrollTop: 0,
+        scrollHeight: 800,
+        clientHeight: 800,
+        reachEdgeDistance: 800,
+        allowSettlePrefetchTop: true,
+      });
+      expect(page1Settle).toEqual({
+        reachTop: true,
+        reachBottom: false,
+        cannotScroll: true,
+      });
+
+      // Page 2 (101..200) lands: window [101..200, 201..300] folds to 430px (< 800px),
+      // now at maxPages=2 so allowSettlePrefetchTop flips false. Must NOT evict tail page!
+      const page2Settle = evaluateEdgeReach({
+        reason: "settle",
+        scrollTop: 0,
+        previousScrollTop: 0,
+        scrollHeight: 800,
+        clientHeight: 800,
+        reachEdgeDistance: 800,
+        allowSettlePrefetchTop: false,
+      });
+      expect(page2Settle).toEqual({
+        reachTop: false,
+        reachBottom: false,
+        cannotScroll: true,
+      });
+
+      // Reader explicitly clicks "Load earlier messages" -> [1..100, 101..200] lands (11,200px),
+      // anchor restores near the bottom of the new window (distance = 0 <= 800).
+      // Passive settle must NOT bounce back by calling onReachBottom!
+      const afterManualLoadSettle = evaluateEdgeReach({
+        reason: "settle",
+        scrollTop: 10_400,
+        previousScrollTop: 0,
+        scrollHeight: 11_200,
+        clientHeight: 800,
+        reachEdgeDistance: 800,
+        allowSettlePrefetchTop: false,
+      });
+      expect(afterManualLoadSettle).toEqual({
+        reachTop: false,
+        reachBottom: false,
+        cannotScroll: false,
+      });
+
+      // Programmatic scrollTop echo (delta === 0) must also remain inert.
+      const echoScroll = evaluateEdgeReach({
+        reason: "scroll",
+        scrollTop: 10_400,
+        previousScrollTop: 10_400,
+        scrollHeight: 11_200,
+        clientHeight: 800,
+        reachEdgeDistance: 800,
+        allowSettlePrefetchTop: false,
+      });
+      expect(echoScroll).toEqual({
+        reachTop: false,
+        reachBottom: false,
+        cannotScroll: false,
+      });
+
+      // Actively scrolling down toward the evicted tail loads newer messages again.
+      const scrollDown = evaluateEdgeReach({
+        reason: "scroll",
+        scrollTop: 10_350,
+        previousScrollTop: 10_200,
+        scrollHeight: 11_200,
+        clientHeight: 800,
+        reachEdgeDistance: 800,
+        allowSettlePrefetchTop: false,
+      });
+      expect(scrollDown).toEqual({
+        reachTop: false,
+        reachBottom: true,
+        cannotScroll: false,
+      });
+    });
+
+    it("keeps top and bottom scroll trigger zones strictly disjoint on short scrollable windows", () => {
+      // 1200px content in an 800px viewport -> maxScrollTop = 400 < reachEdgeDistance = 800.
+      // effectiveReach = 400 / 3 ≈ 133.3px: slight upward scroll from bottom must not evict tail.
+      const slightUpFromBottom = evaluateEdgeReach({
+        reason: "scroll",
+        scrollTop: 380,
+        previousScrollTop: 400,
+        scrollHeight: 1200,
+        clientHeight: 800,
+        reachEdgeDistance: 800,
+        allowSettlePrefetchTop: false,
+      });
+      expect(slightUpFromBottom).toEqual({
+        reachTop: false,
+        reachBottom: false,
+        cannotScroll: false,
+      });
+
+      // Reaching the top third while scrolling up fires reachTop (and never reachBottom).
+      const nearTopScrollingUp = evaluateEdgeReach({
+        reason: "scroll",
+        scrollTop: 120,
+        previousScrollTop: 180,
+        scrollHeight: 1200,
+        clientHeight: 800,
+        reachEdgeDistance: 800,
+        allowSettlePrefetchTop: false,
+      });
+      expect(nearTopScrollingUp).toEqual({
+        reachTop: true,
+        reachBottom: false,
+        cannotScroll: false,
+      });
+
+      // Reaching the bottom third while scrolling down fires reachBottom (and never reachTop).
+      const nearBottomScrollingDown = evaluateEdgeReach({
+        reason: "scroll",
+        scrollTop: 290,
+        previousScrollTop: 240,
+        scrollHeight: 1200,
+        clientHeight: 800,
+        reachEdgeDistance: 800,
+        allowSettlePrefetchTop: false,
+      });
+      expect(nearBottomScrollingDown).toEqual({
+        reachTop: false,
+        reachBottom: true,
+        cannotScroll: false,
+      });
+    });
+
+    it("preserves full reachEdgeDistance on normal tall scrollable lists", () => {
+      const upNearTop = evaluateEdgeReach({
+        reason: "scroll",
+        scrollTop: 750,
+        previousScrollTop: 900,
+        scrollHeight: 6000,
+        clientHeight: 800,
+        reachEdgeDistance: 800,
+        allowSettlePrefetchTop: false,
+      });
+      expect(upNearTop).toEqual({
+        reachTop: true,
+        reachBottom: false,
+        cannotScroll: false,
+      });
+
+      // Scrolling down while still inside the top 800px does not re-trigger reachTop.
+      const downNearTop = evaluateEdgeReach({
+        reason: "scroll",
+        scrollTop: 780,
+        previousScrollTop: 750,
+        scrollHeight: 6000,
+        clientHeight: 800,
+        reachEdgeDistance: 800,
+        allowSettlePrefetchTop: false,
+      });
+      expect(downNearTop).toEqual({
+        reachTop: false,
+        reachBottom: false,
+        cannotScroll: false,
+      });
     });
   });
 });
