@@ -26,6 +26,7 @@ sha2.workspace = true
 silverhand-backend-core.workspace = true
 silverhand-backend-filesystem.workspace = true
 subtle.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
@@ -38,7 +39,6 @@ metrics-exporter-prometheus.workspace = true
 silverhand-backend-sqlite.workspace = true
 sqlx.workspace = true
 syn.workspace = true
-tempfile.workspace = true
 toml.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

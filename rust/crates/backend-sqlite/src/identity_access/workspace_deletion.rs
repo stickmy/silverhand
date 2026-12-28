@@ -99,6 +99,15 @@ const SELECT_WORKSPACE_ATTACHMENT_BLOBS: &str = "\
       JOIN conversations c ON c.id = att.channel_id \
      WHERE c.workspace_id = ?";
 
+/// Every artifact version file blob in the workspace's conversations, captured
+/// before cascade so the storage keys survive for the post-commit sweep.
+const SELECT_WORKSPACE_ARTIFACT_BLOBS: &str = "\
+    SELECT DISTINCT avf.storage AS storage, avf.storage_key AS storage_key \
+      FROM artifact_version_files avf \
+      JOIN artifacts a ON a.id = avf.artifact_id \
+      JOIN conversations c ON c.id = a.home_conversation_id \
+     WHERE c.workspace_id = ?";
+
 /// The workspace's human members (for the `viewer_workspaces_changed` fan-out).
 const SELECT_WORKSPACE_VIEWERS: &str = "SELECT user_id FROM workspace_users WHERE workspace_id = ?";
 const SELECT_WORKSPACE_CONVERSATION_IDS: &str =
@@ -226,15 +235,20 @@ async fn capture_plan(
         });
     }
 
-    // Attachment stored blobs, captured before cascade erases the rows so their
-    // storage keys survive for the post-commit sweep.
+    // Attachment and artifact stored blobs, captured before cascade erases the
+    // rows so their storage keys survive for the post-commit sweep.
     let blob_rows = sqlx::query(SELECT_WORKSPACE_ATTACHMENT_BLOBS)
         .bind(workspace_id.as_str())
         .fetch_all(&mut **tx)
         .await
         .map_err(WorkspaceDeletionStoreError::from)?;
-    let mut blobs = Vec::with_capacity(blob_rows.len());
-    for row in &blob_rows {
+    let artifact_blob_rows = sqlx::query(SELECT_WORKSPACE_ARTIFACT_BLOBS)
+        .bind(workspace_id.as_str())
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(WorkspaceDeletionStoreError::from)?;
+    let mut blobs = Vec::with_capacity(blob_rows.len() + artifact_blob_rows.len());
+    for row in blob_rows.iter().chain(artifact_blob_rows.iter()) {
         let storage_raw: String = row
             .try_get("storage")
             .map_err(WorkspaceDeletionStoreError::from)?;

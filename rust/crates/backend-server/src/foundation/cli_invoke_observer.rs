@@ -118,6 +118,43 @@ pub const CLI_INVOKE_PRODUCTION_PERIMETER: &[(CliInvokeMethod, &str)] = &[
         CliInvokeMethod::Post,
         "/internal/agents/{aid}/create-channel",
     ),
+    (CliInvokeMethod::Get, "/internal/agents/{aid}/artifacts"),
+    (
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/push",
+    ),
+    (
+        CliInvokeMethod::Get,
+        "/internal/agents/{aid}/artifacts/detail",
+    ),
+    (
+        CliInvokeMethod::Get,
+        "/internal/agents/{aid}/artifacts/{id}/file",
+    ),
+    (
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/settle",
+    ),
+    (
+        CliInvokeMethod::Get,
+        "/internal/agents/{aid}/artifacts/comments",
+    ),
+    (
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/comment",
+    ),
+    (
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/resolve",
+    ),
+    (
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/follow",
+    ),
+    (
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/unfollow",
+    ),
 ];
 
 #[derive(Clone, Copy)]
@@ -137,6 +174,9 @@ const TASK_QUERY_KEYS: &[&str] = &[
     "workspace_id",
 ];
 const PEER_PROFILE_QUERY_KEYS: &[&str] = &["handle", "workspace_id"];
+
+const ARTIFACT_QUERY_KEYS: &[&str] = &["artifact_number", "id", "status", "target", "version"];
+const ARTIFACT_FILE_QUERY_KEYS: &[&str] = &["path", "version"];
 
 const ROUTES: &[RouteDescriptor] = &[
     route(
@@ -433,6 +473,86 @@ const ROUTES: &[RouteDescriptor] = &[
         "channel",
         "create",
         "create-channel",
+        &[],
+    ),
+    route(
+        CliInvokeMethod::Get,
+        "/internal/agents/{aid}/artifacts",
+        "artifact",
+        "list",
+        "artifacts",
+        &["status", "target"],
+    ),
+    route(
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/push",
+        "artifact",
+        "push",
+        "artifacts/push",
+        &[],
+    ),
+    route(
+        CliInvokeMethod::Get,
+        "/internal/agents/{aid}/artifacts/detail",
+        "artifact",
+        "read",
+        "artifacts/detail",
+        ARTIFACT_QUERY_KEYS,
+    ),
+    route(
+        CliInvokeMethod::Get,
+        "/internal/agents/{aid}/artifacts/{id}/file",
+        "artifact",
+        "pull",
+        "artifacts/*/file",
+        ARTIFACT_FILE_QUERY_KEYS,
+    ),
+    route(
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/settle",
+        "artifact",
+        "settle",
+        "artifacts/settle",
+        &[],
+    ),
+    route(
+        CliInvokeMethod::Get,
+        "/internal/agents/{aid}/artifacts/comments",
+        "artifact",
+        "comments",
+        "artifacts/comments",
+        ARTIFACT_QUERY_KEYS,
+    ),
+    route(
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/comment",
+        "artifact",
+        "comment",
+        "artifacts/comment",
+        &[],
+    ),
+    route(
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/resolve",
+        "artifact",
+        "resolve",
+        "artifacts/resolve",
+        &[],
+    ),
+    route(
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/follow",
+        "artifact",
+        "follow",
+        "artifacts/follow",
+        &[],
+    ),
+    route(
+        CliInvokeMethod::Post,
+        "/internal/agents/{aid}/artifacts/unfollow",
+        "artifact",
+        "unfollow",
+        "artifacts/unfollow",
         &[],
     ),
 ];
@@ -882,7 +1002,7 @@ mod tests {
                 left.path
             );
         }
-        assert_eq!(ROUTES.len(), 37);
+        assert_eq!(ROUTES.len(), 47);
         let mut accounted: Vec<_> = ROUTES
             .iter()
             .map(|route| (route.method, route.path))

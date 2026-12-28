@@ -90,6 +90,20 @@
         { "kind": "mention", "id": "Norman", "text": "@Norman" },
         { "kind": "text", "value": "。" }
       ]
+    },
+    {
+      "name": "artifact refs resolve positive integers and reject malformed forms",
+      "taskReferences": "resolve",
+      "input": "已发布《报告》#artifact:1 和 #artifact:42/#artifact:7，忽略 #artifact:0 #artifact:abc",
+      "expected": [
+        { "kind": "text", "value": "已发布《报告》" },
+        { "kind": "artifact", "id": "1", "text": "#artifact:1" },
+        { "kind": "text", "value": " 和 " },
+        { "kind": "artifact", "id": "42", "text": "#artifact:42" },
+        { "kind": "text", "value": "/" },
+        { "kind": "artifact", "id": "7", "text": "#artifact:7" },
+        { "kind": "text", "value": "，忽略 #artifact:0 #artifact:abc" }
+      ]
     }
   ],
   "markdownCases": [

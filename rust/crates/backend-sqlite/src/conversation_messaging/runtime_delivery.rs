@@ -178,10 +178,12 @@ impl SqliteRuntimeDeliveryStore {
         .map_err(persistence)?;
 
         let rows = sqlx::query(
-            "SELECT i.id AS inbox_id, i.delivery_kind, m.id AS message_id,
-                    m.conversation_id AS message_conversation_id,
+            "SELECT i.id AS inbox_id, i.delivery_kind, i.notice_kind, i.notice_payload,
+                    m.id AS message_id,
+                    COALESCE(m.conversation_id, i.conversation_id) AS message_conversation_id,
                     m.seq, m.from_kind, m.from_agent_id, m.from_user_id,
-                    m.content, m.metadata, m.created_at, m.thread_root_id, m.quote_message_id,
+                    m.content, m.metadata, COALESCE(m.created_at, i.created_at) AS created_at,
+                    m.thread_root_id, m.quote_message_id,
                     qm.id AS quoted_row_id,
                     qm.from_kind AS quoted_from_kind,
                     qm.content AS quoted_content,
@@ -246,20 +248,20 @@ impl SqliteRuntimeDeliveryStore {
                                   AND q.thread_root_id = m.thread_root_id
                                   AND q.seq > r.seq AND q.seq < m.seq)
                     ) ELSE 0 END AS omitted_replies,
-                    strftime('%Y-%m-%dT%H:%M:%S', m.created_at / 1000.0,
+                    strftime('%Y-%m-%dT%H:%M:%S', COALESCE(m.created_at, i.created_at) / 1000.0,
                              'unixepoch', 'localtime') AS local_time,
                     CAST(ROUND((
-                        julianday(m.created_at / 1000.0, 'unixepoch', 'localtime') -
-                        julianday(m.created_at / 1000.0, 'unixepoch')
+                        julianday(COALESCE(m.created_at, i.created_at) / 1000.0, 'unixepoch', 'localtime') -
+                        julianday(COALESCE(m.created_at, i.created_at) / 1000.0, 'unixepoch')
                     ) * 1440.0) AS INTEGER) AS offset_minutes
                FROM conversation_inboxes i
-               JOIN messages m ON m.id = i.message_id
+               LEFT JOIN messages m ON m.id = i.message_id
                LEFT JOIN messages qm ON qm.id = m.quote_message_id
                LEFT JOIN agents quoted_agent ON quoted_agent.id = qm.from_agent_id
                LEFT JOIN users quoted_user ON quoted_user.id = qm.from_user_id
                LEFT JOIN message_options mo ON mo.message_id = m.id
                JOIN agents recipient ON recipient.id = i.agent_id
-               JOIN conversations c ON c.id = m.conversation_id
+               JOIN conversations c ON c.id = i.conversation_id
                LEFT JOIN workspaces w ON w.id = c.workspace_id
                LEFT JOIN agents sender_agent ON sender_agent.id = m.from_agent_id
                LEFT JOIN hosts sender_host ON sender_host.id = sender_agent.host_id
@@ -2125,6 +2127,43 @@ fn decode_delivery(
 ) -> Result<ClaimedInboxDelivery, PersistenceFailure> {
     let id = InboxDeliveryId::parse(row.try_get("inbox_id").map_err(persistence)?)
         .map_err(PersistenceFailure::from_source)?;
+    let delivery_kind: Option<String> = row.try_get("delivery_kind").map_err(persistence)?;
+    let notice_kind: Option<String> = row.try_get("notice_kind").map_err(persistence)?;
+    if let Some(notice_kind) = notice_kind {
+        let instruction = match delivery_kind.as_deref().unwrap_or("turn") {
+            "observe" => DeliveryInstruction::Other,
+            "turn" => DeliveryInstruction::System,
+            _ => {
+                return Err(PersistenceFailure::from_source(
+                    InvalidPersistedDeliveryKind,
+                ));
+            }
+        };
+        let target = delivery_target(row)?;
+        let timestamp = delivery_timestamp(row)?;
+        let payload_raw: String = row.try_get("notice_payload").map_err(persistence)?;
+        let payload: serde_json::Value =
+            serde_json::from_str(&payload_raw).unwrap_or_else(|_| serde_json::json!({}));
+        let summary = payload
+            .get("summary")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(payload_raw.as_str());
+        let artifact_attr = payload
+            .get("artifact_number")
+            .and_then(|v| v.as_i64())
+            .map(|n| format!(" artifact=#{n}"))
+            .unwrap_or_default();
+        let presentation = format!(
+            "[notice={notice_kind} sender=system type=system target={target} time={timestamp}{artifact_attr}]\n{summary}"
+        );
+        return Ok(ClaimedInboxDelivery::decoded(
+            id,
+            0,
+            presentation,
+            instruction,
+        ));
+    }
     let seq: i64 = row.try_get("seq").map_err(persistence)?;
     if seq < 0 {
         return Err(PersistenceFailure::from_source(InvalidPersistedMessageSeq));
@@ -2142,7 +2181,6 @@ fn decode_delivery(
             ));
         }
     };
-    let delivery_kind: Option<String> = row.try_get("delivery_kind").map_err(persistence)?;
     let instruction = match delivery_kind.as_deref().unwrap_or("turn") {
         "observe" => DeliveryInstruction::Other,
         "turn" => classify_delivery_instruction(

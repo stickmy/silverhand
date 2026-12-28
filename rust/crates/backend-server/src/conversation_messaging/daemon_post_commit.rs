@@ -251,6 +251,31 @@ where
     }
 }
 
+impl<C, D, H>
+    silverhand_backend_core::conversation_messaging::messaging::collaboration::artifact::ArtifactNoticeWaker
+    for DaemonDeliveryEffects<C, D, H>
+where
+    C: silverhand_backend_core::host_runtime::runtime_credential::RuntimeCustodyPort + 'static,
+    D: RuntimeDispatchReadPort + RuntimeInboxCustodyPort + DaemonEventDurablePort + 'static,
+    H: HostCredentialLookup + 'static,
+{
+    fn wake_agents(
+        &self,
+        targets: Vec<
+            silverhand_backend_core::conversation_messaging::messaging::collaboration::artifact::ArtifactNoticeTarget,
+        >,
+    ) {
+        for target in targets {
+            let effects = self.clone();
+            tokio::spawn(async move {
+                let _ = effects
+                    .wake(&target.conversation_id, &target.agent_id)
+                    .await;
+            });
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ConversationMessageDeliveryAdapter<Ensure, C, D, H> {
     ensure: Ensure,

@@ -7,6 +7,7 @@ use silverhand_backend_core::{
         ParticipantHandle, PrincipalIdentity,
         alert::{AlertPlace, AlertReason, MessageAlertAudience, alert_reason},
         collaboration::{
+            artifact::{ArtifactChangedFact, ArtifactChangedPublisher},
             attachment::{AttachmentChangedFact, AttachmentChangedPublisher},
             conversation_latest::ConversationLatest,
             notification::{
@@ -42,6 +43,7 @@ use crate::{
         aftermath::MessagingAftermath,
         author_wire::author_dto,
         collaboration::{
+            artifact::changed_event as artifact_changed_payload,
             attachment::changed_event as attachment_changed_payload,
             conversation_latest::latest_dto, reaction::changed_event as reaction_changed_payload,
             saved::changed_event as saved_changed_payload,
@@ -88,6 +90,9 @@ pub struct HubSavedPublisher(ScopeEventHub);
 
 #[derive(Clone)]
 pub struct HubAttachmentPublisher(ScopeEventHub);
+
+#[derive(Clone)]
+pub struct HubArtifactPublisher(ScopeEventHub);
 
 #[derive(Clone)]
 pub struct HubReactionPublisher(ScopeEventHub);
@@ -182,6 +187,10 @@ impl ScopeEventHub {
 
     pub fn attachment_publisher(&self) -> HubAttachmentPublisher {
         HubAttachmentPublisher(self.clone())
+    }
+
+    pub fn artifact_publisher(&self) -> HubArtifactPublisher {
+        HubArtifactPublisher(self.clone())
     }
 
     pub fn reaction_publisher(&self) -> HubReactionPublisher {
@@ -568,6 +577,21 @@ impl AttachmentChangedPublisher for HubAttachmentPublisher {
             EventScope::ConversationSide(fact.conversation().clone()),
             ProductEvent::AttachmentChanged(attachment_changed_payload(fact)),
         )
+    }
+}
+
+impl ArtifactChangedPublisher for HubArtifactPublisher {
+    fn publish_artifact_changed(&self, fact: &ArtifactChangedFact) {
+        if let Err(err) = self.0.publish(
+            EventScope::ConversationSide(fact.home_conversation_id.clone()),
+            ProductEvent::ArtifactChanged(artifact_changed_payload(fact)),
+        ) {
+            tracing::warn!(
+                error = ?err,
+                artifact_id = fact.artifact_id.as_str(),
+                "failed to publish artifact_changed event"
+            );
+        }
     }
 }
 

@@ -302,7 +302,7 @@ const SELECT_AGENT_SESSION_SCOPE: &str = "SELECT session_scope FROM agents WHERE
 /// moving any inbox cursor. Unknown/missing actor metadata remains blocking.
 macro_rules! freshness_relevant_inbox {
     () => {
-        "i.delivered_at IS NULL AND i.failed_at IS NULL AND NOT EXISTS ( \
+        "i.delivered_at IS NULL AND i.failed_at IS NULL AND i.notice_kind IS NULL AND NOT EXISTS ( \
          SELECT 1 FROM messages m WHERE m.id=i.message_id AND m.from_kind='system' \
          AND CASE WHEN json_valid(m.metadata) THEN \
              json_extract(m.metadata,'$.subtype') IN \

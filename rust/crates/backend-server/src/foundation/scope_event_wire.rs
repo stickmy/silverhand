@@ -79,6 +79,7 @@ pub(crate) enum ProductEvent {
     MessageReactionChanged(Value),
     MessageOptionsChanged(Value),
     AttachmentChanged(Value),
+    ArtifactChanged(Value),
     ConversationLatestChanged(Value),
     MessageAlert(Value),
     #[cfg(test)]

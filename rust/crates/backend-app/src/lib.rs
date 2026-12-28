@@ -261,6 +261,9 @@ const STARTUP_GENERATION_ENV: &str = "SILVERHAND_STARTUP_GENERATION";
 /// Advertised by `/api/server/info` so Desktop and iOS clients pre-check against the
 /// server's active policy.
 const MAX_ATTACHMENT_BYTES_ENV: &str = "SILVERHAND_MAX_ATTACHMENT_BYTES";
+/// Optional. Separate HTTP/HTTPS origin serving `/artifacts/t/<ticket>/*` previews
+/// (e.g. `https://artifacts.example.com`). Unset defaults to same-origin relative URLs.
+const ARTIFACT_PREVIEW_ORIGIN_ENV: &str = "SILVERHAND_ARTIFACT_PREVIEW_ORIGIN";
 #[cfg(test)]
 const MIGRATION_STEPS: &str = env!("SILVERHAND_MIGRATION_STEPS");
 
@@ -298,6 +301,8 @@ pub struct AppConfig {
     mail: Option<foundation::mail::MailConfig>,
     /// Maximum allowed byte size per uploaded attachment, advertised by `/api/server/info`.
     max_attachment_bytes: usize,
+    /// Optional dedicated origin for `/artifacts/t/<ticket>/*` previews.
+    artifact_preview_origin: Option<String>,
 }
 
 impl AppConfig {
@@ -367,6 +372,7 @@ impl AppConfig {
             startup_generation,
             mail: None,
             max_attachment_bytes: attachment::DEFAULT_MAX_ATTACHMENT_BYTES,
+            artifact_preview_origin: None,
         })
     }
 
@@ -425,6 +431,10 @@ impl AppConfig {
         )?;
         let max_attachment_bytes =
             parse_max_attachment_bytes(env::var(MAX_ATTACHMENT_BYTES_ENV).ok().as_deref())?;
+        let artifact_preview_origin = env::var(ARTIFACT_PREVIEW_ORIGIN_ENV)
+            .ok()
+            .map(|v| v.trim().trim_end_matches('/').to_owned())
+            .filter(|v| v.starts_with("http://") || v.starts_with("https://"));
         Self::new(
             database_path,
             blobs_root,
@@ -442,6 +452,7 @@ impl AppConfig {
             config.console_token_hash = console_token_hash;
             config.mail = mail;
             config.max_attachment_bytes = max_attachment_bytes;
+            config.artifact_preview_origin = artifact_preview_origin;
             config.with_schema_upgrade(allow_schema_upgrade)
         })
     }

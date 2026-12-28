@@ -21,13 +21,24 @@ CREATE TABLE workspace_members (
 CREATE INDEX idx_workspace_members_agent ON workspace_members(agent_id);
 
 CREATE TABLE conversation_inboxes (
-        id               INTEGER PRIMARY KEY,
-        conversation_id  TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-        agent_id         TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-        message_id       TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-        delivered_at     INTEGER,
-        created_at       INTEGER NOT NULL
-      , in_flight_owner TEXT, in_flight_at INTEGER, failed_at INTEGER, failed_reason TEXT, delivery_kind TEXT);
+        id              INTEGER PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        agent_id        TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+        message_id      TEXT REFERENCES messages(id) ON DELETE CASCADE,
+        delivered_at    INTEGER,
+        created_at      INTEGER NOT NULL,
+        in_flight_owner TEXT,
+        in_flight_at    INTEGER,
+        failed_at       INTEGER,
+        failed_reason   TEXT,
+        delivery_kind   TEXT,
+        notice_kind     TEXT,
+        notice_payload  TEXT,
+        CHECK (
+          (message_id IS NOT NULL AND notice_kind IS NULL AND notice_payload IS NULL)
+          OR (message_id IS NULL AND notice_kind IS NOT NULL AND notice_payload IS NOT NULL)
+        )
+      );
 
 CREATE INDEX idx_conversation_inbox_pending
         ON conversation_inboxes(conversation_id, agent_id, delivered_at);
@@ -1539,3 +1550,120 @@ CREATE TABLE user_client_versions (
       );
 CREATE INDEX idx_user_client_versions_last_seen
         ON user_client_versions(last_seen_at DESC, client_surface, platform, app_version);
+
+CREATE TABLE artifacts (
+        id                   TEXT PRIMARY KEY,
+        workspace_id         TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+        artifact_number      INTEGER NOT NULL CHECK (artifact_number >= 1),
+        home_conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        thread_root_id       TEXT,
+        title                TEXT NOT NULL,
+        status               TEXT NOT NULL DEFAULT 'working'
+          CHECK (status IN ('working', 'settled')),
+        current_version      INTEGER NOT NULL DEFAULT 0 CHECK (current_version >= 0),
+        source_message_id    TEXT,
+        source_attachment_id TEXT REFERENCES attachments(id) ON DELETE SET NULL,
+        creator_kind         TEXT NOT NULL CHECK (creator_kind IN ('user', 'agent')),
+        creator_id           TEXT NOT NULL,
+        settled_at           INTEGER,
+        settled_version      INTEGER,
+        settled_by_kind      TEXT
+          CHECK (settled_by_kind IS NULL OR settled_by_kind IN ('user', 'agent')),
+        settled_by_id        TEXT,
+        created_at           INTEGER NOT NULL,
+        updated_at           INTEGER NOT NULL
+      );
+CREATE UNIQUE INDEX uniq_artifacts_workspace_number
+        ON artifacts(workspace_id, artifact_number)
+        WHERE workspace_id IS NOT NULL;
+CREATE UNIQUE INDEX uniq_artifacts_dm_number
+        ON artifacts(home_conversation_id, artifact_number)
+        WHERE workspace_id IS NULL;
+CREATE INDEX idx_artifacts_home
+        ON artifacts(home_conversation_id, updated_at DESC);
+
+CREATE TABLE artifact_versions (
+        artifact_id     TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        version         INTEGER NOT NULL CHECK (version >= 1),
+        entry_path      TEXT NOT NULL,
+        kind            TEXT NOT NULL CHECK (kind IN ('markdown', 'html', 'pdf', 'bundle')),
+        note            TEXT NOT NULL DEFAULT '',
+        file_count      INTEGER NOT NULL CHECK (file_count >= 1),
+        total_bytes     INTEGER NOT NULL CHECK (total_bytes >= 0),
+        created_by_kind TEXT NOT NULL CHECK (created_by_kind IN ('user', 'agent')),
+        created_by_id   TEXT NOT NULL,
+        created_at      INTEGER NOT NULL,
+        PRIMARY KEY (artifact_id, version)
+      );
+
+CREATE TABLE artifact_version_files (
+        artifact_id  TEXT NOT NULL,
+        version      INTEGER NOT NULL,
+        rel_path     TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        size         INTEGER NOT NULL CHECK (size >= 0),
+        sha256       TEXT NOT NULL,
+        storage      TEXT NOT NULL,
+        storage_key  TEXT NOT NULL,
+        PRIMARY KEY (artifact_id, version, rel_path),
+        FOREIGN KEY (artifact_id, version)
+          REFERENCES artifact_versions(artifact_id, version) ON DELETE CASCADE
+      );
+CREATE INDEX idx_artifact_version_files_sha256
+        ON artifact_version_files(artifact_id, sha256);
+
+CREATE TABLE artifact_comments (
+        id                TEXT PRIMARY KEY,
+        artifact_id       TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        comment_seq       INTEGER NOT NULL DEFAULT 0 CHECK (comment_seq >= 0),
+        version           INTEGER NOT NULL CHECK (version >= 1),
+        parent_comment_id TEXT REFERENCES artifact_comments(id) ON DELETE CASCADE,
+        review_id         TEXT,
+        anchor_json       TEXT,
+        body              TEXT NOT NULL,
+        attachment_ids    TEXT NOT NULL DEFAULT '[]',
+        state             TEXT NOT NULL DEFAULT 'published'
+          CHECK (state IN ('draft', 'published')),
+        status            TEXT NOT NULL DEFAULT 'open'
+          CHECK (status IN ('open', 'resolved')),
+        author_kind       TEXT NOT NULL CHECK (author_kind IN ('user', 'agent')),
+        author_id         TEXT NOT NULL,
+        resolved_at       INTEGER,
+        resolved_version  INTEGER,
+        resolved_by_kind  TEXT
+          CHECK (resolved_by_kind IS NULL OR resolved_by_kind IN ('user', 'agent')),
+        resolved_by_id    TEXT,
+        created_at        INTEGER NOT NULL,
+        updated_at        INTEGER NOT NULL
+      );
+
+CREATE UNIQUE INDEX uniq_artifact_comments_seq
+        ON artifact_comments(artifact_id, comment_seq)
+        WHERE state = 'published' AND comment_seq > 0;
+CREATE INDEX idx_artifact_comments_artifact
+        ON artifact_comments(artifact_id, state, comment_seq);
+CREATE INDEX idx_artifact_comments_drafts
+        ON artifact_comments(artifact_id, author_kind, author_id, created_at)
+        WHERE state = 'draft';
+
+CREATE TABLE artifact_read_state (
+        artifact_id           TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        actor_kind            TEXT NOT NULL CHECK (actor_kind IN ('user', 'agent')),
+        actor_id              TEXT NOT NULL,
+        last_seen_version     INTEGER NOT NULL DEFAULT 0 CHECK (last_seen_version >= 0),
+        last_seen_comment_seq INTEGER NOT NULL DEFAULT 0 CHECK (last_seen_comment_seq >= 0),
+        updated_at            INTEGER NOT NULL,
+        PRIMARY KEY (artifact_id, actor_kind, actor_id)
+      );
+
+CREATE TABLE artifact_subscriptions (
+        artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        actor_kind  TEXT NOT NULL CHECK (actor_kind IN ('user', 'agent')),
+        actor_id    TEXT NOT NULL,
+        subscribed  INTEGER NOT NULL DEFAULT 1 CHECK (subscribed IN (0, 1)),
+        updated_at  INTEGER NOT NULL,
+        PRIMARY KEY (artifact_id, actor_kind, actor_id)
+      );
+
+CREATE INDEX idx_artifact_subscriptions_active
+        ON artifact_subscriptions(artifact_id, subscribed);

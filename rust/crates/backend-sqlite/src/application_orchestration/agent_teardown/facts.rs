@@ -59,6 +59,11 @@ const SELECT_HOME_DM_CHANNELS: &str = "SELECT c.id \
         END, c.created_at ASC";
 const SELECT_CHANNEL_BLOBS: &str = "SELECT storage, storage_key FROM attachments \
      WHERE channel_id = ? ORDER BY created_at ASC, id ASC";
+const SELECT_HOME_WORKSPACE_ARTIFACT_BLOBS: &str = "SELECT DISTINCT avf.storage, avf.storage_key \
+     FROM artifact_version_files avf \
+     JOIN artifacts a ON a.id = avf.artifact_id \
+     JOIN conversations c ON c.id = a.home_conversation_id \
+    WHERE c.workspace_id = ?";
 
 fn agent_facts(row: &SqliteRow) -> Result<AgentTeardownFacts, sqlx::Error> {
     Ok(AgentTeardownFacts {
@@ -186,6 +191,18 @@ pub(super) async fn capture_agent(
     for channel in &dm_channels {
         let rows = sqlx::query(SELECT_CHANNEL_BLOBS)
             .bind(channel)
+            .fetch_all(&mut *conn)
+            .await?;
+        for row in &rows {
+            dm_blob_refs.push(StoredBlobRef {
+                storage: row.try_get("storage")?,
+                storage_key: row.try_get("storage_key")?,
+            });
+        }
+    }
+    if let Some(home_id) = &home {
+        let rows = sqlx::query(SELECT_HOME_WORKSPACE_ARTIFACT_BLOBS)
+            .bind(home_id)
             .fetch_all(&mut *conn)
             .await?;
         for row in &rows {
