@@ -14,6 +14,7 @@ import {
 } from "@silverhand/shared";
 import { api, fetchBackendBytes, getBackendInfo } from "@/lib/api";
 import { renameConversationArtifactTab } from "@/features/conversations/use-conversation-tabs";
+import { isNotFound } from "@/lib/by-id-selection";
 
 export const artifactListQueryKey = (conversationId: string) =>
   ["conversation-artifacts", conversationId] as const;
@@ -80,6 +81,7 @@ export function useArtifactDetail(artifactId: string | null | undefined, version
     },
     enabled: Boolean(artifactId),
     staleTime: 15_000,
+    retry: (count, error) => !isNotFound(error) && count < 2,
     // Keep the current artifact mounted while switching versions so header,
     // version dropdown, and toolbar never flash into a full-pane skeleton.
     // Switching to a different artifactId still resets cleanly.

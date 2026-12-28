@@ -9,6 +9,7 @@ import { api, fetchArtifactFileBytes } from "@/lib/api";
 import { getPlatform } from "@/platform";
 import { toast } from "@/lib/toast";
 import { t } from "@/lib/i18n";
+import { describeArtifactActionError } from "@/features/artifacts/components/artifact-composer-primitives";
 import { extractArtifactNumbers } from "./extract-artifact-refs";
 
 const CRC32_TABLE = (() => {
@@ -208,7 +209,9 @@ export async function saveArtifactToDisk(
     toast.error(t("messages.saveFailed", { reason: result.reason }));
   } catch (err) {
     toast.error(
-      t("messages.saveFailed", { reason: err instanceof Error ? err.message : String(err) }),
+      t("messages.saveFailed", {
+        reason: describeArtifactActionError(err, t("conversationShell.download")),
+      }),
     );
   }
 }

@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SegmentedTabs, type SegmentedTabItem } from "@/components/ui/segmented-tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   ArrowLeftIcon,
@@ -56,6 +57,11 @@ import { apiUpload, deleteAttachmentBestEffort, fetchAttachmentBlob } from "@/li
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
+import {
+  ArtifactComposerShell,
+  ArtifactPendingAttachments,
+  describeArtifactActionError,
+} from "./artifact-composer-primitives";
 
 export type ArtifactCommentsTab = "open" | "resolved" | "drafts";
 
@@ -298,10 +304,7 @@ function CommentItemRow({
 
       <div className="pl-7 space-y-2">
         {editing ? (
-          <div
-            data-composer-shell
-            className="flex flex-col overflow-hidden rounded-(--control-radius) border border-border-subtle bg-(--composer-bg) focus-within:border-border-focus"
-          >
+          <ArtifactComposerShell>
             <textarea
               value={editBody}
               onChange={(e) => setEditBody(e.target.value)}
@@ -340,7 +343,7 @@ function CommentItemRow({
                 {t("common.save")}
               </Button>
             </div>
-          </div>
+          </ArtifactComposerShell>
         ) : comment.body.trim() ? (
           <div className="min-w-0 text-text-primary [&_.markdown-body]:max-w-none [&_.markdown-body]:text-[13px] [&_.markdown-body]:leading-relaxed">
             <Markdown
@@ -567,7 +570,7 @@ export function ArtifactCommentsDrawer({
         }
       } catch (err) {
         if (mountedRef.current) {
-          toast.error(err instanceof Error ? err.message : String(err));
+          toast.error(describeArtifactActionError(err, t("conversationShell.artifactAttachImage")));
         }
       } finally {
         if (mountedRef.current) {
@@ -609,7 +612,7 @@ export function ArtifactCommentsDrawer({
             if (!asDraft) setTab("open");
           },
           onError: (err) => {
-            toast.error(err instanceof Error ? err.message : String(err));
+            toast.error(describeArtifactActionError(err, t("conversationShell.artifactComment")));
           },
         },
       );
@@ -643,7 +646,7 @@ export function ArtifactCommentsDrawer({
             setReplyTargetId(null);
           },
           onError: (err) => {
-            toast.error(err instanceof Error ? err.message : String(err));
+            toast.error(describeArtifactActionError(err, t("conversationShell.artifactReply")));
           },
         },
       );
@@ -656,7 +659,10 @@ export function ArtifactCommentsDrawer({
       updateMutation.mutate(
         { commentId, body: nextBody },
         {
-          onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+          onError: (err) =>
+            toast.error(
+              describeArtifactActionError(err, t("conversationShell.artifactEditComment")),
+            ),
         },
       );
     },
@@ -666,11 +672,37 @@ export function ArtifactCommentsDrawer({
   const handleDelete = useCallback(
     (commentId: string) => {
       deleteMutation.mutate(commentId, {
-        onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+        onError: (err) =>
+          toast.error(
+            describeArtifactActionError(err, t("conversationShell.artifactDeleteComment")),
+          ),
       });
     },
     [deleteMutation],
   );
+
+  const tabItems = useMemo<SegmentedTabItem<ArtifactCommentsTab>[]>(() => {
+    const base: SegmentedTabItem<ArtifactCommentsTab>[] = [
+      {
+        value: "open",
+        label: t("conversationShell.artifactCommentsOpen"),
+        count: openThreads.length,
+      },
+      {
+        value: "resolved",
+        label: t("conversationShell.artifactCommentsResolved"),
+        count: resolvedThreads.length,
+      },
+    ];
+    if (drafts.length > 0) {
+      base.push({
+        value: "drafts",
+        label: t("conversationShell.artifactDraftsLabel"),
+        count: drafts.length,
+      });
+    }
+    return base;
+  }, [drafts.length, openThreads.length, resolvedThreads.length]);
 
   const canSubmit =
     (Boolean(body.trim()) || pendingAttachments.length > 0) &&
@@ -694,79 +726,25 @@ export function ArtifactCommentsDrawer({
         )}
       >
         {onBack ? (
-          <button
+          <Button
             type="button"
-            data-sticker
-            data-sticker-size="md"
-            data-sticker-tone="neutral"
-            data-sticker-flat
+            variant="neutral"
+            size="sm"
             onClick={onBack}
             title={t("conversationShell.artifactBackToPreview")}
-            className="inline-flex h-8 items-center gap-1 rounded-(--control-radius) border-[length:var(--control-border-width)] border-border bg-bg-floating px-2.5 text-xs font-semibold text-text-primary transition-colors hover:bg-bg-hover focus-outline"
+            className="gap-1 px-2 text-xs font-semibold"
           >
             <ArrowLeftIcon className="size-3.5" aria-hidden />
             {t("common.back")}
-          </button>
+          </Button>
         ) : null}
 
-        <div
-          data-panel-tabs
-          role="tablist"
-          aria-label={t("conversationShell.artifactComments")}
-          className="inline-flex h-8 shrink-0 items-stretch gap-0.5 rounded-(--control-radius) border-[length:var(--control-border-width)] border-border bg-bg-floating p-0.5 text-xs"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={effectiveTab === "open"}
-            onClick={() => setTab("open")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-1 rounded-[max(0px,calc(var(--control-radius)-2px))] px-2.5 transition-colors focus-outline",
-              effectiveTab === "open"
-                ? "bg-chip-selected font-medium text-text-chip-selected"
-                : "text-text-secondary hover:text-text-primary",
-            )}
-          >
-            <span>{t("conversationShell.artifactCommentsOpen")}</span>
-            {openThreads.length > 0 ? (
-              <span className="tabular-nums opacity-70">{openThreads.length}</span>
-            ) : null}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={effectiveTab === "resolved"}
-            onClick={() => setTab("resolved")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-1 rounded-[max(0px,calc(var(--control-radius)-2px))] px-2.5 transition-colors focus-outline",
-              effectiveTab === "resolved"
-                ? "bg-chip-selected font-medium text-text-chip-selected"
-                : "text-text-secondary hover:text-text-primary",
-            )}
-          >
-            <span>{t("conversationShell.artifactCommentsResolved")}</span>
-            {resolvedThreads.length > 0 ? (
-              <span className="tabular-nums opacity-70">{resolvedThreads.length}</span>
-            ) : null}
-          </button>
-          {drafts.length > 0 ? (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveTab === "drafts"}
-              onClick={() => setTab("drafts")}
-              className={cn(
-                "inline-flex cursor-pointer items-center gap-1 rounded-[max(0px,calc(var(--control-radius)-2px))] px-2.5 transition-colors focus-outline",
-                effectiveTab === "drafts"
-                  ? "bg-chip-selected font-medium text-text-chip-selected"
-                  : "text-text-secondary hover:text-text-primary",
-              )}
-            >
-              <span>{t("conversationShell.artifactDraftsLabel")}</span>
-              <span className="tabular-nums opacity-70">{drafts.length}</span>
-            </button>
-          ) : null}
-        </div>
+        <SegmentedTabs
+          ariaLabel={t("conversationShell.artifactComments")}
+          items={tabItems}
+          value={effectiveTab}
+          onValueChange={setTab}
+        />
 
         {!onBack && onClose ? (
           <button
@@ -851,7 +829,7 @@ export function ArtifactCommentsDrawer({
                                   { commentId: root.id, status: isResolved ? "open" : "resolved" },
                                   {
                                     onError: (err) =>
-                                      toast.error(err instanceof Error ? err.message : String(err)),
+                                      toast.error(describeArtifactActionError(err, resolveLabel)),
                                   },
                                 );
                               }}
@@ -894,10 +872,7 @@ export function ArtifactCommentsDrawer({
 
                     <div className="pl-7 pt-2">
                       {isReplying ? (
-                        <div
-                          data-composer-shell
-                          className="flex flex-col overflow-hidden rounded-(--control-radius) border border-border-subtle bg-(--composer-bg) focus-within:border-border-focus"
-                        >
+                        <ArtifactComposerShell>
                           <textarea
                             value={replyBody}
                             onChange={(e) => handleReplyBodyChange(e.target.value)}
@@ -941,7 +916,7 @@ export function ArtifactCommentsDrawer({
                               {t("conversationShell.artifactReply")}
                             </Button>
                           </div>
-                        </div>
+                        </ArtifactComposerShell>
                       ) : (
                         <button
                           type="button"
@@ -982,7 +957,13 @@ export function ArtifactCommentsDrawer({
             onClick={() => {
               submitReviewMutation.mutate(undefined, {
                 onSuccess: () => setTab("open"),
-                onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+                onError: (err) =>
+                  toast.error(
+                    describeArtifactActionError(
+                      err,
+                      t("conversationShell.artifactSendDrafts", { count: drafts.length }),
+                    ),
+                  ),
               });
             }}
           >
@@ -992,10 +973,7 @@ export function ArtifactCommentsDrawer({
       ) : effectiveTab === "open" ? (
         /* Unified native composer shell (no willNotify hint per user decision) */
         <div className="shrink-0 border-t border-border-subtle p-3">
-          <div
-            data-composer-shell
-            className="flex flex-col overflow-hidden rounded-(--control-radius) border border-border-subtle bg-(--composer-bg) focus-within:border-border-focus"
-          >
+          <ArtifactComposerShell>
             {pendingAnchor ? (
               <div className="flex items-center gap-1.5 border-b border-border-subtle px-3 py-1.5 text-(length:--text-meta) text-text-muted">
                 {pendingAnchor.kind === "text_quote" ? (
@@ -1016,49 +994,10 @@ export function ArtifactCommentsDrawer({
               </div>
             ) : null}
 
-            {pendingAttachments.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
-                {pendingAttachments.map((att) =>
-                  att.previewUrl ? (
-                    <div
-                      key={att.id}
-                      className="relative overflow-hidden rounded-(--chip-radius) border border-border-subtle bg-bg-inset"
-                    >
-                      <img
-                        src={att.previewUrl}
-                        alt={att.filename}
-                        className="size-11 object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removePendingAttachment(att.id)}
-                        className="absolute top-0.5 right-0.5 flex size-4 items-center justify-center rounded-full bg-bg-floating/90 text-text-primary shadow-xs hover:bg-bg-hover"
-                        aria-label={t("conversationShell.artifactDeleteComment")}
-                      >
-                        <CloseIcon className="size-2.5" aria-hidden />
-                      </button>
-                    </div>
-                  ) : (
-                    <div
-                      key={att.id}
-                      className="inline-flex max-w-full items-center gap-1.5 rounded-(--chip-radius) border border-border-subtle bg-bg-inset py-1 pl-2 pr-1 text-(length:--text-meta) text-text-secondary"
-                      title={att.filename}
-                    >
-                      <AttachmentIcon className="size-3 shrink-0 text-text-muted" aria-hidden />
-                      <span className="max-w-36 truncate">{att.filename}</span>
-                      <button
-                        type="button"
-                        onClick={() => removePendingAttachment(att.id)}
-                        className="flex size-4 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-bg-hover hover:text-text-primary"
-                        aria-label={t("conversationShell.artifactDeleteComment")}
-                      >
-                        <CloseIcon className="size-2.5" aria-hidden />
-                      </button>
-                    </div>
-                  ),
-                )}
-              </div>
-            ) : null}
+            <ArtifactPendingAttachments
+              attachments={pendingAttachments}
+              onRemove={removePendingAttachment}
+            />
 
             <textarea
               ref={composerRef}
@@ -1128,7 +1067,7 @@ export function ArtifactCommentsDrawer({
                 </Button>
               </div>
             </div>
-          </div>
+          </ArtifactComposerShell>
         </div>
       ) : null}
 

@@ -15,6 +15,7 @@ import { toast } from "@/lib/toast";
 import { useNav } from "@/router";
 import { useConversationIdentity } from "@/features/conversations/conversation-identity";
 import { cn } from "@/lib/cn";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { useAgentSchedules, useCancelAgentSchedule } from "../hooks/hooks";
 import { t } from "@/lib/i18n";
 
@@ -250,25 +251,12 @@ function FilterTabs({
   onChange: (next: ScheduleListStatusFilter) => void;
 }): JSX.Element {
   return (
-    <div
-      data-panel-tabs
-      className="scrollbar-hide flex min-w-0 items-center overflow-x-auto border border-border-subtle bg-bg-base p-0.5"
-    >
-      {statusFilters().map((opt) => (
-        <button
-          key={opt.value}
-          type="button"
-          onClick={() => onChange(opt.value)}
-          className={cn(
-            "shrink-0 whitespace-nowrap px-2 py-0.5 text-(length:--text-meta) transition-colors",
-            opt.value === value
-              ? "bg-accent text-text-on-accent"
-              : "text-text-muted hover:text-text-primary",
-          )}
-        >
-          {opt.label}
-        </button>
-      ))}
-    </div>
+    <SegmentedTabs
+      items={statusFilters()}
+      value={value}
+      onValueChange={onChange}
+      ariaLabel={t("agents.schedules")}
+      size="sm"
+    />
   );
 }

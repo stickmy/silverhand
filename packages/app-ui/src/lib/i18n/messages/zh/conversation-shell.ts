@@ -7,7 +7,7 @@ export const conversationShell: Translation<typeof en> = {
   files: "文件",
   filesFilterAll: "全部",
   filesFilterArtifacts: "交付物",
-  filesFilterMedia: "其他",
+  filesFilterOther: "其他",
   noFilesYet: "暂无文件",
   noMatchingFiles: "没有匹配的文件",
   attachments: "附件",

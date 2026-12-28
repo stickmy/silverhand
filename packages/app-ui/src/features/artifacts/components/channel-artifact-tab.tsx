@@ -3,7 +3,9 @@ import * as Select from "@radix-ui/react-select";
 import type { ArtifactAnchor, ArtifactDetailDto } from "@silverhand/shared";
 import { getPlatform } from "@/platform";
 import { DocumentSkeleton } from "@/components/layout/document-skeleton";
+import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { RangeInput } from "@/components/ui/range-input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -54,10 +56,12 @@ import {
 import { saveArtifactToDisk } from "@/features/artifacts/model/save-artifact";
 import { renameConversationArtifactTab } from "@/features/conversations/use-conversation-tabs";
 import { Markdown } from "@/features/messages/components/markdown";
+import { isNotFound } from "@/lib/by-id-selection";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { ArtifactCommentsDrawer, type ArtifactCommentsTab } from "./artifact-comments-drawer";
+import { describeArtifactActionError } from "./artifact-composer-primitives";
 import { ArtifactFollowersStrip } from "./artifact-followers-strip";
 import { FloatingCommentPopover, type FloatingPopoverRect } from "./floating-comment-popover";
 import { highlightMarkdownTextQuote, MarkdownSelectionComment } from "./markdown-selection-comment";
@@ -276,23 +280,42 @@ export function useArtifactViewer(artifactId: string) {
 
   const toggleSettle = useCallback(() => {
     if (!detail || settleMutation.isPending) return;
-    settleMutation.mutate({
-      artifactId: detail.id,
-      status: detail.status === "settled" ? "working" : "settled",
-    });
+    const nextStatus = detail.status === "settled" ? "working" : "settled";
+    const actionLabel =
+      nextStatus === "settled"
+        ? t("conversationShell.artifactSettle")
+        : t("conversationShell.artifactReopen");
+    settleMutation.mutate(
+      {
+        artifactId: detail.id,
+        status: nextStatus,
+      },
+      {
+        onError: (err) => toast.error(describeArtifactActionError(err, actionLabel)),
+      },
+    );
   }, [detail, settleMutation]);
 
   const toggleFollow = useCallback(() => {
     if (followMutation.isPending) return;
+    const actionLabel = following
+      ? t("conversationShell.artifactFollowing")
+      : t("conversationShell.artifactFollow");
     followMutation.mutate(!following, {
-      onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+      onError: (err) => toast.error(describeArtifactActionError(err, actionLabel)),
     });
   }, [followMutation, following]);
 
   const submitDrafts = useCallback(() => {
     if (!detail || draftCount === 0 || submitReviewMutation.isPending) return;
     submitReviewMutation.mutate(undefined, {
-      onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+      onError: (err) =>
+        toast.error(
+          describeArtifactActionError(
+            err,
+            t("conversationShell.artifactSendDrafts", { count: draftCount }),
+          ),
+        ),
     });
   }, [detail, draftCount, submitReviewMutation]);
 
@@ -573,6 +596,8 @@ export function useArtifactViewer(artifactId: string) {
     detail,
     isLoading: detailQuery.isLoading,
     isError: detailQuery.isError,
+    error: detailQuery.error,
+    refetch: detailQuery.refetch,
     activeVersion,
     effectiveEntryPath,
     mode,
@@ -827,19 +852,17 @@ export function ArtifactControlsStrip({
     >
       <div className="flex min-w-0 items-center gap-(--space-item)">
         {mode === "files" ? (
-          <button
+          <Button
             type="button"
-            data-sticker
-            data-sticker-size="md"
-            data-sticker-tone="neutral"
-            data-sticker-flat
+            variant="neutral"
+            size="sm"
             onClick={() => setMode("preview")}
-            className="inline-flex h-7 items-center gap-1 rounded-(--control-radius) border-[length:var(--control-border-width)] border-border bg-bg-floating px-2 text-xs font-semibold text-text-primary transition-colors hover:bg-bg-hover focus-outline"
+            className="gap-1 px-2 text-xs font-semibold"
             title={t("conversationShell.artifactBackToPreview")}
           >
             <ArrowLeftIcon className="size-3.5" aria-hidden />
             {t("common.back")}
-          </button>
+          </Button>
         ) : null}
         <ArtifactVersionSelect
           detail={detail}
@@ -928,7 +951,7 @@ export function ArtifactControlsStrip({
           <ArtifactFollowersStrip
             followers={detail.followers}
             conversationId={detail.home_conversation_id}
-            maxVisible={compact ? 3 : 6}
+            maxVisible={3}
           />
 
           {showHtmlControls ? (
@@ -938,7 +961,7 @@ export function ArtifactControlsStrip({
                   type="button"
                   data-sticker
                   data-sticker-size="md"
-                  data-sticker-tone={viewer.pickElementMode ? "workspace" : "neutral"}
+                  data-sticker-tone="neutral"
                   data-sticker-flat
                   onClick={viewer.togglePickElementMode}
                   aria-pressed={viewer.pickElementMode}
@@ -966,7 +989,7 @@ export function ArtifactControlsStrip({
                 type="button"
                 data-sticker
                 data-sticker-size="md"
-                data-sticker-tone={viewer.commentsOpen ? "workspace" : "neutral"}
+                data-sticker-tone="neutral"
                 data-sticker-flat
                 onClick={viewer.toggleComments}
                 aria-pressed={viewer.commentsOpen}
@@ -1075,6 +1098,8 @@ export function ArtifactViewerBody({
     detail,
     isLoading,
     isError,
+    error,
+    refetch,
     activeVersion,
     effectiveEntryPath,
     mode,
@@ -1111,12 +1136,26 @@ export function ArtifactViewerBody({
     return <DocumentSkeleton label={t("conversationShell.artifactLoading")} />;
   }
 
-  if (isError || !detail || !activeVersion) {
+  if (isError && !isNotFound(error)) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-xs text-text-muted">
-        {t("conversationShell.artifactNotFound")}
-      </div>
+      <EmptyState
+        size="compact"
+        fill
+        title={t("conversationShell.couldntLoadArtifacts")}
+        description={describeArtifactActionError(
+          error,
+          t("conversationShell.couldntLoadArtifacts"),
+        )}
+        action={{
+          label: t("common.retry"),
+          onClick: () => void refetch(),
+        }}
+      />
     );
+  }
+
+  if (isError || !detail || !activeVersion) {
+    return <EmptyState size="compact" fill title={t("conversationShell.artifactNotFound")} />;
   }
 
   const showDraftsBar = draftCount > 0 && !commentsOpen;

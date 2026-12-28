@@ -2,13 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { createPortal } from "react-dom";
 import { apiPaths, type ArtifactAnchor, type AttachmentDto } from "@silverhand/shared";
 import { Button } from "@/components/ui/button";
-import {
-  AttachFileIcon,
-  AttachmentIcon,
-  CloseIcon,
-  QuoteSelectionIcon,
-  SelectTextIcon,
-} from "@/icons";
+import { AttachFileIcon, CloseIcon, QuoteSelectionIcon, SelectTextIcon } from "@/icons";
 import { useCreateArtifactComment } from "@/features/artifacts/hooks/use-artifacts";
 import {
   artifactAnchorDraftKey,
@@ -20,6 +14,10 @@ import {
 import { apiUpload, deleteAttachmentBestEffort } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
+import {
+  ArtifactPendingAttachments,
+  describeArtifactActionError,
+} from "./artifact-composer-primitives";
 
 const GAP = 8;
 const VIEWPORT_MARGIN = 8;
@@ -172,7 +170,7 @@ export function FloatingCommentPopover({
         }
       } catch (err) {
         if (mountedRef.current) {
-          toast.error(err instanceof Error ? err.message : String(err));
+          toast.error(describeArtifactActionError(err, t("conversationShell.artifactAttachImage")));
         }
       } finally {
         if (mountedRef.current) {
@@ -213,7 +211,7 @@ export function FloatingCommentPopover({
             onClose();
           },
           onError: (err) => {
-            toast.error(err instanceof Error ? err.message : String(err));
+            toast.error(describeArtifactActionError(err, t("conversationShell.artifactComment")));
           },
         },
       );
@@ -268,45 +266,10 @@ export function FloatingCommentPopover({
         </button>
       </div>
 
-      {pendingAttachments.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
-          {pendingAttachments.map((att) =>
-            att.previewUrl ? (
-              <div
-                key={att.id}
-                className="relative overflow-hidden rounded-(--chip-radius) border border-border-subtle bg-bg-inset"
-              >
-                <img src={att.previewUrl} alt={att.filename} className="size-11 object-cover" />
-                <button
-                  type="button"
-                  onClick={() => removePendingAttachment(att.id)}
-                  className="absolute top-0.5 right-0.5 flex size-4 items-center justify-center rounded-full bg-bg-floating/90 text-text-primary shadow-xs hover:bg-bg-hover"
-                  aria-label={t("conversationShell.artifactDeleteComment")}
-                >
-                  <CloseIcon className="size-2.5" aria-hidden />
-                </button>
-              </div>
-            ) : (
-              <div
-                key={att.id}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-(--chip-radius) border border-border-subtle bg-bg-inset py-1 pl-2 pr-1 text-(length:--text-meta) text-text-secondary"
-                title={att.filename}
-              >
-                <AttachmentIcon className="size-3 shrink-0 text-text-muted" aria-hidden />
-                <span className="max-w-36 truncate">{att.filename}</span>
-                <button
-                  type="button"
-                  onClick={() => removePendingAttachment(att.id)}
-                  className="flex size-4 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-bg-hover hover:text-text-primary"
-                  aria-label={t("conversationShell.artifactDeleteComment")}
-                >
-                  <CloseIcon className="size-2.5" aria-hidden />
-                </button>
-              </div>
-            ),
-          )}
-        </div>
-      ) : null}
+      <ArtifactPendingAttachments
+        attachments={pendingAttachments}
+        onRemove={removePendingAttachment}
+      />
 
       <textarea
         ref={textareaRef}

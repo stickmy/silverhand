@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { useRenameArtifact } from "@/features/artifacts/hooks/use-artifacts";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
+import { describeArtifactActionError } from "./artifact-composer-primitives";
 
 const ARTIFACT_TITLE_MAX_CHARS = 200;
 
@@ -57,7 +58,7 @@ export function RenameArtifactDialog({
           onOpenChange(false);
         },
         onError: (err) => {
-          toast.error(err instanceof Error ? err.message : String(err));
+          toast.error(describeArtifactActionError(err, t("conversationShell.artifactRename")));
         },
       },
     );

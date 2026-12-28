@@ -6,6 +6,7 @@ import { paneChrome } from "@/components/layout/pane-chrome";
 import dayjs from "dayjs";
 import { GroupedVirtuoso } from "react-virtuoso";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { toast } from "@/lib/toast";
 import * as Select from "@radix-ui/react-select";
 import {
@@ -96,7 +97,7 @@ import { RenameArtifactDialog } from "@/features/artifacts/components/rename-art
 import { findArtifactMessage, saveArtifactToDisk } from "@/features/artifacts/model/save-artifact";
 import { t } from "@/lib/i18n";
 
-type FilesCategory = "all" | "artifacts" | "media";
+type FilesCategory = "all" | "artifacts" | "other";
 
 const EMPTY_ARTIFACTS: readonly ArtifactSummaryDto[] = [];
 
@@ -320,7 +321,7 @@ export function ChannelAttachmentsContent({
           artifact,
         }));
     }
-    if (category === "media") {
+    if (category === "other") {
       return items.map((item) => ({
         kind: "attachment",
         key: `att:${item.attachment.id}`,
@@ -408,7 +409,7 @@ export function ChannelAttachmentsContent({
   const isCurrentLoading =
     category === "artifacts"
       ? artifactsQuery.isLoading
-      : category === "media"
+      : category === "other"
         ? isLoading
         : bothLoading;
 
@@ -419,13 +420,13 @@ export function ChannelAttachmentsContent({
   const isCurrentError =
     category === "artifacts"
       ? artifactsQuery.isError
-      : category === "media"
+      : category === "other"
         ? isError
         : (isError && artifactsQuery.isError) || (hasPartialError && flatEntries.length === 0);
 
   const retryCurrent = () => {
     if (category !== "artifacts" && isError) refetchAttachments();
-    if (category !== "media" && artifactsQuery.isError) void artifactsQuery.refetch();
+    if (category !== "other" && artifactsQuery.isError) void artifactsQuery.refetch();
   };
 
   return (
@@ -433,39 +434,16 @@ export function ChannelAttachmentsContent({
       {showFilterBar ? (
         <div data-attachments-filter-bar className="shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <div
-              data-panel-tabs
-              role="tablist"
-              aria-label={t("conversationShell.files")}
-              className="inline-flex h-8 shrink-0 items-stretch border-[length:var(--control-border-width)] border-border bg-bg-floating p-0.5 text-xs"
-            >
-              {(
-                [
-                  { id: "all", label: t("conversationShell.filesFilterAll") },
-                  { id: "artifacts", label: t("conversationShell.filesFilterArtifacts") },
-                  { id: "media", label: t("conversationShell.filesFilterMedia") },
-                ] as const
-              ).map((tab) => {
-                const selected = category === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => setCategory(tab.id)}
-                    className={cn(
-                      "inline-flex cursor-pointer items-center px-2.5 font-medium transition-colors focus-outline",
-                      selected
-                        ? "bg-chip-selected text-text-chip-selected"
-                        : "text-text-muted hover:text-text-primary",
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
+            <SegmentedTabs
+              ariaLabel={t("conversationShell.files")}
+              value={category}
+              onValueChange={setCategory}
+              items={[
+                { value: "all", label: t("conversationShell.filesFilterAll") },
+                { value: "artifacts", label: t("conversationShell.filesFilterArtifacts") },
+                { value: "other", label: t("conversationShell.filesFilterOther") },
+              ]}
+            />
 
             {showMediaFilters ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -528,7 +506,7 @@ export function ChannelAttachmentsContent({
               size="compact"
               fill
               title={
-                category === "media"
+                category === "other"
                   ? t("conversationShell.noMatchingAttachments")
                   : t("conversationShell.noMatchingFiles")
               }
@@ -544,7 +522,7 @@ export function ChannelAttachmentsContent({
               title={
                 category === "artifacts"
                   ? t("conversationShell.noArtifactsYet")
-                  : category === "media"
+                  : category === "other"
                     ? t("conversationShell.noAttachmentsYet")
                     : t("conversationShell.noFilesYet")
               }

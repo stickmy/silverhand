@@ -18,7 +18,7 @@ import { useNav } from "@/router";
 export function ArtifactFollowersStrip({
   followers,
   conversationId,
-  maxVisible = 4,
+  maxVisible = 3,
 }: {
   followers?: readonly ArtifactActor[];
   conversationId: string;
@@ -63,7 +63,7 @@ export function ArtifactFollowersStrip({
                   title={agent.display_name || agent.name}
                   data-member-chip="agent"
                   data-member-id={agent.id}
-                  className="relative inline-flex size-6 shrink-0 items-center justify-center rounded-(--avatar-radius) border border-border-subtle bg-bg-floating p-0 transition-transform hover:scale-105 focus-outline"
+                  className="relative inline-flex size-6 shrink-0 items-center justify-center rounded-(--avatar-radius) border border-border-subtle bg-bg-floating p-0 focus-outline"
                 >
                   <AgentAvatar
                     runtime={agent.runtime}
@@ -110,7 +110,7 @@ export function ArtifactFollowersStrip({
               data-member-chip="human"
               data-member-id={follower.id}
               data-avatar-ground
-              className="relative inline-flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-(--avatar-radius) border border-border-subtle p-0 transition-transform hover:scale-105 focus-outline"
+              className="relative inline-flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-(--avatar-radius) border border-border-subtle p-0 focus-outline"
             >
               <UserAvatar
                 size={AVATAR_PX.sm}
