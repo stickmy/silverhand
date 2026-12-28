@@ -942,67 +942,58 @@ export function ArtifactControlsStrip({
         />
         {showZoomControls ? (
           <div
-            className="flex shrink-0 items-center gap-1"
+            className="flex shrink-0 items-center gap-1.5"
             role="group"
             aria-label={t("conversationShell.zoom")}
           >
-            <button
-              type="button"
-              data-sticker
-              data-sticker-size="md"
-              data-sticker-tone="neutral"
-              data-sticker-flat
-              className={ARTIFACT_ACTION_BUTTON_CLASS}
-              onClick={() => viewer.zoomTo(viewer.zoom / HTML_ZOOM_STEP)}
-              disabled={viewer.atMinZoom}
-              aria-label={t("conversationShell.zoomOut")}
-              title={t("conversationShell.zoomOut")}
-            >
-              <ZoomOutIcon className="size-3.5" aria-hidden />
-            </button>
-            {compact ? (
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                onClick={() => viewer.zoomTo(1)}
-                className="min-w-10 rounded-(--chip-radius) px-1 py-0.5 font-mono text-(length:--text-meta) tabular-nums text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
-                title={t("conversationShell.zoomLevel")}
+                data-sticker
+                data-sticker-size="md"
+                data-sticker-tone="neutral"
+                data-sticker-flat
+                className={ARTIFACT_ACTION_BUTTON_CLASS}
+                onClick={() => viewer.zoomTo(viewer.zoom / HTML_ZOOM_STEP)}
+                disabled={viewer.atMinZoom}
+                aria-label={t("conversationShell.zoomOut")}
+                title={t("conversationShell.zoomOut")}
               >
-                {Math.round(viewer.zoom * 100)}%
+                <ZoomOutIcon className="size-3.5" aria-hidden />
               </button>
-            ) : (
-              <>
-                <RangeInput
-                  className="w-20"
-                  min={HTML_ZOOM_MIN * 100}
-                  max={HTML_ZOOM_MAX * 100}
-                  step="any"
-                  value={viewer.zoom * 100}
-                  aria-label={t("conversationShell.zoomLevel")}
-                  onChange={(e) => viewer.zoomTo(Number(e.target.value) / 100)}
-                />
-                <button
-                  type="button"
-                  onClick={() => viewer.zoomTo(1)}
-                  className="min-w-10 rounded-(--chip-radius) px-1 py-0.5 font-mono text-(length:--text-meta) tabular-nums text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
-                  title={t("conversationShell.zoomLevel")}
-                >
-                  {Math.round(viewer.zoom * 100)}%
-                </button>
-              </>
-            )}
+              <button
+                type="button"
+                data-sticker
+                data-sticker-size="md"
+                data-sticker-tone="neutral"
+                data-sticker-flat
+                className={ARTIFACT_ACTION_BUTTON_CLASS}
+                onClick={() => viewer.zoomTo(viewer.zoom * HTML_ZOOM_STEP)}
+                disabled={viewer.atMaxZoom}
+                aria-label={t("conversationShell.zoomIn")}
+                title={t("conversationShell.zoomIn")}
+              >
+                <ZoomInIcon className="size-3.5" aria-hidden />
+              </button>
+            </div>
+            {!compact ? (
+              <RangeInput
+                className="w-20"
+                min={HTML_ZOOM_MIN * 100}
+                max={HTML_ZOOM_MAX * 100}
+                step="any"
+                value={viewer.zoom * 100}
+                aria-label={t("conversationShell.zoomLevel")}
+                onChange={(e) => viewer.zoomTo(Number(e.target.value) / 100)}
+              />
+            ) : null}
             <button
               type="button"
-              data-sticker
-              data-sticker-size="md"
-              data-sticker-tone="neutral"
-              data-sticker-flat
-              className={ARTIFACT_ACTION_BUTTON_CLASS}
-              onClick={() => viewer.zoomTo(viewer.zoom * HTML_ZOOM_STEP)}
-              disabled={viewer.atMaxZoom}
-              aria-label={t("conversationShell.zoomIn")}
-              title={t("conversationShell.zoomIn")}
+              onClick={() => viewer.zoomTo(1)}
+              className="min-w-10 rounded-(--chip-radius) px-1 py-0.5 font-mono text-(length:--text-meta) tabular-nums text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+              title={t("conversationShell.zoomLevel")}
             >
-              <ZoomInIcon className="size-3.5" aria-hidden />
+              {Math.round(viewer.zoom * 100)}%
             </button>
           </div>
         ) : null}

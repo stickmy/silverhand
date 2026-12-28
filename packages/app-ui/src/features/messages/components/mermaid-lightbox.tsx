@@ -229,18 +229,32 @@ export function MermaidLightbox({ open, onOpenChange, svg }: MermaidLightboxProp
             className="flex shrink-0 items-center gap-2 border-t-(length:--control-border-width) border-border-subtle px-3 py-2 text-xs"
           >
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="neutral"
-                size="icon"
-                className="size-[22px] shrink-0"
-                aria-label={t("messages.zoomOut")}
-                disabled={scale <= MIN_SCALE}
-                onClick={() => setZoom(scale / STEP)}
-                data-zoom-stepper
-              >
-                <ZoomOutIcon className="size-4" />
-              </Button>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  type="button"
+                  variant="neutral"
+                  size="icon"
+                  className="size-[22px] shrink-0"
+                  aria-label={t("messages.zoomOut")}
+                  disabled={scale <= MIN_SCALE}
+                  onClick={() => setZoom(scale / STEP)}
+                  data-zoom-stepper
+                >
+                  <ZoomOutIcon className="size-4" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="neutral"
+                  size="icon"
+                  className="size-[22px] shrink-0"
+                  aria-label={t("messages.zoomIn")}
+                  disabled={scale >= MAX_SCALE}
+                  onClick={() => setZoom(scale * STEP)}
+                  data-zoom-stepper
+                >
+                  <ZoomInIcon className="size-4" />
+                </Button>
+              </div>
               {/* Same slider chrome as the image Lightbox / Settings font-size
                   slider so the thumb/track read identically across themes. */}
               <RangeInput
@@ -252,18 +266,6 @@ export function MermaidLightbox({ open, onOpenChange, svg }: MermaidLightboxProp
                 aria-label={t("messages.zoomLevel")}
                 onChange={(e) => setZoom(Number(e.target.value) / 100)}
               />
-              <Button
-                type="button"
-                variant="neutral"
-                size="icon"
-                className="size-[22px] shrink-0"
-                aria-label={t("messages.zoomIn")}
-                disabled={scale >= MAX_SCALE}
-                onClick={() => setZoom(scale * STEP)}
-                data-zoom-stepper
-              >
-                <ZoomInIcon className="size-4" />
-              </Button>
               {/* Zoom level is a READOUT, not a control: no click / reset, no
                   button or sticker chrome. Reset is the `0` key (and stepping
                   with −). A visually-hidden "Zoom " prefix gives screen readers

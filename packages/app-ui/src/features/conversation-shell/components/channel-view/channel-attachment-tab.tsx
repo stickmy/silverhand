@@ -194,19 +194,34 @@ export function ChannelAttachmentTab({
             role="group"
             aria-label={t("conversationShell.zoom")}
           >
-            <button
-              type="button"
-              data-sticker
-              data-sticker-size="md"
-              data-sticker-tone="neutral"
-              className="flex size-7 shrink-0 items-center justify-center rounded-(--chip-radius) text-text-secondary hover:text-text-primary focus-outline disabled:opacity-40"
-              onClick={() => zoomTo(htmlZoom / HTML_ZOOM_STEP)}
-              disabled={atMinZoom}
-              aria-label={t("conversationShell.zoomOut")}
-              title={t("conversationShell.zoomOut")}
-            >
-              <ZoomOutIcon className="size-3.5" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                data-sticker
+                data-sticker-size="md"
+                data-sticker-tone="neutral"
+                className="flex size-7 shrink-0 items-center justify-center rounded-(--chip-radius) text-text-secondary hover:text-text-primary focus-outline disabled:opacity-40"
+                onClick={() => zoomTo(htmlZoom / HTML_ZOOM_STEP)}
+                disabled={atMinZoom}
+                aria-label={t("conversationShell.zoomOut")}
+                title={t("conversationShell.zoomOut")}
+              >
+                <ZoomOutIcon className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                data-sticker
+                data-sticker-size="md"
+                data-sticker-tone="neutral"
+                className="flex size-7 shrink-0 items-center justify-center rounded-(--chip-radius) text-text-secondary hover:text-text-primary focus-outline disabled:opacity-40"
+                onClick={() => zoomTo(htmlZoom * HTML_ZOOM_STEP)}
+                disabled={atMaxZoom}
+                aria-label={t("conversationShell.zoomIn")}
+                title={t("conversationShell.zoomIn")}
+              >
+                <ZoomInIcon className="size-3.5" />
+              </button>
+            </div>
             <RangeInput
               className="w-24"
               min={HTML_ZOOM_MIN * 100}
@@ -216,19 +231,6 @@ export function ChannelAttachmentTab({
               aria-label={t("conversationShell.zoomLevel")}
               onChange={(e) => zoomTo(Number(e.target.value) / 100)}
             />
-            <button
-              type="button"
-              data-sticker
-              data-sticker-size="md"
-              data-sticker-tone="neutral"
-              className="flex size-7 shrink-0 items-center justify-center rounded-(--chip-radius) text-text-secondary hover:text-text-primary focus-outline disabled:opacity-40"
-              onClick={() => zoomTo(htmlZoom * HTML_ZOOM_STEP)}
-              disabled={atMaxZoom}
-              aria-label={t("conversationShell.zoomIn")}
-              title={t("conversationShell.zoomIn")}
-            >
-              <ZoomInIcon className="size-3.5" />
-            </button>
             <span className="min-w-11 text-center text-xs tabular-nums text-text-secondary">
               <span className="sr-only">{t("conversationShell.zoom")} </span>
               {Math.round(htmlZoom * 100)}%
