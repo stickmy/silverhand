@@ -773,56 +773,68 @@ function FileRowMoreMenu({
   onDownload: () => void;
   onJump: () => void;
 }): JSX.Element {
+  const rowBusy = downloadBusy || jumpBusy;
   return (
-    <AppDropdownMenu
-      align="end"
-      trigger={
-        <button
-          type="button"
-          data-attachment-row-action
-          className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
-          title={t("conversationShell.moreActions")}
-          aria-label={t("conversationShell.moreActions")}
+    <div className="flex shrink-0 items-center gap-1">
+      {rowBusy ? (
+        <span
+          role="status"
+          aria-label={t("common.loading")}
+          className="flex size-5 items-center justify-center text-text-muted"
         >
-          <MoreVerticalIcon className="size-3.5" aria-hidden />
-        </button>
-      }
-    >
-      {onRename ? (
-        <AppDropdownMenuItem
-          icon={<EditIcon className="size-3.5" aria-hidden />}
-          onSelect={onRename}
-        >
-          {t("conversationShell.artifactRename")}
-        </AppDropdownMenuItem>
+          <SpinnerIcon className="size-3.5 motion-safe:animate-spin" aria-hidden />
+        </span>
       ) : null}
-      <AppDropdownMenuItem
-        icon={
-          downloadBusy ? (
-            <SpinnerIcon className="size-3.5 animate-spin" aria-hidden />
-          ) : (
-            <DownloadIcon className="size-3.5" aria-hidden />
-          )
+      <AppDropdownMenu
+        align="end"
+        trigger={
+          <button
+            type="button"
+            data-attachment-row-action
+            className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus-outline"
+            title={t("conversationShell.moreActions")}
+            aria-label={t("conversationShell.moreActions")}
+          >
+            <MoreVerticalIcon className="size-3.5" aria-hidden />
+          </button>
         }
-        disabled={downloadBusy}
-        onSelect={onDownload}
       >
-        {t("conversationShell.download")}
-      </AppDropdownMenuItem>
-      <AppDropdownMenuItem
-        icon={
-          jumpBusy ? (
-            <SpinnerIcon className="size-3.5 animate-spin" aria-hidden />
-          ) : (
-            <OpenExternalIcon className="size-3.5" aria-hidden />
-          )
-        }
-        disabled={jumpBusy}
-        onSelect={onJump}
-      >
-        {t("conversationShell.viewInChannel2")}
-      </AppDropdownMenuItem>
-    </AppDropdownMenu>
+        {onRename ? (
+          <AppDropdownMenuItem
+            icon={<EditIcon className="size-3.5" aria-hidden />}
+            onSelect={onRename}
+          >
+            {t("conversationShell.artifactRename")}
+          </AppDropdownMenuItem>
+        ) : null}
+        <AppDropdownMenuItem
+          icon={
+            downloadBusy ? (
+              <SpinnerIcon className="size-3.5 animate-spin" aria-hidden />
+            ) : (
+              <DownloadIcon className="size-3.5" aria-hidden />
+            )
+          }
+          disabled={downloadBusy}
+          onSelect={onDownload}
+        >
+          {t("conversationShell.download")}
+        </AppDropdownMenuItem>
+        <AppDropdownMenuItem
+          icon={
+            jumpBusy ? (
+              <SpinnerIcon className="size-3.5 animate-spin" aria-hidden />
+            ) : (
+              <OpenExternalIcon className="size-3.5" aria-hidden />
+            )
+          }
+          disabled={jumpBusy}
+          onSelect={onJump}
+        >
+          {t("conversationShell.viewInChannel2")}
+        </AppDropdownMenuItem>
+      </AppDropdownMenu>
+    </div>
   );
 }
 

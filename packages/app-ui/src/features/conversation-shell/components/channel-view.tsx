@@ -2,6 +2,7 @@ import { useCompactLayout } from "@/navigation/layout";
 import { MobileNavigationSlot } from "@/components/layout/mobile-header-slot";
 import { PaneGrip } from "@/components/layout/side-panel-header";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AttachmentIcon,
   CloseIcon,
@@ -23,6 +24,10 @@ import { AddConversationMemberPopover } from "@/features/conversations/add-conve
 import { TaskRefContextProvider } from "@/features/tasks/components/task-ref-context";
 import { ArtifactRefContextProvider } from "@/features/artifacts/components/artifact-ref-context";
 import { ChannelArtifactTab } from "@/features/artifacts/components/channel-artifact-tab";
+import {
+  artifactDetailQueryKey,
+  useConversationArtifacts,
+} from "@/features/artifacts/hooks/use-artifacts";
 import { useNav, useRouteState } from "@/router";
 import { hostsViewTabs } from "@/features/conversation-shell/model/view-tabs";
 import { useAgents } from "@/features/agents/hooks/hooks";
@@ -45,7 +50,7 @@ import { useOnboarding } from "@/features/onboarding/use-onboarding";
 import { useSearchHotkey } from "@/features/search/use-search-hotkey";
 import type { SearchScope } from "@/features/search/search-scope";
 import type { MessageJumpTarget } from "@/features/channels/use-message-jump-controller";
-import type { AttachmentSnapshot } from "@silverhand/shared";
+import type { ArtifactDetailDto, AttachmentSnapshot } from "@silverhand/shared";
 import type { ConversationPaneDescriptor } from "@/features/conversations/pane-descriptor";
 import {
   composerDirectory,
@@ -380,6 +385,32 @@ function ActiveChannelView({
     [paneMode, conversation.id],
   );
   const viewTabsShown = viewTabsEnabled && hostsViewTabs(conversation, gate.allowMemberEffects);
+  const hasArtifactTabs = useMemo(
+    () => viewTabsShown && tabController.tabs.some((tab) => tab.kind === "artifact"),
+    [viewTabsShown, tabController.tabs],
+  );
+  const conversationArtifactsQuery = useConversationArtifacts(conversation.id, hasArtifactTabs);
+  const queryClient = useQueryClient();
+  const resolvedTabs = useMemo(() => {
+    if (!hasArtifactTabs) return tabController.tabs;
+    const listById = new Map(
+      (conversationArtifactsQuery.data?.artifacts ?? []).map((a) => [a.id, a.title]),
+    );
+    let changed = false;
+    const next = tabController.tabs.map((tab) => {
+      if (tab.kind !== "artifact") return tab;
+      const liveTitle =
+        listById.get(tab.artifactId) ??
+        queryClient.getQueryData<ArtifactDetailDto>(artifactDetailQueryKey(tab.artifactId, null))
+          ?.title;
+      if (liveTitle && liveTitle !== tab.title) {
+        changed = true;
+        return { ...tab, title: liveTitle };
+      }
+      return tab;
+    });
+    return changed ? next : tabController.tabs;
+  }, [hasArtifactTabs, tabController.tabs, conversationArtifactsQuery.data, queryClient]);
   const tasksTabActive = viewTabsShown && tabController.activeKey === "tasks";
   // Chat owns the surface when there is no tab strip at all, or its tab is the
   // front one. A front Tasks/attachment tab is an opaque overlay over the still-
@@ -393,14 +424,14 @@ function ActiveChannelView({
   // the ordered tabs so a removed/stale active key can't mount a ghost preview.
   const activeAttachmentTab = useMemo(() => {
     if (!viewTabsShown) return null;
-    const active = tabController.tabs.find((t) => tabKey(t) === tabController.activeKey);
+    const active = resolvedTabs.find((t) => tabKey(t) === tabController.activeKey);
     return active && active.kind === "attachment" ? active : null;
-  }, [viewTabsShown, tabController.tabs, tabController.activeKey]);
+  }, [viewTabsShown, resolvedTabs, tabController.activeKey]);
   const activeArtifactTab = useMemo(() => {
     if (!viewTabsShown) return null;
-    const active = tabController.tabs.find((t) => tabKey(t) === tabController.activeKey);
+    const active = resolvedTabs.find((t) => tabKey(t) === tabController.activeKey);
     return active && active.kind === "artifact" ? active : null;
-  }, [viewTabsShown, tabController.tabs, tabController.activeKey]);
+  }, [viewTabsShown, resolvedTabs, tabController.activeKey]);
   // The panel surfaces this pane can host, each behind the SAME gate its
   // side-panel entry uses: a jump handler for Attachments (the locate
   // action is a row's whole point), a thread opener for Threads. ONE list feeds both the `＋` producer and the mount below, so a
@@ -714,7 +745,7 @@ function ActiveChannelView({
     tasksListActive,
     closeLabel,
     viewTabsShown,
-    tabs: tabController.tabs,
+    tabs: resolvedTabs,
     activeTabKey: tabController.activeKey,
     setActiveTab: tabController.setActive,
     closeTab: tabController.closeTab,
@@ -983,7 +1014,7 @@ function ActiveChannelView({
           itself reads, so the two never drift. */}
               {viewTabsShown && !nativeHeaders.anyNative ? (
                 <ConversationTabBar
-                  tabs={tabController.tabs}
+                  tabs={resolvedTabs}
                   activeKey={tabController.activeKey}
                   onActivate={tabController.setActive}
                   onReorder={tabController.reorder}

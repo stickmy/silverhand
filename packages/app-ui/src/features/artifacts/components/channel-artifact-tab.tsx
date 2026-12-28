@@ -54,14 +54,16 @@ import {
   patchArtifactCommentDraftAnchor,
 } from "@/features/artifacts/model/comment-draft-cache";
 import { saveArtifactToDisk } from "@/features/artifacts/model/save-artifact";
-import { renameConversationArtifactTab } from "@/features/conversations/use-conversation-tabs";
 import { Markdown } from "@/features/messages/components/markdown";
 import { isNotFound } from "@/lib/by-id-selection";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { ArtifactCommentsDrawer, type ArtifactCommentsTab } from "./artifact-comments-drawer";
-import { describeArtifactActionError } from "./artifact-composer-primitives";
+import {
+  describeArtifactActionError,
+  describeArtifactErrorDetail,
+} from "./artifact-composer-primitives";
 import { ArtifactFollowersStrip } from "./artifact-followers-strip";
 import { FloatingCommentPopover, type FloatingPopoverRect } from "./floating-comment-popover";
 import { highlightMarkdownTextQuote, MarkdownSelectionComment } from "./markdown-selection-comment";
@@ -113,8 +115,22 @@ export function isTextReadableFile(relPath: string, contentType: string): boolea
   );
 }
 
+export function deriveAnchorPinnedVersion(input: {
+  selectedVersion: number | null;
+  currentPinnedVersion: number | null;
+  hasActiveAnchorSession: boolean;
+  latestVersion: number | null;
+}): number | null {
+  if (!input.hasActiveAnchorSession || input.selectedVersion !== null) {
+    return null;
+  }
+  return input.currentPinnedVersion ?? input.latestVersion;
+}
+
 export function useArtifactViewer(artifactId: string) {
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
+  const [anchorPinnedVersion, setAnchorPinnedVersion] = useState<number | null>(null);
+  const [prevArtifactId, setPrevArtifactId] = useState(artifactId);
   const [mode, setMode] = useState<ArtifactViewMode>("preview");
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -137,20 +153,20 @@ export function useArtifactViewer(artifactId: string) {
   const pendingHighlightRef = useRef<ArtifactAnchor | null>(null);
   const awaitingHighlightResultRef = useRef(false);
   const lastAnchorToastAtRef = useRef(0);
-  const lastSeenCurrentVersionRef = useRef<number | null>(null);
-  const hasActiveAnchorSessionRef = useRef(false);
-  hasActiveAnchorSessionRef.current = Boolean(
-    iframeComment || pendingAnchor || markdownPopoverOpen,
-  );
+  const hasActiveAnchorSession = Boolean(iframeComment || pendingAnchor || markdownPopoverOpen);
   const pickElementModeRef = useRef(pickElementMode);
   pickElementModeRef.current = pickElementMode;
   const bridgeTokenRef = useRef<string>(makeBridgeToken());
+
+  const switchedArtifact = prevArtifactId !== artifactId;
+  if (switchedArtifact) {
+    setPrevArtifactId(artifactId);
+  }
 
   useEffect(() => {
     setPendingAnchor(
       getArtifactCommentDraft(artifactDrawerComposerDraftKey(artifactId)).anchor ?? null,
     );
-    lastSeenCurrentVersionRef.current = null;
   }, [artifactId]);
 
   const setIframeElement = useCallback((node: HTMLIFrameElement | null) => {
@@ -163,28 +179,19 @@ export function useArtifactViewer(artifactId: string) {
   const detailQuery = useArtifactDetail(artifactId, selectedVersion);
   const detail = detailQuery.data ?? null;
 
-  // Keep open artifact tab labels in sync when another participant renames the artifact.
-  useEffect(() => {
-    if (!detail) return;
-    renameConversationArtifactTab(detail.home_conversation_id, detail.id, detail.title);
-  }, [detail]);
+  // Derive anchor version pinning synchronously during render so a remote push
+  // never renders a frame of the newer version while an anchor popover or pending
+  // anchor is open, and releases back to latest immediately once both clear.
+  const nextPinnedVersion = deriveAnchorPinnedVersion({
+    selectedVersion,
+    currentPinnedVersion: switchedArtifact ? null : anchorPinnedVersion,
+    hasActiveAnchorSession,
+    latestVersion: detail?.current_version ?? null,
+  });
+  if (nextPinnedVersion !== anchorPinnedVersion) {
+    setAnchorPinnedVersion(nextPinnedVersion);
+  }
 
-  // Pin the current version when a newer version lands while the user is composing
-  // an anchored comment, so the viewer does not jump out from under the anchor.
-  useEffect(() => {
-    const nextVersion = detail?.current_version ?? null;
-    const prevVersion = lastSeenCurrentVersionRef.current;
-    if (
-      prevVersion !== null &&
-      nextVersion !== null &&
-      nextVersion !== prevVersion &&
-      selectedVersion === null &&
-      hasActiveAnchorSessionRef.current
-    ) {
-      setSelectedVersion(prevVersion);
-    }
-    lastSeenCurrentVersionRef.current = nextVersion;
-  }, [detail?.current_version, selectedVersion]);
   const commentsQuery = useArtifactComments(artifactId, Boolean(detail));
   const settleMutation = useSettleArtifact();
   const followMutation = useSetArtifactFollow(artifactId);
@@ -197,7 +204,7 @@ export function useArtifactViewer(artifactId: string) {
     detail?.home_conversation_id ?? "",
   );
 
-  const activeVersion = selectedVersion ?? detail?.current_version ?? null;
+  const activeVersion = selectedVersion ?? nextPinnedVersion ?? detail?.current_version ?? null;
   const activeVersionMeta = useMemo(
     () => detail?.versions.find((v) => v.version === activeVersion) ?? null,
     [detail, activeVersion],
@@ -271,6 +278,7 @@ export function useArtifactViewer(artifactId: string) {
     (next: number) => {
       if (!detail) return;
       pendingHighlightRef.current = null;
+      setAnchorPinnedVersion(null);
       setSelectedVersion(next === detail.current_version ? null : next);
       setPickElementMode(false);
       setIframeComment(null);
@@ -1141,11 +1149,8 @@ export function ArtifactViewerBody({
       <EmptyState
         size="compact"
         fill
-        title={t("conversationShell.couldntLoadArtifacts")}
-        description={describeArtifactActionError(
-          error,
-          t("conversationShell.couldntLoadArtifacts"),
-        )}
+        title={t("conversationShell.couldntLoadArtifact")}
+        description={describeArtifactErrorDetail(error)}
         action={{
           label: t("common.retry"),
           onClick: () => void refetch(),

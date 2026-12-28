@@ -216,6 +216,7 @@ export const conversationShell: Translation<typeof en> = {
   artifactFollowers: "关注成员",
   artifactMoreFollowers: "还有 {count} 位关注成员",
   noArtifactsYet: "暂无交付物",
+  couldntLoadArtifact: "无法加载交付物",
   couldntLoadArtifacts: "无法加载交付物",
   artifactFileCount: {
     other: "{count} 个文件",

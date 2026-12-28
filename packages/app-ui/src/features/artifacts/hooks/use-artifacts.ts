@@ -13,7 +13,6 @@ import {
   type SubmitArtifactReviewResponse,
 } from "@silverhand/shared";
 import { api, fetchBackendBytes, getBackendInfo } from "@/lib/api";
-import { renameConversationArtifactTab } from "@/features/conversations/use-conversation-tabs";
 import { isNotFound } from "@/lib/by-id-selection";
 
 export const artifactListQueryKey = (conversationId: string) =>
@@ -60,13 +59,7 @@ export function invalidateArtifactsForConversation(
 export function useConversationArtifacts(conversationId: string, enabled = true) {
   return useQuery({
     queryKey: artifactListQueryKey(conversationId),
-    queryFn: async () => {
-      const res = await api<ArtifactListResponse>(apiPaths.conversationArtifacts(conversationId));
-      for (const a of res.artifacts) {
-        renameConversationArtifactTab(conversationId, a.id, a.title);
-      }
-      return res;
-    },
+    queryFn: () => api<ArtifactListResponse>(apiPaths.conversationArtifacts(conversationId)),
     enabled: enabled && conversationId.length > 0,
     staleTime: 15_000,
   });
@@ -179,7 +172,18 @@ export function useRenameArtifact() {
         body: JSON.stringify({ title }),
       }),
     onSuccess: (detail) => {
-      renameConversationArtifactTab(detail.home_conversation_id, detail.id, detail.title);
+      qc.setQueryData<ArtifactListResponse>(
+        artifactListQueryKey(detail.home_conversation_id),
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                artifacts: prev.artifacts.map((a) =>
+                  a.id === detail.id ? { ...a, title: detail.title } : a,
+                ),
+              }
+            : prev,
+      );
       invalidateArtifactsForConversation(
         qc,
         detail.home_conversation_id,
@@ -190,10 +194,40 @@ export function useRenameArtifact() {
   });
 }
 
+export async function fetchAllArtifactComments(
+  artifactId: string,
+  fetchPage: (url: string) => Promise<ArtifactCommentsPageDto> = (url) =>
+    api<ArtifactCommentsPageDto>(url),
+): Promise<ArtifactCommentsPageDto> {
+  const allComments: ArtifactCommentDto[] = [];
+  let afterSeq: number | undefined;
+  let lastPage: ArtifactCommentsPageDto;
+  while (true) {
+    const qs = afterSeq !== undefined ? `?after_seq=${encodeURIComponent(String(afterSeq))}` : "";
+    const page = await fetchPage(`${apiPaths.artifactComments(artifactId)}${qs}`);
+    allComments.push(...page.comments);
+    lastPage = page;
+    if (
+      !page.has_more ||
+      page.next_after_seq == null ||
+      (afterSeq !== undefined && page.next_after_seq <= afterSeq)
+    ) {
+      break;
+    }
+    afterSeq = page.next_after_seq;
+  }
+  return {
+    ...lastPage,
+    comments: allComments,
+    has_more: false,
+    next_after_seq: null,
+  };
+}
+
 export function useArtifactComments(artifactId: string | null | undefined, enabled = true) {
   return useQuery({
     queryKey: artifactCommentsQueryKey(artifactId ?? ""),
-    queryFn: () => api<ArtifactCommentsPageDto>(apiPaths.artifactComments(artifactId!)),
+    queryFn: () => fetchAllArtifactComments(artifactId!),
     enabled: Boolean(enabled && artifactId),
     staleTime: 10_000,
   });

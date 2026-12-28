@@ -218,6 +218,7 @@ export const conversationShell = {
   artifactFollowers: "Following",
   artifactMoreFollowers: "{count} more following",
   noArtifactsYet: "No artifacts yet",
+  couldntLoadArtifact: "Couldn’t load artifact",
   couldntLoadArtifacts: "Couldn’t load artifacts",
   artifactFileCount: {
     one: "{count} file",
